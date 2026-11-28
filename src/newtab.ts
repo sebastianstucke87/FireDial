@@ -2837,7 +2837,7 @@ const DELETE_EVERYTHING: Question = {
 }
 const START_OVER: Question = {
   title: 'Start over',
-  text: 'Start over with the sparks and settings FireDial comes with. This will replace all FireDial bookmarks, sparks and views.',
+  text: 'Start over with the demo sparks and default settings. This will replace all FireDial bookmarks, sparks and views.',
   button: 'Start over'
 }
 const RESET_SETTINGS: Question = {
@@ -2874,10 +2874,12 @@ async function deleteEverything(): Promise<void> {
   if (saved) notify('Backup saved')
 }
 
-// As a fresh install: the sparks in defaults.json and the default settings.
+// The demo sparks in defaults.json, with the default settings.
+const demoSparks = async (): Promise<ImportedData> => readBackup(await (await fetch(browser.runtime.getURL('defaults.json'))).text())
+
 async function startOver(): Promise<void> {
   const saved = await withProgress('Start over', async () => {
-    const defaults = readBackup(await (await fetch(browser.runtime.getURL('defaults.json'))).text())
+    const defaults = await demoSparks()
     showImport('Saving a backup')
     const backedUp = await autoBackup('replaced')
     showImport('Starting over')
@@ -2889,6 +2891,40 @@ async function startOver(): Promise<void> {
   await afterChange()
   if (saved) notify('Backup saved')
 }
+
+// A fresh install starts empty and asks once: the browser's bookmarks, the demo sparks or nothing.
+// Asked in every open tab; answered in one, it closes in the others. Not when sparks came already,
+// e.g. from bookmarks brought by browser sync.
+const welcomeModal = new Modal($('#welcomeModal', HTMLDialogElement), 'Welcome to FireDial')
+let welcomeChoice = ''
+welcomeModal.form.addEventListener('submit', (event) => {
+  welcomeChoice = event.submitter instanceof HTMLButtonElement ? event.submitter.value : ''
+})
+
+async function welcome(): Promise<void> {
+  const { welcome: asked } = await browserKeyValue.get('welcome')
+  if (asked !== true) {
+    welcomeModal.close()
+    return
+  }
+  if (welcomeModal.dialog.open) return
+  if (!isVanilla(store.doc)) {
+    await browserKeyValue.set({ welcome: false })
+    return
+  }
+  welcomeChoice = ''
+  const answered = (await welcomeModal.open()) === 'save'
+  await browserKeyValue.set({ welcome: false })
+  if (!answered) return
+  if (welcomeChoice === 'bookmarks') await importBookmarks()
+  else if (welcomeChoice === 'demo' && isVanilla(store.doc)) {
+    await replaceData(await demoSparks())
+    await afterChange()
+  }
+}
+browserKeyValue.onChanged((keys) => {
+  if (keys.has('welcome')) void welcome()
+})
 
 async function start(): Promise<void> {
   if (!('browser' in globalThis)) throw new Error('browser API missing')
@@ -2921,6 +2957,7 @@ async function init(): Promise<void> {
   await render()
   document.documentElement.classList.remove('Booting')
   if (revealing !== null) revealSpark(revealing)
+  void welcome()
   store.watch(() => void followStore())
   void loadEngines()
   initSync(

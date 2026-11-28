@@ -83,20 +83,17 @@ export function chromiumTests(browser: Chromium, name: string): void {
     server.close()
   })
 
-  test(`a fresh install in ${name} starts with the defaults, and they are bookmarks in Other bookmarks`, async () => {
+  test(`a fresh install in ${name} starts empty with a welcome, and the demo sparks are bookmarks in Other bookmarks`, async () => {
     const fresh = await startChromium(browser, { defaults: true })
     try {
       const titles = z
         .object({ sparks: z.array(z.object({ title: z.string() })) })
         .parse(JSON.parse(readFileSync('src/defaults.json', 'utf8')))
         .sparks.map((spark) => spark.title)
-      // FireDial stores the defaults right after the browser starts, maybe after the tab opened; an open
-      // tab follows only once it's shown again, so it's opened again once they're stored.
+      // The welcome may come after the tab opened: the tab follows the stored flag.
       await fresh.driver.get(fresh.newtab)
-      const stored = (): Promise<number> =>
-        fresh.driver.executeAsyncScript("const done = arguments[0]; browser.storage.local.get('sparks').then((found) => done((found.sparks ?? []).length))")
-      await untilIn(fresh.driver, 'the defaults stored', async () => (await stored()) === titles.length, 30_000)
-      await fresh.driver.navigate().refresh()
+      await untilIn(fresh.driver, 'the welcome', () => fresh.driver.executeScript<boolean>("return document.querySelector('#welcomeModal').open"), 30_000)
+      await fresh.driver.findElement({ css: '#welcomeModal [value=demo]' }).click()
       const shown = (): Promise<number> => fresh.driver.executeScript("return document.querySelectorAll('#sparks .Spark[data-id]').length")
       await untilIn(fresh.driver, 'the defaults', async () => (await shown()) === titles.length)
       const marks = (): Promise<string[]> =>

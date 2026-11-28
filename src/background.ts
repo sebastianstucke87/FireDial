@@ -10,7 +10,6 @@ import { ALL_SITES, currentBrowser } from './browser/index.ts'
 
 import * as z from 'zod/mini'
 
-import { parseBackup } from './backup.ts'
 import { BookmarkSync, hasBookmarkFolder, samePage } from './bookmarks.ts'
 import { GoogleDrive } from './drive.ts'
 import { deviceName, forgetToken, googleAuth, revokeAccess } from './google.ts'
@@ -235,20 +234,21 @@ async function dropSiteAccess(): Promise<void> {
 }
 browser.runtime.onStartup.addListener(() => void dropSiteAccess())
 rebuildMenu()
-// A fresh install starts with the sparks in defaults.json. Not when FireDial's bookmarks are
-// there already: sync turns those into the sparks instead. Before sync, so it pushes the defaults.
-async function seed(): Promise<void> {
+// A fresh install starts empty, with a welcome in the new tab (welcome: true until it's answered,
+// then false, so it's asked once). Not when FireDial's bookmarks are there already: sync turns
+// those into the sparks instead.
+async function askWelcome(): Promise<void> {
   await store.load()
   if (store.revision !== 1 || !isVanilla(store.doc) || (await hasBookmarkFolder(browser.bookmarks, currentBrowser.bookmarks))) return
-  const response = await fetch(browser.runtime.getURL('defaults.json'))
-  await store.replaceAll(parseBackup(await response.json()))
+  const { welcome } = await browserKeyValue.get('welcome')
+  if (welcome === undefined) await browserKeyValue.set({ welcome: true })
 }
 
 void dailyCleanup()
 void syncDrive(true)
-void seed()
+void askWelcome()
   .catch((error: unknown) => {
-    console.error('FireDial defaults:', error)
+    console.error('FireDial welcome:', error)
   })
   .finally(() => {
     void sync.start()

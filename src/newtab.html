@@ -377,6 +377,18 @@
     </form>
   </dialog>
 
+  <dialog class="Modal" id="welcomeModal">
+    <form method="dialog">
+      <p class="Modal__text">Start with your bookmarks or a few demo sparks.</p>
+      <div class="Modal__actions">
+        <button type="button" class="Button" data-close>Skip</button>
+        <span class="Spacer"></span>
+        <button type="submit" class="Button" value="demo">Demo sparks</button>
+        <button type="submit" class="Button Button--primary" value="bookmarks" autofocus><svg class="icon"><use href="#i-globe"/></svg>Browser bookmarks</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog class="Modal" id="importModal">
     <form method="dialog">
       <progress id="importProgress"></progress>

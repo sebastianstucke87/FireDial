@@ -1,4 +1,5 @@
-// A fresh install: FireDial starts with the views and sparks in src/defaults.json, each spark with its image.
+// A fresh install: FireDial starts empty and welcomes; Demo sparks brings the views and sparks in
+// src/defaults.json, each spark with its image.
 
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -28,7 +29,10 @@ after(async () => {
   await driver.quit()
 })
 
-test('a fresh install starts with the default views and sparks, each with its image, and shows All', async () => {
+test('a fresh install starts empty with a welcome; Demo sparks brings the default views and sparks, each with its image', async () => {
+  await until(driver, 'the welcome', () => js<boolean>("return document.querySelector('#welcomeModal').open"))
+  assert.equal(await js<number>("return document.querySelectorAll('#sparks .Spark[data-id]').length"), 0, 'empty')
+  await driver.findElement({ css: '#welcomeModal [value=demo]' }).click()
   await until(
     driver,
     'the images',
@@ -44,6 +48,10 @@ test('a fresh install starts with the default views and sparks, each with its im
   )
   const wikipedia = (await stored<{ title: string; labels: string[] }[]>('sparks')).find((spark) => spark.title === 'Wikipedia')
   assert.deepEqual(wikipedia?.labels, ['Open Web', 'knowledge', 'wiki'], 'with their labels')
+  assert.equal(await stored<boolean>('welcome'), false)
+  await driver.navigate().refresh()
+  await until(driver, 'the sparks', async () => (await js<number>("return document.querySelectorAll('#sparks .Spark[data-id]').length")) === titles.length)
+  assert.equal(await js<boolean>("return document.querySelector('#welcomeModal').open"), false, 'asked once')
 })
 
 test('the defaults are bookmarks too', async () => {

@@ -174,7 +174,7 @@ after(async () => {
   rmSync(folder, { recursive: true, force: true })
 })
 
-test('all eight modals are built the same', async () => {
+test('all nine modals are built the same', async () => {
   await home()
   const heads = await js<string[]>(`
     return [...document.querySelectorAll('dialog')].map((dialog) => {
@@ -186,7 +186,7 @@ test('all eight modals are built the same', async () => {
     'Modal Modal--hero,#i-flame,1',
     'Modal Modal--steady,#i-flame,1',
     'Modal Modal--steady,#i-flame,1',
-    ...Array.from({ length: 4 }, () => 'Modal,#i-flame,1')
+    ...Array.from({ length: 5 }, () => 'Modal,#i-flame,1')
   ])
   await edit()
   await about()
@@ -744,7 +744,7 @@ test('Delete everything saves a backup first, then takes the bookmarks along', a
   await edit()
 })
 
-test('Start over saves a backup, then brings back the sparks, views and settings FireDial comes with', async () => {
+test('Start over saves a backup, then brings the demo sparks and views and the default settings', async () => {
   const defaults = z
     .object({ views: z.array(z.object({ title: z.string() })), sparks: z.array(z.object({ title: z.string() })) })
     .parse(JSON.parse(readFileSync('src/defaults.json', 'utf8')))

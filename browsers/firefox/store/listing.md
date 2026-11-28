@@ -70,7 +70,7 @@ FireDial collects no data. Optional Sync keeps your sparks in your own Google Dr
 
 ## Screenshots
 
-The same as in the README and on the Chrome Web Store: `browsers/shared/screenshots/`, 2560×1600 (1280×800 at 2×), made with `npm run build && node scripts/screenshots.local.ts` from the sparks FireDial comes with.
+The same as in the README and on the Chrome Web Store: `browsers/shared/screenshots/`, 2560×1600 (1280×800 at 2×), made with `npm run build && node scripts/screenshots.local.ts` from the demo sparks.
 
 | File        | Caption                                      |
 | ----------- | -------------------------------------------- |
