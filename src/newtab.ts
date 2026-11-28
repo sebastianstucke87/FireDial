@@ -2163,7 +2163,7 @@ const actions: Readonly<Record<string, (event: Event) => void>> = {
   'ask-reset-settings': () => void askFromAbout(RESET_SETTINGS, resetSettings),
   'allow-sites': () => void askIconAccess().then(showSiteAccess),
   'ask-start-over': () => void askFromAbout(acrossBrowsers(START_OVER), startOver),
-  'show-welcome': () => void showWelcome(),
+  'load-examples': () => void loadExamplesFromMore(),
   reload: () => {
     location.reload()
   }
@@ -2913,13 +2913,22 @@ async function startOver(): Promise<void> {
 
 // A fresh install (and Start over) starts empty and asks once: import bookmarks, load the examples
 // or nothing. Asked in every open tab; answered in one, it closes in the others. Not when sparks
-// came already, e.g. from bookmarks brought by browser sync. More shows it again any time.
+// came already, e.g. from bookmarks brought by browser sync.
 const welcomeModal = new Modal($('#welcomeModal', HTMLDialogElement), 'Welcome to FireDial!')
 let welcomeChoice = ''
 let welcomeAsked = false // shown for the stored welcome, not from More
+let welcomeHeight = 0
 welcomeModal.form.addEventListener('submit', (event) => {
   welcomeChoice = event.submitter instanceof HTMLButtonElement ? event.submitter.value : ''
+  welcomeHeight = welcomeModal.form.offsetHeight
 })
+
+// The welcome and its question, one after the other, as tall as each other: nothing jumps between them.
+function asTallAsWelcome(form: HTMLFormElement): void {
+  const height = `${Math.max(welcomeHeight, form.offsetHeight)}px`
+  form.style.minHeight = height
+  welcomeModal.form.style.minHeight = height
+}
 
 async function askWelcome(): Promise<string> {
   welcomeChoice = ''
@@ -2933,7 +2942,7 @@ async function answerWelcome(): Promise<void> {
     welcomeAsked = false
     await browserKeyValue.set({ welcome: false })
     if (choice === 'bookmarks') await importBookmarks()
-    else if (choice === 'examples' && !(await loadExamples())) continue
+    else if (choice === 'examples' && !(await loadExamples(true))) continue
     return
   }
 }
@@ -2953,19 +2962,24 @@ async function welcome(): Promise<void> {
   await answerWelcome()
 }
 
-async function showWelcome(): Promise<void> {
+// Back goes back to More.
+async function loadExamplesFromMore(): Promise<void> {
   aboutModal.close()
-  await answerWelcome()
+  if (!(await loadExamples(false))) void aboutModal.open()
 }
 
 // Over what's there only with a backup first, as Start over. False when that's cancelled.
-async function loadExamples(): Promise<boolean> {
+async function loadExamples(fromWelcome: boolean): Promise<boolean> {
   if (isVanilla(store.doc)) {
     await replaceData(await demoSparks())
     await afterChange()
     return true
   }
-  if (!(await confirm.ask(acrossBrowsers(LOAD_EXAMPLES)))) return false
+  const asked = confirm.ask(acrossBrowsers(LOAD_EXAMPLES))
+  if (fromWelcome) asTallAsWelcome(confirm.form)
+  const sure = await asked
+  confirm.form.style.minHeight = ''
+  if (!sure) return false
   const saved = await withProgress('Load examples', async () => {
     const examples = await demoSparks()
     showImport('Saving a backup')

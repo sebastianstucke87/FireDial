@@ -805,21 +805,19 @@ test('Start over saves a backup, then starts as a fresh install: empty, default 
   await edit()
 })
 
-test('More shows the welcome again; Load examples over sparks asks first (Cancel goes back) and saves a backup', async () => {
+test('Load examples in More over sparks asks first (Back goes back to More) and saves a backup', async () => {
   const examples = z.object({ sparks: z.array(z.object({ title: z.string() })) }).parse(JSON.parse(readFileSync('src/defaults.json', 'utf8'))).sparks.length
   await home()
   await edit()
   await importFile({ format: 'firedial', views: [{ kind: 'normal', title: 'A' }], sparks: [{ id: 0, title: 'a', url: `${base}/a`, labels: ['A'] }] })
   await click('#importDone')
   await about()
-  await click('[data-action="show-welcome"]')
-  await until('the welcome', async () => (await openDialogs()).join() === 'Welcome to FireDial!')
-  await click('#welcomeModal [value=examples]')
+  await click('[data-action="load-examples"]')
   await until('the question', async () => (await openDialogs()).join() === 'Load examples')
   assert.equal(await js<string>("return document.querySelector('dialog[open] [data-close]:not(.Modal__close)').textContent"), 'Back')
   await click('dialog[open] [data-close]:not(.Modal__close)')
-  await until('the welcome again', async () => (await openDialogs()).join() === 'Welcome to FireDial!')
-  await click('#welcomeModal [value=examples]')
+  await until('More again', async () => (await openDialogs()).join() === 'FireDial')
+  await click('[data-action="load-examples"]')
   await until('the question', async () => (await openDialogs()).join() === 'Load examples')
   const before = saved().length
   await driver.findElement(By.css('.Confirm input')).click()

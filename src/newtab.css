@@ -1734,6 +1734,11 @@ body.editing .Sparks .Spark {
   overflow-wrap: anywhere;
 }
 
+/* two lines, as the question after it: nothing jumps between them */
+#welcomeModal .Modal__text {
+  min-height: 2lh;
+}
+
 .TextLink {
   padding: 0;
   border: 0;
