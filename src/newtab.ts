@@ -70,6 +70,7 @@ import { Dropdown } from './ui/dropdown.ts'
 import type { Choice } from './ui/dropdown.ts'
 import { editable } from './ui/editable.ts'
 import { Modal } from './ui/modal.ts'
+import { scrollHints } from './ui/scrollhint.ts'
 import { acrossBrowsers, initSync, isSyncing, saveToDrive } from './ui/sync.ts'
 import { showToast, toastArgs } from './ui/toast.ts'
 
@@ -2152,6 +2153,7 @@ const actions: Readonly<Record<string, (event: Event) => void>> = {
   'ask-reset-settings': () => void askFromAbout(RESET_SETTINGS, resetSettings),
   'allow-sites': () => void askIconAccess().then(showSiteAccess),
   'ask-start-over': () => void askFromAbout(acrossBrowsers(START_OVER), startOver),
+  'show-welcome': () => void showWelcome(),
   reload: () => {
     location.reload()
   }
@@ -2840,6 +2842,11 @@ const START_OVER: Question = {
   text: 'Start over as a fresh install. This will delete all FireDial bookmarks, sparks and views, and reset the settings.',
   button: 'Start over'
 }
+const LOAD_EXAMPLES: Question = {
+  title: 'Load examples',
+  text: 'Load the examples. This will replace all FireDial bookmarks, sparks and views.',
+  button: 'Load examples'
+}
 const RESET_SETTINGS: Question = {
   title: 'Reset settings',
   text: 'Reset settings back to their defaults. This is safe for bookmarks, sparks and views.',
@@ -2874,7 +2881,7 @@ async function deleteEverything(): Promise<void> {
   if (saved) notify('Backup saved')
 }
 
-// The demo sparks in defaults.json, with the default settings.
+// The examples in defaults.json, with the default settings.
 const demoSparks = async (): Promise<ImportedData> => readBackup(await (await fetch(browser.runtime.getURL('defaults.json'))).text())
 
 // As a fresh install: empty, the default settings and the welcome.
@@ -2893,19 +2900,30 @@ async function startOver(): Promise<void> {
   await browserKeyValue.set({ welcome: true })
 }
 
-// A fresh install (and Start over) starts empty and asks once: the browser's bookmarks, the demo sparks or nothing.
-// Asked in every open tab; answered in one, it closes in the others. Not when sparks came already,
-// e.g. from bookmarks brought by browser sync.
-const welcomeModal = new Modal($('#welcomeModal', HTMLDialogElement), 'Welcome to FireDial')
+// A fresh install (and Start over) starts empty and asks once: import bookmarks, load the examples
+// or nothing. Asked in every open tab; answered in one, it closes in the others. Not when sparks
+// came already, e.g. from bookmarks brought by browser sync. More shows it again any time.
+const welcomeModal = new Modal($('#welcomeModal', HTMLDialogElement), 'Welcome to FireDial!')
 let welcomeChoice = ''
+let welcomeAsked = false // shown for the stored welcome, not from More
 welcomeModal.form.addEventListener('submit', (event) => {
   welcomeChoice = event.submitter instanceof HTMLButtonElement ? event.submitter.value : ''
 })
 
+async function askWelcome(): Promise<string> {
+  welcomeChoice = ''
+  return (await welcomeModal.open()) === 'save' ? welcomeChoice : ''
+}
+
+async function answerWelcome(choice: string): Promise<void> {
+  if (choice === 'bookmarks') await importBookmarks()
+  else if (choice === 'examples') await loadExamples()
+}
+
 async function welcome(): Promise<void> {
   const { welcome: asked } = await browserKeyValue.get('welcome')
   if (asked !== true) {
-    welcomeModal.close()
+    if (welcomeAsked) welcomeModal.close()
     return
   }
   if (welcomeModal.dialog.open) return
@@ -2913,19 +2931,46 @@ async function welcome(): Promise<void> {
     await browserKeyValue.set({ welcome: false })
     return
   }
-  welcomeChoice = ''
-  const answered = (await welcomeModal.open()) === 'save'
+  welcomeAsked = true
+  const choice = await askWelcome()
+  welcomeAsked = false
   await browserKeyValue.set({ welcome: false })
-  if (!answered) return
-  if (welcomeChoice === 'bookmarks') await importBookmarks()
-  else if (welcomeChoice === 'demo' && isVanilla(store.doc)) {
+  await answerWelcome(choice)
+}
+
+async function showWelcome(): Promise<void> {
+  aboutModal.close()
+  await answerWelcome(await askWelcome())
+}
+
+// Over what's there only with a backup first, as Start over.
+async function loadExamples(): Promise<void> {
+  if (isVanilla(store.doc)) {
     await replaceData(await demoSparks())
     await afterChange()
+    return
   }
+  if (!(await confirm.ask(acrossBrowsers(LOAD_EXAMPLES)))) return
+  const saved = await withProgress('Load examples', async () => {
+    const examples = await demoSparks()
+    showImport('Saving a backup')
+    const backedUp = await autoBackup('replaced')
+    showImport('Loading examples')
+    await replaceData(examples)
+    return backedUp
+  })
+  if (saved === null) return
+  setEditing(false)
+  await afterChange()
+  if (saved) notify('Backup saved')
 }
 browserKeyValue.onChanged((keys) => {
   if (keys.has('welcome')) void welcome()
 })
+
+// The view list, the Edit panel and every dialog show when they scroll on.
+scrollHints(html('#groups'))
+scrollHints($('.Options__body', HTMLElement))
 
 async function start(): Promise<void> {
   if (!('browser' in globalThis)) throw new Error('browser API missing')

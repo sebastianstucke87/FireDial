@@ -185,7 +185,7 @@
         </section>
         <section class="Section Section--about">
           <hr class="Divider">
-          <button type="button" class="Button Button--quiet" data-action="about">About</button>
+          <button type="button" class="Button Button--quiet" data-action="about">More</button>
         </section>
       </div>
     </aside>
@@ -267,7 +267,7 @@
           <h3 class="Section__head"><svg class="icon"><use href="#i-archive"/></svg>Import</h3>
           <div class="Setting">
             <div class="Buttons">
-              <button type="button" class="Button" data-action="import-bookmarks"><svg class="icon"><use href="#i-globe"/></svg>Browser bookmarks</button>
+              <button type="button" class="Button" data-action="import-bookmarks"><svg class="icon"><use href="#i-globe"/></svg>Import bookmarks</button>
             </div>
           </div>
         </section>
@@ -286,6 +286,14 @@
             <span class="SyncLabel" id="siteAccess">Site access: not allowed</span>
             <div class="Buttons">
               <button type="button" class="Button" data-action="allow-sites" id="allowSites">Allow site access</button>
+            </div>
+          </div>
+        </section>
+        <section class="Section">
+          <h3 class="Section__head"><svg class="icon"><use href="#i-flame"/></svg>Welcome</h3>
+          <div class="Setting">
+            <div class="Buttons">
+              <button type="button" class="Button" data-action="show-welcome">Show welcome</button>
             </div>
           </div>
         </section>
@@ -379,12 +387,12 @@
 
   <dialog class="Modal" id="welcomeModal">
     <form method="dialog">
-      <p class="Modal__text">Start with your bookmarks or a few demo sparks.</p>
+      <p class="Modal__text">Start with your bookmarks or a few examples.</p>
       <div class="Modal__actions">
         <button type="button" class="Button" data-close>Skip</button>
         <span class="Spacer"></span>
-        <button type="submit" class="Button" value="demo">Demo sparks</button>
-        <button type="submit" class="Button Button--primary" value="bookmarks" autofocus><svg class="icon"><use href="#i-globe"/></svg>Browser bookmarks</button>
+        <button type="submit" class="Button" value="examples">Load examples</button>
+        <button type="submit" class="Button Button--primary" value="bookmarks" autofocus><svg class="icon"><use href="#i-globe"/></svg>Import bookmarks</button>
       </div>
     </form>
   </dialog>

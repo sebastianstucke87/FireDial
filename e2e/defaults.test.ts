@@ -1,4 +1,4 @@
-// A fresh install: FireDial starts empty and welcomes; Demo sparks brings the views and sparks in
+// A fresh install: FireDial starts empty and welcomes; Load examples brings the views and sparks in
 // src/defaults.json, each spark with its image.
 
 import assert from 'node:assert/strict'
@@ -29,10 +29,10 @@ after(async () => {
   await driver.quit()
 })
 
-test('a fresh install starts empty with a welcome; Demo sparks brings the default views and sparks, each with its image', async () => {
+test('a fresh install starts empty with a welcome; Load examples brings the default views and sparks, each with its image', async () => {
   await until(driver, 'the welcome', () => js<boolean>("return document.querySelector('#welcomeModal').open"))
   assert.equal(await js<number>("return document.querySelectorAll('#sparks .Spark[data-id]').length"), 0, 'empty')
-  await driver.findElement({ css: '#welcomeModal [value=demo]' }).click()
+  await driver.findElement({ css: '#welcomeModal [value=examples]' }).click()
   await until(
     driver,
     'the images',

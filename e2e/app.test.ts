@@ -444,7 +444,7 @@ test('About ends with the version, the address and the licenses, and warns in th
     await js(
       "return [...document.querySelectorAll('#aboutModal .Section__head')].map((head) => `${head.textContent} ${head.querySelector('use').getAttribute('href')}`)"
     ),
-    ['Hotkeys #i-keyboard', 'Hotkeys in Edit #i-edit', 'Import #i-archive', 'Sync #i-sync', 'Permissions #i-globe', 'Resets #i-undo']
+    ['Hotkeys #i-keyboard', 'Hotkeys in Edit #i-edit', 'Import #i-archive', 'Sync #i-sync', 'Permissions #i-globe', 'Welcome #i-flame', 'Resets #i-undo']
   )
   assert.ok(await js("return document.querySelector('#aboutModal .Divider').nextElementSibling.matches('.Modal__foot')"))
   await press(Key.ESCAPE)
@@ -480,6 +480,19 @@ test("Esc closes a modal and nothing else, and the page's menu has no Edit", asy
   assert.deepEqual(await entries(), ['Add spark', 'Add view', 'Edit'])
   await js("[...document.querySelectorAll('.ContextMenu__item')].find((item) => item.textContent === 'Edit').click()")
   assert.ok(await js("return document.body.classList.contains('editing')"), 'Edit opens Edit')
+  await edit()
+})
+
+test('a dialog that scrolls on shows it at that edge, and the chevron only until it is first scrolled', async () => {
+  await home()
+  await edit()
+  await about()
+  const edges = (): Promise<string> =>
+    js<string>("return [...document.querySelectorAll('#aboutModal .ScrollEdge')].map((edge) => edge.className.replace(/ScrollEdge /g, '')).join()")
+  await until('the bottom edge', async () => (await edges()) === 'ScrollEdge--top,ScrollEdge--bottom ScrollEdge--fresh ScrollEdge--on')
+  await js("const body = document.querySelector('#aboutModal .Modal__body'); body.scrollTop = body.scrollHeight")
+  await until('the top edge', async () => (await edges()) === 'ScrollEdge--top ScrollEdge--on,ScrollEdge--bottom')
+  await press(Key.ESCAPE)
   await edit()
 })
 
@@ -744,7 +757,7 @@ test('Delete everything saves a backup first, then takes the bookmarks along', a
   await edit()
 })
 
-test('Start over saves a backup, then starts as a fresh install: empty, default settings, the welcome; Demo sparks brings them', async () => {
+test('Start over saves a backup, then starts as a fresh install: empty, default settings, the welcome; Load examples brings them', async () => {
   const defaults = z
     .object({ views: z.array(z.object({ title: z.string() })), sparks: z.array(z.object({ title: z.string() })) })
     .parse(JSON.parse(readFileSync('src/defaults.json', 'utf8')))
@@ -759,7 +772,7 @@ test('Start over saves a backup, then starts as a fresh install: empty, default 
   await until('the backup', () => Promise.resolve(saved().length === before + 1))
   assert.equal((await stored<unknown[]>('sparks')).length, 0, 'empty')
   assert.equal((await stored<{ showCounts: boolean }>('prefs')).showCounts, true)
-  await click('#welcomeModal [value=demo]')
+  await click('#welcomeModal [value=examples]')
   await until('the defaults', async () => (await stored<unknown[]>('sparks')).length === defaults.sparks.length)
   assert.deepEqual(
     (await stored<{ title: string }[]>('views')).map((view) => view.title),
@@ -779,6 +792,33 @@ test('Start over saves a backup, then starts as a fresh install: empty, default 
     const done = arguments[arguments.length - 1]
     browser.bookmarks.search({ title: 'FireDial' }).then(async ([root]) => done(root ? (await browser.bookmarks.getSubTree(root.id))[0].children.flatMap((node) => node.children ?? [node]).filter((node) => node.url && !node.url.startsWith('https://firedial.invalid/')).length : 0))`)
   await until('the bookmarks to go', async () => (await left()) === 0 && (await stored<unknown[]>('sparks')).length === 0) // still syncing the ones it brought back
+  await edit()
+})
+
+test('More shows the welcome again; Load examples over sparks asks first and saves a backup', async () => {
+  const examples = z.object({ sparks: z.array(z.object({ title: z.string() })) }).parse(JSON.parse(readFileSync('src/defaults.json', 'utf8'))).sparks.length
+  await home()
+  await edit()
+  await importFile({ format: 'firedial', views: [{ kind: 'normal', title: 'A' }], sparks: [{ id: 0, title: 'a', url: `${base}/a`, labels: ['A'] }] })
+  await click('#importDone')
+  await about()
+  await click('[data-action="show-welcome"]')
+  await until('the welcome', async () => (await openDialogs()).join() === 'Welcome to FireDial!')
+  await click('#welcomeModal [value=examples]')
+  await until('the question', async () => (await openDialogs()).join() === 'Load examples')
+  const before = saved().length
+  await driver.findElement(By.css('.Confirm input')).click()
+  await driver.findElement(By.css('dialog[open] .Button--primary')).click()
+  await until('the examples', async () => (await stored<unknown[]>('sparks')).length === examples)
+  assert.deepEqual(await notifications(), ['Backup saved'])
+  await until('the backup', () => Promise.resolve(saved().length === before + 1))
+  assert.notEqual(await stored<boolean | undefined>('welcome'), true, 'not asked on its own')
+  await edit()
+  const backups = saved().length
+  await confirmFromAbout('ask-delete-everything')
+  await notification()
+  await until('the backup', () => Promise.resolve(saved().length === backups + 1))
+  await until('empty', async () => (await stored<unknown[]>('sparks')).length === 0)
   await edit()
 })
 
