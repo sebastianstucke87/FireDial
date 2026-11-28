@@ -10,6 +10,7 @@ export interface Question {
   button: string
   plain?: boolean
   link?: string // a part of text that answers with 'link' instead, e.g. to go somewhere else
+  cancel?: string // the Cancel button's label, e.g. Back where it goes back
 }
 
 export class Confirm {
@@ -20,16 +21,11 @@ export class Confirm {
   private readonly warn = icon('alert')
   private readonly box = el('label', { class: 'Confirm' }, this.check, this.text)
   private readonly button = el('button', { class: 'Button Button--primary' }, this.warn, this.label)
+  private readonly cancelButton = el('button', { type: 'button', class: 'Button', 'data-close': true }, 'Cancel')
   private readonly modal: Modal
 
   constructor() {
-    const actions = el(
-      'div',
-      { class: 'Modal__actions' },
-      el('button', { type: 'button', class: 'Button', 'data-close': true }, 'Cancel'),
-      el('span', { class: 'Spacer' }),
-      this.button
-    )
+    const actions = el('div', { class: 'Modal__actions' }, this.cancelButton, el('span', { class: 'Spacer' }), this.button)
     const dialog = el('dialog', { class: 'Modal' }, el('form', { method: 'dialog' }, this.box, this.plainText, actions))
     document.body.append(dialog)
     this.modal = new Modal(dialog, '')
@@ -49,7 +45,8 @@ export class Confirm {
   }
 
   // 'yes', 'link' (its part of the text was clicked) or '' (cancelled).
-  async answer({ title, text, button, plain = false, link = '' }: Question, yes?: () => void): Promise<'yes' | 'link' | ''> {
+  async answer({ title, text, button, plain = false, link = '', cancel = 'Cancel' }: Question, yes?: () => void): Promise<'yes' | 'link' | ''> {
+    this.cancelButton.textContent = cancel
     this.onYes = yes ?? null
     this.modal.title = title
     const clicked = { link: false }

@@ -70,9 +70,19 @@ import { Dropdown } from './ui/dropdown.ts'
 import type { Choice } from './ui/dropdown.ts'
 import { editable } from './ui/editable.ts'
 import { Modal } from './ui/modal.ts'
-import { scrollHints } from './ui/scrollhint.ts'
+import { rememberNudges, scrollHints } from './ui/scrollhint.ts'
 import { acrossBrowsers, initSync, isSyncing, saveToDrive } from './ui/sync.ts'
 import { showToast, toastArgs } from './ui/toast.ts'
+
+// The lists already scrolled once, by name: their chevron is done for good, in every tab.
+const nudged = async (): Promise<string[]> => {
+  const { nudged: names } = await browserKeyValue.get('nudged')
+  return Array.isArray(names) ? names.filter((name) => typeof name === 'string') : []
+}
+rememberNudges({
+  scrolled: async (name) => (await nudged()).includes(name),
+  remember: (name) => void nudged().then((names) => browserKeyValue.set({ nudged: [...new Set([...names, name])] }))
+})
 
 const THUMB_MAX_WIDTH = 640
 const SMALL_IMAGE = 128 // px wide: an icon rather than a screenshot
@@ -2845,7 +2855,8 @@ const START_OVER: Question = {
 const LOAD_EXAMPLES: Question = {
   title: 'Load examples',
   text: 'Load the examples. This will replace all FireDial bookmarks, sparks and views.',
-  button: 'Load examples'
+  button: 'Load examples',
+  cancel: 'Back'
 }
 const RESET_SETTINGS: Question = {
   title: 'Reset settings',
@@ -2915,9 +2926,16 @@ async function askWelcome(): Promise<string> {
   return (await welcomeModal.open()) === 'save' ? welcomeChoice : ''
 }
 
-async function answerWelcome(choice: string): Promise<void> {
-  if (choice === 'bookmarks') await importBookmarks()
-  else if (choice === 'examples') await loadExamples()
+// Answered once asked, wherever from. Cancel in Load examples goes back to the welcome.
+async function answerWelcome(): Promise<void> {
+  for (;;) {
+    const choice = await askWelcome()
+    welcomeAsked = false
+    await browserKeyValue.set({ welcome: false })
+    if (choice === 'bookmarks') await importBookmarks()
+    else if (choice === 'examples' && !(await loadExamples())) continue
+    return
+  }
 }
 
 async function welcome(): Promise<void> {
@@ -2932,25 +2950,22 @@ async function welcome(): Promise<void> {
     return
   }
   welcomeAsked = true
-  const choice = await askWelcome()
-  welcomeAsked = false
-  await browserKeyValue.set({ welcome: false })
-  await answerWelcome(choice)
+  await answerWelcome()
 }
 
 async function showWelcome(): Promise<void> {
   aboutModal.close()
-  await answerWelcome(await askWelcome())
+  await answerWelcome()
 }
 
-// Over what's there only with a backup first, as Start over.
-async function loadExamples(): Promise<void> {
+// Over what's there only with a backup first, as Start over. False when that's cancelled.
+async function loadExamples(): Promise<boolean> {
   if (isVanilla(store.doc)) {
     await replaceData(await demoSparks())
     await afterChange()
-    return
+    return true
   }
-  if (!(await confirm.ask(acrossBrowsers(LOAD_EXAMPLES)))) return
+  if (!(await confirm.ask(acrossBrowsers(LOAD_EXAMPLES)))) return false
   const saved = await withProgress('Load examples', async () => {
     const examples = await demoSparks()
     showImport('Saving a backup')
@@ -2959,18 +2974,20 @@ async function loadExamples(): Promise<void> {
     await replaceData(examples)
     return backedUp
   })
-  if (saved === null) return
+  if (saved === null) return true
   setEditing(false)
   await afterChange()
   if (saved) notify('Backup saved')
+  return true
 }
 browserKeyValue.onChanged((keys) => {
   if (keys.has('welcome')) void welcome()
 })
 
-// The view list, the Edit panel and every dialog show when they scroll on.
+// The view list, the Edit panel and every dialog show when they scroll on; the view list without
+// the chevron: always in sight, it would keep nudging.
 scrollHints(html('#groups'))
-scrollHints($('.Options__body', HTMLElement))
+scrollHints($('.Options__body', HTMLElement), 'options')
 
 async function start(): Promise<void> {
   if (!('browser' in globalThis)) throw new Error('browser API missing')

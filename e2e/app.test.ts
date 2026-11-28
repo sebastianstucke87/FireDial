@@ -483,7 +483,9 @@ test("Esc closes a modal and nothing else, and the page's menu has no Edit", asy
   await edit()
 })
 
-test('a dialog that scrolls on shows it at that edge, and the chevron only until it is first scrolled', async () => {
+test('a dialog that scrolls on shows it at that edge, and the chevron only until it is first scrolled, for good', async () => {
+  await home()
+  await driver.executeAsyncScript("const done = arguments[0]; browser.storage.local.remove('nudged').then(() => done())")
   await home()
   await edit()
   await about()
@@ -492,6 +494,14 @@ test('a dialog that scrolls on shows it at that edge, and the chevron only until
   await until('the bottom edge', async () => (await edges()) === 'ScrollEdge--top,ScrollEdge--bottom ScrollEdge--fresh ScrollEdge--on')
   await js("const body = document.querySelector('#aboutModal .Modal__body'); body.scrollTop = body.scrollHeight")
   await until('the top edge', async () => (await edges()) === 'ScrollEdge--top ScrollEdge--on,ScrollEdge--bottom')
+  await until('remembered', async () => (await stored<string[] | undefined>('nudged'))?.includes('aboutModal') === true)
+  await press(Key.ESCAPE)
+  await edit()
+  await home()
+  await edit()
+  await about()
+  await until('no chevron', async () => (await edges()) === 'ScrollEdge--top,ScrollEdge--bottom ScrollEdge--on')
+  assert.equal(await js<number>("return document.querySelectorAll('.Rail .ScrollEdge--fresh').length"), 0, 'none in the view list')
   await press(Key.ESCAPE)
   await edit()
 })
@@ -795,7 +805,7 @@ test('Start over saves a backup, then starts as a fresh install: empty, default 
   await edit()
 })
 
-test('More shows the welcome again; Load examples over sparks asks first and saves a backup', async () => {
+test('More shows the welcome again; Load examples over sparks asks first (Cancel goes back) and saves a backup', async () => {
   const examples = z.object({ sparks: z.array(z.object({ title: z.string() })) }).parse(JSON.parse(readFileSync('src/defaults.json', 'utf8'))).sparks.length
   await home()
   await edit()
@@ -804,6 +814,11 @@ test('More shows the welcome again; Load examples over sparks asks first and sav
   await about()
   await click('[data-action="show-welcome"]')
   await until('the welcome', async () => (await openDialogs()).join() === 'Welcome to FireDial!')
+  await click('#welcomeModal [value=examples]')
+  await until('the question', async () => (await openDialogs()).join() === 'Load examples')
+  assert.equal(await js<string>("return document.querySelector('dialog[open] [data-close]:not(.Modal__close)').textContent"), 'Back')
+  await click('dialog[open] [data-close]:not(.Modal__close)')
+  await until('the welcome again', async () => (await openDialogs()).join() === 'Welcome to FireDial!')
   await click('#welcomeModal [value=examples]')
   await until('the question', async () => (await openDialogs()).join() === 'Load examples')
   const before = saved().length
