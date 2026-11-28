@@ -744,7 +744,7 @@ test('Delete everything saves a backup first, then takes the bookmarks along', a
   await edit()
 })
 
-test('Start over saves a backup, then brings the demo sparks and views and the default settings', async () => {
+test('Start over saves a backup, then starts as a fresh install: empty, default settings, the welcome; Demo sparks brings them', async () => {
   const defaults = z
     .object({ views: z.array(z.object({ title: z.string() })), sparks: z.array(z.object({ title: z.string() })) })
     .parse(JSON.parse(readFileSync('src/defaults.json', 'utf8')))
@@ -754,9 +754,13 @@ test('Start over saves a backup, then brings the demo sparks and views and the d
   await until('the setting', () => js("return document.documentElement.dataset.counts === 'off'"))
   const before = saved().length
   await confirmFromAbout('ask-start-over')
-  await until('the defaults', async () => (await stored<unknown[]>('sparks')).length === defaults.sparks.length)
+  await until('the welcome', () => js<boolean>("return document.querySelector('#welcomeModal').open"))
   assert.deepEqual(await notifications(), ['Backup saved'])
   await until('the backup', () => Promise.resolve(saved().length === before + 1))
+  assert.equal((await stored<unknown[]>('sparks')).length, 0, 'empty')
+  assert.equal((await stored<{ showCounts: boolean }>('prefs')).showCounts, true)
+  await click('#welcomeModal [value=demo]')
+  await until('the defaults', async () => (await stored<unknown[]>('sparks')).length === defaults.sparks.length)
   assert.deepEqual(
     (await stored<{ title: string }[]>('views')).map((view) => view.title),
     defaults.views.map((view) => view.title)

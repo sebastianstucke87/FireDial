@@ -2837,7 +2837,7 @@ const DELETE_EVERYTHING: Question = {
 }
 const START_OVER: Question = {
   title: 'Start over',
-  text: 'Start over with the demo sparks and default settings. This will replace all FireDial bookmarks, sparks and views.',
+  text: 'Start over as a fresh install. This will delete all FireDial bookmarks, sparks and views, and reset the settings.',
   button: 'Start over'
 }
 const RESET_SETTINGS: Question = {
@@ -2877,22 +2877,23 @@ async function deleteEverything(): Promise<void> {
 // The demo sparks in defaults.json, with the default settings.
 const demoSparks = async (): Promise<ImportedData> => readBackup(await (await fetch(browser.runtime.getURL('defaults.json'))).text())
 
+// As a fresh install: empty, the default settings and the welcome.
 async function startOver(): Promise<void> {
   const saved = await withProgress('Start over', async () => {
-    const defaults = await demoSparks()
     showImport('Saving a backup')
     const backedUp = await autoBackup('replaced')
     showImport('Starting over')
-    await replaceData(defaults)
+    await replaceData({ views: [], sparks: [], prefs: { ...DEFAULT_PREFS } })
     return backedUp
   })
   if (saved === null) return
   setEditing(false)
   await afterChange()
   if (saved) notify('Backup saved')
+  await browserKeyValue.set({ welcome: true })
 }
 
-// A fresh install starts empty and asks once: the browser's bookmarks, the demo sparks or nothing.
+// A fresh install (and Start over) starts empty and asks once: the browser's bookmarks, the demo sparks or nothing.
 // Asked in every open tab; answered in one, it closes in the others. Not when sparks came already,
 // e.g. from bookmarks brought by browser sync.
 const welcomeModal = new Modal($('#welcomeModal', HTMLDialogElement), 'Welcome to FireDial')
