@@ -641,9 +641,18 @@ test('at the end of a long group, the last row clears the bars by the same 20 px
     const main = document.querySelector('#main')
     main.scrollTop = main.scrollHeight
     dispatchEvent(new Event('resize'))`)
-  const place = await js<number[]>(`
+  const measure = (): Promise<number[]> =>
+    js<number[]>(`
+    const main = document.querySelector('#main')
+    main.scrollTop = main.scrollHeight
     const [tile, bars, content, history] = ['#sparks > :last-child', '#trash', '.Content', '#history'].map((selector) => document.querySelector(selector).getBoundingClientRect())
     return [bars.top - tile.bottom, content.bottom - bars.bottom, history.right - tile.right].map(Math.round)`)
+  let place: number[] = []
+  // once the layout settled after the resize
+  await until('the last row', async () => {
+    place = await measure()
+    return place.join() === '20,20,0'
+  }).catch(() => undefined)
   await driver.manage().window().setRect({ width: 1400, height: 900 })
   assert.deepEqual(place, [20, 20, 0])
   await edit()
