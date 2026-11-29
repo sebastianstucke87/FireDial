@@ -10,13 +10,12 @@ import { ALL_SITES, currentBrowser } from './browser/index.ts'
 
 import * as z from 'zod/mini'
 
-import { parseBackup } from './backup.ts'
-import { BookmarkSync, hasBookmarkFolder, samePage } from './bookmarks.ts'
+import { BookmarkSync, samePage } from './bookmarks.ts'
 import { GoogleDrive } from './drive.ts'
 import { deviceName, forgetToken, googleAuth, revokeAccess } from './google.ts'
 import { SiteIcons } from './icons.ts'
 import { isStoredImage } from './images.ts'
-import { addTo, allocSpark, allocView, isVanilla, newThumbId, nextViewName, SparkId, toLabel, toSparkUrl, ViewId } from './model.ts'
+import { addTo, allocSpark, allocView, newThumbId, nextViewName, SparkId, toLabel, toSparkUrl, ViewId } from './model.ts'
 import type { Doc } from './model.ts'
 import { browserKeyValue, Store, webLock } from './store.ts'
 import { Sync, SyncCommand } from './sync.ts'
@@ -235,21 +234,6 @@ async function dropSiteAccess(): Promise<void> {
 }
 browser.runtime.onStartup.addListener(() => void dropSiteAccess())
 rebuildMenu()
-// A fresh install starts with the sparks in defaults.json. Not when FireDial's bookmarks are
-// there already: sync turns those into the sparks instead. Before sync, so it pushes the defaults.
-async function seed(): Promise<void> {
-  await store.load()
-  if (store.revision !== 1 || !isVanilla(store.doc) || (await hasBookmarkFolder(browser.bookmarks, currentBrowser.bookmarks))) return
-  const response = await fetch(browser.runtime.getURL('defaults.json'))
-  await store.replaceAll(parseBackup(await response.json()))
-}
-
 void dailyCleanup()
 void syncDrive(true)
-void seed()
-  .catch((error: unknown) => {
-    console.error('FireDial defaults:', error)
-  })
-  .finally(() => {
-    void sync.start()
-  })
+void sync.start()

@@ -1,4 +1,5 @@
-// A fresh install: FireDial starts with the views and sparks in src/defaults.json, each spark with its image.
+// A fresh install: FireDial starts empty and welcomes; Load examples brings the views and sparks in
+// src/defaults.json, each spark with its image.
 
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -28,7 +29,20 @@ after(async () => {
   await driver.quit()
 })
 
-test('a fresh install starts with the default views and sparks, each with its image, and shows All', async () => {
+test('a fresh install starts empty with a welcome, in every new tab while there is no spark; Load examples brings the default views and sparks, each with its image', async () => {
+  await until(driver, 'the welcome', () => js<boolean>("return document.querySelector('#welcomeModal').open"))
+  assert.equal(await js<number>("return document.querySelectorAll('#sparks .Spark[data-id]').length"), 0, 'empty')
+  await driver.findElement({ css: '#welcomeModal .Modal__actions [data-close]' }).click()
+  await driver.navigate().refresh()
+  await until(driver, 'the welcome again, still empty', () => js<boolean>("return document.querySelector('#welcomeModal').open"))
+  await driver.findElement({ css: '#welcomeModal [value=bookmarks]' }).click()
+  await until(driver, 'the import question', () =>
+    js<boolean>("return document.querySelector('#welcomeModal').open === false && document.querySelector('dialog[open]') !== null")
+  )
+  await driver.findElement({ css: 'dialog[open] .Modal__actions [data-close]' }).click()
+  await driver.navigate().refresh()
+  await until(driver, 'the welcome after an import that brought nothing', () => js<boolean>("return document.querySelector('#welcomeModal').open"))
+  await driver.findElement({ css: '#welcomeModal [value=examples]' }).click()
   await until(
     driver,
     'the images',
@@ -44,6 +58,9 @@ test('a fresh install starts with the default views and sparks, each with its im
   )
   const wikipedia = (await stored<{ title: string; labels: string[] }[]>('sparks')).find((spark) => spark.title === 'Wikipedia')
   assert.deepEqual(wikipedia?.labels, ['Open Web', 'knowledge', 'wiki'], 'with their labels')
+  await driver.navigate().refresh()
+  await until(driver, 'the sparks', async () => (await js<number>("return document.querySelectorAll('#sparks .Spark[data-id]').length")) === titles.length)
+  assert.equal(await js<boolean>("return document.querySelector('#welcomeModal').open"), false, 'asked once')
 })
 
 test('the defaults are bookmarks too', async () => {

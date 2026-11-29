@@ -70,8 +70,19 @@ import { Dropdown } from './ui/dropdown.ts'
 import type { Choice } from './ui/dropdown.ts'
 import { editable } from './ui/editable.ts'
 import { Modal } from './ui/modal.ts'
+import { rememberNudges, scrollHints } from './ui/scrollhint.ts'
 import { acrossBrowsers, initSync, isSyncing, saveToDrive } from './ui/sync.ts'
 import { showToast, toastArgs } from './ui/toast.ts'
+
+// The lists already scrolled once, by name: their chevron is done for good, in every tab.
+const nudged = async (): Promise<string[]> => {
+  const { nudged: names } = await browserKeyValue.get('nudged')
+  return Array.isArray(names) ? names.filter((name) => typeof name === 'string') : []
+}
+rememberNudges({
+  scrolled: async (name) => (await nudged()).includes(name),
+  remember: (name) => void nudged().then((names) => browserKeyValue.set({ nudged: [...new Set([...names, name])] }))
+})
 
 const THUMB_MAX_WIDTH = 640
 const SMALL_IMAGE = 128 // px wide: an icon rather than a screenshot
@@ -234,6 +245,7 @@ async function change(mutate: Mutate, options: Omit<CommitOptions, 'active'> = {
 
 async function afterChange(): Promise<void> {
   selectionTrail.clear()
+  if (store.doc.sparks.length) welcomeModal.close()
   if (!isListed(active)) active = firstViewId()
   const known = new Set(store.doc.sparks.map((spark) => spark.id))
   for (const id of selection) {
@@ -2152,6 +2164,7 @@ const actions: Readonly<Record<string, (event: Event) => void>> = {
   'ask-reset-settings': () => void askFromAbout(RESET_SETTINGS, resetSettings),
   'allow-sites': () => void askIconAccess().then(showSiteAccess),
   'ask-start-over': () => void askFromAbout(acrossBrowsers(START_OVER), startOver),
+  'load-examples': () => void loadExamplesFromMore(),
   reload: () => {
     location.reload()
   }
@@ -2837,8 +2850,13 @@ const DELETE_EVERYTHING: Question = {
 }
 const START_OVER: Question = {
   title: 'Start over',
-  text: 'Start over with the sparks and settings FireDial comes with. This will replace all FireDial bookmarks, sparks and views.',
+  text: 'Start over as a fresh install. This will delete all FireDial bookmarks, sparks and views, and reset the settings.',
   button: 'Start over'
+}
+const LOAD_EXAMPLES: Question = {
+  title: 'Load examples',
+  text: 'Load the examples. This will replace all FireDial bookmarks, sparks and views.',
+  button: 'Load examples'
 }
 const RESET_SETTINGS: Question = {
   title: 'Reset settings',
@@ -2872,23 +2890,104 @@ async function deleteEverything(): Promise<void> {
   setEditing(false)
   await afterChange()
   if (saved) notify('Backup saved')
+  void welcome()
 }
 
-// As a fresh install: the sparks in defaults.json and the default settings.
+// The examples in defaults.json, with the default settings.
+const demoSparks = async (): Promise<ImportedData> => readBackup(await (await fetch(browser.runtime.getURL('defaults.json'))).text())
+
+// As a fresh install: empty, the default settings and the welcome.
 async function startOver(): Promise<void> {
   const saved = await withProgress('Start over', async () => {
-    const defaults = readBackup(await (await fetch(browser.runtime.getURL('defaults.json'))).text())
     showImport('Saving a backup')
     const backedUp = await autoBackup('replaced')
     showImport('Starting over')
-    await replaceData(defaults)
+    await replaceData({ views: [], sparks: [], prefs: { ...DEFAULT_PREFS } })
     return backedUp
   })
   if (saved === null) return
   setEditing(false)
   await afterChange()
   if (saved) notify('Backup saved')
+  void welcome()
 }
+
+// Without a single spark, every new tab asks: import bookmarks, load the examples or skip (for
+// this tab). A fresh install, Start over and Delete all lead here. Once there's a spark, from
+// wherever, it closes. welcomeOff is for tests, whose profiles bring their own sparks.
+const welcomeModal = new Modal($('#welcomeModal', HTMLDialogElement), 'Welcome to FireDial!')
+let welcomeChoice = ''
+let welcomeHeight = 0
+welcomeModal.form.addEventListener('submit', (event) => {
+  welcomeChoice = event.submitter instanceof HTMLButtonElement ? event.submitter.value : ''
+  welcomeHeight = welcomeModal.form.offsetHeight
+})
+
+// The welcome and its question, one after the other, as tall as each other: nothing jumps between them.
+function asTallAsWelcome(form: HTMLFormElement): void {
+  const height = `${Math.max(welcomeHeight, form.offsetHeight)}px`
+  form.style.minHeight = height
+  welcomeModal.form.style.minHeight = height
+}
+
+async function askWelcome(): Promise<string> {
+  welcomeChoice = ''
+  return (await welcomeModal.open()) === 'save' ? welcomeChoice : ''
+}
+
+// Cancel in Load examples goes back to the welcome.
+async function answerWelcome(): Promise<void> {
+  for (;;) {
+    const choice = await askWelcome()
+    if (choice === 'bookmarks') await importBookmarks()
+    else if (choice === 'examples' && !(await loadExamples(true))) continue
+    return
+  }
+}
+
+async function welcome(): Promise<void> {
+  if (store.doc.sparks.length || welcomeModal.dialog.open) return
+  const { welcomeOff } = await browserKeyValue.get('welcomeOff')
+  if (welcomeOff !== true) await answerWelcome()
+}
+
+// Cancel goes back to More.
+async function loadExamplesFromMore(): Promise<void> {
+  aboutModal.close()
+  if (!(await loadExamples(false))) void aboutModal.open()
+}
+
+// Over what's there only with a backup first, as Start over. False when that's cancelled.
+async function loadExamples(fromWelcome: boolean): Promise<boolean> {
+  if (isVanilla(store.doc)) {
+    await replaceData(await demoSparks())
+    await afterChange()
+    return true
+  }
+  const asked = confirm.ask(acrossBrowsers(LOAD_EXAMPLES))
+  if (fromWelcome) asTallAsWelcome(confirm.form)
+  const sure = await asked
+  confirm.form.style.minHeight = ''
+  if (!sure) return false
+  const saved = await withProgress('Load examples', async () => {
+    const examples = await demoSparks()
+    showImport('Saving a backup')
+    const backedUp = await autoBackup('replaced')
+    showImport('Loading examples')
+    await replaceData(examples)
+    return backedUp
+  })
+  if (saved === null) return true
+  setEditing(false)
+  await afterChange()
+  if (saved) notify('Backup saved')
+  return true
+}
+
+// The view list, the Edit panel and every dialog show when they scroll on; the view list without
+// the chevron: always in sight, it would keep nudging.
+scrollHints(html('#groups'))
+scrollHints($('.Options__body', HTMLElement), 'options')
 
 async function start(): Promise<void> {
   if (!('browser' in globalThis)) throw new Error('browser API missing')
@@ -2921,6 +3020,7 @@ async function init(): Promise<void> {
   await render()
   document.documentElement.classList.remove('Booting')
   if (revealing !== null) revealSpark(revealing)
+  void welcome()
   store.watch(() => void followStore())
   void loadEngines()
   initSync(

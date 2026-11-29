@@ -41,6 +41,10 @@ export class Confirm {
     })
   }
 
+  get form(): HTMLFormElement {
+    return this.modal.form
+  }
+
   private onYes: (() => void) | null = null
 
   // yes runs in the click on the button itself, for what Firefox allows only there.
