@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { test, vi } from 'vitest'
 
 import { GoogleDrive, OfflineError, SignInError } from './drive.ts'
 
@@ -107,9 +107,9 @@ test('no connection at all is offline', async () => {
   await assert.rejects(drive.read('a'), (error) => error instanceof OfflineError && error.message === 'No connection to Google Drive' && error.cause === cause)
 })
 
-test('without a fetch of its own, it uses the browser one', async (t) => {
+test('without a fetch of its own, it uses the browser one', async () => {
   const calls: unknown[] = []
-  t.mock.method(globalThis, 'fetch', (input: unknown) => {
+  vi.spyOn(globalThis, 'fetch').mockImplementation((input: unknown) => {
     calls.push(input)
     return Promise.resolve(new Response('content', { status: 200 }))
   })

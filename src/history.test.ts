@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { test } from 'vitest'
 
 import { applySide, diff, parseStep, stepKey, stepThumbs } from './history.ts'
 import { addLabels, addTo, allocSpark, allocView, canonicalize, emptyDoc, LabelName, moveInView, newThumbId, SparkUrl, toLabel, ViewId } from './model.ts'

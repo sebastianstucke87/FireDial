@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { test } from 'vitest'
 
 import { addTo, allocSpark, allocView, emptyDoc, LabelName, LimitError, LIMITS, makeView, newThumbId, SparkId, SparkUrl, toLabel, ViewId } from './model.ts'
 import type { Doc, Spark } from './model.ts'

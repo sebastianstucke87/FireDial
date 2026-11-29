@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { test } from 'vitest'
 
 import { ICON_RETRY, iconKey, iconWidth, isSmallIcon, originOfKey, SiteIcons } from './icons.ts'
 import type { KeyValue } from './store.ts'

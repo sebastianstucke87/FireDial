@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { test } from 'vitest'
 import { blobToDataUrl, faviconPath, isStoredImage, readImage, siteAccess } from './images.ts'
 import { LimitError } from './model.ts'
 

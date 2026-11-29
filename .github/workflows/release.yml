@@ -89,7 +89,8 @@ jobs:
 
   release:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    # A tag mutates everything: about 23 min on top of the tests.
+    timeout-minutes: 45
     env:
       RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') }}
     steps:
