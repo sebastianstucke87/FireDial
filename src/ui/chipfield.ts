@@ -3,7 +3,7 @@
 // it, so the list stays open. Enter, Tab or a comma adds the one picked or what's typed, Backspace
 // in an empty field takes the last chip off.
 
-import { compareLabels, sameLabel, splitLabels } from '../model.ts'
+import { labelOrder, sameLabel, splitLabels } from '../model.ts'
 import type { LabelName } from '../model.ts'
 import { $$, closest, el, icon } from './dom.ts'
 
@@ -122,7 +122,7 @@ export class ChipField {
   }
 
   private render(): void {
-    this.values.sort(compareLabels)
+    this.values.sort(labelOrder())
     // The field itself stays put: moved, it would lose the focus.
     for (const node of [...this.box.children]) if (node !== this.input) node.remove()
     this.input.before(...this.values.map((label) => this.options.chip(label, true)))

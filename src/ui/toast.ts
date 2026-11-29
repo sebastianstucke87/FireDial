@@ -77,5 +77,5 @@ export function showToast(text: string, ms: number, background: string, color: s
 // showToast's arguments, in the colors the user picked.
 export function toastArgs(text: string, prefs: Prefs, reveal: Reveal | null = null): [string, number, string, string, Reveal | null, 'browser' | 'chrome'] {
   const background = accentOf(prefs)
-  return [text, TOAST_TIME, background, textOn(background), reveal, currentBrowser.pageApi]
+  return [text, TOAST_TIME, background, textOn(background), reveal, currentBrowser().pageApi]
 }

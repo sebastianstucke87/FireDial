@@ -30,19 +30,32 @@ export interface Auth {
   renew(): Promise<string> // a fresh one, without asking the user; SignInError if that needs them
 }
 
-const API = 'https://www.googleapis.com/drive/v3'
-const UPLOAD = 'https://www.googleapis.com/upload/drive/v3'
-const FOLDER = 'application/vnd.google-apps.folder'
-const BATCH = 'https://www.googleapis.com/batch/drive/v3'
 const BATCH_SIZE = 100 // requests in one batch, Google's most
-const FIELDS = 'id,name,appProperties'
 
-const RawFile = z.object({ id: z.string(), name: z.catch(z.string(), ''), appProperties: z.catch(z.record(z.string(), z.string()), {}) })
-type RawFile = z.infer<typeof RawFile>
-const ListPage = z.object({ files: z.catch(z.array(RawFile), []), nextPageToken: z.catch(z.string(), '') })
-const About = z.object({ user: z.catch(z.object({ emailAddress: z.catch(z.string(), '') }), { emailAddress: '' }) })
+function api(): string {
+  return 'https://www.googleapis.com/drive/v3'
+}
+function upload(): string {
+  return 'https://www.googleapis.com/upload/drive/v3'
+}
+function folderType(): string {
+  return 'application/vnd.google-apps.folder'
+}
+function fields(): string {
+  return 'id,name,appProperties'
+}
 
-const toFile = (raw: RawFile): DriveFile => ({ id: raw.id, name: raw.name, props: raw.appProperties })
+function rawFileSchema() {
+  return z.object({ id: z.string(), name: z.catch(z.string(), ''), appProperties: z.catch(z.record(z.string(), z.string()), {}) })
+}
+type RawFile = z.infer<ReturnType<typeof rawFileSchema>>
+function listPageSchema() {
+  return z.object({ files: z.catch(z.array(rawFileSchema()), []), nextPageToken: z.catch(z.string(), '') })
+}
+
+function toFile(raw: RawFile): DriveFile {
+  return { id: raw.id, name: raw.name, props: raw.appProperties }
+}
 
 // Metadata and content in one request.
 function multipart(metadata: object, content: string): { body: string; type: string } {
@@ -95,9 +108,9 @@ export class GoogleDrive implements Drive {
     const files: DriveFile[] = []
     let page = ''
     do {
-      const query = new URLSearchParams({ spaces: 'appDataFolder', pageSize: '1000', fields: `nextPageToken,files(${FIELDS})` })
+      const query = new URLSearchParams({ spaces: 'appDataFolder', pageSize: '1000', fields: `nextPageToken,files(${fields()})` })
       if (page) query.set('pageToken', page)
-      const data = ListPage.parse(await (await this.send(`${API}/files?${query}`)).json())
+      const data = listPageSchema().parse(await (await this.send(`${api()}/files?${query}`)).json())
       files.push(...data.files.map(toFile))
       page = data.nextPageToken
     } while (page)
@@ -105,18 +118,18 @@ export class GoogleDrive implements Drive {
   }
 
   async read(id: string): Promise<string> {
-    return (await this.send(`${API}/files/${encodeURIComponent(id)}?alt=media`)).text()
+    return (await this.send(`${api()}/files/${encodeURIComponent(id)}?alt=media`)).text()
   }
 
   async create(name: string, content: string, props: Record<string, string> = {}): Promise<DriveFile> {
     const { body, type } = multipart({ name, parents: ['appDataFolder'], appProperties: props }, content)
-    const response = await this.send(`${UPLOAD}/files?uploadType=multipart&fields=${FIELDS}`, { method: 'POST', body }, { 'Content-Type': type })
-    return toFile(RawFile.parse(await response.json()))
+    const response = await this.send(`${upload()}/files?uploadType=multipart&fields=${fields()}`, { method: 'POST', body }, { 'Content-Type': type })
+    return toFile(rawFileSchema().parse(await response.json()))
   }
 
   async update(id: string, content: string, props: Record<string, string> = {}): Promise<void> {
     const { body, type } = multipart({ appProperties: props }, content)
-    await this.send(`${UPLOAD}/files/${encodeURIComponent(id)}?uploadType=multipart&fields=id`, { method: 'PATCH', body }, { 'Content-Type': type })
+    await this.send(`${upload()}/files/${encodeURIComponent(id)}?uploadType=multipart&fields=id`, { method: 'PATCH', body }, { 'Content-Type': type })
   }
 
   // In batches: one request deletes up to BATCH_SIZE files, each would take a second on its own.
@@ -144,7 +157,9 @@ export class GoogleDrive implements Drive {
       [`--${boundary}`, 'Content-Type: application/http', `Content-ID: <${index}>`, '', `DELETE /drive/v3/files/${encodeURIComponent(id)}`, ''].join(CRLF)
     )
     const body = `${parts.join('')}--${boundary}--${CRLF}`
-    const text = await (await this.send(BATCH, { method: 'POST', body }, { 'Content-Type': `multipart/mixed; boundary=${boundary}` })).text()
+    const text = await (
+      await this.send('https://www.googleapis.com/batch/drive/v3', { method: 'POST', body }, { 'Content-Type': `multipart/mixed; boundary=${boundary}` })
+    ).text()
     return [...text.matchAll(/^HTTP\/1\.1 (\d{3})/gm)].map((match) => Number(match[1]))
   }
 
@@ -153,13 +168,15 @@ export class GoogleDrive implements Drive {
   async folder(name: string): Promise<string> {
     const query = new URLSearchParams({
       spaces: 'drive',
-      q: `name = '${name}' and mimeType = '${FOLDER}' and trashed = false`,
+      q: `name = '${name}' and mimeType = '${folderType()}' and trashed = false`,
       fields: 'files(id,name)'
     })
-    const [found] = ListPage.parse(await (await this.send(`${API}/files?${query}`)).json()).files
+    const [found] = listPageSchema().parse(await (await this.send(`${api()}/files?${query}`)).json()).files
     if (found) return found.id
-    const body = JSON.stringify({ name, mimeType: FOLDER })
-    return RawFile.parse(await (await this.send(`${API}/files?fields=id,name`, { method: 'POST', body }, { 'Content-Type': 'application/json' })).json()).id
+    const body = JSON.stringify({ name, mimeType: folderType() })
+    return rawFileSchema().parse(
+      await (await this.send(`${api()}/files?fields=id,name`, { method: 'POST', body }, { 'Content-Type': 'application/json' })).json()
+    ).id
   }
 
   // A file the user sees, in that folder. Resumable: one request for the name, one for the content,
@@ -167,7 +184,7 @@ export class GoogleDrive implements Drive {
   async upload(name: string, content: Blob, parent: string): Promise<void> {
     const body = JSON.stringify({ name, parents: [parent] })
     const start = await this.send(
-      `${UPLOAD}/files?uploadType=resumable`,
+      `${upload()}/files?uploadType=resumable`,
       { method: 'POST', body },
       {
         'Content-Type': 'application/json; charset=UTF-8',
@@ -180,6 +197,8 @@ export class GoogleDrive implements Drive {
   }
 
   async email(): Promise<string> {
-    return About.parse(await (await this.send(`${API}/about?fields=user(emailAddress)`)).json()).user.emailAddress
+    return z
+      .object({ user: z.catch(z.object({ emailAddress: z.catch(z.string(), '') }), { emailAddress: '' }) })
+      .parse(await (await this.send(`${api()}/about?fields=user(emailAddress)`)).json()).user.emailAddress
   }
 }

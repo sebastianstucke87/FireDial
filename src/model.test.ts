@@ -3,13 +3,19 @@ import { test } from 'vitest'
 
 import {
   isBlocked,
+  isColor,
+  isLabelColor,
+  isLayout,
+  isSparkId,
+  isTheme,
+  isViewId,
   accentOf,
   addLabels,
   allocSpark,
   allocView,
   canonicalize,
   checkLimits,
-  DEFAULT_PREFS,
+  defaultPrefs,
   emptyDoc,
   isVanilla,
   labelProblem,
@@ -21,18 +27,18 @@ import {
   normalizeUrl,
   removeLabels,
   searchUrl,
-  Spark,
+  sparkSchema,
   SparkId,
   SparkUrl,
-  Text,
+  textSchema,
   toHexColor,
   toLabel,
   toLabelName,
   toSparkUrl,
-  View,
+  viewSchema,
   ViewId
 } from './model.ts'
-import type { Doc, LabelName } from './model.ts'
+import type { Doc, LabelName, Spark } from './model.ts'
 
 // Small limits: the limit tests then build 1,000 sparks, not 100,000, which matters for mutation testing.
 Object.assign(LIMITS, { views: 20, sparks: 1000 })
@@ -118,11 +124,11 @@ test('the group sidebar width is in pixels, and the old three steps become their
 })
 
 test('text from outside: numbers count, labels and addresses are trimmed', () => {
-  assert.equal(Text.parse(5), '5')
-  assert.equal(Text.parse({}), '')
+  assert.equal(textSchema().parse(5), '5')
+  assert.equal(textSchema().parse({}), '')
   assert.equal(toLabel('  a  '), 'a')
   assert.equal(toSparkUrl('  https://a.example/ '), 'https://a.example/')
-  assert.equal(Spark.parse({ id: 0, title: ' a ', url: ' https://a.example/ ' }).url, 'https://a.example/')
+  assert.equal(sparkSchema().parse({ id: 0, title: ' a ', url: ' https://a.example/ ' }).url, 'https://a.example/')
   assert.equal(toHexColor(' #ABC '), '#aabbcc')
 })
 
@@ -146,7 +152,7 @@ test('the search box tells addresses from searches exactly', () => {
 })
 
 test('the default settings, and the accent of each color', () => {
-  assert.deepEqual(DEFAULT_PREFS, {
+  assert.deepEqual(defaultPrefs(), {
     columns: 5,
     density: 3,
     groupWidth: 236,
@@ -161,8 +167,8 @@ test('the default settings, and the accent of each color', () => {
     showBuiltIn: true,
     labelColor: 'monochrome'
   })
-  assert.deepEqual(emptyDoc().prefs, DEFAULT_PREFS)
-  const accents = (['firedial', 'rose', 'berry', 'violet', 'ocean', 'teal', 'forest', 'custom'] as const).map((color) => accentOf({ ...DEFAULT_PREFS, color }))
+  assert.deepEqual(emptyDoc().prefs, defaultPrefs())
+  const accents = (['firedial', 'rose', 'berry', 'violet', 'ocean', 'teal', 'forest', 'custom'] as const).map((color) => accentOf({ ...defaultPrefs(), color }))
   assert.deepEqual(accents, ['#c2410c', '#be123c', '#a3307a', '#6d28d9', '#1d4ed8', '#0f766e', '#166534', '#3f3f46'])
   assert.deepEqual([normalizePrefs({ showTitle: 'x' }).showTitle, normalizePrefs({ showCounts: 'x' }).showCounts], [true, true])
 })
@@ -224,7 +230,7 @@ function name(text: string): LabelName {
   return label
 }
 
-const sparkWith = (id: number, ...labels: unknown[]): Spark => Spark.parse({ id, title: 's', url: 'https://a.example/', thumb: null, labels })
+const sparkWith = (id: number, ...labels: unknown[]): Spark => sparkSchema().parse({ id, title: 's', url: 'https://a.example/', thumb: null, labels })
 
 test('a label keeps its case and spaces, tidied', () => {
   assert.equal(toLabelName('  Trip   to Rome '), 'Trip to Rome')
@@ -243,8 +249,8 @@ test('a spark keeps each valid label once whatever the case, at most 50', () => 
   assert.deepEqual(sparkWith(0, 'docs', 'Docs', 'two words', '', 7, 'a,b').labels, ['docs', 'two words'])
   const many = Array.from({ length: LIMITS.labelsPerSpark + 1 }, (_, index) => `label${index}`)
   assert.equal(sparkWith(0, ...many).labels.length, LIMITS.labelsPerSpark)
-  assert.deepEqual(Spark.parse({ id: 0, title: 's', url: 'https://a.example/' }).labels, [], 'sparks from before labels')
-  assert.deepEqual(Spark.parse({ id: 0, title: 's', url: 'https://a.example/', labels: 'docs' }).labels, [])
+  assert.deepEqual(sparkSchema().parse({ id: 0, title: 's', url: 'https://a.example/' }).labels, [], 'sparks from before labels')
+  assert.deepEqual(sparkSchema().parse({ id: 0, title: 's', url: 'https://a.example/', labels: 'docs' }).labels, [])
 })
 
 test('adding and removing on a selection counts only the sparks that changed', () => {
@@ -272,7 +278,7 @@ test('label settings fall back to their defaults', () => {
   assert.equal(normalizePrefs({}).showBuiltIn, true)
   assert.equal(normalizePrefs({ showBuiltIn: false }).showBuiltIn, false)
   assert.equal(normalizePrefs({ labelColor: 'colorful' }).labelColor, 'colorful')
-  assert.equal(normalizePrefs({ labelColor: 'rainbow' }).labelColor, DEFAULT_PREFS.labelColor)
+  assert.equal(normalizePrefs({ labelColor: 'rainbow' }).labelColor, defaultPrefs().labelColor)
 })
 
 test('All and Unlabeled get back their own rules; Unsorted from an older FireDial is Unlabeled', () => {
@@ -288,8 +294,8 @@ test('All and Unlabeled get back their own rules; Unsorted from an older FireDia
       { all: false, include: [], exclude: [] }
     ]
   )
-  assert.equal(View.parse({ id: 3, kind: 'unsorted', title: 'Unsorted' }).kind, 'unlabeled')
-  assert.equal(View.parse({ id: 3, kind: 'odd', title: 'Odd' }).kind, 'normal')
+  assert.equal(viewSchema().parse({ id: 3, kind: 'unsorted', title: 'Unsorted' }).kind, 'unlabeled')
+  assert.equal(viewSchema().parse({ id: 3, kind: 'odd', title: 'Odd' }).kind, 'normal')
 })
 
 test('local addresses get http, with the whole IP address', () => {
@@ -311,4 +317,18 @@ test('sparks with a local, browser or script URL are copied, never opened', () =
     assert.equal(isBlocked(url), true, url)
   for (const url of ['https://a.example', 'http://localhost:3000', 'ftp://a.example', 'https://a.example/?u=javascript:x'])
     assert.equal(isBlocked(url), false, url)
+})
+
+test('the checks tell valid ids and choices from anything else', () => {
+  for (const isId of [isSparkId, isViewId]) {
+    assert.deepEqual([0, 7].map(isId), [true, true])
+    assert.deepEqual([-1, 1.5, '3', null].map(isId), [false, false, false, false])
+  }
+  const checks = [
+    [isTheme, 'dark', 'dim'],
+    [isColor, 'teal', 'graphite'],
+    [isLayout, 'list', 'grid'],
+    [isLabelColor, 'solid', 'rainbow']
+  ] as const
+  for (const [check, valid, other] of checks) assert.deepEqual([check(valid), check(other), check(undefined)], [true, false, false])
 })

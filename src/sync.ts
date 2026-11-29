@@ -22,9 +22,15 @@ import type { Doc, ThumbId } from './model.ts'
 import { docItems, parseDoc } from './store.ts'
 import type { KeyValue, Store } from './store.ts'
 
-const STATE_FILE = 'state.json'
-const THUMB_PREFIX = 'thumb-'
-const ICONS_FILE = 'icons.json'
+function stateFile(): string {
+  return 'state.json'
+}
+function thumbPrefix(): string {
+  return 'thumb-'
+}
+function iconsFile(): string {
+  return 'icons.json'
+}
 const ROUNDS = 5 // pull-then-push rounds before giving up until the next change
 const SHOWN_FROM = 10 // previews moving at once before the page shows how far it is
 // Drive requests at once: each image waits about a second for Google, not for the line. Reads can
@@ -43,30 +49,40 @@ async function inParallel<T>(items: readonly T[], limit: number, task: (item: T)
 }
 
 // What a FireDial page asks the background for: { sync: command }.
-export const SyncCommand = z.enum(['start', 'pull', 'now', 'drive', 'local', 'stop', 'delete'])
-export type SyncCommand = z.infer<typeof SyncCommand>
+export function syncCommandSchema() {
+  return z.enum(['start', 'pull', 'now', 'drive', 'local', 'stop', 'delete'])
+}
+export type SyncCommand = z.infer<ReturnType<typeof syncCommandSchema>>
 
-const Stamp = z.object({ device: z.catch(z.string(), ''), at: z.catch(z.number(), 0) })
-type Stamp = z.infer<typeof Stamp>
+function stampSchema() {
+  return z.object({ device: z.catch(z.string(), ''), at: z.catch(z.number(), 0) })
+}
+type Stamp = z.infer<ReturnType<typeof stampSchema>>
 
-const SyncStateSchema = z.object({
-  on: z.catch(z.boolean(), false),
-  status: z.catch(z.enum(['off', 'syncing', 'ok', 'offline', 'signin', 'choose']), 'off'),
-  email: z.catch(z.string(), ''),
-  device: z.catch(z.string(), ''), // this browser, e.g. Firefox on Windows
-  version: z.catch(z.number(), 0), // the version on Drive the base came from
-  last: z.catch(z.nullable(Stamp), null), // the last change on Drive: which browser, when
-  lastPull: z.catch(z.number(), 0),
-  problem: z.catch(z.string(), ''), // why it's offline, for the console and bug reports; when off, why sync stopped itself
-  // First sync with sparks on both sides: which to keep is up to the user.
-  choice: z.catch(z.nullable(z.object({ ...Stamp.shape, sparks: z.catch(z.number(), 0), local: z.catch(z.number(), 0) })), null)
-})
-export type SyncState = z.infer<typeof SyncStateSchema>
+function syncStateSchema() {
+  return z.object({
+    on: z.catch(z.boolean(), false),
+    status: z.catch(z.enum(['off', 'syncing', 'ok', 'offline', 'signin', 'choose']), 'off'),
+    email: z.catch(z.string(), ''),
+    device: z.catch(z.string(), ''), // this browser, e.g. Firefox on Windows
+    version: z.catch(z.number(), 0), // the version on Drive the base came from
+    last: z.catch(z.nullable(stampSchema()), null), // the last change on Drive: which browser, when
+    lastPull: z.catch(z.number(), 0),
+    problem: z.catch(z.string(), ''), // why it's offline, for the console and bug reports; when off, why sync stopped itself
+    // First sync with sparks on both sides: which to keep is up to the user.
+    choice: z.catch(z.nullable(z.object({ ...stampSchema().shape, sparks: z.catch(z.number(), 0), local: z.catch(z.number(), 0) })), null)
+  })
+}
+export type SyncState = z.infer<ReturnType<typeof syncStateSchema>>
 
-export const parseSyncState = (raw: unknown): SyncState => SyncStateSchema.parse(raw ?? {})
+export function parseSyncState(raw: unknown): SyncState {
+  return syncStateSchema().parse(raw ?? {})
+}
 
 const StoredDoc = z.record(z.string(), z.unknown())
-const RemoteSchema = z.object({ version: z.number(), device: z.catch(z.string(), ''), savedAt: z.catch(z.number(), 0), doc: StoredDoc })
+function remoteSchema() {
+  return z.object({ version: z.number(), device: z.catch(z.string(), ''), savedAt: z.catch(z.number(), 0), doc: StoredDoc })
+}
 
 interface Remote {
   file: DriveFile
@@ -76,10 +92,18 @@ interface Remote {
   files: readonly DriveFile[] // all on Drive, as listed with it
 }
 
-const content = (doc: Doc): string => JSON.stringify({ views: doc.views, sparks: doc.sparks, prefs: doc.prefs })
-const same = (a: Doc, b: Doc): boolean => content(a) === content(b)
-const thumbName = (id: ThumbId): string => `${THUMB_PREFIX}${id}`
-const thumbsOf = (doc: Doc): Set<ThumbId> => new Set(doc.sparks.flatMap((spark) => spark.thumb ?? []))
+function content(doc: Doc): string {
+  return JSON.stringify({ views: doc.views, sparks: doc.sparks, prefs: doc.prefs })
+}
+function same(a: Doc, b: Doc): boolean {
+  return content(a) === content(b)
+}
+function thumbName(id: ThumbId): string {
+  return `${thumbPrefix()}${id}`
+}
+function thumbsOf(doc: Doc): Set<ThumbId> {
+  return new Set(doc.sparks.flatMap((spark) => spark.thumb ?? []))
+}
 
 type Side = Step['after']
 
@@ -131,9 +155,8 @@ function renumber(side: Side, sparkIds: ReadonlyMap<SparkId, SparkId>, viewIds: 
 }
 
 // Makes the store's doc this one, as one undo step. Ids never go back: undo may bring back any.
-const becomes =
-  (target: Doc) =>
-  (doc: Doc): undefined => {
+function becomes(target: Doc) {
+  return (doc: Doc): undefined => {
     const copy = structuredClone(target)
     doc.views = copy.views
     doc.sparks = copy.sparks
@@ -142,14 +165,14 @@ const becomes =
     doc.nextSparkId = Math.max(doc.nextSparkId, copy.nextSparkId)
     return undefined
   }
+}
 
 // Saves a backup file where the user finds it: the FireDial folder in their Drive.
 export type Keep = (name: string, content: Blob) => Promise<void>
 
-// What icons.json held when this browser last read or wrote it: its stamp, and which sites.
-const IconsSeen = z.object({ stamp: z.catch(z.string(), ''), sites: z.catch(z.array(z.string()), []) })
-
-const sitesOfDoc = (doc: Doc): Set<string> => sitesOf(doc.sparks.map((spark) => spark.url))
+function sitesOfDoc(doc: Doc): Set<string> {
+  return sitesOf(doc.sparks.map((spark) => spark.url))
+}
 
 const backupBlob = (doc: Doc, images: ReadonlyMap<ThumbId, string>, icons: ReadonlyMap<string, string>): Blob => {
   const blob = new Blob(exportParts(doc, images, icons), { type: 'application/json' })
@@ -264,7 +287,7 @@ export class Sync {
       const src = file ? await this.drive.read(file) : ''
       if (isStoredImage(src)) images.set(id, src)
     })
-    const icons = byName.get(ICONS_FILE)
+    const icons = byName.get(iconsFile())
     return backupBlob(doc, images, icons ? await this.iconsOnDrive(icons, sitesOfDoc(doc)) : new Map())
   }
 
@@ -303,9 +326,9 @@ export class Sync {
   }
 
   private async fetchRemote(files: readonly DriveFile[]): Promise<Remote | null> {
-    const file = files.find((each) => each.name === STATE_FILE)
+    const file = files.find((each) => each.name === stateFile())
     if (!file) return null
-    const data = RemoteSchema.parse(JSON.parse(await this.drive.read(file.id)))
+    const data = remoteSchema().parse(JSON.parse(await this.drive.read(file.id)))
     return { file, version: data.version, stamp: { device: data.device, at: data.savedAt }, doc: parseDoc(data.doc), files }
   }
 
@@ -336,10 +359,11 @@ export class Sync {
   // Two browsers writing at once may drop one's icons: it finds them missing and writes again.
   private async syncIcons(doc: Doc, listed?: readonly DriveFile[]): Promise<void> {
     const sites = sitesOfDoc(doc)
-    const file = (listed ?? (await this.drive.list())).find((each) => each.name === ICONS_FILE)
+    const file = (listed ?? (await this.drive.list())).find((each) => each.name === iconsFile())
     const stamp = file?.props['stamp'] ?? ''
     const { syncIcons } = await this.kv.get('syncIcons')
-    let seen = IconsSeen.parse(syncIcons ?? {})
+    // What icons.json held when this browser last read or wrote it: its stamp, and which sites.
+    let seen = z.object({ stamp: z.catch(z.string(), ''), sites: z.catch(z.array(z.string()), []) }).parse(syncIcons ?? {})
     let onDrive: Map<string, string> | null = null
     if (file && stamp !== seen.stamp) {
       onDrive = await this.iconsOnDrive(file.id, sites)
@@ -355,7 +379,7 @@ export class Sync {
     const next = { stamp: crypto.randomUUID(), sites: [...icons.keys()] }
     const body = JSON.stringify(Object.fromEntries(icons))
     if (file) await this.drive.update(file.id, body, { stamp: next.stamp })
-    else await this.drive.create(ICONS_FILE, body, { stamp: next.stamp })
+    else await this.drive.create(iconsFile(), body, { stamp: next.stamp })
     await this.kv.set({ syncIcons: next })
   }
 
@@ -406,7 +430,7 @@ export class Sync {
       const state = await this.state()
       if (state.status !== 'ok') await this.update({ status: 'syncing' })
       const files = await this.drive.list()
-      const file = files.find((each) => each.name === STATE_FILE)
+      const file = files.find((each) => each.name === stateFile())
       if (file && Number(file.props['version']) !== state.version) {
         const remote = await this.fetchRemote(files)
         if (!remote) continue
@@ -440,15 +464,15 @@ export class Sync {
     const stamp = { device: state.device, at: this.now() }
     const body = JSON.stringify({ version, device: stamp.device, savedAt: stamp.at, doc: docItems(local) })
     const props = { version: String(version), device: stamp.device, savedAt: String(stamp.at), sparks: String(local.sparks.length) }
-    const file = names.get(STATE_FILE)
+    const file = names.get(stateFile())
     if (file) await this.drive.update(file, body, props)
-    else await this.drive.create(STATE_FILE, body, props)
+    else await this.drive.create(stateFile(), body, props)
     await this.kv.set({ syncBase: docItems(local) })
     await this.syncIcons(local, files)
     await this.update({ status: 'ok', version, last: stamp, lastPull: this.now() })
     // Images no doc on Drive refers to any more.
     const keep = new Set([...wanted].map(thumbName))
-    const unused = files.filter(({ name }) => name.startsWith(THUMB_PREFIX) && !keep.has(name))
+    const unused = files.filter(({ name }) => name.startsWith(thumbPrefix()) && !keep.has(name))
     await this.drive.remove(unused.map((file) => file.id))
   }
 }

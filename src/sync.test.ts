@@ -9,7 +9,7 @@ import type { Doc } from './model.ts'
 import { backupName } from './backup.ts'
 import { Store, thumbKey } from './store.ts'
 import type { KeyValue, Lock } from './store.ts'
-import { parseSyncState, rebase, Sync, SyncCommand } from './sync.ts'
+import { parseSyncState, rebase, Sync, syncCommandSchema } from './sync.ts'
 import type { Keep } from './sync.ts'
 
 function memory(): KeyValue & { data: Map<string, unknown> } {
@@ -447,7 +447,7 @@ function written(browser: Browser, key: 'sync' | 'syncProgress'): unknown[] {
 const statuses = (seen: unknown[]): unknown[] => seen.map((state) => parseSyncState(state).status)
 
 test('what a page may ask the background', () => {
-  assert.deepEqual(SyncCommand.options, ['start', 'pull', 'now', 'drive', 'local', 'stop', 'delete'])
+  assert.deepEqual(syncCommandSchema().options, ['start', 'pull', 'now', 'drive', 'local', 'stop', 'delete'])
 })
 
 test('a sync state from nothing, or from something broken, is off', () => {

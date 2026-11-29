@@ -10,7 +10,7 @@ export interface Pixels {
 }
 
 const UPSCALE_TO = 192 // px wide at least, once upscaled: sharp in Square, on scaled displays too
-const SAME = 48 * 10 // a distance under this is the same color
+const SAME = 480 // a distance under this is the same color
 
 // An image of pixels that each came doubled (Chrome's copies at 64 px are its 32 px ones), halved
 // back, as often as it was doubled.
@@ -74,33 +74,38 @@ const turn = ([x, y]: readonly [number, number], times: number): [number, number
   return point
 }
 
-// The neighbours' steps, in the order E B C D F F4 G H I I4 H5 I5, for each corner turned.
-const STEPS: readonly (readonly [number, number])[] = [
-  [0, 0],
-  [0, -1],
-  [1, -1],
-  [-1, 0],
-  [1, 0],
-  [2, 0],
-  [-1, 1],
-  [0, 1],
-  [1, 1],
-  [2, 1],
-  [0, 2],
-  [1, 2]
-]
-// Flat, for speed: the x and y steps of corner t's neighbour n at t * 12 + n; its corner, left and
-// up cells of the 2x2 block (as x + 2 * y) at t * 3, t * 3 + 1, t * 3 + 2.
-const TURNED = [0, 1, 2, 3].flatMap((times) => STEPS.map((step) => turn(step, times)))
-const STEP_X = Int8Array.from(TURNED, ([x]) => x)
-const STEP_Y = Int8Array.from(TURNED, ([, y]) => y)
-const CELLS = Uint8Array.from(
-  [0, 1, 2, 3].flatMap((times) => [turn([1, 1], times), turn([-1, 1], times), turn([1, -1], times)]),
-  ([x, y]) => (x > 0 ? 1 : 0) + (y > 0 ? 2 : 0)
-)
+// The neighbours' steps, in the order E B C D F F4 G H I I4 H5 I5, for each corner turned. Flat,
+// for speed: the x and y steps of corner t's neighbour n at t * 12 + n; its corner, left and up
+// cells of the 2x2 block (as x + 2 * y) at t * 3, t * 3 + 1, t * 3 + 2.
+function steps(): { stepX: Int8Array; stepY: Int8Array; cells: Uint8Array } {
+  const base: readonly (readonly [number, number])[] = [
+    [0, 0],
+    [0, -1],
+    [1, -1],
+    [-1, 0],
+    [1, 0],
+    [2, 0],
+    [-1, 1],
+    [0, 1],
+    [1, 1],
+    [2, 1],
+    [0, 2],
+    [1, 2]
+  ]
+  const turned = [0, 1, 2, 3].flatMap((times) => base.map((step) => turn(step, times)))
+  return {
+    stepX: Int8Array.from(turned, ([x]) => x),
+    stepY: Int8Array.from(turned, ([, y]) => y),
+    cells: Uint8Array.from(
+      [0, 1, 2, 3].flatMap((times) => [turn([1, 1], times), turn([-1, 1], times), turn([1, -1], times)]),
+      ([x, y]) => (x > 0 ? 1 : 0) + (y > 0 ? 2 : 0)
+    )
+  }
+}
 
 // One xBR doubling, of premultiplied pixels.
 function double(src: Float32Array, width: number, height: number): Float32Array {
+  const { stepX, stepY, cells } = steps()
   const outWidth = width * 2
   const out = new Float32Array(outWidth * height * 2 * 4)
   // Each pixel's brightness, two color differences and transparency, weighted: distances are their sums.
@@ -141,8 +146,8 @@ function double(src: Float32Array, width: number, height: number): Float32Array 
     for (let x = 0; x < width; x++) {
       for (let times = 0; times < 4; times++) {
         const at = (n: number): number => {
-          const dx = STEP_X[times * 12 + n] ?? 0
-          const dy = STEP_Y[times * 12 + n] ?? 0
+          const dx = stepX[times * 12 + n] ?? 0
+          const dy = stepY[times * 12 + n] ?? 0
           return (Math.min(height - 1, Math.max(0, y + dy)) * width + Math.min(width - 1, Math.max(0, x + dx))) * 4
         }
         // Most pixels are where the color doesn't change: done before looking further.
@@ -171,9 +176,9 @@ function double(src: Float32Array, width: number, height: number): Float32Array 
         const steep = ke >= 2 * ki && !same(e, c) && !same(b, c) // the edge runs up along the side
         const block = (y * 2 * outWidth + x * 2) * 4
         const cellAt = (cell: number): number => block + ((cell & 1) + (cell >> 1) * outWidth) * 4
-        const corner = CELLS[times * 3] ?? 3
-        const left = CELLS[times * 3 + 1] ?? 2
-        const up = CELLS[times * 3 + 2] ?? 1
+        const corner = cells[times * 3] ?? 3
+        const left = cells[times * 3 + 1] ?? 2
+        const up = cells[times * 3 + 2] ?? 1
         if (shallow && steep) {
           blend(cellAt(corner), pick, 7 / 8)
           blend(cellAt(left), pick, 1 / 4)

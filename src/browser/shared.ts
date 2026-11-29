@@ -1,8 +1,10 @@
 // What FireDial does differently in each browser, behind one interface: index.ts picks the
-// browser once, and the rest of FireDial asks it instead of checking which browser it is in.
+// browser, and the rest of FireDial asks it instead of checking which browser it is in.
 
 // Access to all sites: for icons, previews and images from the web. Kept once given.
-export const ALL_SITES = { origins: ['<all_urls>'] }
+export function allSites(): { origins: string[] } {
+  return { origins: ['<all_urls>'] }
+}
 
 interface SearchApi {
   get?: (() => Promise<browser.search.SearchEngine[]>) | undefined

@@ -6,6 +6,14 @@ import { edge } from './edge.ts'
 import { firefox } from './firefox.ts'
 import { adapt, browserFor, productOf } from './factory.ts'
 import { currentBrowser } from './index.ts'
+import type { Browser } from './shared.ts'
+
+// What tells the browsers apart, without the functions: each call makes new ones.
+const traits = (each: Browser): unknown => ({
+  ...Object.fromEntries(Object.entries(each).filter(([, value]) => typeof value !== 'function')),
+  bookmarks: Object.keys(each.bookmarks),
+  closedSites: [...each.closedSites]
+})
 
 const api = (base: string, more: Record<string, unknown> = {}): { runtime: { getURL(path: string): string } } & Record<string, unknown> => ({
   runtime: { getURL: (path: string) => `${base}${path}` },
@@ -53,14 +61,17 @@ for (const [kind, scopeOf] of [
 }
 
 test('in Node, which is neither, FireDial counts as in Firefox', () => {
-  assert.equal(currentBrowser, firefox)
+  assert.deepEqual(traits(currentBrowser()), traits(firefox()))
 })
 
 test("the browser is picked by the address of FireDial's pages", () => {
-  assert.equal(browserFor({ browser: api('moz-extension://uuid/') }, undefined), firefox)
+  assert.deepEqual(traits(browserFor({ browser: api('moz-extension://uuid/') }, undefined)), traits(firefox()))
   const chrome = browserFor({ chrome: api('chrome-extension://id/') }, { brands: [{ brand: 'Google Chrome' }] })
   assert.equal(chrome.product, 'Chrome')
-  assert.equal(browserFor({ chrome: api('chrome-extension://id/') }, { brands: [{ brand: 'Microsoft Edge' }, { brand: 'Chromium' }] }), edge)
+  assert.deepEqual(
+    traits(browserFor({ chrome: api('chrome-extension://id/') }, { brands: [{ brand: 'Microsoft Edge' }, { brand: 'Chromium' }] })),
+    traits(edge())
+  )
   const brave = browserFor({ chrome: api('chrome-extension://id/') }, { brands: [{ brand: 'Brave' }] })
   assert.equal(brave.product, 'Brave')
 })
@@ -86,7 +97,7 @@ interface Call {
   details: unknown
 }
 
-function fakeSearch(chrome: boolean): { calls: Call[]; api: Parameters<typeof firefox.searchWeb>[0] } {
+function fakeSearch(chrome: boolean): { calls: Call[]; api: Parameters<ReturnType<typeof firefox>['searchWeb']>[0] } {
   const calls: Call[] = []
   const engines = [{ name: 'Example', isDefault: true }]
   const query = (details: unknown): Promise<void> => {
@@ -102,9 +113,9 @@ function fakeSearch(chrome: boolean): { calls: Call[]; api: Parameters<typeof fi
 
 test('Firefox lists its engines and searches with the one picked', async () => {
   const { calls, api } = fakeSearch(false)
-  assert.deepEqual(await firefox.searchEngines(api), [{ name: 'Example', isDefault: true }])
-  await firefox.searchWeb(api, 'cats', 'Example')
-  await firefox.searchWeb(api, 'dogs', undefined)
+  assert.deepEqual(await firefox().searchEngines(api), [{ name: 'Example', isDefault: true }])
+  await firefox().searchWeb(api, 'cats', 'Example')
+  await firefox().searchWeb(api, 'dogs', undefined)
   assert.deepEqual(calls, [
     { method: 'search', details: { query: 'cats', engine: 'Example', disposition: 'CURRENT_TAB' } },
     { method: 'search', details: { query: 'dogs', disposition: 'CURRENT_TAB' } }

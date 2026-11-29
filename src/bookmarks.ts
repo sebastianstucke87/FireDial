@@ -11,12 +11,15 @@
 
 import * as z from 'zod/mini'
 
-import { allocSpark, canonicalize, labelKey, listOf, makeView, SparkId, toLabel, toLabelNames, toSparkUrl, View, ViewId } from './model.ts'
-import type { Doc, LabelName, Spark } from './model.ts'
+import { allocSpark, canonicalize, labelKey, listOf, makeView, SparkId, toLabel, toLabelNames, toSparkUrl, ViewId, viewSchema } from './model.ts'
+import type { Doc, LabelName, Spark, View } from './model.ts'
 import type { BookmarkTree } from './browser/index.ts'
 import type { KeyValue, Store } from './store.ts'
 
-const ROOT_TITLE = 'FireDial'
+function rootTitle(): string {
+  return 'FireDial'
+}
+
 const SAVE_EVERY = 50 // bookmark writes between saving the map, so a crash can't orphan many
 const PULL_DELAY = 300 // ms: Firefox Sync and bulk edits fire many events in a row
 
@@ -46,36 +49,52 @@ interface BookmarkMap {
   sparks: Map<SparkId, string>
 }
 
-const emptyMap = (): BookmarkMap => ({ root: null, sparks: new Map() })
+function emptyMap(): BookmarkMap {
+  return { root: null, sparks: new Map() }
+}
 
-const entries = <S extends z.ZodMiniType>(key: S) => z.catch(listOf(z.tuple([key, z.string()])), [])
-const MapSchema = z.object({ root: z.catch(z.nullable(z.string()), null), sparks: entries(SparkId) })
+function entries<S extends z.ZodMiniType>(key: S) {
+  return z.catch(listOf(z.tuple([key, z.string()])), [])
+}
 
 export function parseMap(raw: unknown): BookmarkMap {
-  const result = MapSchema.safeParse(raw)
+  const result = z.object({ root: z.catch(z.nullable(z.string()), null), sparks: entries(SparkId) }).safeParse(raw)
   if (!result.success) return emptyMap()
   const { root, sparks } = result.data
   return { root, sparks: new Map(sparks) }
 }
 
-const serializeMap = (map: BookmarkMap): Record<string, unknown> => ({ root: map.root, sparks: [...map.sparks] })
+function serializeMap(map: BookmarkMap): Record<string, unknown> {
+  return { root: map.root, sparks: [...map.sparks] }
+}
 
 // Labels and views travel in bookmarks of their own in the FireDial folder, as JSON in the address
 // of a domain that never exists. Sparks are named by their bookmark id there, which Firefox Sync
 // keeps. Firefox takes addresses up to about 65 000 characters, so the JSON is split over as many
 // as it takes.
-const DATA = 'https://firedial.invalid/'
-const LABEL_DATA = `${DATA}labels/`
-const VIEW_DATA = `${DATA}views/`
-const LABEL_DATA_TITLE = 'FireDial labels'
-const VIEW_DATA_TITLE = 'FireDial views'
+function dataUrl(): string {
+  return 'https://firedial.invalid/'
+}
+function labelData(): string {
+  return `${dataUrl()}labels/`
+}
+function viewData(): string {
+  return `${dataUrl()}views/`
+}
 const DATA_CHUNK = 60_000 // characters of JSON in one address
 
-const isData = (tree: BookmarkTree, node: TreeNode): boolean => tree.isBookmark(node) && (node.url ?? '').startsWith(DATA)
-const isSpark = (tree: BookmarkTree, node: TreeNode): boolean => tree.isBookmark(node) && !isData(tree, node)
-const childBookmarks = (tree: BookmarkTree, node: TreeNode): TreeNode[] => (node.children ?? []).filter((child) => isSpark(tree, child))
-const dataOf = (tree: BookmarkTree, root: TreeNode, prefix: string): TreeNode[] =>
-  (root.children ?? []).filter((node) => isData(tree, node) && (node.url ?? '').startsWith(prefix))
+function isData(tree: BookmarkTree, node: TreeNode): boolean {
+  return tree.isBookmark(node) && (node.url ?? '').startsWith(dataUrl())
+}
+function isSpark(tree: BookmarkTree, node: TreeNode): boolean {
+  return tree.isBookmark(node) && !isData(tree, node)
+}
+function childBookmarks(tree: BookmarkTree, node: TreeNode): TreeNode[] {
+  return (node.children ?? []).filter((child) => isSpark(tree, child))
+}
+function dataOf(tree: BookmarkTree, root: TreeNode, prefix: string): TreeNode[] {
+  return (root.children ?? []).filter((node) => isData(tree, node) && (node.url ?? '').startsWith(prefix))
+}
 
 // The addresses that hold this value: part/parts#JSON, in order.
 function dataUrls(prefix: string, value: unknown): string[] {
@@ -106,27 +125,30 @@ function readData(prefix: string, nodes: readonly TreeNode[]): unknown {
   }
 }
 
-export const labelDataUrls = (labels: Readonly<Record<string, readonly LabelName[]>>): string[] => dataUrls(LABEL_DATA, labels)
-
-const LabelData = z.record(z.string(), z.catch(z.array(z.unknown()), []))
+export function labelDataUrls(labels: Readonly<Record<string, readonly LabelName[]>>): string[] {
+  return dataUrls(labelData(), labels)
+}
 
 // The labels by bookmark id; null without label bookmarks, or with broken ones, for then they say
 // nothing about which labels a spark has.
 export function readLabelData(nodes: readonly TreeNode[]): Map<string, LabelName[]> | null {
-  const data = LabelData.safeParse(readData(LABEL_DATA, nodes))
+  const data = z.record(z.string(), z.catch(z.array(z.unknown()), [])).safeParse(readData(labelData(), nodes))
   return data.success ? new Map(Object.entries(data.data).map(([id, labels]) => [id, toLabelNames(labels)])) : null
 }
 
 // A view as synced: its order by bookmark id.
-const SyncedView = z.object({ ...View.shape, id: z.optional(z.unknown()), order: z.catch(listOf(z.string()), []) })
-type SyncedView = z.infer<typeof SyncedView>
-const ViewData = listOf(SyncedView)
+function syncedViewSchema() {
+  return z.object({ ...viewSchema().shape, id: z.optional(z.unknown()), order: z.catch(listOf(z.string()), []) })
+}
+type SyncedView = z.infer<ReturnType<typeof syncedViewSchema>>
 
-export const viewDataUrls = (views: readonly SyncedView[]): string[] => dataUrls(VIEW_DATA, views)
+export function viewDataUrls(views: readonly SyncedView[]): string[] {
+  return dataUrls(viewData(), views)
+}
 
 export function readViewData(nodes: readonly TreeNode[]): SyncedView[] | null {
-  const raw = readData(VIEW_DATA, nodes)
-  return raw === undefined ? null : ViewData.parse(raw)
+  const raw = readData(viewData(), nodes)
+  return raw === undefined ? null : listOf(syncedViewSchema()).parse(raw)
 }
 
 // Firefox stores URLs normalized: https://a.example becomes https://a.example/.
@@ -138,7 +160,9 @@ function canonicalUrl(url: string): string {
   }
 }
 
-const sameUrl = (a: string, b: string): boolean => canonicalUrl(a) === canonicalUrl(b)
+function sameUrl(a: string, b: string): boolean {
+  return canonicalUrl(a) === canonicalUrl(b)
+}
 
 // What's left of an address once a site's redirects don't matter: to https, to or from www.
 function pageOf(url: string): string {
@@ -150,7 +174,9 @@ function pageOf(url: string): string {
   }
 }
 
-export const samePage = (a: string, b: string): boolean => pageOf(a) === pageOf(b)
+export function samePage(a: string, b: string): boolean {
+  return pageOf(a) === pageOf(b)
+}
 
 function reversed<Id>(map: ReadonlyMap<Id, string>): Map<string, Id> {
   return new Map([...map].map(([id, bookmarkId]) => [bookmarkId, id]))
@@ -181,7 +207,7 @@ function applyTree(doc: Doc, root: TreeNode, map: BookmarkMap, tree: BookmarkTre
   const sparks = new Map(doc.sparks.map((spark) => [spark.id, spark]))
   const seen = new Set<SparkId>()
   const position = new Map<number, number>()
-  const labels = readLabelData(dataOf(tree, root, LABEL_DATA))
+  const labels = readLabelData(dataOf(tree, root, labelData()))
 
   for (const node of childBookmarks(tree, root)) {
     const known = sparkIds.get(node.id)
@@ -206,7 +232,7 @@ function applyTree(doc: Doc, root: TreeNode, map: BookmarkMap, tree: BookmarkTre
     doc.sparks.filter((spark) => seen.has(spark.id) || !mapped.has(spark.id)),
     position
   )
-  const views = readViewData(dataOf(tree, root, VIEW_DATA))
+  const views = readViewData(dataOf(tree, root, viewData()))
   if (views) applyViews(doc, views, reversed(map.sparks))
   canonicalize(doc)
 }
@@ -227,8 +253,9 @@ async function otherBookmarks(api: BookmarkApi, tree: BookmarkTree): Promise<str
   return other.id
 }
 
-const findFolder = async (api: BookmarkApi, tree: BookmarkTree, parent: string): Promise<TreeNode | undefined> =>
-  (await api.getChildren(parent)).find((node) => tree.isFolder(node) && node.title === ROOT_TITLE)
+async function findFolder(api: BookmarkApi, tree: BookmarkTree, parent: string): Promise<TreeNode | undefined> {
+  return (await api.getChildren(parent)).find((node) => tree.isFolder(node) && node.title === rootTitle())
+}
 
 // FireDial's folder is in the bookmarks already, e.g. brought by browser sync from another device.
 export async function hasBookmarkFolder(api: BookmarkApi, tree: BookmarkTree): Promise<boolean> {
@@ -241,7 +268,7 @@ async function ensureRoot(api: BookmarkApi, tree: BookmarkTree, map: BookmarkMap
   if (current) return current
   map.sparks.clear()
   const parent = await otherBookmarks(api, tree)
-  const id = (await findFolder(api, tree, parent))?.id ?? (await api.create({ parentId: parent, title: ROOT_TITLE })).id
+  const id = (await findFolder(api, tree, parent))?.id ?? (await api.create({ parentId: parent, title: rootTitle() })).id
   map.root = id
   const root = await fetchRoot(api, id)
   if (!root) throw new Error('Bookmark folder vanished')
@@ -333,7 +360,7 @@ class Pusher {
   // None at all while no spark ever had a label. A push speaks only for its own sparks: labels of
   // bookmarks it hasn't pulled yet, say on a device that just started syncing, stay as they are.
   private async pushLabels(doc: Doc, root: TreeNode): Promise<void> {
-    const nodes = dataOf(this.tree, root, LABEL_DATA)
+    const nodes = dataOf(this.tree, root, labelData())
     const present = new Set(childBookmarks(this.tree, root).map((node) => node.id))
     const own = new Set(this.map.sparks.values())
     const labels: Record<string, LabelName[]> = {}
@@ -347,12 +374,12 @@ class Pusher {
     if (!nodes.length && !Object.keys(labels).length) return
     const sorted = Object.fromEntries(Object.entries(labels).sort(([a], [b]) => a.localeCompare(b))) // a reorder changes no label
     const urls = Object.keys(sorted).length || present.size ? labelDataUrls(sorted) : [] // no bookmark left to label
-    await this.writeData(root, nodes, urls, LABEL_DATA_TITLE)
+    await this.writeData(root, nodes, urls, 'FireDial labels')
   }
 
   // A device that hasn't synced yet leaves views it finds alone: the pull after this push takes them.
   private async pushViews(doc: Doc, root: TreeNode, fresh: boolean): Promise<void> {
-    if (fresh && readViewData(dataOf(this.tree, root, VIEW_DATA))) return
+    if (fresh && readViewData(dataOf(this.tree, root, viewData()))) return
     const views = doc.views.map(({ kind, title, sort, rule, order }) => ({
       kind,
       title,
@@ -360,7 +387,7 @@ class Pusher {
       rule,
       order: order.flatMap((id) => this.map.sparks.get(id) ?? [])
     }))
-    await this.writeData(root, dataOf(this.tree, root, VIEW_DATA), viewDataUrls(views), VIEW_DATA_TITLE)
+    await this.writeData(root, dataOf(this.tree, root, viewData()), viewDataUrls(views), 'FireDial views')
   }
 
   async push(doc: Doc): Promise<void> {

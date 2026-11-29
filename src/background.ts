@@ -6,7 +6,8 @@
 // page only with the click, so it's always enabled and the click finds out.
 // Also keeps the native bookmarks in sync with the store.
 
-import { ALL_SITES, currentBrowser } from './browser/index.ts'
+import './start.ts'
+import { allSites, currentBrowser } from './browser/index.ts'
 
 import * as z from 'zod/mini'
 
@@ -18,9 +19,12 @@ import { isStoredImage } from './images.ts'
 import { addTo, allocSpark, allocView, newThumbId, nextViewName, SparkId, toLabel, toSparkUrl, ViewId } from './model.ts'
 import type { Doc } from './model.ts'
 import { browserKeyValue, Store, webLock } from './store.ts'
-import { Sync, SyncCommand } from './sync.ts'
+import { Sync, syncCommandSchema } from './sync.ts'
+import type { SyncCommand } from './sync.ts'
 import { showToast, toastArgs } from './ui/toast.ts'
 import type { Reveal } from './ui/toast.ts'
+
+const thisBrowser = currentBrowser() // picked once
 
 const ADD_PREFIX = 'add-to-view-'
 const NEW_VIEW = 'add-to-new-view'
@@ -30,7 +34,7 @@ const DAY = 86_400_000 // ms
 const RevealMessage = z.object({ viewId: ViewId, sparkId: SparkId })
 
 const store = new Store(browserKeyValue, webLock)
-const contexts = currentBrowser.menuContexts
+const contexts = thisBrowser.menuContexts
 
 async function buildMenu(): Promise<void> {
   await browser.menus.removeAll()
@@ -94,7 +98,7 @@ async function screenshot(tab: browser.tabs.Tab): Promise<string> {
 async function tabIcon(tab: browser.tabs.Tab): Promise<string> {
   const given = tab.favIconUrl ?? ''
   if (isStoredImage(given)) return given
-  return tab.url ? currentBrowser.iconOf(tab.url) : ''
+  return tab.url ? thisBrowser.iconOf(tab.url) : ''
 }
 
 async function addSpark(info: browser.menus.OnClickData, tab: browser.tabs.Tab | undefined, viewId: ViewId | null): Promise<void> {
@@ -155,7 +159,7 @@ async function dailyCleanup(): Promise<void> {
   await browserKeyValue.set({ cleanedAt: Date.now() })
 }
 
-const sync = new BookmarkSync(store, browserKeyValue, browser.bookmarks, currentBrowser.bookmarks)
+const sync = new BookmarkSync(store, browserKeyValue, browser.bookmarks, thisBrowser.bookmarks)
 
 // Drive sync: changes go up a moment after they're made, so a burst of them goes as one. Newer
 // ones come down when a new tab opens or gets focus, at most every PULL_COOLDOWN; Sync now in
@@ -163,7 +167,7 @@ const sync = new BookmarkSync(store, browserKeyValue, browser.bookmarks, current
 const PUSH_DELAY = 2000 // ms
 const PULL_COOLDOWN = 30_000 // ms
 const RETRY_DELAY = 60_000 // ms
-const SyncMessage = z.object({ sync: SyncCommand })
+const SyncMessage = z.object({ sync: syncCommandSchema() })
 const drive = new GoogleDrive(googleAuth(async () => (await driveSync.state()).email))
 const siteIcons = new SiteIcons(browserKeyValue)
 const driveSync = new Sync(store, browserKeyValue, drive, Date.now, async (name, content) => drive.upload(name, content, await drive.folder('FireDial')))
@@ -186,7 +190,7 @@ async function syncCommand(command: SyncCommand): Promise<void> {
     await (command === 'stop' ? driveSync.stop() : driveSync.deleteFromDrive())
     if ((await driveSync.state()).on) return
     await (command === 'delete' ? revokeAccess() : forgetToken())
-    await currentBrowser.dropSyncAccess()
+    await thisBrowser.dropSyncAccess()
   }
 }
 
@@ -229,7 +233,7 @@ browser.runtime.onStartup.addListener(rebuildMenu)
 // a single site, asked for by an image from a web page, lasts until the browser closes.
 async function dropSiteAccess(): Promise<void> {
   const { origins = [] } = await browser.permissions.getAll()
-  const single = origins.filter((origin) => !ALL_SITES.origins.includes(origin) && origin !== '*://*/*')
+  const single = origins.filter((origin) => !allSites().origins.includes(origin) && origin !== '*://*/*')
   if (single.length) await browser.permissions.remove({ origins: single }).catch(() => false)
 }
 browser.runtime.onStartup.addListener(() => void dropSiteAccess())

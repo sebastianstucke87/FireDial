@@ -7,7 +7,7 @@
 
 import * as z from 'zod/mini'
 
-import { applySide, diff, parseStep, stepKey, stepThumbs } from './history.ts'
+import { applySide, diff, parseStep, stepKey, stepSchema, stepThumbs } from './history.ts'
 import type { Step } from './history.ts'
 import {
   allocSpark,
@@ -19,14 +19,14 @@ import {
   makeView,
   newThumbId,
   normalizePrefs,
-  Spark,
-  Text,
+  sparkSchema,
+  textSchema,
   ThumbId,
   validItems,
-  View,
+  viewSchema,
   ViewId
 } from './model.ts'
-import type { Doc, Label, LabelName, Prefs, Rule, Sort, SparkId, SparkUrl } from './model.ts'
+import type { Doc, Label, LabelName, Prefs, Rule, Sort, SparkId, SparkUrl, View } from './model.ts'
 
 export interface KeyValue {
   get(keys: string | string[]): Promise<Record<string, unknown>>
@@ -57,10 +57,14 @@ const LOCK_TIMEOUT = 10_000 // ms: a stuck tab must not block the others for goo
 export const webLock: Lock = (task) => navigator.locks.request('firedial', { signal: AbortSignal.timeout(LOCK_TIMEOUT) }, task)
 // Stryker restore all
 
-export const thumbKey = (id: ThumbId): string => `thumb:${id}`
+export function thumbKey(id: ThumbId): string {
+  return `thumb:${id}`
+}
 
 const SCHEMA = 4
-const STATE_KEYS = ['schema', 'rev', 'views', 'sparks', 'prefs', 'nextIds', 'history']
+function stateKeys(): string[] {
+  return ['schema', 'rev', 'views', 'sparks', 'prefs', 'nextIds', 'history']
+}
 const THUMB_CHUNK = 200 // images per storage write on import
 
 interface HistoryMeta {
@@ -109,35 +113,45 @@ export interface CommitOptions {
 export type Mutate = (doc: Doc) => ViewId | undefined
 
 const Position = z.pipe(z.coerce.number(), z.int())
-const HistoryMetaSchema = z.catch(z.object({ first: Position, cursor: Position, end: Position }), { first: 0, cursor: 0, end: 0 })
+function historyMetaSchema() {
+  return z.catch(z.object({ first: Position, cursor: Position, end: Position }), { first: 0, cursor: 0, end: 0 })
+}
 const Revision = z.catch(z.coerce.number(), 0)
-const NextIds = z.catch(z.object({ view: Revision, spark: Revision }), { view: 0, spark: 0 })
-const List = z.catch(z.array(z.unknown()), [])
+function nextIdsSchema() {
+  return z.catch(z.object({ view: Revision, spark: Revision }), { view: 0, spark: 0 })
+}
+function listSchema() {
+  return z.catch(z.array(z.unknown()), [])
+}
 const Colors = z.catch(z.record(z.string(), z.unknown()), {})
 
-export const parseDoc = (data: Record<string, unknown>): Doc => parseState(data).doc
+export function parseDoc(data: Record<string, unknown>): Doc {
+  return parseState(data).doc
+}
 
 function parseState(data: Record<string, unknown>): State {
   const fallback = emptyDoc()
-  const ids = NextIds.parse(data['nextIds'])
+  const ids = nextIdsSchema().parse(data['nextIds'])
   const doc: Doc = {
-    views: validItems(View, List.parse(data['views'])),
-    sparks: validItems(Spark, List.parse(data['sparks'])),
+    views: validItems(viewSchema(), listSchema().parse(data['views'])),
+    sparks: validItems(sparkSchema(), listSchema().parse(data['sparks'])),
     prefs: normalizePrefs(data['prefs']),
     nextViewId: ids.view || fallback.nextViewId,
     nextSparkId: ids.spark || fallback.nextSparkId
   }
   canonicalize(doc)
-  return { doc, rev: Revision.parse(data['rev']), history: HistoryMetaSchema.parse(data['history']) }
+  return { doc, rev: Revision.parse(data['rev']), history: historyMetaSchema().parse(data['history']) }
 }
 
 // A doc as stored, in storage.local and on Drive.
-export const docItems = (doc: Doc): Record<string, unknown> => ({
-  views: doc.views,
-  sparks: doc.sparks,
-  prefs: doc.prefs,
-  nextIds: { view: doc.nextViewId, spark: doc.nextSparkId }
-})
+export function docItems(doc: Doc): Record<string, unknown> {
+  return {
+    views: doc.views,
+    sparks: doc.sparks,
+    prefs: doc.prefs,
+    nextIds: { view: doc.nextViewId, spark: doc.nextSparkId }
+  }
+}
 
 // The parts of the doc a step touched: the others stay out of the write and out of onChanged.
 function changedItems(doc: Doc, { after }: Step): Record<string, unknown> {
@@ -150,8 +164,12 @@ function changedItems(doc: Doc, { after }: Step): Record<string, unknown> {
   }
 }
 
-const stepKeys = (from: number, to: number): string[] => Array.from({ length: Math.max(0, to - from) }, (_, index) => stepKey(from + index))
-const parseThumbIndex = (raw: unknown): ThumbId[] => validItems(ThumbId, List.parse(raw))
+function stepKeys(from: number, to: number): string[] {
+  return Array.from({ length: Math.max(0, to - from) }, (_, index) => stepKey(from + index))
+}
+function parseThumbIndex(raw: unknown): ThumbId[] {
+  return validItems(ThumbId, listSchema().parse(raw))
+}
 
 export class Store {
   doc: Doc = emptyDoc()
@@ -184,11 +202,11 @@ export class Store {
   }
 
   private async read(): Promise<State> {
-    return parseState(await this.kv.get(STATE_KEYS))
+    return parseState(await this.kv.get(stateKeys()))
   }
 
   async load(): Promise<void> {
-    const data = await this.kv.get(STATE_KEYS)
+    const data = await this.kv.get(stateKeys())
     if (data['schema'] === SCHEMA) {
       this.adopt(parseState(data))
       return
@@ -344,7 +362,8 @@ export class Store {
   async thumbs(ids: readonly ThumbId[]): Promise<Map<ThumbId, string>> {
     if (!ids.length) return new Map()
     const stored = await this.kv.get(ids.map(thumbKey))
-    return new Map(ids.map((id) => [id, Text.parse(stored[thumbKey(id)])]))
+    const text = textSchema()
+    return new Map(ids.map((id) => [id, text.parse(stored[thumbKey(id)])]))
   }
 
   // Main colors of the images, '' for an image without one. Worked out where an image is shown:
@@ -352,8 +371,9 @@ export class Store {
   async colors(): Promise<Map<ThumbId, string>> {
     const { thumbColors } = await this.kv.get('thumbColors')
     const colors = new Map<ThumbId, string>()
+    const text = textSchema()
     for (const [id, color] of Object.entries(Colors.parse(thumbColors))) {
-      if (isThumbId(id)) colors.set(id, Text.parse(color))
+      if (isThumbId(id)) colors.set(id, text.parse(color))
     }
     return colors
   }
@@ -370,8 +390,9 @@ export class Store {
       const live = new Set(state.doc.sparks.map((spark) => spark.thumb))
       const keys = stepKeys(state.history.first, state.history.end)
       const stored = keys.length ? await this.kv.get(keys) : {}
+      const schema = stepSchema()
       for (const key of keys) {
-        const step: Step | null = parseStep(stored[key])
+        const step: Step | null = schema.parse(stored[key])
         if (step) stepThumbs(step).forEach((thumb) => live.add(thumb))
       }
       const index = parseThumbIndex(thumbIndex)

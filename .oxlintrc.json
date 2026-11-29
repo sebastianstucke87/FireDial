@@ -29,6 +29,7 @@
       { "property": "insertAdjacentHTML", "message": "Build nodes with el() and textContent: no HTML from strings." },
       { "object": "document", "property": "write", "message": "No HTML from strings." }
     ],
+    "import/no-unassigned-import": ["error", { "allow": ["**/start.ts"] }],
     "no-shadow": "off",
     "no-underscore-dangle": "off"
   }

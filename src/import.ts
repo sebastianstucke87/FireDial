@@ -41,7 +41,9 @@ function sameAddress(url: string): string {
 }
 
 // A folder name as a label: commas would split it, so they go.
-const labelOf = (title: string): LabelName | null => toLabelName(title.replace(/,/g, ' '))
+function labelOf(title: string): LabelName | null {
+  return toLabelName(title.replace(/,/g, ' '))
+}
 
 // skip: the id of FireDial's own folder; without one, a folder named FireDial in Other Bookmarks.
 export function planImport(root: BookmarkNode, doc: Doc, skip: string | null, tree: BookmarkTree): ImportPlan {

@@ -4,7 +4,7 @@ import * as z from 'zod/mini'
 
 import { iconsFrom, sitesOf } from './icons.ts'
 import { isStoredImage } from './images.ts'
-import { LabelText, LimitError, LIMITS, listOf, normalizePrefs, plural, Text, toLabelNames, toSparkUrl, View } from './model.ts'
+import { labelTextSchema, LimitError, LIMITS, listOf, normalizePrefs, plural, textSchema, toLabelNames, toSparkUrl, viewSchema } from './model.ts'
 import type { Doc, ThumbId } from './model.ts'
 import type { ImportedData, ImportedSpark, ImportedView } from './store.ts'
 
@@ -13,7 +13,9 @@ interface Parsed extends ImportedData {
   icons: Map<string, string> // the sites' icons, { origin: data URL }
 }
 
-const twoDigits = (value: number): string => String(value).padStart(2, '0')
+function twoDigits(value: number): string {
+  return String(value).padStart(2, '0')
+}
 
 // firedial_1999-12-31_235959.json, in local time. auto: made before an import, a delete or a sync choice.
 export function backupName(now: Date, auto: boolean): string {
@@ -42,13 +44,17 @@ const Key = z.catch(z.coerce.number(), Number.NaN)
 
 // Views come as they were saved: order by the sparks' ids in the file. A file without views is
 // from a version with groups, which isn't read any more.
-const BackupFile = z.object({
-  format: z.literal('firedial'),
-  views: z.array(z.unknown()),
-  sparks: listOf(z.object({ id: Key, title: LabelText, url: Text, thumb: z.catch(z.string(), ''), labels: z.catch(z.array(z.unknown()), []) })),
-  prefs: z.optional(z.unknown()),
-  icons: z.optional(z.unknown())
-})
+function backupFileSchema() {
+  return z.object({
+    format: z.literal('firedial'),
+    views: z.array(z.unknown()),
+    sparks: listOf(
+      z.object({ id: Key, title: labelTextSchema(), url: textSchema(), thumb: z.catch(z.string(), ''), labels: z.catch(z.array(z.unknown()), []) })
+    ),
+    prefs: z.optional(z.unknown()),
+    icons: z.optional(z.unknown())
+  })
+}
 
 // A file's text: one that isn't even JSON gets the same answer as any other unknown file.
 export function readBackup(text: string): Parsed {
@@ -63,7 +69,7 @@ export function readBackup(text: string): Parsed {
 
 // Over-long titles are cut, sparks with an over-long URL left out.
 export function parseBackup(data: unknown): Parsed {
-  const file = BackupFile.safeParse(data)
+  const file = backupFileSchema().safeParse(data)
   if (!file.success) throw new Error('Unknown file format')
   const raw = file.data
   const sparks: ImportedSpark[] = []
@@ -72,9 +78,10 @@ export function parseBackup(data: unknown): Parsed {
     if (url) sparks.push({ key: id, title, url, src: isStoredImage(thumb) ? thumb : '', labels: toLabelNames(labels) }) // only images are kept
   }
   const views: ImportedView[] = []
+  const viewOf = viewSchema()
   for (const item of raw.views) {
     if (typeof item !== 'object' || item === null) continue
-    const view = View.safeParse({ ...item, id: 0 })
+    const view = viewOf.safeParse({ ...item, id: 0 })
     if (!view.success) continue
     const { kind, title, sort, rule, order } = view.data
     views.push({ kind, title, sort, rule, order })

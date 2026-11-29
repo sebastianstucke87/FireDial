@@ -177,7 +177,7 @@ export function initSync(
     start: async () => {
       // One question by the click: access to the sites, so the sparks synced in get their icons,
       // and in Firefox whether FireDial may send sparks and previews off the computer.
-      if (!(await currentBrowser.askSyncAccess())) return
+      if (!(await currentBrowser().askSyncAccess())) return
       if (!(await start())) return
       starting = true
       await send('start')
