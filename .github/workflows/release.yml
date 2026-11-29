@@ -89,7 +89,7 @@ jobs:
 
   release:
     runs-on: ubuntu-24.04
-    # A tag mutates everything: about 23 min on top of the tests.
+    # A pull request that changes much can mutate almost everything: about 15 min on top of the tests.
     timeout-minutes: 45
     env:
       RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') }}
@@ -121,7 +121,7 @@ jobs:
 
       # Mutation testing: the unit tests must notice changed logic, see stryker.config.json for the bar.
       # Incremental: results of the last run are reused, only mutants in changed code or under changed tests run again.
-      # A tag runs everything once more before it is released.
+      # A tag runs everything once more before it is released, in the jobs mutation-shard and mutation.
       - uses: actions/cache/restore@v6.1.0
         if: env.RELEASE != 'true'
         with:
@@ -129,6 +129,7 @@ jobs:
           key: stryker2-${{ github.sha }}
           restore-keys: stryker2-
       - id: mutate
+        if: env.RELEASE != 'true'
         run: npm run mutate
       - uses: actions/cache/save@v6.1.0
         if: always() && steps.mutate.outcome != 'skipped' && hashFiles('reports/stryker-incremental.json') != ''
@@ -154,12 +155,80 @@ jobs:
           archive: false
           if-no-files-found: warn
 
+  # A tag mutates everything, split over parallel jobs by scripts/mutation-shards.ts: about 5 min
+  # instead of 15. They start with the release job; the job mutation joins their reports.
+  mutation-shard:
+    name: Mutation shard ${{ matrix.shard }}
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        # One per shard of scripts/mutation-shards.ts.
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - run: npm ci
+      - run: |
+          node scripts/mutation-shards.ts config "$SHARD"
+          npx stryker run reports/stryker-shard.json
+        env:
+          SHARD: ${{ matrix.shard }}
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: mutation-shard-${{ matrix.shard }}
+          path: reports/mutation-shard-${{ matrix.shard }}.json
+          if-no-files-found: error
+          retention-days: 1
+
+  # Joins the shards' reports, fails below the bar of stryker.config.json and puts the report on the
+  # run page as one HTML file, named like the release job's.
+  mutation:
+    needs: mutation-shard
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - run: npm ci
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: mutation-shard-*
+          path: reports/shards
+          merge-multiple: true
+      - id: merge
+        run: node scripts/mutation-shards.ts merge reports/shards/*.json
+      - name: Name the mutation report
+        if: always() && steps.merge.outcome != 'skipped'
+        run: |
+          mkdir -p reports/upload
+          [ -f reports/mutation.html ] && cp reports/mutation.html "reports/upload/$(date -u +%F)_${GITHUB_SHA::7}_mutation.html" || true
+      - uses: actions/upload-artifact@v7.0.2
+        if: always() && steps.merge.outcome != 'skipped'
+        with:
+          path: reports/upload/*_mutation.html
+          archive: false
+          if-no-files-found: warn
+
   # The Firefox Add-ons keys live in the environment firefox-add-ons, which only v* tags may use.
-  # Runs once the release job tested the tag, builds it the same way and submits it. Listed versions
-  # need review, usually automatic; waiting for it could outlast this job, so submit and finish.
+  # Runs once the release and mutation jobs tested the tag, builds it the same way and submits it.
+  # Listed versions need review, usually automatic; waiting for it could outlast this job, so submit
+  # and finish.
   firefox-add-ons:
     name: Firefox Add-ons
-    needs: release
+    needs: [release, mutation]
     if: startsWith(github.ref, 'refs/tags/v') && vars.FIREFOX_ADD_ONS_UPLOAD != 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -183,10 +252,11 @@ jobs:
           WEB_EXT_API_SECRET: ${{ secrets.FIREFOX_ADD_ONS_API_SECRET }}
 
   # The Chrome Web Store's keys live in the environment chrome-web-store, which only v* tags may
-  # use. Runs once the release job tested the tag, builds it the same way and submits it for review.
+  # use. Runs once the release and mutation jobs tested the tag, builds it the same way and submits
+  # it for review.
   chrome-web-store:
     name: Chrome Web Store
-    needs: release
+    needs: [release, mutation]
     if: startsWith(github.ref, 'refs/tags/v') && vars.CHROME_WEB_STORE_UPLOAD != 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -225,11 +295,12 @@ jobs:
           REFRESH_TOKEN: ${{ secrets.CHROME_WEB_STORE_REFRESH_TOKEN }}
 
   # The Edge Add-ons keys live in the environment edge-add-ons, which only v* tags may use. Runs once
-  # the release job tested the tag, builds it the same way, uploads it and submits it for review.
+  # the release and mutation jobs tested the tag, builds it the same way, uploads it and submits it
+  # for review.
   # Only once EDGE_ADD_ONS_UPLOAD is 'true': the first version went in by hand, through Partner Center.
   edge-add-ons:
     name: Edge Add-ons
-    needs: release
+    needs: [release, mutation]
     if: startsWith(github.ref, 'refs/tags/v') && vars.EDGE_ADD_ONS_UPLOAD == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
