@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { test } from 'vitest'
 
 import { parseSyncState } from '../sync.ts'
 import { ago, statusText } from './sync.ts'

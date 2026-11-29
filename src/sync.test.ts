@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { test, vi } from 'vitest'
 import * as z from 'zod/mini'
 
 import type { Drive, DriveFile } from './drive.ts'
@@ -614,18 +614,18 @@ test('trouble while sync is off leaves the status alone', async () => {
   assert.deepEqual(await a.sync.state(), parseSyncState(undefined))
 })
 
-test('trouble: offline warns with its cause, anything else is an error', async (t) => {
-  const warn = t.mock.method(console, 'warn', () => undefined)
-  const error = t.mock.method(console, 'error', () => undefined)
+test('trouble: offline warns with its cause, anything else is an error', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+  const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
   const drive = new FakeDrive()
   const a = await synced(drive, 'a')
   await add(a.store, 'b')
   drive.failure = new OfflineError('no', { cause: new TypeError('NetworkError') })
   await a.sync.run(false)
   assert.equal((await a.sync.state()).problem, 'TypeError: NetworkError')
-  assert.equal(warn.mock.callCount(), 1)
-  assert.equal(warn.mock.calls[0]?.arguments[0], 'FireDial sync:')
-  assert.equal(error.mock.callCount(), 0)
+  assert.equal(warn.mock.calls.length, 1)
+  assert.equal(warn.mock.calls[0]?.[0], 'FireDial sync:')
+  assert.equal(error.mock.calls.length, 0)
   drive.failure = new OfflineError('busy')
   await a.sync.run(false)
   assert.equal((await a.sync.state()).problem, 'Error: busy')
@@ -634,9 +634,9 @@ test('trouble: offline warns with its cause, anything else is an error', async (
   const state = await a.sync.state()
   assert.equal(state.status, 'offline')
   assert.equal(state.problem, 'Error: broken')
-  assert.equal(error.mock.callCount(), 1)
-  assert.equal(error.mock.calls[0]?.arguments[0], 'FireDial sync:')
-  assert.equal(warn.mock.callCount(), 2)
+  assert.equal(error.mock.calls.length, 1)
+  assert.equal(error.mock.calls[0]?.[0], 'FireDial sync:')
+  assert.equal(warn.mock.calls.length, 2)
 })
 
 test('start begins afresh: no old base, syncing until done', async () => {

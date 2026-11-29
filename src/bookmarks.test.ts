@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { onTestFinished, test, vi } from 'vitest'
 
 import { BookmarkSync, hasBookmarkFolder, labelDataUrls, parseMap, readLabelData, readViewData, samePage, viewDataUrls } from './bookmarks.ts'
 import type { BookmarkApi, TreeNode } from './bookmarks.ts'
@@ -620,21 +620,24 @@ test('jobs asked for at once run one after the other', async () => {
   assert.deepEqual(context.api.shape(), ['a', 'FireDial views'])
 })
 
-test('a failed job is logged and the next one runs', async (t) => {
+test('a failed job is logged and the next one runs', async () => {
   const context = await seeded()
-  const errors = t.mock.method(console, 'error', () => undefined)
-  const getChildren = t.mock.method(context.api, 'getChildren', () => Promise.reject(new Error('down')))
+  const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  const getChildren = vi.spyOn(context.api, 'getChildren').mockImplementation(() => Promise.reject(new Error('down')))
   context.kv.data.delete('bookmarkMap')
   await context.settle()
-  assert.equal(errors.mock.callCount(), 1)
-  assert.equal(errors.mock.calls[0]?.arguments[0], 'FireDial bookmark sync:')
-  getChildren.mock.restore()
+  assert.equal(errors.mock.calls.length, 1)
+  assert.equal(errors.mock.calls[0]?.[0], 'FireDial bookmark sync:')
+  getChildren.mockRestore()
   await context.settle()
   assert.deepEqual(context.api.shape(), ['a', 'b', 'c', ...DATA])
 })
 
-test('a pull waits for Firefox to calm down, and pushes what FireDial changed first', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] })
+test('a pull waits for Firefox to calm down, and pushes what FireDial changed first', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
   const { store, api, sync } = await seeded()
   const settled = async (): Promise<void> => {
     for (let turn = 0; turn < 50; turn++) await new Promise(setImmediate)
@@ -647,12 +650,12 @@ test('a pull waits for Firefox to calm down, and pushes what FireDial changed fi
   assert.deepEqual(api.shape(), ['a', 'b', 'c', 'd', ...DATA])
   api.child('c').title = 'renamed'
   sync.requestPull()
-  t.mock.timers.tick(299)
+  vi.advanceTimersByTime(299)
   sync.requestPull()
-  t.mock.timers.tick(299)
+  vi.advanceTimersByTime(299)
   await settled()
   assert.deepEqual(titles(store), ['a', 'b', 'c', 'd'])
-  t.mock.timers.tick(1)
+  vi.advanceTimersByTime(1)
   await settled()
   assert.deepEqual(titles(store), ['a', 'b', 'renamed', 'd'])
   await store.commit((doc) => {
@@ -661,7 +664,7 @@ test('a pull waits for Firefox to calm down, and pushes what FireDial changed fi
   })
   await api.create({ parentId: api.folder().id, title: 'new', url: 'https://new.example/' })
   sync.requestPull()
-  t.mock.timers.tick(300)
+  vi.advanceTimersByTime(300)
   await settled()
   assert.deepEqual(titles(store), ['a', 'b', 'renamed', 'd', 'e', 'new'])
 })

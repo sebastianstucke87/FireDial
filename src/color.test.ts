@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { test } from 'vitest'
 import { contrast, honeycomb, mainColor, markOn, textOn, labelColor } from './color.ts'
 
 type Pixel = readonly [number, number, number, number]

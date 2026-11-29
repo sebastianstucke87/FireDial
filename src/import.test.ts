@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { test } from 'vitest'
 
 import { chromeBookmarks } from './browser/chrome.ts'
 import { firefoxBookmarks } from './browser/firefox.ts'
