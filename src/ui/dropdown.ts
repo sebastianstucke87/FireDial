@@ -6,6 +6,12 @@ import { $$, closest, el, icon, targetOf } from './dom.ts'
 const EDGE = 16 // px kept free at the window's edge
 const MAX_HEIGHT = 0.6 // of the window
 
+function leadIcon(name: string): SVGSVGElement {
+  const svg = icon(name)
+  svg.classList.add('Dropdown__lead')
+  return svg
+}
+
 export interface Choice<T> {
   value: T
   label: string
@@ -20,14 +26,18 @@ export class Dropdown<T> {
   private choices: readonly Choice<T>[] = []
   private current: T | null = null
 
-  constructor(root: HTMLElement, label: string, onPick: (value: T) => void = () => undefined) {
+  // lead: an icon before the choice, saying what the choice is about (the sort's arrows)
+  constructor(root: HTMLElement, label: string, onPick: (value: T) => void = () => undefined, lead?: string) {
     this.root = root
     this.onPick = onPick
+    const chevron = icon('chevron')
+    chevron.classList.add('Dropdown__chevron')
     this.button = el(
       'button',
       { type: 'button', class: 'Dropdown__button', 'aria-haspopup': 'listbox', 'aria-expanded': false, 'aria-label': label },
+      ...(lead ? [leadIcon(lead)] : []),
       this.text,
-      icon('chevron')
+      chevron
     )
     root.classList.add('Dropdown')
     root.append(this.button, this.list)
