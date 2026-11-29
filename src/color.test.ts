@@ -161,3 +161,21 @@ test('the hues spread out instead of bunching', () => {
   const sextants = new Set(hues.map((hue) => Math.floor(hue / 60)))
   assert.ok(sextants.size >= 5, hues.join())
 })
+
+test('a label has the same color on every device and in every version, around any accent', () => {
+  const names = ['docs', 'work', 'news', 'music', 'maps', 'social']
+  const colors = {
+    '#c2410c': ['#c2f4d4', '#d7a8f0', '#86ead8', '#a1f7b0', '#b37bf4', '#aba8f0'],
+    '#be123c': ['#ccf4c2', '#b1a8f0', '#86eaa2', '#c0f7a1', '#7b83f4', '#a8ccf0'],
+    '#0f766e': ['#f3c2f4', '#dbf0a8', '#ea86bc', '#e7a1f7', '#e8f47b', '#f0d8a8'],
+    '#1d4ed8': ['#f4c2cc', '#a8f0b0', '#eaa086', '#f7a1c1', '#85f47b', '#cdf0a8'],
+    '#3f3f46': ['#c9f4c2', '#d6a8f0', '#86eab1', '#bef7a1', '#ad7bf4', '#a8b0f0']
+  }
+  for (const [accent, expected] of Object.entries(colors)) {
+    assert.deepEqual(
+      names.map((name) => labelColor(name, accent)),
+      expected,
+      accent
+    )
+  }
+})

@@ -310,6 +310,7 @@ test('colors are kept per image, and go with the image', async () => {
   await store.load()
   await store.collectGarbage()
   assert.deepEqual([...(await store.colors())], [[kept, '#112233']])
+  assert.deepEqual([...(await store.thumbIds())], [kept], 'the dropped image is no longer listed')
 })
 
 // Storage that also tells which keys each write had.
@@ -436,6 +437,15 @@ test('data from outside may go over the limits', async () => {
     { unchecked: true }
   )
   assert.equal(store.doc.sparks.length, LIMITS.sparks + 1)
+})
+
+test('undo keeps exactly the limit of steps after older ones went', async () => {
+  const end = 4 + LIMITS.undo
+  const kv = memory({ schema: 4, history: { first: 5, cursor: end, end } })
+  const [store] = await tabs(1, kv)
+  assert.ok(store)
+  await add(store, 'a')
+  assert.deepEqual(kv.data.get('history'), { first: 5, cursor: end + 1, end: end + 1 })
 })
 
 test('undo keeps exactly the limit of steps, the oldest one goes', async () => {
@@ -574,7 +584,7 @@ test('import: views keep their order by key, unknown keys drop out, every image 
 })
 
 test('import: an image already here keeps its id, so it doesn’t move again', async () => {
-  const kv = memory()
+  const kv = spied()
   const [store] = await tabs(1, kv)
   assert.ok(store)
   const [same, twice, gone] = [newThumbId(), newThumbId(), newThumbId()]
@@ -587,6 +597,7 @@ test('import: an image already here keeps its id, so it doesn’t move again', a
     },
     { thumbs: { [same]: 'data:same', [twice]: 'data:same', [gone]: 'data:gone' } }
   )
+  kv.writes.length = 0
   const rule = { all: false, include: [], exclude: [] }
   const spark = (key: number, src: string) => ({ key, title: toLabel(`s${key}`), url: url('https://s.example/'), src, labels: [] })
   await store.replaceAll({
@@ -600,6 +611,7 @@ test('import: an image already here keeps its id, so it doesn’t move again', a
   const images = await store.thumbs(ids.flatMap((id) => (id ? [id] : [])))
   assert.deepEqual([...images.values()], ['data:same', 'data:same', 'data:same', 'data:new'])
   assert.ok(!kv.data.has(thumbKey(gone)))
+  assert.ok(!kv.writes.flat().some((key) => key === thumbKey(same) || key === thumbKey(twice)), 'nor is it written again')
 })
 
 test('import refuses more sparks than FireDial holds', async () => {
@@ -658,4 +670,50 @@ test('an import is one revision on, for every tab, and shows All', async () => {
   assert.equal(await b.refresh(), true)
   assert.equal(b.revision, before + 1)
   assert.equal(b.doc.sparks.length, 1)
+})
+
+test('a set-up FireDial loads without waiting for the other tabs', async () => {
+  const kv = memory()
+  await tabs(1, kv)
+  const store = new Store(kv, () => Promise.reject(new Error('waited for the lock')))
+  await store.load()
+  assert.equal(store.revision, 1)
+})
+
+test('a first start in two tabs at once sets up FireDial only once', async () => {
+  const kv = memory()
+  const other = new Store(kv, queue())
+  const store = new Store(kv, async (task) => {
+    await other.load() // the other tab got the lock first
+    await add(other, 'theirs')
+    return task()
+  })
+  await store.load()
+  assert.deepEqual(titles(store), ['theirs'])
+})
+
+test('a change touching nothing still catches up with the other tabs', async () => {
+  const [a, b] = await tabs(2)
+  assert.ok(a && b)
+  await add(b, 'x')
+  assert.equal(await a.commit(() => undefined), true)
+  assert.deepEqual(titles(a), ['x'])
+})
+
+test('the images stored here are listed as they are, without the ones gone missing', async () => {
+  const kv = memory()
+  const [store] = await tabs(1, kv)
+  assert.ok(store)
+  const [one, two, lost] = [newThumbId(), newThumbId(), newThumbId()]
+  await store.commit(
+    (doc) => {
+      addSpark(doc, 'a').thumb = one
+      addSpark(doc, 'b').thumb = two
+      addSpark(doc, 'c').thumb = lost
+      return undefined
+    },
+    { thumbs: { [one]: 'data:a', [two]: 'data:a', [lost]: 'data:lost' } }
+  )
+  kv.data.delete(thumbKey(lost))
+  assert.deepEqual([...(await store.images())], ['data:a'])
 })

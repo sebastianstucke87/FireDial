@@ -4,7 +4,7 @@ import * as z from 'zod/mini'
 
 import type { Drive, DriveFile } from './drive.ts'
 import { OfflineError, SignInError } from './drive.ts'
-import { allocSpark, allocView, emptyDoc, LabelName, newThumbId, SparkId, SparkUrl, toLabel } from './model.ts'
+import { allocSpark, allocView, emptyDoc, LabelName, LIMITS, newThumbId, SparkId, SparkUrl, toLabel } from './model.ts'
 import type { Doc } from './model.ts'
 import { backupName } from './backup.ts'
 import { Store, thumbKey } from './store.ts'
@@ -275,13 +275,15 @@ test('sparks on both sides: the user picks this browser', async () => {
 })
 
 // A Keep that remembers each backup's name and its sparks' titles and previews.
-function kept(): { keep: Keep; files: { name: string; sparks: { title: string; thumb: string }[] }[] } {
+function kept(): { keep: Keep; files: { name: string; sparks: { title: string; thumb: string }[] }[]; types: string[] } {
   const files: { name: string; sparks: { title: string; thumb: string }[] }[] = []
+  const types: string[] = []
   const keep: Keep = async (name, content) => {
+    types.push(content.type)
     const { sparks } = z.object({ sparks: z.array(z.object({ title: z.string(), thumb: z.string() })) }).parse(JSON.parse(await content.text()))
     files.push({ name, sparks })
   }
-  return { keep, files }
+  return { keep, files, types }
 }
 
 test('the side the choice replaces is kept as a backup first, previews too', async () => {
@@ -297,6 +299,7 @@ test('the side the choice replaces is kept as a backup first, previews too', asy
   await b.sync.start('Chrome on Windows')
   await b.sync.choose('drive')
   assert.deepEqual(picksDrive.files, [{ name: backupName(new Date(1000), true), sparks: [{ title: 'mine', thumb: 'data:image/png;base64,BBBB' }] }])
+  assert.deepEqual(picksDrive.types, ['application/json'])
   const picksLocal = kept()
   const c = await browserWith(drive, picksLocal.keep)
   await add(c.store, 'other')
@@ -312,7 +315,9 @@ test('without a backup, the choice replaces nothing and sync stops', async () =>
   const b = await browserWith(drive, () => Promise.reject(new Error('quota')))
   await add(b.store, 'mine')
   await b.sync.start('Chrome on Windows')
+  await b.kv.set({ syncBase: {}, syncIcons: {} })
   await b.sync.choose('drive')
+  assert.equal(b.kv.data.has('syncIcons'), false)
   assert.deepEqual(titles(b.store), ['mine'])
   const state = await b.sync.state()
   assert.equal(state.on, false)
@@ -696,12 +701,17 @@ test('nothing runs while sync is off or waits for the answer', async () => {
   assert.equal((await b.sync.state()).status, 'choose')
 })
 
-test('stop forgets the base', async () => {
-  const drive = new FakeDrive()
-  const a = await synced(drive, 'a')
-  assert.equal(a.kv.data.has('syncBase'), true)
-  await a.sync.stop()
-  assert.equal(a.kv.data.has('syncBase'), false)
+test('stop and Delete from Drive forget the base and the icons seen', async () => {
+  for (const end of ['stop', 'delete'] as const) {
+    const drive = new FakeDrive()
+    const a = await browserWith(drive)
+    await add(a.store, 'a')
+    await a.kv.set({ 'icon:https://a.example': { src: 'data:image/png;base64,AAAA', at: 1 } })
+    await a.sync.start('Firefox on Windows')
+    assert.deepEqual([a.kv.data.has('syncBase'), a.kv.data.has('syncIcons')], [true, true])
+    await (end === 'stop' ? a.sync.stop() : a.sync.deleteFromDrive())
+    assert.deepEqual([a.kv.data.has('syncBase'), a.kv.data.has('syncIcons')], [false, false], end)
+  }
 })
 
 test('Delete from Drive shows how far it is from the start, and stops showing it even when it fails', async () => {
@@ -831,4 +841,192 @@ test('icons sync: one browser’s icons reach another, and icons found there com
   await a.sync.run(true)
   assert.deepEqual(a.kv.data.get('icon:https://b.example'), { src: icon, at: 1000 })
   assert.deepEqual(a.kv.data.get('icon:https://a.example'), { src: icon, at: 1 }) // its own stays
+})
+
+// Drive, counting what is read and written by file name.
+class CountingDrive extends FakeDrive {
+  reads: string[] = []
+  writes: string[] = []
+  iconsFailure: Error | null = null
+
+  override read(id: string): Promise<string> {
+    const name = this.files.get(id)?.name ?? id
+    this.reads.push(name)
+    if (name === 'icons.json' && this.iconsFailure) return Promise.reject(this.iconsFailure)
+    return super.read(id)
+  }
+
+  override update(id: string, content: string, props: Record<string, string> = {}): Promise<void> {
+    this.writes.push(this.files.get(id)?.name ?? id)
+    return super.update(id, content, props)
+  }
+
+  override create(name: string, content: string, props: Record<string, string> = {}): Promise<DriveFile> {
+    this.writes.push(name)
+    return super.create(name, content, props)
+  }
+
+  count(name: string): { reads: number; writes: number } {
+    return { reads: this.reads.filter((each) => each === name).length, writes: this.writes.filter((each) => each === name).length }
+  }
+
+  reset(): void {
+    this.reads = []
+    this.writes = []
+  }
+}
+
+const ICON = 'data:image/png;base64,AAAA'
+
+test('icons.json is read only after another browser changed it, and written only with icons it lacks', async () => {
+  const drive = new CountingDrive()
+  const a = await browserWith(drive)
+  await add(a.store, 'a')
+  await add(a.store, 'b')
+  await a.kv.set({ 'icon:https://a.example': { src: ICON, at: 1 } })
+  await a.sync.start('Firefox on Windows')
+  drive.reset()
+  await a.sync.run(true)
+  assert.deepEqual(drive.count('icons.json'), { reads: 0, writes: 0 }, 'nothing new')
+  const b = await browserWith(drive)
+  await b.sync.start('Chrome on Windows')
+  assert.deepEqual(drive.count('icons.json'), { reads: 1, writes: 0 }, 'b reads what a wrote, and has nothing to add')
+  drive.reset()
+  await b.sync.run(true)
+  assert.deepEqual(drive.count('icons.json'), { reads: 0, writes: 0 }, 'b has seen it')
+  await b.kv.set({ 'icon:https://b.example': { src: ICON, at: 1 } })
+  await b.sync.run(true)
+  assert.deepEqual(drive.count('icons.json'), { reads: 1, writes: 1 }, 'b adds its new icon to what is there')
+  drive.reset()
+  await b.sync.run(true)
+  await a.sync.run(true)
+  await a.sync.run(true)
+  assert.deepEqual(drive.count('icons.json'), { reads: 1, writes: 0 }, 'a reads it once')
+})
+
+test('start forgets which icons it saw before', async () => {
+  const drive = new FakeDrive()
+  const a = await browserWith(drive)
+  await add(a.store, 'a')
+  await a.kv.set({ 'icon:https://a.example': { src: ICON, at: 1 } })
+  await a.sync.start('Firefox on Windows')
+  const b = await synced(drive)
+  const seen = b.kv.data.get('syncIcons')
+  await b.sync.stop()
+  b.kv.data.delete('icon:https://a.example')
+  await b.kv.set({ syncIcons: seen })
+  await b.sync.start('Chrome on Windows')
+  assert.deepEqual(b.kv.data.get('icon:https://a.example'), { src: ICON, at: 1000 })
+})
+
+test('icons.json that is no JSON counts as none; one that fails to load is trouble', async () => {
+  const drive = new CountingDrive()
+  const a = await browserWith(drive)
+  await add(a.store, 'a')
+  await a.kv.set({ 'icon:https://a.example': { src: ICON, at: 1 } })
+  await drive.create('icons.json', 'garbage', { stamp: 'x' })
+  await a.sync.start('Firefox on Windows')
+  assert.equal((await a.sync.state()).status, 'ok')
+  const [file] = [...drive.files.values()].filter((each) => each.name === 'icons.json')
+  assert.deepEqual(JSON.parse(file?.content ?? ''), { 'https://a.example': ICON })
+  const b = await browserWith(drive)
+  drive.iconsFailure = new OfflineError('no')
+  vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+  await b.sync.start('Chrome on Windows')
+  assert.equal((await b.sync.state()).status, 'offline')
+})
+
+test('a pull without news writes nothing to Drive', async () => {
+  const drive = new CountingDrive()
+  const a = await synced(drive, 'a')
+  drive.reset()
+  await a.sync.run(true)
+  assert.deepEqual(drive.writes, [])
+})
+
+test('a Drive that keeps saying there is news is given up on after a few rounds', async () => {
+  const drive = new FakeDrive()
+  const a = await synced(drive, 'a')
+  const [id, file] = [...drive.files].find(([, each]) => each.name === 'state.json') ?? assert.fail('no state')
+  drive.files.set(id, { ...file, props: { ...file.props, version: '99' } })
+  await add(a.store, 'b')
+  let lists = 0
+  const list = drive.list.bind(drive)
+  drive.list = () => {
+    lists += 1
+    return list()
+  }
+  await a.sync.run(true)
+  assert.equal(lists, 5)
+})
+
+test('a preview missing here is not sent as an empty file', async () => {
+  const drive = new FakeDrive()
+  const a = await browserWith(drive)
+  await add(a.store, 'a', ICON)
+  const [thumb] = a.store.doc.sparks.map((spark) => spark.thumb)
+  a.kv.data.delete(thumbKey(thumb ?? newThumbId()))
+  await a.sync.start('Firefox on Windows')
+  assert.deepEqual(drive.names(), ['state.json'])
+})
+
+test('a pulled doc over the limits still lands', async () => {
+  const drive = new FakeDrive()
+  await synced(drive, 'a', 'b')
+  const sparks = LIMITS.sparks
+  Object.assign(LIMITS, { sparks: 1 })
+  try {
+    const b = await synced(drive)
+    assert.deepEqual(titles(b.store), ['a', 'b'])
+  } finally {
+    Object.assign(LIMITS, { sparks })
+  }
+})
+
+test('a backup over the size limit is refused, and nothing is replaced', async () => {
+  const drive = new FakeDrive()
+  await synced(drive, 'a')
+  const bytes = LIMITS.backupBytes
+  Object.assign(LIMITS, { backupBytes: 10 })
+  try {
+    const b = await browserWith(drive)
+    await add(b.store, 'mine')
+    await b.sync.start('Chrome on Windows')
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    await b.sync.choose('drive')
+    assert.deepEqual(titles(b.store), ['mine'])
+    assert.equal((await b.sync.state()).problem, 'Sync not started: the backup failed')
+  } finally {
+    Object.assign(LIMITS, { backupBytes: bytes })
+  }
+})
+
+test('a backup of Drive leaves out a preview that is no image', async () => {
+  const drive = new FakeDrive()
+  const a = await browserWith(drive)
+  await add(a.store, 'theirs', ICON)
+  await a.sync.start('Firefox on Windows')
+  for (const [id, file] of drive.files) if (file.name.startsWith('thumb-')) drive.files.set(id, { ...file, content: 'text' })
+  const backup = kept()
+  const b = await browserWith(drive, backup.keep)
+  await add(b.store, 'mine')
+  await b.sync.start('Chrome on Windows')
+  await b.sync.choose('local')
+  assert.deepEqual(backup.files[0]?.sparks, [{ title: 'theirs', thumb: '' }])
+})
+
+test('rebase of an edit that keeps the order', () => {
+  const base = emptyDoc()
+  allocSpark(base, { title: toLabel('a'), url: SparkUrl.parse('https://a.example/'), thumb: null })
+  const local = structuredClone(base)
+  const [spark] = local.sparks
+  if (spark) spark.title = toLabel('edited')
+  const remote = structuredClone(base)
+  remote.prefs.columns = 7
+  const doc = rebase(base, local, remote)
+  assert.deepEqual(
+    doc.sparks.map((each) => each.title),
+    ['edited']
+  )
+  assert.equal(doc.prefs.columns, 7)
 })
