@@ -245,6 +245,7 @@ async function change(mutate: Mutate, options: Omit<CommitOptions, 'active'> = {
 
 async function afterChange(): Promise<void> {
   selectionTrail.clear()
+  if (store.doc.sparks.length) welcomeModal.close()
   if (!isListed(active)) active = firstViewId()
   const known = new Set(store.doc.sparks.map((spark) => spark.id))
   for (const id of selection) {
@@ -2855,8 +2856,7 @@ const START_OVER: Question = {
 const LOAD_EXAMPLES: Question = {
   title: 'Load examples',
   text: 'Load the examples. This will replace all FireDial bookmarks, sparks and views.',
-  button: 'Load examples',
-  cancel: 'Back'
+  button: 'Load examples'
 }
 const RESET_SETTINGS: Question = {
   title: 'Reset settings',
@@ -2890,6 +2890,7 @@ async function deleteEverything(): Promise<void> {
   setEditing(false)
   await afterChange()
   if (saved) notify('Backup saved')
+  void welcome()
 }
 
 // The examples in defaults.json, with the default settings.
@@ -2908,15 +2909,14 @@ async function startOver(): Promise<void> {
   setEditing(false)
   await afterChange()
   if (saved) notify('Backup saved')
-  await browserKeyValue.set({ welcome: true })
+  void welcome()
 }
 
-// A fresh install (and Start over) starts empty and asks once: import bookmarks, load the examples
-// or nothing. Asked in every open tab; answered in one, it closes in the others. Not when sparks
-// came already, e.g. from bookmarks brought by browser sync.
+// Without a single spark, every new tab asks: import bookmarks, load the examples or skip (for
+// this tab). A fresh install, Start over and Delete all lead here. Once there's a spark, from
+// wherever, it closes. welcomeOff is for tests, whose profiles bring their own sparks.
 const welcomeModal = new Modal($('#welcomeModal', HTMLDialogElement), 'Welcome to FireDial!')
 let welcomeChoice = ''
-let welcomeAsked = false // shown for the stored welcome, not from More
 let welcomeHeight = 0
 welcomeModal.form.addEventListener('submit', (event) => {
   welcomeChoice = event.submitter instanceof HTMLButtonElement ? event.submitter.value : ''
@@ -2935,12 +2935,10 @@ async function askWelcome(): Promise<string> {
   return (await welcomeModal.open()) === 'save' ? welcomeChoice : ''
 }
 
-// Answered once asked, wherever from. Cancel in Load examples goes back to the welcome.
+// Cancel in Load examples goes back to the welcome.
 async function answerWelcome(): Promise<void> {
   for (;;) {
     const choice = await askWelcome()
-    welcomeAsked = false
-    await browserKeyValue.set({ welcome: false })
     if (choice === 'bookmarks') await importBookmarks()
     else if (choice === 'examples' && !(await loadExamples(true))) continue
     return
@@ -2948,21 +2946,12 @@ async function answerWelcome(): Promise<void> {
 }
 
 async function welcome(): Promise<void> {
-  const { welcome: asked } = await browserKeyValue.get('welcome')
-  if (asked !== true) {
-    if (welcomeAsked) welcomeModal.close()
-    return
-  }
-  if (welcomeModal.dialog.open) return
-  if (!isVanilla(store.doc)) {
-    await browserKeyValue.set({ welcome: false })
-    return
-  }
-  welcomeAsked = true
-  await answerWelcome()
+  if (store.doc.sparks.length || welcomeModal.dialog.open) return
+  const { welcomeOff } = await browserKeyValue.get('welcomeOff')
+  if (welcomeOff !== true) await answerWelcome()
 }
 
-// Back goes back to More.
+// Cancel goes back to More.
 async function loadExamplesFromMore(): Promise<void> {
   aboutModal.close()
   if (!(await loadExamples(false))) void aboutModal.open()
@@ -2994,9 +2983,6 @@ async function loadExamples(fromWelcome: boolean): Promise<boolean> {
   if (saved) notify('Backup saved')
   return true
 }
-browserKeyValue.onChanged((keys) => {
-  if (keys.has('welcome')) void welcome()
-})
 
 // The view list, the Edit panel and every dialog show when they scroll on; the view list without
 // the chevron: always in sight, it would keep nudging.

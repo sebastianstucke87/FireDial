@@ -775,6 +775,7 @@ test('Start over saves a backup, then starts as a fresh install: empty, default 
   await edit()
   await click('[data-setting="counts"] [data-value="off"]')
   await until('the setting', () => js("return document.documentElement.dataset.counts === 'off'"))
+  await driver.executeAsyncScript("const done = arguments[0]; browser.storage.local.remove('welcomeOff').then(() => done())")
   const before = saved().length
   await confirmFromAbout('ask-start-over')
   await until('the welcome', () => js<boolean>("return document.querySelector('#welcomeModal').open"))
@@ -784,6 +785,7 @@ test('Start over saves a backup, then starts as a fresh install: empty, default 
   assert.equal((await stored<{ showCounts: boolean }>('prefs')).showCounts, true)
   await click('#welcomeModal [value=examples]')
   await until('the defaults', async () => (await stored<unknown[]>('sparks')).length === defaults.sparks.length)
+  await driver.executeAsyncScript('const done = arguments[0]; browser.storage.local.set({ welcomeOff: true }).then(() => done())')
   assert.deepEqual(
     (await stored<{ title: string }[]>('views')).map((view) => view.title),
     defaults.views.map((view) => view.title)
@@ -805,7 +807,7 @@ test('Start over saves a backup, then starts as a fresh install: empty, default 
   await edit()
 })
 
-test('Load examples in More over sparks asks first (Back goes back to More) and saves a backup', async () => {
+test('Load examples in More over sparks asks first (Cancel goes back to More) and saves a backup', async () => {
   const examples = z.object({ sparks: z.array(z.object({ title: z.string() })) }).parse(JSON.parse(readFileSync('src/defaults.json', 'utf8'))).sparks.length
   await home()
   await edit()
@@ -814,7 +816,7 @@ test('Load examples in More over sparks asks first (Back goes back to More) and 
   await about()
   await click('[data-action="load-examples"]')
   await until('the question', async () => (await openDialogs()).join() === 'Load examples')
-  assert.equal(await js<string>("return document.querySelector('dialog[open] [data-close]:not(.Modal__close)').textContent"), 'Back')
+  assert.equal(await js<string>("return document.querySelector('dialog[open] [data-close]:not(.Modal__close)').textContent"), 'Cancel')
   await click('dialog[open] [data-close]:not(.Modal__close)')
   await until('More again', async () => (await openDialogs()).join() === 'FireDial')
   await click('[data-action="load-examples"]')

@@ -29,9 +29,19 @@ after(async () => {
   await driver.quit()
 })
 
-test('a fresh install starts empty with a welcome; Load examples brings the default views and sparks, each with its image', async () => {
+test('a fresh install starts empty with a welcome, in every new tab while there is no spark; Load examples brings the default views and sparks, each with its image', async () => {
   await until(driver, 'the welcome', () => js<boolean>("return document.querySelector('#welcomeModal').open"))
   assert.equal(await js<number>("return document.querySelectorAll('#sparks .Spark[data-id]').length"), 0, 'empty')
+  await driver.findElement({ css: '#welcomeModal .Modal__actions [data-close]' }).click()
+  await driver.navigate().refresh()
+  await until(driver, 'the welcome again, still empty', () => js<boolean>("return document.querySelector('#welcomeModal').open"))
+  await driver.findElement({ css: '#welcomeModal [value=bookmarks]' }).click()
+  await until(driver, 'the import question', () =>
+    js<boolean>("return document.querySelector('#welcomeModal').open === false && document.querySelector('dialog[open]') !== null")
+  )
+  await driver.findElement({ css: 'dialog[open] .Modal__actions [data-close]' }).click()
+  await driver.navigate().refresh()
+  await until(driver, 'the welcome after an import that brought nothing', () => js<boolean>("return document.querySelector('#welcomeModal').open"))
   await driver.findElement({ css: '#welcomeModal [value=examples]' }).click()
   await until(
     driver,
@@ -48,7 +58,6 @@ test('a fresh install starts empty with a welcome; Load examples brings the defa
   )
   const wikipedia = (await stored<{ title: string; labels: string[] }[]>('sparks')).find((spark) => spark.title === 'Wikipedia')
   assert.deepEqual(wikipedia?.labels, ['Open Web', 'knowledge', 'wiki'], 'with their labels')
-  assert.equal(await stored<boolean>('welcome'), false)
   await driver.navigate().refresh()
   await until(driver, 'the sparks', async () => (await js<number>("return document.querySelectorAll('#sparks .Spark[data-id]').length")) === titles.length)
   assert.equal(await js<boolean>("return document.querySelector('#welcomeModal').open"), false, 'asked once')

@@ -13,6 +13,8 @@ import type chromium from 'selenium-webdriver/chromium.js'
 import edge from 'selenium-webdriver/edge.js'
 import * as z from 'zod/mini'
 
+import { welcomeOff } from './firefox.ts'
+
 const WAIT = 50 // ms between looks at the page
 const TIMEOUT = 5000 // ms
 
@@ -102,7 +104,9 @@ export async function startChromium(browser: Chromium, { defaults = false, hosts
     await driver.quit()
     for (const folder of [dir, profile]) rmSync(folder, { recursive: true, force: true, maxRetries: 5 })
   }
-  return { driver, newtab: `chrome-extension://${id}/newtab.html`, downloads, quit }
+  const newtab = `chrome-extension://${id}/newtab.html`
+  if (!defaults) await welcomeOff(driver, newtab)
+  return { driver, newtab, downloads, quit }
 }
 
 export async function until(driver: chromium.ChromiumWebDriver, what: string, check: () => Promise<boolean>, timeout = TIMEOUT): Promise<void> {

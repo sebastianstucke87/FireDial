@@ -2,6 +2,7 @@
 
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import type { WebDriver } from 'selenium-webdriver'
 import firefox from 'selenium-webdriver/firefox.js'
 import * as z from 'zod/mini'
 
@@ -39,7 +40,15 @@ export async function installFireDial(driver: firefox.Driver, { defaults = false
       })()`)
     await driver.setContext(firefox.Context.CONTENT)
   }
-  return driver.installAddon('dist/firefox', true)
+  const id = await driver.installAddon('dist/firefox', true)
+  if (!defaults) await welcomeOff(driver, NEWTAB)
+  return id
+}
+
+// No welcome: an empty FireDial would otherwise ask in every new tab.
+export async function welcomeOff(driver: WebDriver, newtab: string): Promise<void> {
+  await driver.get(newtab)
+  await driver.executeAsyncScript('const done = arguments[0]; browser.storage.local.set({ welcomeOff: true }).then(() => done())')
 }
 
 export async function until(driver: firefox.Driver, what: string, check: () => Promise<boolean>): Promise<void> {

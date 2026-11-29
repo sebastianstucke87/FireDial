@@ -10,12 +10,12 @@ import { ALL_SITES, currentBrowser } from './browser/index.ts'
 
 import * as z from 'zod/mini'
 
-import { BookmarkSync, hasBookmarkFolder, samePage } from './bookmarks.ts'
+import { BookmarkSync, samePage } from './bookmarks.ts'
 import { GoogleDrive } from './drive.ts'
 import { deviceName, forgetToken, googleAuth, revokeAccess } from './google.ts'
 import { SiteIcons } from './icons.ts'
 import { isStoredImage } from './images.ts'
-import { addTo, allocSpark, allocView, isVanilla, newThumbId, nextViewName, SparkId, toLabel, toSparkUrl, ViewId } from './model.ts'
+import { addTo, allocSpark, allocView, newThumbId, nextViewName, SparkId, toLabel, toSparkUrl, ViewId } from './model.ts'
 import type { Doc } from './model.ts'
 import { browserKeyValue, Store, webLock } from './store.ts'
 import { Sync, SyncCommand } from './sync.ts'
@@ -234,22 +234,6 @@ async function dropSiteAccess(): Promise<void> {
 }
 browser.runtime.onStartup.addListener(() => void dropSiteAccess())
 rebuildMenu()
-// A fresh install starts empty, with a welcome in the new tab (welcome: true until it's answered,
-// then false, so it's asked once). Not when FireDial's bookmarks are there already: sync turns
-// those into the sparks instead.
-async function askWelcome(): Promise<void> {
-  await store.load()
-  if (store.revision !== 1 || !isVanilla(store.doc) || (await hasBookmarkFolder(browser.bookmarks, currentBrowser.bookmarks))) return
-  const { welcome } = await browserKeyValue.get('welcome')
-  if (welcome === undefined) await browserKeyValue.set({ welcome: true })
-}
-
 void dailyCleanup()
 void syncDrive(true)
-void askWelcome()
-  .catch((error: unknown) => {
-    console.error('FireDial welcome:', error)
-  })
-  .finally(() => {
-    void sync.start()
-  })
+void sync.start()
