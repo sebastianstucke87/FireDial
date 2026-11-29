@@ -325,6 +325,8 @@ test('without Other Bookmarks there is no place for the folder', async () => {
   const api = new FakeBookmarks()
   api.tree.children = []
   await assert.rejects(hasBookmarkFolder(api, api.browserTree), /No Other Bookmarks/)
+  vi.spyOn(api, 'getTree').mockResolvedValue([])
+  await assert.rejects(hasBookmarkFolder(api, api.browserTree), /No Other Bookmarks/, 'not even a tree')
 })
 
 test("first push puts every spark in FireDial's folder, in All's order, then the data", async () => {
@@ -375,10 +377,16 @@ test('reordering All in FireDial reaches the bookmarks, other orders stay in the
 
 test('edits in Firefox reach FireDial', async () => {
   const { store, api, settle } = await seeded()
+  const ids = store.doc.sparks.map((item) => item.id)
   api.child('a').title = 'edited'
   api.child('b').url = 'https://moved.example/'
   await settle()
   assert.deepEqual(titles(store), ['edited', 'b', 'c'])
+  assert.deepEqual(
+    store.doc.sparks.map((item) => item.id),
+    ids,
+    'the same sparks, edited'
+  )
   assert.equal(store.doc.sparks[1]?.url, 'https://moved.example/')
 })
 
@@ -400,10 +408,11 @@ test('a reorder in Firefox is the new order of All', async () => {
 })
 
 test('a deletion in Firefox can be undone, and the bookmark comes back', async () => {
-  const { store, api, settle } = await seeded()
+  const { store, api, kv, settle } = await seeded()
   await api.remove(api.child('b').id)
   await settle()
   assert.deepEqual(titles(store), ['a', 'c'])
+  assert.equal(parseMap(kv.data.get('bookmarkMap')).sparks.size, 2, 'the map forgets it')
   await store.undo()
   await settle()
   assert.deepEqual(titles(store), ['a', 'b', 'c'])
@@ -479,6 +488,12 @@ test('views changed on one device reach the other, keeping their ids where they 
   )
   assert.equal(viewOf(second.store.doc, 'Linux').id, linux)
   assert.equal(viewOf(second.store.doc, 'Linux').sort, 'date')
+  const ids = second.store.doc.views.map((view) => view.id)
+  assert.equal(new Set(ids).size, ids.length)
+  assert.ok(
+    ids.every((id) => id < second.store.doc.nextViewId),
+    'a new view takes a new id'
+  )
   assert.deepEqual(labelsOf(second.store), [['Home'], ['Home'], ['Linux']], 'labels stay with a deleted view')
 })
 
@@ -618,6 +633,7 @@ test('jobs asked for at once run one after the other', async () => {
   })
   await Promise.all([context.sync.requestPush(), context.sync.requestPush(), context.sync.start()])
   assert.deepEqual(context.api.shape(), ['a', 'FireDial views'])
+  assert.equal(context.api.root.children?.filter((node) => node.title === 'FireDial').length, 1, 'one folder')
 })
 
 test('a failed job is logged and the next one runs', async () => {
@@ -801,7 +817,96 @@ test('data bookmarks with parts out of place are broken', () => {
   assert.deepEqual(readLabelData(data('1-1#%7B%7D')), new Map(), 'whole')
   assert.equal(readLabelData(data('1-2#%7B%7D', '3-2#x')), null, 'a part past the last')
   assert.equal(readLabelData(data('0-1#%7B%7D')), null, 'a part before the first')
+  assert.equal(readLabelData(data('0-2#x', '1-2#%7B%7D')), null, 'a part before the first, among the others')
   assert.equal(readLabelData(data('1-2#%7B', '2-3#%7D')), null, 'parts of different counts')
   assert.equal(readLabelData(data('x1-1#%7B%7D')), null, 'not at the start')
   assert.equal(readLabelData(data('1-0#')), null, 'no parts')
+})
+
+test("a bookmark whose address FireDial can't take leaves its spark as it was, and makes none", async () => {
+  const { store, api, settle } = await seeded()
+  const long = `https://long.example/${'x'.repeat(LIMITS.url)}`
+  api.child('a').url = long
+  api.child('a').title = 'edited'
+  await api.create({ parentId: api.folder().id, title: 'new', url: long })
+  await settle()
+  assert.deepEqual(titles(store), ['a', 'b', 'c'])
+  assert.equal(store.doc.sparks[0]?.url, 'https://a.example')
+})
+
+test('a removal in FireDial leaves the map and the bookmarks at once', async () => {
+  const { store, api, kv, sync } = await seeded()
+  await store.commit((doc) => {
+    doc.sparks = doc.sparks.filter((item) => item.title !== 'b')
+    return undefined
+  })
+  await sync.requestPush()
+  assert.deepEqual(api.shape(), ['a', 'c', ...DATA])
+  assert.equal(parseMap(kv.data.get('bookmarkMap')).sparks.size, 2)
+})
+
+test('two sparks of the same address keep a bookmark each, also when adopted again', async () => {
+  const context = await setup()
+  await context.store.commit((doc) => {
+    for (const title of ['one', 'two']) allocSpark(doc, { title: toLabel(title), url: SparkUrl.parse('https://same.example/'), thumb: null })
+    return undefined
+  })
+  await context.settle()
+  context.kv.data.delete('bookmarkMap')
+  context.kv.data.delete('syncedRev')
+  await context.settle()
+  assert.deepEqual(context.api.shape(), ['one', 'two', 'FireDial views'])
+  assert.deepEqual(titles(context.store), ['one', 'two'])
+})
+
+test('swapping two neighbors moves one bookmark', async () => {
+  const context = await seeded()
+  const moves = await editCount(context, (doc) => {
+    moveInView(doc, viewOf(doc, 'All'), [SparkId.parse(1)], SparkId.parse(0), false)
+  })
+  assert.equal(moves, 1 + 1, 'one move, and the views bookmark')
+  assert.deepEqual(context.api.shape(), ['b', 'a', 'c', ...DATA])
+})
+
+test('the last spark gone takes the label bookmark with it', async () => {
+  const { store, api, settle } = await seeded()
+  await store.commit((doc) => {
+    doc.sparks = []
+    return undefined
+  })
+  await settle()
+  assert.deepEqual(api.shape(), ['FireDial views'])
+})
+
+test('a spark without a bookmark is logged, and puts nothing about itself in the data', async () => {
+  const context = await setup()
+  const warnings = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+  await context.store.commit((doc) => {
+    allocView(doc, 'Work')
+    spark(doc, 'a', 'Work')
+    const refused = allocSpark(doc, { title: toLabel('refused'), url: SparkUrl.parse('https://r.example'), thumb: null })
+    addTo([refused], viewOf(doc, 'Work'))
+    moveInView(doc, viewOf(doc, 'Work'), [refused.id], null, false)
+    return undefined
+  })
+  await context.settle()
+  assert.equal(warnings.mock.calls[0]?.[0], 'FireDial bookmark sync:')
+  const folder = context.api.folder().children ?? []
+  const a = context.api.child('a').id
+  assert.deepEqual([...(readLabelData(folder.filter((node) => node.title === 'FireDial labels')) ?? [])], [[a, ['Work']]])
+  const work = readViewData(folder.filter((node) => node.title === 'FireDial views'))?.find((view) => view.title === 'Work')
+  assert.deepEqual(work?.order, [a])
+})
+
+test('All renamed on one device is still All on the other', async () => {
+  const first = await seeded()
+  const second = await secondDevice(first.api)
+  const all = viewOf(second.store.doc, 'All').id
+  await first.store.commit((doc) => {
+    viewOf(doc, 'All').title = LabelName.parse('Everything')
+    return undefined
+  })
+  await first.settle()
+  await second.settle()
+  assert.equal(viewOf(second.store.doc, 'Everything').id, all)
 })

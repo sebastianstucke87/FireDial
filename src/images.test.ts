@@ -14,6 +14,8 @@ test('only data URLs count as stored images', () => {
   assert.equal(isStoredImage('data:,image/png'), false)
   assert.equal(isStoredImage('data:image/'), false)
   assert.equal(isStoredImage('javascript:alert(1)'), false)
+  assert.equal(isStoredImage('data:image/png'), false, 'the type ends in ; or ,')
+  assert.equal(isStoredImage('x data:image/png;base64,AAAA'), false, 'only at the start')
 })
 
 test('a blob becomes a data URL of its type and bytes', async () => {
@@ -58,6 +60,19 @@ test('an image from a link is read whole, with its type', async () => {
   const blob = await readImage(response, 7)
   assert.equal(blob.size, 7)
   assert.equal(blob.type, 'image/png')
+})
+
+test('the type is read without the spaces around it, and is empty when not given', async () => {
+  assert.equal((await readImage(streamed([1], { 'Content-Type': 'image/png ; q=1' }).response)).type, 'image/png')
+  assert.equal((await readImage(new Response(new Uint8Array(3)))).type, '')
+})
+
+test('an image of just the limit is read whole', async () => {
+  assert.equal((await readImage(streamed([7], { 'Content-Length': '7' }).response, 7)).size, 7)
+})
+
+test('a response without a body is an empty image', async () => {
+  assert.equal((await readImage(new Response(null))).size, 0)
 })
 
 test('an image larger than the limit stops loading there', async () => {

@@ -118,7 +118,7 @@ test('steady work goes up to 20 at once, never more than the limit at the time',
     }
   )
   assert.equal(limits.length, 300)
-  assert.equal(limits[0], 8)
+  assert.deepEqual(limits.slice(0, 8), [8, 8, 8, 8, 8, 8, 8, 10], 'two more once as many answers as the limit came back')
   assert.equal(Math.max(...limits), 20)
   assert.equal(limits.at(-1), 20)
   assert.ok(most <= 20, String(most))
@@ -195,7 +195,11 @@ test('each site gets the first icon that loads, from the site itself only', asyn
       ['https://b.example', 'data:image/png,img']
     ]
   )
-  assert.ok(asked.indexOf('https://a.example/big.png') < asked.indexOf('https://a.example/ok.png'), 'the big icon of the manifest is tried first')
+  assert.deepEqual(
+    asked.filter((url) => url.startsWith('https://a.example/') && url.endsWith('.png')),
+    ['https://a.example/big.png', 'https://a.example/missing.png', 'https://a.example/ok.png'],
+    'the big icon of the manifest is tried first'
+  )
   assert.ok(
     asked.every((url) => /^https:\/\/[abc]\.example\//.test(url)),
     asked.join()
@@ -226,16 +230,25 @@ test('one slow answer among quick ones changes nothing; the typical time climbin
 
 test('work that throws counts as failed: most of the last answers failing halves the limit', async () => {
   const limits: number[] = []
+  const dones: number[] = []
+  const oks: boolean[] = []
   await runAdaptive(
     Array.from({ length: 16 }, (_, index) => index),
     () => Promise.reject(new Error('no')),
     {
-      onDone: (_, pool) => {
+      onDone: (done, pool, ok) => {
         limits.push(pool.limit)
+        dones.push(done)
+        oks.push(ok)
       }
     }
   )
   assert.deepEqual(limits, [...Array<number>(7).fill(8), 4, ...Array<number>(7).fill(4), 2])
+  assert.deepEqual(
+    dones,
+    Array.from({ length: 16 }, (_, index) => index + 1)
+  )
+  assert.deepEqual(oks, Array<boolean>(16).fill(false))
 })
 
 test('missing items are skipped', async () => {
@@ -304,21 +317,25 @@ test('a site whose page loads counts as working even without an icon, one with a
   const limits: number[] = []
   const fetcher: typeof fetch = (input) =>
     Promise.resolve((typeof input === 'string' ? input : '').endsWith('/') ? new Response('<p>', { status: 200 }) : new Response('', { status: 404 }))
+  const oks: boolean[] = []
   await loadIcons(['https://a.example'], () => Promise.resolve(null), {
     fetcher,
-    onDone: (_, pool) => {
+    onDone: (_, pool, ok) => {
       limits.push(pool.limit)
+      oks.push(ok)
     }
   })
   assert.deepEqual(limits, [8])
   const found = await loadIcons(['https://b.example'], () => Promise.resolve('data:image/png,x'), {
     fetcher: () => Promise.resolve(new Response('', { status: 200 })),
-    onDone: (_, pool) => {
+    onDone: (_, pool, ok) => {
       limits.push(pool.limit)
+      oks.push(ok)
     }
   })
   assert.equal(found.get('https://b.example'), 'data:image/png,x')
   assert.deepEqual(limits, [8, 8])
+  assert.deepEqual(oks, [true, true])
 })
 
 test('a character split over two parts of a page stays whole', async () => {
@@ -335,4 +352,88 @@ test('a character split over two parts of a page stays whole', async () => {
 
 test('an icon that is only a query belongs to the page itself', () => {
   assert.deepEqual(iconUrls('<link rel="icon" href="?v=2">', 'https://a.example/x/y'), ['https://a.example/x/y?v=2', 'https://a.example/favicon.ico'])
+})
+
+test('a broken <base> leaves addresses relative to the page', () => {
+  assert.deepEqual(iconUrls('<base href="http://[bad"><link rel="icon" href="i.png">', 'https://a.example/x/'), [
+    'https://a.example/x/i.png',
+    'https://a.example/favicon.ico'
+  ])
+})
+
+test('a manifest is read from http and https only', () => {
+  assert.equal(manifestUrl('<link rel="manifest" href="/m.json">', 'http://a.example/'), 'http://a.example/m.json')
+  for (const href of ['xhttp://a.example/m.json', 'httpx://a.example/m.json']) {
+    assert.equal(manifestUrl(`<link rel="manifest" href="${href}">`, 'https://a.example/'), null, href)
+  }
+})
+
+// The limit after each answer, answers coming back in the order they started.
+async function limitsFor(results: readonly boolean[], times: readonly number[] = results.map(() => 10)): Promise<number[]> {
+  const { now, wait } = clock()
+  const limits: number[] = []
+  await runAdaptive(
+    results.map((_, index) => index),
+    async (index) => {
+      await wait(times[index] ?? 10)
+      return results[index] ?? true
+    },
+    {
+      now,
+      onDone: (_, pool) => {
+        limits.push(pool.limit)
+      }
+    }
+  )
+  return limits
+}
+
+test('half of the last answers failing is no reason to slow down, more than half is', async () => {
+  const half = [false, false, false, false, true, true, true, true]
+  assert.deepEqual(await limitsFor(half), Array<number>(8).fill(8))
+  assert.equal((await limitsFor([false, ...half.slice(0, -1)])).at(-1), 4)
+})
+
+test('the pace is set by a full set of answers, not the first quick one', async () => {
+  const limits = await limitsFor(Array<boolean>(9).fill(true), [1, ...Array<number>(8).fill(10)])
+  assert.ok(Math.min(...limits) >= 8, limits.join())
+})
+
+test('twice as slow as the steady time is not yet climbing', async () => {
+  const limits = await limitsFor(Array<boolean>(24).fill(true), [...Array<number>(8).fill(10), ...Array<number>(16).fill(20)])
+  assert.ok(
+    limits.every((limit, index) => index === 0 || limit >= (limits[index - 1] ?? 0)),
+    limits.join()
+  )
+})
+
+test('an abort of the whole run ends the requests under way', async () => {
+  const controller = new AbortController()
+  const signals: (AbortSignal | null | undefined)[] = []
+  await loadIcons(['https://a.example'], () => Promise.resolve(null), {
+    signal: controller.signal,
+    fetcher: (_, init) => {
+      controller.abort()
+      signals.push(init?.signal)
+      return Promise.reject(new DOMException('aborted', 'AbortError'))
+    }
+  })
+  assert.ok(signals.length > 0)
+  assert.ok(
+    signals.every((signal) => signal?.aborted),
+    String(signals.length)
+  )
+})
+
+test('a manifest that does not load adds nothing', async () => {
+  const asked: string[] = []
+  const fetcher: typeof fetch = (input) => {
+    const url = typeof input === 'string' ? input : ''
+    asked.push(url)
+    if (url === 'https://a.example/') return Promise.resolve(new Response('<link rel="manifest" href="/m.json">', { status: 200 }))
+    if (url === 'https://a.example/m.json') return Promise.resolve(new Response('{"icons": [{"src": "/big.png"}]}', { status: 404 }))
+    return Promise.resolve(new Response('', { status: 404 }))
+  }
+  await loadIcons(['https://a.example'], () => Promise.resolve(null), { fetcher })
+  assert.deepEqual(asked, ['https://a.example/', 'https://a.example/m.json', 'https://a.example/favicon.ico'])
 })
