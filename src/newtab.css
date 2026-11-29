@@ -2030,8 +2030,13 @@ kbd {
   border-radius: 22px 22px 0 0;
 }
 
-.Dropdown--open .Dropdown__button .icon {
+.Dropdown--open .Dropdown__chevron {
   transform: rotate(180deg);
+}
+
+/* what the choice is about, muted like the search's magnifier */
+.Dropdown__lead {
+  color: var(--muted);
 }
 
 .Dropdown__list,

@@ -914,7 +914,7 @@ const groupsNav = html('#groups')
 const grid = html('#sparks')
 
 const viewPick = new Dropdown<ViewId>(html('#groupPick'), 'View', setActive)
-const viewSort = new Dropdown<Sort>(html('#viewSort'), 'Sort', setSort)
+const viewSort = new Dropdown<Sort>(html('#viewSort'), 'Sort', setSort, 'sort')
 
 function startNewGroup(): void {
   const button = html('#newGroup')
