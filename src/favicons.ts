@@ -17,7 +17,7 @@ const STEP = 2
 const SLOWER = 2 // times the steady time that count as climbing
 const WINDOW = 8 // the last answers whose middle time is the typical one
 const PAGE_MAX = 1024 ** 2 // bytes of a home page read for its icons, which its head names
-const MANIFEST_MAX = 256 * 1024 // bytes of a web app manifest read
+const MANIFEST_MAX = 262_144 // bytes of a web app manifest read: 256 KiB
 const TOUCH = 2000 // rank of the icons made for home screens (apple-touch-icon, manifest): big and filled
 
 export interface IconLink {
@@ -63,9 +63,6 @@ export function manifestUrl(html: string, pageUrl: string): string | null {
   return null
 }
 
-const Manifest = z.object({ icons: z.array(z.unknown()) })
-const ManifestIcon = z.object({ src: z.string(), sizes: z.optional(z.string()), purpose: z.optional(z.string()) })
-
 // The icons a web app manifest names, ranked as a page's. Maskable ones have room around the
 // picture for a home screen's own shape: after the others.
 export function manifestIcons(text: string, url: string): IconLink[] {
@@ -75,10 +72,11 @@ export function manifestIcons(text: string, url: string): IconLink[] {
   } catch {
     return []
   }
-  const icons = Manifest.safeParse(data).data?.icons ?? []
+  const icons = z.object({ icons: z.array(z.unknown()) }).safeParse(data).data?.icons ?? []
+  const iconSchema = z.object({ src: z.string(), sizes: z.optional(z.string()), purpose: z.optional(z.string()) })
   const links: IconLink[] = []
   for (const icon of icons) {
-    const { src, sizes, purpose } = ManifestIcon.safeParse(icon).data ?? {}
+    const { src, sizes, purpose } = iconSchema.safeParse(icon).data ?? {}
     if (!src) continue
     try {
       const maskableOnly = !!purpose && !/\bany\b/i.test(purpose) && /\bmaskable\b/i.test(purpose)

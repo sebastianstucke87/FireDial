@@ -1,9 +1,11 @@
 // The data FireDial works on: branded types, limits and the checks that make them.
+//
+// Nothing here that mutation tests change runs when the file is loaded: schemas are made by
+// functions, when they're used. A change in code that runs on load would need every test, not
+// just those that cover it. What runs on load has nothing to change: numbers, `as const` lists,
+// brands without checks of their own.
 
 import * as z from 'zod/mini'
-
-// Extension pages forbid eval, which zod would otherwise try.
-z.config({ jitless: true })
 
 export const LIMITS = {
   views: 10_000,
@@ -25,7 +27,6 @@ export const MAX_COLUMNS = 8
 const DENSITY_STEPS = 5
 export const MIN_GROUP_WIDTH = 180 // px
 export const MAX_GROUP_WIDTH = 400 // px
-const OLD_GROUP_WIDTHS = [196, 236, 296] // px: the width was once a step from 1 to 3
 
 type Theme = (typeof THEMES)[number]
 type Color = (typeof COLORS)[number]
@@ -46,42 +47,54 @@ export type Label = z.infer<typeof Label>
 export type SparkUrl = z.infer<typeof SparkUrl>
 
 // Text from outside: a number counts, anything else is empty.
-export const Text = z.catch(
-  z.union([
-    z.string(),
-    z.pipe(
-      z.number(),
-      z.transform((value: number) => String(value))
-    )
-  ]),
-  ''
-)
+export function textSchema() {
+  return z.catch(
+    z.union([
+      z.string(),
+      z.pipe(
+        z.number(),
+        z.transform((value: number) => String(value))
+      )
+    ]),
+    ''
+  )
+}
 
-export const toLabel = (text: string): Label => Label.parse(text.trim().slice(0, LIMITS.label))
+export function toLabel(text: string): Label {
+  return Label.parse(text.trim().slice(0, LIMITS.label))
+}
 
-export const LabelText = z.pipe(Text, z.transform(toLabel))
+export function labelTextSchema() {
+  return z.pipe(textSchema(), z.transform(toLabel))
+}
 
 // A label as people write it: free text, spaces and capitals stay. Case doesn't tell two labels
 // apart. A label exists only while a spark carries it or a view is called by it.
 export const LabelName = z.string().brand<'LabelName'>()
 export type LabelName = z.infer<typeof LabelName>
 
-const SEPARATOR = ','
-
-const tidy = (text: string): string => text.trim().replace(/\s+/g, ' ')
-export const labelKey = (name: string): string => tidy(name).toLocaleLowerCase()
-export const sameLabel = (a: string, b: string): boolean => labelKey(a) === labelKey(b)
+function tidy(text: string): string {
+  return text.trim().replace(/\s+/g, ' ')
+}
+export function labelKey(name: string): string {
+  return tidy(name).toLocaleLowerCase()
+}
+export function sameLabel(a: string, b: string): boolean {
+  return labelKey(a) === labelKey(b)
+}
 
 // What's wrong with a label as typed, in words for the user; null when it's fine.
 export function labelProblem(text: string): string | null {
   const name = tidy(text)
   if (!name) return 'A label needs a name'
-  if (name.includes(SEPARATOR)) return 'A label has no comma'
+  if (name.includes(',')) return 'A label has no comma'
   if (name.length > LIMITS.label) return `A label has at most ${LIMITS.label} characters`
   return null
 }
 
-export const toLabelName = (text: string): LabelName | null => (labelProblem(text) ? null : LabelName.parse(tidy(text)))
+export function toLabelName(text: string): LabelName | null {
+  return labelProblem(text) ? null : LabelName.parse(tidy(text))
+}
 
 // Each label once, as first written.
 function onceEach(names: readonly LabelName[]): LabelName[] {
@@ -91,70 +104,77 @@ function onceEach(names: readonly LabelName[]): LabelName[] {
 }
 
 // Several labels typed at once: a comma separates them.
-export const splitLabels = (text: string): LabelName[] => onceEach(text.split(SEPARATOR).flatMap((part) => toLabelName(part) ?? []))
+export function splitLabels(text: string): LabelName[] {
+  return onceEach(text.split(',').flatMap((part) => toLabelName(part) ?? []))
+}
 
 // The valid labels, each once, at most as many as a spark holds.
-export const toLabelNames = (items: readonly unknown[]): LabelName[] =>
-  onceEach(items.flatMap((item) => (typeof item === 'string' ? (toLabelName(item) ?? []) : []))).slice(0, LIMITS.labelsPerSpark)
+export function toLabelNames(items: readonly unknown[]): LabelName[] {
+  return onceEach(items.flatMap((item) => (typeof item === 'string' ? (toLabelName(item) ?? []) : []))).slice(0, LIMITS.labelsPerSpark)
+}
 
 const SORTS = ['manual', 'name', 'address', 'date'] as const
 const KINDS = ['all', 'unlabeled', 'normal'] as const
 export type Sort = (typeof SORTS)[number]
 type Kind = (typeof KINDS)[number]
 
-const Labels = z.catch(
-  z.pipe(
-    z.array(z.unknown()),
-    z.transform((items: unknown[]) => toLabelNames(items))
-  ),
-  []
-)
-
-// all: the base. With it a spark needs every included label, without it any one of them.
-const RuleSchema = z.object({ all: z.catch(z.boolean(), false), include: Labels, exclude: Labels })
-export type Rule = z.infer<typeof RuleSchema>
-const noRule = (): Rule => ({ all: false, include: [], exclude: [] })
-
-export const View = z.object({
-  id: ViewId,
-  kind: z.catch(
-    z.pipe(
-      z.transform((kind: unknown) => (kind === 'unsorted' ? 'unlabeled' : kind)),
-      z.enum(KINDS)
-    ),
-    'normal'
-  ), // Unlabeled was once Unsorted
-  title: z.pipe(
-    Text,
-    z.transform((text: string) => toLabelName(text) ?? LabelName.parse('View'))
-  ),
-  sort: z.catch(z.enum(SORTS), 'name'),
-  order: z.catch(z.array(SparkId), []), // the view's own order, kept while it's sorted otherwise
-  rule: z.catch(RuleSchema, noRule())
-})
-export type View = z.infer<typeof View>
-
-export const Spark = z.object({
-  id: SparkId,
-  title: LabelText,
-  url: z.pipe(
-    z.pipe(
-      Text,
-      z.transform((url: string) => url.trim())
-    ),
-    SparkUrl
-  ),
-  thumb: z.catch(z.nullable(ThumbId), null),
-  labels: z.catch(
+function labelsSchema() {
+  return z.catch(
     z.pipe(
       z.array(z.unknown()),
       z.transform((items: unknown[]) => toLabelNames(items))
     ),
     []
   )
-})
+}
 
-export type Spark = z.infer<typeof Spark>
+// all: the base. With it a spark needs every included label, without it any one of them.
+function ruleSchema() {
+  return z.object({ all: z.catch(z.boolean(), false), include: labelsSchema(), exclude: labelsSchema() })
+}
+export type Rule = z.infer<ReturnType<typeof ruleSchema>>
+function noRule(): Rule {
+  return { all: false, include: [], exclude: [] }
+}
+
+export function viewSchema() {
+  return z.object({
+    id: ViewId,
+    kind: z.catch(
+      z.pipe(
+        z.transform((kind: unknown) => (kind === 'unsorted' ? 'unlabeled' : kind)),
+        z.enum(KINDS)
+      ),
+      'normal'
+    ), // Unlabeled was once Unsorted
+    title: z.pipe(
+      textSchema(),
+      z.transform((text: string) => toLabelName(text) ?? LabelName.parse('View'))
+    ),
+    sort: z.catch(z.enum(SORTS), 'name'),
+    order: z.catch(z.array(SparkId), []), // the view's own order, kept while it's sorted otherwise
+    rule: z.catch(ruleSchema(), noRule())
+  })
+}
+export type View = z.infer<ReturnType<typeof viewSchema>>
+
+export function sparkSchema() {
+  return z.object({
+    id: SparkId,
+    title: labelTextSchema(),
+    url: z.pipe(
+      z.pipe(
+        textSchema(),
+        z.transform((url: string) => url.trim())
+      ),
+      SparkUrl
+    ),
+    thumb: z.catch(z.nullable(ThumbId), null),
+    labels: labelsSchema()
+  })
+}
+
+export type Spark = z.infer<ReturnType<typeof sparkSchema>>
 
 export interface Prefs {
   columns: number
@@ -181,65 +201,86 @@ export interface Doc {
   nextSparkId: number
 }
 
-export const DEFAULT_PREFS: Prefs = {
-  columns: 5,
-  density: 3,
-  groupWidth: 236,
-  theme: 'system',
-  color: 'firedial',
-  customColor: '#3f3f46',
-  showTitle: true,
-  showIcons: false,
-  showCounts: true,
-  layout: 'wide',
-  showLabels: true,
-  showBuiltIn: true,
-  labelColor: 'monochrome'
+// A new copy each time.
+export function defaultPrefs(): Prefs {
+  return {
+    columns: 5,
+    density: 3,
+    groupWidth: 236,
+    theme: 'system',
+    color: 'firedial',
+    customColor: '#3f3f46',
+    showTitle: true,
+    showIcons: false,
+    showCounts: true,
+    layout: 'wide',
+    showLabels: true,
+    showBuiltIn: true,
+    labelColor: 'monochrome'
+  }
 }
 
-// The same colors as data-color in newtab.css: the background script has no stylesheet.
-const COLOR_VALUES: Readonly<Record<Exclude<Color, 'custom'>, string>> = {
-  firedial: '#c2410c',
-  rose: '#be123c',
-  berry: '#a3307a',
-  violet: '#6d28d9',
-  ocean: '#1d4ed8',
-  teal: '#0f766e',
-  forest: '#166534'
+export function accentOf(prefs: Prefs): string {
+  if (prefs.color === 'custom') return prefs.customColor
+  // The same colors as data-color in newtab.css: the background script has no stylesheet.
+  const values: Readonly<Record<Exclude<Color, 'custom'>, string>> = {
+    firedial: '#c2410c',
+    rose: '#be123c',
+    berry: '#a3307a',
+    violet: '#6d28d9',
+    ocean: '#1d4ed8',
+    teal: '#0f766e',
+    forest: '#166534'
+  }
+  return values[prefs.color]
 }
-
-export const accentOf = (prefs: Prefs): string => (prefs.color === 'custom' ? prefs.customColor : COLOR_VALUES[prefs.color])
 
 // A change that would go over a limit. The message is shown to the user.
 export class LimitError extends Error {}
 
-export const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value))
-export const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? '' : 's'}`
+export function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value))
+}
+export function plural(count: number, word: string): string {
+  return `${count} ${word}${count === 1 ? '' : 's'}`
+}
 
-const guard =
-  <S extends z.ZodMiniType>(schema: S) =>
-  (value: unknown): value is z.output<S> =>
-    schema.safeParse(value).success
-export const isSparkId = guard(SparkId)
-export const isViewId = guard(ViewId)
-export const isThumbId = guard(ThumbId)
-export const isTheme = guard(z.enum(THEMES))
-export const isColor = guard(z.enum(COLORS))
-export const isLayout = guard(z.enum(LAYOUTS))
-export const isLabelColor = guard(z.enum(LABEL_COLORS))
+export function isSparkId(value: unknown): value is SparkId {
+  return SparkId.safeParse(value).success
+}
+export function isViewId(value: unknown): value is ViewId {
+  return ViewId.safeParse(value).success
+}
+export function isThumbId(value: unknown): value is ThumbId {
+  return ThumbId.safeParse(value).success
+}
+export function isTheme(value: unknown): value is Theme {
+  return z.enum(THEMES).safeParse(value).success
+}
+export function isColor(value: unknown): value is Color {
+  return z.enum(COLORS).safeParse(value).success
+}
+export function isLayout(value: unknown): value is Layout {
+  return z.enum(LAYOUTS).safeParse(value).success
+}
+export function isLabelColor(value: unknown): value is LabelColor {
+  return z.enum(LABEL_COLORS).safeParse(value).success
+}
 
 // The items of a list that are valid; the others are left out.
-export const validItems = <S extends z.ZodMiniType>(schema: S, items: readonly unknown[]): z.output<S>[] =>
-  items.flatMap((item) => {
+export function validItems<S extends z.ZodMiniType>(schema: S, items: readonly unknown[]): z.output<S>[] {
+  return items.flatMap((item) => {
     const result = schema.safeParse(item)
     return result.success ? [result.data] : []
   })
+}
 
-export const listOf = <S extends z.ZodMiniType>(schema: S) =>
-  z.pipe(
+export function listOf<S extends z.ZodMiniType>(schema: S) {
+  return z.pipe(
     z.array(z.unknown()),
     z.transform((items: unknown[]) => validItems(schema, items))
   )
+}
 
 export function toSparkUrl(text: string): SparkUrl | null {
   const result = SparkUrl.safeParse(text.trim())
@@ -248,7 +289,9 @@ export function toSparkUrl(text: string): SparkUrl | null {
 
 // Browsers don't let extensions open file:, about: and chrome: URLs, so those sparks copy their URL.
 // Script and inline-document URLs (javascript:, data:, …) are never run from FireDial's page: copied too.
-export const isBlocked = (url: string): boolean => /^\s*(file|about|chrome|javascript|vbscript|data|blob):/i.test(url)
+export function isBlocked(url: string): boolean {
+  return /^\s*(file|about|chrome|javascript|vbscript|data|blob):/i.test(url)
+}
 
 export function normalizeUrl(url: string): string {
   const trimmed = url.trim()
@@ -272,51 +315,56 @@ export function searchUrl(text: string): string | null {
   return /^(localhost|\d+\.\d+\.\d+\.\d+|\[)/i.test(trimmed) ? `http://${trimmed}` : `https://${trimmed}`
 }
 
-const step = (fallback: number, min: number, max: number) =>
-  z.catch(
+function step(fallback: number, min: number, max: number) {
+  return z.catch(
     z.pipe(
       z.coerce.number(),
       z.transform((value: number) => clamp(Math.round(value) || fallback, min, max))
     ),
     fallback
   )
+}
 
-const PrefsSchema = z.object({
-  columns: step(DEFAULT_PREFS.columns, MIN_COLUMNS, MAX_COLUMNS),
-  density: step(DEFAULT_PREFS.density, 1, DENSITY_STEPS),
-  groupWidth: z.catch(
-    z.pipe(
-      z.coerce.number(),
-      z.transform((value: number) =>
-        clamp(Math.round(OLD_GROUP_WIDTHS[Math.round(value) - 1] ?? value) || DEFAULT_PREFS.groupWidth, MIN_GROUP_WIDTH, MAX_GROUP_WIDTH)
-      )
+function prefsSchema() {
+  const fallback = defaultPrefs()
+  const oldGroupWidths = [196, 236, 296] // px: the width was once a step from 1 to 3
+  return z.object({
+    columns: step(fallback.columns, MIN_COLUMNS, MAX_COLUMNS),
+    density: step(fallback.density, 1, DENSITY_STEPS),
+    groupWidth: z.catch(
+      z.pipe(
+        z.coerce.number(),
+        z.transform((value: number) =>
+          clamp(Math.round(oldGroupWidths[Math.round(value) - 1] ?? value) || fallback.groupWidth, MIN_GROUP_WIDTH, MAX_GROUP_WIDTH)
+        )
+      ),
+      fallback.groupWidth
     ),
-    DEFAULT_PREFS.groupWidth
-  ),
-  theme: z.catch(z.enum(THEMES), DEFAULT_PREFS.theme),
-  color: z.catch(
-    z.pipe(
-      z.transform((color: unknown) => (color === 'graphite' ? 'custom' : color)),
-      z.enum(COLORS)
+    theme: z.catch(z.enum(THEMES), fallback.theme),
+    color: z.catch(
+      z.pipe(
+        z.transform((color: unknown) => (color === 'graphite' ? 'custom' : color)),
+        z.enum(COLORS)
+      ),
+      fallback.color
+    ), // graphite is now the custom color's default
+    customColor: z.pipe(
+      textSchema(),
+      z.transform((text: string) => toHexColor(text) ?? fallback.customColor)
     ),
-    DEFAULT_PREFS.color
-  ), // graphite is now the custom color's default
-  customColor: z.pipe(
-    Text,
-    z.transform((text: string) => toHexColor(text) ?? DEFAULT_PREFS.customColor)
-  ),
-  showTitle: z.catch(z.boolean(), true),
-  showIcons: z.catch(z.boolean(), false),
-  showCounts: z.catch(z.boolean(), true),
-  layout: z.catch(z.enum(LAYOUTS), DEFAULT_PREFS.layout),
-  showLabels: z.catch(z.boolean(), DEFAULT_PREFS.showLabels),
-  showBuiltIn: z.catch(z.boolean(), DEFAULT_PREFS.showBuiltIn),
-  labelColor: z.catch(z.enum(LABEL_COLORS), DEFAULT_PREFS.labelColor)
-})
+    showTitle: z.catch(z.boolean(), true),
+    showIcons: z.catch(z.boolean(), false),
+    showCounts: z.catch(z.boolean(), true),
+    layout: z.catch(z.enum(LAYOUTS), fallback.layout),
+    showLabels: z.catch(z.boolean(), fallback.showLabels),
+    showBuiltIn: z.catch(z.boolean(), fallback.showBuiltIn),
+    labelColor: z.catch(z.enum(LABEL_COLORS), fallback.labelColor)
+  })
+}
 
 export function normalizePrefs(raw: unknown): Prefs {
-  const result = PrefsSchema.safeParse(raw)
-  return result.success ? result.data : { ...DEFAULT_PREFS }
+  const result = prefsSchema().safeParse(raw)
+  return result.success ? result.data : defaultPrefs()
 }
 
 // Views: what the sidebar lists. A view shows the sparks that carry its own label (its title),
@@ -335,10 +383,9 @@ export interface Shelf<S extends Item> {
   sparks: S[] // in All's own order
 }
 
-const ALL_TITLE = LabelName.parse('All')
-const UNLABELED_TITLE = LabelName.parse('Unlabeled')
-
-export const carries = (spark: Item, name: string): boolean => spark.labels.some((label) => sameLabel(label, name))
+export function carries(spark: Item, name: string): boolean {
+  return spark.labels.some((label) => sameLabel(label, name))
+}
 
 export function makeView(id: ViewId, kind: Kind, title: LabelName): View {
   return { id, kind, title, sort: 'name', order: [], rule: kind === 'all' ? { ...noRule(), all: true } : noRule() }
@@ -360,28 +407,35 @@ function shows(view: View, spark: Item): boolean {
 }
 
 // The sparks a view shows, in All's order.
-export const membersOf = <S extends Item>(shelf: Shelf<S>, view: View): S[] => shelf.sparks.filter((spark) => shows(view, spark))
+export function membersOf<S extends Item>(shelf: Shelf<S>, view: View): S[] {
+  return shelf.sparks.filter((spark) => shows(view, spark))
+}
 
-const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true })
-
-// A to Z, whatever the case.
-export const compareLabels = (a: string, b: string): number => collator.compare(a, b)
+// A to Z, whatever the case: a comparer for sort, made once per sort, since making one is slow.
+export function labelOrder(): (a: string, b: string) => number {
+  return new Intl.Collator(undefined, { sensitivity: 'base', numeric: true }).compare
+}
 
 // What an address sorts by: no scheme, no www.
-const addressKey = (url: string): string => url.replace(/^[a-z][a-z0-9+.-]*:\/*/i, '').replace(/^www\./i, '')
+function addressKey(url: string): string {
+  return url.replace(/^[a-z][a-z0-9+.-]*:\/*/i, '').replace(/^www\./i, '')
+}
 
 // A spark without a title shows its address instead, and sorts by it too.
-const shownName = (spark: Item): string => spark.title || addressKey(spark.url)
+function shownName(spark: Item): string {
+  return spark.title || addressKey(spark.url)
+}
 
 // The sparks a view shows, in its order: its own one, or its sort with the newest first by date.
 export function arrange<S extends Item>(shelf: Shelf<S>, view: View): S[] {
   const members = membersOf(shelf, view)
   const byId = (a: S, b: S): number => a.id - b.id
+  const order = labelOrder()
   switch (view.sort) {
     case 'name':
-      return members.sort((a, b) => collator.compare(shownName(a), shownName(b)) || byId(a, b))
+      return members.sort((a, b) => order(shownName(a), shownName(b)) || byId(a, b))
     case 'address':
-      return members.sort((a, b) => collator.compare(addressKey(a.url), addressKey(b.url)) || byId(a, b))
+      return members.sort((a, b) => order(addressKey(a.url), addressKey(b.url)) || byId(a, b))
     case 'date':
       return members.sort((a, b) => byId(b, a))
     case 'manual':
@@ -443,13 +497,18 @@ function relabel(sparks: readonly Item[], change: (labels: LabelName[]) => Label
   return changed
 }
 
-export const addLabels = (sparks: readonly Item[], names: readonly LabelName[]): number => relabel(sparks, (labels) => [...labels, ...names])
+export function addLabels(sparks: readonly Item[], names: readonly LabelName[]): number {
+  return relabel(sparks, (labels) => [...labels, ...names])
+}
 
-export const removeLabels = (sparks: readonly Item[], names: readonly string[]): number =>
-  relabel(sparks, (labels) => labels.filter((label) => !names.some((name) => sameLabel(label, name))))
+export function removeLabels(sparks: readonly Item[], names: readonly string[]): number {
+  return relabel(sparks, (labels) => labels.filter((label) => !names.some((name) => sameLabel(label, name))))
+}
 
 // Adding to a view gives its own label. All and Unlabeled have none: nothing changes.
-export const addTo = (sparks: readonly Item[], view: View): number => (view.kind === 'normal' ? addLabels(sparks, [view.title]) : 0)
+export function addTo(sparks: readonly Item[], view: View): number {
+  return view.kind === 'normal' ? addLabels(sparks, [view.title]) : 0
+}
 
 // Takes the view's own label away; the sparks its rule still shows stay, and are counted.
 export function removeFrom(view: View, sparks: readonly Item[]): { changed: number; stillShown: number } {
@@ -458,15 +517,22 @@ export function removeFrom(view: View, sparks: readonly Item[]): { changed: numb
   return { changed, stillShown: sparks.filter((spark) => shows(view, spark)).length }
 }
 
-const normalViews = (views: readonly View[]): View[] => views.filter((view) => view.kind === 'normal')
+function normalViews(views: readonly View[]): View[] {
+  return views.filter((view) => view.kind === 'normal')
+}
 
-export const viewTitled = (views: readonly View[], title: string): View | undefined => normalViews(views).find((view) => sameLabel(view.title, title))
+export function viewTitled(views: readonly View[], title: string): View | undefined {
+  return normalViews(views).find((view) => sameLabel(view.title, title))
+}
 
 // The labels in use on sparks or as a view's title, each once, alphabetically: what a rule can pick.
-export const knownLabels = (shelf: Shelf<Item>): LabelName[] =>
-  onceEach([...normalViews(shelf.views).map((view) => view.title), ...shelf.sparks.flatMap((spark) => spark.labels)]).sort(compareLabels)
+export function knownLabels(shelf: Shelf<Item>): LabelName[] {
+  return onceEach([...normalViews(shelf.views).map((view) => view.title), ...shelf.sparks.flatMap((spark) => spark.labels)]).sort(labelOrder())
+}
 
-const renameIn = (names: readonly LabelName[], from: string, to: LabelName): LabelName[] => onceEach(names.map((name) => (sameLabel(name, from) ? to : name)))
+function renameIn(names: readonly LabelName[], from: string, to: LabelName): LabelName[] {
+  return onceEach(names.map((name) => (sameLabel(name, from) ? to : name)))
+}
 
 // A label gets a new name on every spark and in every rule. Where the new name is in use, the two
 // become one.
@@ -571,8 +637,8 @@ export function canonicalize(doc: Doc): void {
     return true
   })
   for (const [kind, title] of [
-    ['unlabeled', UNLABELED_TITLE],
-    ['all', ALL_TITLE]
+    ['unlabeled', LabelName.parse('Unlabeled')],
+    ['all', LabelName.parse('All')]
   ] as const) {
     if (seen.has(kind)) continue
     doc.views.unshift(makeView(ViewId.parse(doc.nextViewId), kind, title))
@@ -587,13 +653,15 @@ export function checkLimits(doc: Doc): void {
   if (doc.sparks.length > LIMITS.sparks) throw new LimitError(`FireDial holds at most ${LIMITS.sparks} sparks`)
 }
 
-export const newThumbId = (): ThumbId => ThumbId.parse(crypto.randomUUID())
+export function newThumbId(): ThumbId {
+  return ThumbId.parse(crypto.randomUUID())
+}
 
 export function emptyDoc(): Doc {
   return {
-    views: [makeView(ViewId.parse(0), 'all', ALL_TITLE), makeView(ViewId.parse(1), 'unlabeled', UNLABELED_TITLE)],
+    views: [makeView(ViewId.parse(0), 'all', LabelName.parse('All')), makeView(ViewId.parse(1), 'unlabeled', LabelName.parse('Unlabeled'))],
     sparks: [],
-    prefs: { ...DEFAULT_PREFS },
+    prefs: defaultPrefs(),
     nextViewId: 2,
     nextSparkId: 0
   }

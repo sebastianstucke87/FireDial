@@ -6,9 +6,8 @@ import * as z from 'zod/mini'
 import { isStoredImage } from './images.ts'
 import type { KeyValue } from './store.ts'
 
-export const ICON_RETRY = 7 * 24 * 60 * 60 * 1000 // ms before a site found without an icon is asked again
-const PREFIX = 'icon:'
-const ICON_MAX = 64 * 1024 // characters of an icon's data URL at most: icons are small
+export const ICON_RETRY = 604_800_000 // ms before a site found without an icon is asked again: 7 days
+const ICON_MAX = 65_536 // characters of an icon's data URL at most: icons are small
 
 export const SMALL_ICON = 64 // px wide at most: worth a bigger one from the site itself
 
@@ -22,10 +21,14 @@ export function iconWidth(src: string): number | null {
 }
 
 // An icon a site may have a bigger one of: a small PNG (the browser's copies are).
-export const isSmallIcon = (src: string): boolean => (iconWidth(src) ?? Infinity) <= SMALL_ICON
+export function isSmallIcon(src: string): boolean {
+  return (iconWidth(src) ?? Infinity) <= SMALL_ICON
+}
 
 // An icon fit to keep: an image, and a small one.
-const isIcon = (src: unknown): src is string => typeof src === 'string' && src.length <= ICON_MAX && isStoredImage(src)
+function isIcon(src: unknown): src is string {
+  return typeof src === 'string' && src.length <= ICON_MAX && isStoredImage(src)
+}
 
 // The site of a web address: its origin, for http and https only.
 export function originOf(url: string): string | null {
@@ -37,7 +40,9 @@ export function originOf(url: string): string | null {
   }
 }
 
-export const sitesOf = (urls: Iterable<string>): Set<string> => new Set([...urls].map(originOf).filter((origin) => origin !== null))
+export function sitesOf(urls: Iterable<string>): Set<string> {
+  return new Set([...urls].map(originOf).filter((origin) => origin !== null))
+}
 
 // Icons as a backup or Drive has them, { origin: data URL }: only the sites asked for, only icons.
 export function iconsFrom(data: unknown, sites: ReadonlySet<string>): Map<string, string> {
@@ -52,8 +57,9 @@ export async function readIcons(kv: KeyValue, sites: Iterable<string>): Promise<
   const keys = [...sites].map(iconKey)
   const data = keys.length ? await kv.get(keys) : {}
   const icons = new Map<string, string>()
+  const schema = entrySchema()
   for (const key of keys) {
-    const entry = Entry.safeParse(data[key])
+    const entry = schema.safeParse(data[key])
     const origin = originOfKey(key)
     if (origin && entry.success && isIcon(entry.data.src)) icons.set(origin, entry.data.src)
   }
@@ -69,11 +75,21 @@ export async function addIcons(kv: KeyValue, icons: ReadonlyMap<string, string>,
 }
 
 // site: the site itself was asked, so there's no bigger icon to look for there.
-const Entry = z.object({ src: z.string(), at: z.number(), site: z.optional(z.boolean()) })
-type Entry = z.infer<typeof Entry>
+function entrySchema() {
+  return z.object({ src: z.string(), at: z.number(), site: z.optional(z.boolean()) })
+}
+type Entry = z.infer<ReturnType<typeof entrySchema>>
 
-export const iconKey = (origin: string): string => `${PREFIX}${origin}`
-export const originOfKey = (key: string): string | null => (key.startsWith(PREFIX) ? key.slice(PREFIX.length) : null)
+function prefix(): string {
+  return 'icon:'
+}
+
+export function iconKey(origin: string): string {
+  return `${prefix()}${origin}`
+}
+export function originOfKey(key: string): string | null {
+  return key.startsWith(prefix()) ? key.slice(prefix().length) : null
+}
 
 export class SiteIcons {
   private readonly kv: KeyValue
@@ -95,8 +111,9 @@ export class SiteIcons {
     const missing = origins.filter((origin) => !this.known.has(origin))
     if (!missing.length) return
     const data = await this.kv.get(missing.map(iconKey))
+    const schema = entrySchema()
     for (const origin of missing) {
-      const entry = Entry.safeParse(data[iconKey(origin)])
+      const entry = schema.safeParse(data[iconKey(origin)])
       if (entry.success) this.known.set(origin, { ...entry.data, src: isStoredImage(entry.data.src) ? entry.data.src : '' })
     }
   }

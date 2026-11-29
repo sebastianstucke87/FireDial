@@ -43,7 +43,7 @@ class FakeBookmarks implements BookmarkApi {
     assert.ok(root)
     this.root = root
     this.typed = areas.some((area) => area.type !== undefined)
-    this.browserTree = this.typed ? firefoxBookmarks : chromeBookmarks
+    this.browserTree = this.typed ? firefoxBookmarks() : chromeBookmarks()
   }
 
   getTree(): Promise<TreeNode[]> {
@@ -245,7 +245,7 @@ const kinds =
   (node: Pick<TreeNode, 'type' | 'url'>): [boolean, boolean] => [tree.isFolder(node), tree.isBookmark(node)]
 
 test("folders and bookmarks by Firefox's type, or by the address in nodes from older Firefox", () => {
-  const firefox = kinds(firefoxBookmarks)
+  const firefox = kinds(firefoxBookmarks())
   assert.deepEqual(firefox({ type: 'folder' }), [true, false])
   assert.deepEqual(firefox({ type: 'bookmark', url: 'https://a.example/' }), [false, true])
   assert.deepEqual(firefox({ type: 'separator', url: 'data:' }), [false, false])
@@ -255,7 +255,7 @@ test("folders and bookmarks by Firefox's type, or by the address in nodes from o
 })
 
 test('in Chrome, folders and bookmarks by the address', () => {
-  const chrome = kinds(chromeBookmarks)
+  const chrome = kinds(chromeBookmarks())
   assert.deepEqual(chrome({}), [true, false])
   assert.deepEqual(chrome({ url: null }), [true, false])
   assert.deepEqual(chrome({ url: 'https://a.example/' }), [false, true])
@@ -263,14 +263,14 @@ test('in Chrome, folders and bookmarks by the address', () => {
 
 test('Other Bookmarks: by id in Firefox, by folder type in Chrome, preferring the synced one', () => {
   const firefox = [{ id: 'toolbar_____' }, { id: 'unfiled_____' }]
-  assert.equal(firefoxBookmarks.otherBookmarks(firefox)?.id, 'unfiled_____')
-  assert.equal(firefoxBookmarks.isOtherBookmarks({ id: 'unfiled_____' }), true)
-  assert.equal(firefoxBookmarks.isOtherBookmarks({ id: '2', folderType: 'other' }), false)
-  assert.equal(chromeBookmarks.otherBookmarks(chromeAreas())?.id, '8')
-  assert.equal(chromeBookmarks.otherBookmarks(chromeAreas().slice(0, 2))?.id, '2')
-  assert.equal(chromeBookmarks.otherBookmarks([]), undefined)
-  assert.equal(chromeBookmarks.isOtherBookmarks({ id: '2', folderType: 'other' }), true)
-  assert.equal(chromeBookmarks.isOtherBookmarks({ id: 'unfiled_____' }), false)
+  assert.equal(firefoxBookmarks().otherBookmarks(firefox)?.id, 'unfiled_____')
+  assert.equal(firefoxBookmarks().isOtherBookmarks({ id: 'unfiled_____' }), true)
+  assert.equal(firefoxBookmarks().isOtherBookmarks({ id: '2', folderType: 'other' }), false)
+  assert.equal(chromeBookmarks().otherBookmarks(chromeAreas())?.id, '8')
+  assert.equal(chromeBookmarks().otherBookmarks(chromeAreas().slice(0, 2))?.id, '2')
+  assert.equal(chromeBookmarks().otherBookmarks([]), undefined)
+  assert.equal(chromeBookmarks().isOtherBookmarks({ id: '2', folderType: 'other' }), true)
+  assert.equal(chromeBookmarks().isOtherBookmarks({ id: 'unfiled_____' }), false)
 })
 
 test('a FireDial folder elsewhere, e.g. in the toolbar, is not the one', async () => {

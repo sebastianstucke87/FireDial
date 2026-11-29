@@ -14,8 +14,12 @@ interface Bucket {
   blue: number
 }
 
-const hex = (value: number): string => Math.round(value).toString(16).padStart(2, '0')
-const shade = (value: number, target: number): number => value + (target - value) * LOGO_MIX
+function hex(value: number): string {
+  return Math.round(value).toString(16).padStart(2, '0')
+}
+function shade(value: number, target: number): number {
+  return value + (target - value) * LOGO_MIX
+}
 
 // pixels: RGBA, as in ImageData. null when the image is see-through all over.
 export function mainColor(pixels: ArrayLike<number>, width: number, height: number): string | null {
@@ -68,11 +72,14 @@ export function contrast(a: string, b: string): number {
 }
 
 // The text color for a background. Pure black or white: one of them always reaches 4.5:1.
-export const textOn = (background: string): string => (contrast(background, '#000000') > contrast(background, '#ffffff') ? '#000000' : '#ffffff')
+export function textOn(background: string): string {
+  return contrast(background, '#000000') > contrast(background, '#ffffff') ? '#000000' : '#ffffff'
+}
 
 // A color for lines and icons: the color itself, unless it would vanish on one of the backgrounds.
-export const markOn = (color: string, backgrounds: readonly string[], fallback: string): string =>
-  backgrounds.every((background) => contrast(color, background) >= MARK_CONTRAST) ? color : fallback
+export function markOn(color: string, backgrounds: readonly string[], fallback: string): string {
+  return backgrounds.every((background) => contrast(color, background) >= MARK_CONTRAST) ? color : fallback
+}
 
 function hslToHex(hue: number, saturation: number, lightness: number): string {
   const amount = saturation * Math.min(lightness, 1 - lightness)
@@ -84,8 +91,6 @@ function hslToHex(hue: number, saturation: number, lightness: number): string {
 }
 
 const LABEL_AWAY = 30 // degrees of hue kept clear on both sides of the accent
-const LABEL_SATURATIONS = [0.85, 0.7]
-const LABEL_LIGHTNESSES = [0.8, 0.72, 0.86]
 
 // The hue of #rrggbb, 0-360; null for a grey.
 function hueOf(color: string): number | null {
@@ -106,18 +111,20 @@ export function labelColor(label: string, accent: string): string {
   const free = away === null ? 360 : 360 - 2 * LABEL_AWAY
   const start = away === null ? 0 : away + LABEL_AWAY
   const hue = (start + ((hash % 3600) / 3600) * free) % 360
-  const saturation = LABEL_SATURATIONS[(hash >>> 12) % LABEL_SATURATIONS.length] ?? 0.8
-  const lightness = LABEL_LIGHTNESSES[(hash >>> 16) % LABEL_LIGHTNESSES.length] ?? 0.8
+  const saturations = [0.85, 0.7]
+  const lightnesses = [0.8, 0.72, 0.86]
+  const saturation = saturations[(hash >>> 12) % saturations.length] ?? 0.8
+  const lightness = lightnesses[(hash >>> 16) % lightnesses.length] ?? 0.8
   return hslToHex(hue, saturation, lightness)
 }
 
 const HONEYCOMB_RADIUS = 3
-const HONEYCOMB_CENTER = '#3f3f46'
 const HONEYCOMB_SATURATION = 0.85
-const HONEYCOMB_LIGHTNESS = [0, 0.72, 0.56, 0.42] // by distance from the center
 
 // Rows of a hexagon of hexagons: hue goes around the center, the rings get deeper outwards.
 export function honeycomb(): string[][] {
+  const center = '#3f3f46'
+  const lightness = [0, 0.72, 0.56, 0.42] // by distance from the center
   const rows: string[][] = []
   for (let row = -HONEYCOMB_RADIUS; row <= HONEYCOMB_RADIUS; row++) {
     const cells: string[] = []
@@ -126,7 +133,7 @@ export function honeycomb(): string[][] {
     for (let column = first; column <= last; column++) {
       const ring = Math.max(Math.abs(column), Math.abs(row), Math.abs(column + row))
       const angle = (Math.atan2((row * Math.sqrt(3)) / 2, column + row / 2) * 180) / Math.PI
-      cells.push(ring ? hslToHex((angle + 360) % 360, HONEYCOMB_SATURATION, HONEYCOMB_LIGHTNESS[ring] ?? 0) : HONEYCOMB_CENTER)
+      cells.push(ring ? hslToHex((angle + 360) % 360, HONEYCOMB_SATURATION, lightness[ring] ?? 0) : center)
     }
     rows.push(cells)
   }

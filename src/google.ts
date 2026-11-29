@@ -72,5 +72,5 @@ const SYSTEMS: Readonly<Record<string, string>> = { win: 'Windows', mac: 'macOS'
 // "Firefox on Windows": which browser made the last change, as the Sync section shows it.
 export async function deviceName(): Promise<string> {
   const { os } = await browser.runtime.getPlatformInfo()
-  return `${currentBrowser.product} on ${SYSTEMS[os] ?? os}`
+  return `${currentBrowser().product} on ${SYSTEMS[os] ?? os}`
 }

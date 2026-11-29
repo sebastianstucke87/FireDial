@@ -1,9 +1,12 @@
-// The browser FireDial runs in, picked once when FireDial starts. Imported first by every entry
-// point, so the rest of FireDial uses browser.* only and asks currentBrowser what differs.
+// The browser FireDial runs in; the rest of FireDial uses browser.* only and asks currentBrowser
+// what differs. start.ts has given Chrome its browser.* by then.
 
 import { browserFor } from './factory.ts'
+import type { Browser } from './shared.ts'
 
-export { ALL_SITES } from './shared.ts'
+export { allSites } from './shared.ts'
 export type { BookmarkTree } from './shared.ts'
 
-export const currentBrowser = browserFor(globalThis, Reflect.get(navigator, 'userAgentData'))
+export function currentBrowser(): Browser {
+  return browserFor(globalThis, Reflect.get(navigator, 'userAgentData'))
+}

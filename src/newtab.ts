@@ -1,6 +1,7 @@
 // FireDial new tab page.
 
-import { ALL_SITES, currentBrowser } from './browser/index.ts'
+import './start.ts'
+import { allSites, currentBrowser } from './browser/index.ts'
 
 import { backupName, exportParts, importSummary, readBackup } from './backup.ts'
 import { parseMap } from './bookmarks.ts'
@@ -19,8 +20,7 @@ import {
   arrange,
   carries,
   clamp,
-  compareLabels,
-  DEFAULT_PREFS,
+  defaultPrefs,
   deleteView,
   isColor,
   isLabelColor,
@@ -31,6 +31,7 @@ import {
   isViewId,
   knownLabels,
   labelKey,
+  labelOrder,
   LimitError,
   LIMITS,
   MAX_COLUMNS,
@@ -74,6 +75,8 @@ import { rememberNudges, scrollHints } from './ui/scrollhint.ts'
 import { acrossBrowsers, initSync, isSyncing, saveToDrive } from './ui/sync.ts'
 import { showToast, toastArgs } from './ui/toast.ts'
 
+const thisBrowser = currentBrowser() // picked once
+
 // The lists already scrolled once, by name: their chevron is done for good, in every tab.
 const nudged = async (): Promise<string[]> => {
   const { nudged: names } = await browserKeyValue.get('nudged')
@@ -99,6 +102,7 @@ const DENSITIES: readonly (readonly [string, number])[] = [
 const RESIZE_STEP = 10 // px per arrow key, five times that with Shift
 const MAX_HITS = 5
 const MAX_LABEL_HITS = 3
+const byLabel = labelOrder() // made once: making a comparer is slow
 const darkScheme = matchMedia('(prefers-color-scheme: dark)')
 const narrow = matchMedia('(max-width: 700px)') // read-only view; the same width as in newtab.css
 
@@ -386,7 +390,7 @@ function applyDensity(density: number): void {
   densityOut.value = name
 }
 
-let groupWidth = DEFAULT_PREFS.groupWidth // px, as shown: ahead of the prefs while dragging
+let groupWidth = defaultPrefs().groupWidth // px, as shown: ahead of the prefs while dragging
 
 function applyGroupWidth(width: number): void {
   groupWidth = clamp(Math.round(width), MIN_GROUP_WIDTH, MAX_GROUP_WIDTH)
@@ -618,7 +622,7 @@ function sparkTile(spark: Spark): HTMLElement {
       { class: 'Text' },
       el('div', { class: 'Title' }, spark.title || host),
       el('div', { class: 'Host' }, host || spark.url),
-      spark.labels.length > 0 && el('div', { class: 'Chips' }, ...[...spark.labels].sort(compareLabels).map((label) => labelChip(label)))
+      spark.labels.length > 0 && el('div', { class: 'Chips' }, ...[...spark.labels].sort(byLabel).map((label) => labelChip(label)))
     ),
     el('button', { type: 'button', class: 'Strip EditSpark', 'aria-label': 'Edit', tabindex: -1 }, icon('edit'))
   )
@@ -960,7 +964,7 @@ let suggestIndex = 0
 
 async function loadEngines(): Promise<void> {
   try {
-    engines = await currentBrowser.searchEngines(browser.search)
+    engines = await thisBrowser.searchEngines(browser.search)
   } catch (error) {
     console.error('search.get:', error)
     engines = []
@@ -980,7 +984,7 @@ function parseQuery(text: string): ParsedQuery {
 
 function webSearch({ engine, terms }: ParsedQuery): void {
   if (!terms) return
-  void currentBrowser.searchWeb(browser.search, terms, engine?.name)
+  void thisBrowser.searchWeb(browser.search, terms, engine?.name)
 }
 
 const suggestItems = (): HTMLElement[] => $$('.SuggestItem', HTMLElement, suggestBox)
@@ -1229,7 +1233,7 @@ railResize.addEventListener('lostpointercapture', () => {
   saveGroupWidth()
 })
 railResize.addEventListener('dblclick', () => {
-  resizeRail(DEFAULT_PREFS.groupWidth)
+  resizeRail(defaultPrefs().groupWidth)
   saveGroupWidth()
 })
 railResize.addEventListener('keydown', (event) => {
@@ -1423,7 +1427,7 @@ async function runImport(file: File): Promise<void> {
   const closed = importModal.open()
   try {
     const summary = await importFile(file)
-    const ask = !(await browser.permissions.contains(ALL_SITES).catch(() => false))
+    const ask = !(await browser.permissions.contains(allSites()).catch(() => false))
     importDone.dataset['ask'] = ask ? 'sites' : ''
     endImport('Import complete', ask ? `${summary}. New sites need site access for their icons.` : summary, ask ? 'Allow site access' : 'Done')
   } catch (error) {
@@ -1720,7 +1724,7 @@ async function setDraftImage(file: File | undefined): Promise<void> {
 async function refreshDraft(): Promise<void> {
   const url = normalizeUrl(urlField.value)
   if (!originOf(url)) return
-  if (!(await browser.permissions.request(ALL_SITES).catch(() => false))) {
+  if (!(await browser.permissions.request(allSites()).catch(() => false))) {
     notify('Not refreshed: FireDial needs access to the site to take a preview')
     return
   }
@@ -2346,7 +2350,7 @@ function openAbout(): void {
 
 // In words, not colours: whether FireDial may reach the sites, for their icons and previews.
 async function showSiteAccess(): Promise<void> {
-  const allowed = await browser.permissions.contains(ALL_SITES).catch(() => false)
+  const allowed = await browser.permissions.contains(allSites()).catch(() => false)
   html('#siteAccess').textContent = `Site access: ${allowed ? 'allowed' : 'not allowed'}`
   $('#allowSites', HTMLButtonElement).disabled = allowed
 }
@@ -2366,7 +2370,7 @@ async function importBookmarks(): Promise<void> {
   aboutModal.close()
   const [root] = await browser.bookmarks.getTree()
   const { bookmarkMap } = await browserKeyValue.get('bookmarkMap')
-  const plan = root ? planImport(root, store.doc, parseMap(bookmarkMap).root, currentBrowser.bookmarks) : null
+  const plan = root ? planImport(root, store.doc, parseMap(bookmarkMap).root, thisBrowser.bookmarks) : null
   if (!plan?.sparks.length) {
     notify(plan?.known ? 'Nothing new to import' : 'No bookmarks to import')
     return
@@ -2379,7 +2383,7 @@ async function importBookmarks(): Promise<void> {
       button: 'Import'
     },
     () => {
-      access = browser.permissions.request(ALL_SITES).catch(() => false)
+      access = browser.permissions.request(allSites()).catch(() => false)
     }
   )
   if (!sure) return
@@ -2428,8 +2432,8 @@ const originsOf = (sparks: readonly Spark[]): string[] => [...new Set(sparks.map
 // which isn't the site's icon.
 let globe: Promise<string> | null = null
 async function browserIcon(url: string): Promise<string> {
-  globe ??= currentBrowser.iconOf('https://example.invalid/')
-  const icon = await currentBrowser.iconOf(url)
+  globe ??= thisBrowser.iconOf('https://example.invalid/')
+  const icon = await thisBrowser.iconOf(url)
   return isStoredImage(icon) && icon !== (await globe) ? icon : ''
 }
 
@@ -2459,10 +2463,10 @@ async function findIcons(sparks: readonly Spark[], which: 'due' | 'all' | 'brows
   }
   const origins = [...pages.keys()]
   await siteIcons.load(origins)
-  const access = which !== 'browser' && (await browser.permissions.contains(ALL_SITES).catch(() => false))
+  const access = which !== 'browser' && (await browser.permissions.contains(allSites()).catch(() => false))
   const looked = which === 'due' ? siteIcons.due(origins) : origins.filter((origin) => !siteIcons.get(origin))
   const due = [...new Set([...looked, ...(access ? siteIcons.upgradable(origins) : [])])].filter((origin) => !lookingFor.has(origin))
-  if (!due.length || (which === 'browser' && !currentBrowser.keepsIcons)) return
+  if (!due.length || (which === 'browser' && !thisBrowser.keepsIcons)) return
   for (const origin of due) lookingFor.add(origin)
   const found = new Map<string, string>()
   try {
@@ -2471,7 +2475,7 @@ async function findIcons(sparks: readonly Spark[], which: 'due' | 'all' | 'brows
     await keepIcons(found) // the others stay as they were, for now
     if (which === 'browser') return
     const current = (origin: string): string => found.get(origin) || siteIcons.get(origin)
-    const rest = due.filter((origin) => (!current(origin) || isSmallIcon(current(origin))) && !currentBrowser.closedSites.has(origin))
+    const rest = due.filter((origin) => (!current(origin) || isSmallIcon(current(origin))) && !thisBrowser.closedSites.has(origin))
     // A site's icon replaces a smaller one only.
     const bigger = (origin: string, src: string): boolean => (iconWidth(src) ?? Infinity) > (iconWidth(current(origin)) ?? 0)
     if (rest.length && access) {
@@ -2519,7 +2523,7 @@ async function keepIcons(found: ReadonlyMap<string, string>): Promise<void> {
 // Icons the browser has no copy of come from the sites, which takes access to them. Asked for by the
 // click that makes sparks show icons; once granted, the browser asks no more.
 function askIconAccess(): Promise<boolean> {
-  return browser.permissions.request(ALL_SITES).catch(() => false)
+  return browser.permissions.request(allSites()).catch(() => false)
 }
 const iconCard = html('#iconCard')
 const iconBar = $('#iconBar', HTMLProgressElement)
@@ -2587,7 +2591,7 @@ const NOTE_TIME = 800 // ms the note on a captured page stays before its tab clo
 // captured, note (if any) appears on it once it's captured.
 async function capturePage(url: string, cancel: AbortController, note: string | null = null): Promise<string> {
   const home = await browser.tabs.getCurrent()
-  const tab = await browser.tabs.create({ url, active: currentBrowser.previewInFront, ...(home?.windowId === undefined ? {} : { windowId: home.windowId }) })
+  const tab = await browser.tabs.create({ url, active: thisBrowser.previewInFront, ...(home?.windowId === undefined ? {} : { windowId: home.windowId }) })
   let ending = false
   const closed = (id: number): void => {
     if (id === tab.id && !ending) cancel.abort()
@@ -2601,13 +2605,13 @@ async function capturePage(url: string, cancel: AbortController, note: string | 
     if (cancel.signal.aborted) return ''
     let src = ''
     try {
-      src = await shrinkImage(await currentBrowser.capture(tab))
+      src = await shrinkImage(await thisBrowser.capture(tab))
     } catch {
       // the browser doesn't let this page be captured
     }
     const stopped = (): boolean => cancel.signal.aborted // read anew: closing the tab cancels meanwhile
     if (note && !stopped()) {
-      await currentBrowser.noteOnPage(async () => {
+      await thisBrowser.noteOnPage(async () => {
         await browser.scripting.executeScript({ target: { tabId }, func: showToast, args: toastArgs(note, store.doc.prefs) }).catch(() => undefined)
         await new Promise((resolve) => setTimeout(resolve, NOTE_TIME))
       })
@@ -2617,7 +2621,7 @@ async function capturePage(url: string, cancel: AbortController, note: string | 
     ending = true
     browser.tabs.onRemoved.removeListener(closed)
     if (tab.id !== undefined) await browser.tabs.remove(tab.id).catch(() => undefined)
-    await currentBrowser.backTo(home)
+    await thisBrowser.backTo(home)
   }
 }
 
@@ -2647,7 +2651,7 @@ async function refreshPreviews(sparks: readonly Spark[]): Promise<void> {
   // The access is asked for by the click that starts it: the menu's, or the question's.
   let access: Promise<boolean> = Promise.resolve(false)
   const ask = (): void => {
-    access = browser.permissions.request(ALL_SITES).catch(() => false)
+    access = browser.permissions.request(allSites()).catch(() => false)
   }
   if (wanted.length >= MANY_TABS) {
     const question = {
@@ -2873,7 +2877,7 @@ async function askFromAbout(question: Question, run: () => Promise<void>): Promi
 
 async function resetSettings(): Promise<void> {
   await changePrefs((prefs) => {
-    Object.assign(prefs, DEFAULT_PREFS)
+    Object.assign(prefs, defaultPrefs())
   })
 }
 
@@ -2883,7 +2887,7 @@ async function deleteEverything(): Promise<void> {
     showImport('Saving a backup')
     const backedUp = await autoBackup('deleted')
     showImport('Deleting')
-    await replaceData({ views: [], sparks: [], prefs: { ...DEFAULT_PREFS } })
+    await replaceData({ views: [], sparks: [], prefs: defaultPrefs() })
     return backedUp
   })
   if (saved === null) return
@@ -2902,7 +2906,7 @@ async function startOver(): Promise<void> {
     showImport('Saving a backup')
     const backedUp = await autoBackup('replaced')
     showImport('Starting over')
-    await replaceData({ views: [], sparks: [], prefs: { ...DEFAULT_PREFS } })
+    await replaceData({ views: [], sparks: [], prefs: defaultPrefs() })
     return backedUp
   })
   if (saved === null) return

@@ -21,10 +21,10 @@ interface Scope<T extends Api> {
 }
 
 // Whether the scope is Chrome's, told by the address of FireDial's own pages; gives it the
-// browser.* FireDial expects if so.
+// browser.* FireDial expects if so. Once, from start.ts.
 export function adapt<T extends Api>(scope: Scope<T>): boolean {
   const api = scope.browser ?? scope.chrome
-  if (!api?.runtime.getURL('').startsWith('chrome-extension:')) return false
+  if (!api || !isChromium(scope)) return false
   const adapted = new Proxy(api, {
     get: (target, key) => Reflect.get(target, key === 'menus' ? 'contextMenus' : key)
   })
@@ -32,22 +32,25 @@ export function adapt<T extends Api>(scope: Scope<T>): boolean {
   return true
 }
 
-// Chrome's navigator.userAgentData, which TypeScript doesn't know yet.
-const UserAgentData = z.catch(z.object({ brands: z.array(z.object({ brand: z.string() })) }), { brands: [] })
+// Whether the scope is Chrome's, adapted or not.
+function isChromium<T extends Api>(scope: Scope<T>): boolean {
+  return (scope.browser ?? scope.chrome)?.runtime.getURL('').startsWith('chrome-extension:') ?? false
+}
 
 // "Chrome", "Edge", "Brave": the browser made from Chromium, as its brands name it.
 export function productOf(userAgentData: unknown): string {
-  const { brands } = UserAgentData.parse(userAgentData)
+  // Chrome's navigator.userAgentData, which TypeScript doesn't know yet.
+  const { brands } = z.catch(z.object({ brands: z.array(z.object({ brand: z.string() })) }), { brands: [] }).parse(userAgentData)
   const brand = brands.map((each) => each.brand).find((name) => !/chromium|not.?a.?brand/i.test(name))
   return (brand ?? 'Chrome').replace(/^(Google|Microsoft) /, '')
 }
 
 // Browsers made from Chromium count as Chrome, but Edge, which differs.
 function chromiumFor(product: string): Browser {
-  return product === 'Edge' ? edge : chromeFor(product)
+  return product === 'Edge' ? edge() : chromeFor(product)
 }
 
 // Node, where the tests run, counts as Firefox.
 export function browserFor<T extends Api>(scope: Scope<T>, userAgentData: unknown): Browser {
-  return adapt(scope) ? chromiumFor(productOf(userAgentData)) : firefox
+  return isChromium(scope) ? chromiumFor(productOf(userAgentData)) : firefox()
 }

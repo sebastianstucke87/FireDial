@@ -4,7 +4,9 @@
 import { LimitError, LIMITS } from './model.ts'
 
 // Only images: a data URL of another type (text/html, say, from a file or a synced Drive) is no preview.
-export const isStoredImage = (src: string): boolean => /^data:image\/[a-z0-9.+-]+[;,]/i.test(src)
+export function isStoredImage(src: string): boolean {
+  return /^data:image\/[a-z0-9.+-]+[;,]/i.test(src)
+}
 
 // The image a response carries, read only up to the limit: a larger one stops loading there.
 export async function readImage(response: Response, max: number = LIMITS.imageBytes): Promise<Blob> {
@@ -36,7 +38,11 @@ export async function blobToDataUrl(blob: Blob): Promise<string> {
 }
 
 // Chrome's own copy of a page's icon (the favicon permission), from its cache: no request to the site.
-export const faviconPath = (pageUrl: string, size: number): string => `/_favicon/?pageUrl=${encodeURIComponent(pageUrl)}&size=${size}`
+export function faviconPath(pageUrl: string, size: number): string {
+  return `/_favicon/?pageUrl=${encodeURIComponent(pageUrl)}&size=${size}`
+}
 
 // Access to just these sites, asked for when the user wants something from them and given back after.
-export const siteAccess = (origins: readonly string[]): { origins: string[] } => ({ origins: origins.map((origin) => `${origin}/*`) })
+export function siteAccess(origins: readonly string[]): { origins: string[] } {
+  return { origins: origins.map((origin) => `${origin}/*`) }
+}
