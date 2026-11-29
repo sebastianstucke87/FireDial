@@ -65,6 +65,6 @@ Words used in the code, enforced by `npm test`:
   - Google, Chrome Web Store: [chromewebstore.google.com/detail/khflkpkeicdbceieebokdclnedonmphk](https://chromewebstore.google.com/detail/khflkpkeicdbceieebokdclnedonmphk)
   - Mozilla, Firefox Add-ons: [addons.mozilla.org/firefox/addon/firedial](https://addons.mozilla.org/firefox/addon/firedial)
 
-  Anything else claiming to be FireDial is fake; report it to the organization that hosts it.
+  Anything else claiming to be FireDial is fake; report it to the organization that hosts it. FireDial takes no money: no donations, no payments, no sponsors. Anyone asking for money in FireDial's name is a scam.
 
 - Contact: [Open an issue](https://github.com/sebastianstucke87/FireDial/issues) or [report a vulnerability](https://github.com/sebastianstucke87/FireDial/security/advisories/new).
