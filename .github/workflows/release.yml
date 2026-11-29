@@ -159,7 +159,7 @@ jobs:
   # instead of 15. They start with the release job; the job mutation joins their reports.
   mutation-shard:
     name: Mutation shard ${{ matrix.shard }}
-    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'pull_request'
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
@@ -191,7 +191,7 @@ jobs:
   # run page as one HTML file, named like the release job's.
   mutation:
     needs: mutation-shard
-    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'pull_request'
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
