@@ -4,7 +4,7 @@
 
 import * as z from 'zod/mini'
 
-import { canonicalize, listOf, normalizePrefs, SparkId, sparkSchema, ViewId, viewSchema } from './model.ts'
+import { canonicalize, listOf, prefsReader, SparkId, sparkSchema, ViewId, viewSchema } from './model.ts'
 import type { Doc, Prefs, Spark, ThumbId, View } from './model.ts'
 
 interface SparkChange {
@@ -108,7 +108,7 @@ export function stepThumbs(step: Step): ThumbId[] {
   return [...step.before.sparks, ...step.after.sparks].map(({ value }) => value?.thumb).filter((thumb) => thumb != null)
 }
 
-function sideSchema() {
+function sideSchema(prefsOf: (raw: unknown) => Prefs) {
   return z.object({
     sparks: listOf(z.object({ id: SparkId, value: z.catch(z.nullable(sparkSchema()), null) })),
     views: listOf(z.object({ id: ViewId, value: z.catch(z.nullable(viewSchema()), null) })),
@@ -116,7 +116,7 @@ function sideSchema() {
     viewOrder: z.catch(z.nullable(listOf(ViewId)), null),
     prefs: z.pipe(
       z.optional(z.unknown()),
-      z.transform((prefs: unknown) => (prefs ? normalizePrefs(prefs) : null))
+      z.transform((prefs: unknown) => (prefs ? prefsOf(prefs) : null))
     ),
     active: z.catch(z.nullable(ViewId), null)
   })
@@ -124,7 +124,8 @@ function sideSchema() {
 
 // Made once for many steps: making it takes longer than reading one.
 export function stepSchema() {
-  return z.catch(z.nullable(z.object({ before: sideSchema(), after: sideSchema() })), null)
+  const prefsOf = prefsReader()
+  return z.catch(z.nullable(z.object({ before: sideSchema(prefsOf), after: sideSchema(prefsOf) })), null)
 }
 
 export function parseStep(raw: unknown): Step | null {

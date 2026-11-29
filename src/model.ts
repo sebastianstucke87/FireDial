@@ -99,7 +99,10 @@ export function toLabelName(text: string): LabelName | null {
 // Each label once, as first written.
 function onceEach(names: readonly LabelName[]): LabelName[] {
   const byKey = new Map<string, LabelName>()
-  for (const name of names) if (!byKey.has(labelKey(name))) byKey.set(labelKey(name), name)
+  for (const name of names) {
+    const key = labelKey(name)
+    if (!byKey.has(key)) byKey.set(key, name)
+  }
   return [...byKey.values()]
 }
 
@@ -362,9 +365,17 @@ function prefsSchema() {
   })
 }
 
+// Made once for many reads: making it takes longer than reading.
+export function prefsReader(): (raw: unknown) => Prefs {
+  const schema = prefsSchema()
+  return (raw) => {
+    const result = schema.safeParse(raw)
+    return result.success ? result.data : defaultPrefs()
+  }
+}
+
 export function normalizePrefs(raw: unknown): Prefs {
-  const result = prefsSchema().safeParse(raw)
-  return result.success ? result.data : defaultPrefs()
+  return prefsReader()(raw)
 }
 
 // Views: what the sidebar lists. A view shows the sparks that carry its own label (its title),

@@ -14,7 +14,8 @@
     "!src/theme-key.ts",
     "!src/google.ts",
     "!src/sync-config.ts",
-    "!src/start.ts"
+    "!src/start.ts",
+    "!src/jitless.ts"
   ],
   "ignorePatterns": ["tsconfig.json", "dist", "e2e", "*.local*", "default-demo-sparks.json5"],
   "reporters": ["clear-text", "html", "json", "progress"],
