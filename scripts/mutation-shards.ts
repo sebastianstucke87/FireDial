@@ -7,10 +7,10 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import * as z from 'zod/mini'
 
-// Split by how long the tests covering each file take (seconds, measured 2026-11-29): model 480,
-// bookmarks 252, store 247, sync 171, history 112, upscale 74, icons 28, favicons 22, the rest less.
-// The last shard takes every file not named here, new files too.
-const NAMED = [['src/model.ts'], ['src/bookmarks.ts', 'src/icons.ts', 'src/favicons.ts'], ['src/store.ts', 'src/upscale.ts']]
+// Split by how long each file's mutants take (seconds, 4 workers, measured 2026-11-29): upscale 161
+// (its pixel loops are slow once mutated), model 85, bookmarks with icons and favicons 78, store 17,
+// the rest together 121. The last shard takes every file not named here, new files too.
+const NAMED = [['src/model.ts', 'src/store.ts'], ['src/bookmarks.ts', 'src/icons.ts', 'src/favicons.ts'], ['src/upscale.ts']]
 const SHARDS = NAMED.length + 1
 
 const Config = z.looseObject({
