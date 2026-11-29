@@ -7,7 +7,7 @@
 
 import * as z from 'zod/mini'
 
-import { applySide, diff, parseStep, stepKey, stepSchema, stepThumbs } from './history.ts'
+import { applySide, diff, stepKey, stepSchema, stepThumbs } from './history.ts'
 import type { Step } from './history.ts'
 import {
   allocSpark,
@@ -18,7 +18,7 @@ import {
   LIMITS,
   makeView,
   newThumbId,
-  normalizePrefs,
+  prefsReader,
   sparkSchema,
   textSchema,
   ThumbId,
@@ -126,21 +126,30 @@ function listSchema() {
 const Colors = z.catch(z.record(z.string(), z.unknown()), {})
 
 export function parseDoc(data: Record<string, unknown>): Doc {
-  return parseState(data).doc
+  return stateReader()(data).doc
 }
 
-function parseState(data: Record<string, unknown>): State {
-  const fallback = emptyDoc()
-  const ids = nextIdsSchema().parse(data['nextIds'])
-  const doc: Doc = {
-    views: validItems(viewSchema(), listSchema().parse(data['views'])),
-    sparks: validItems(sparkSchema(), listSchema().parse(data['sparks'])),
-    prefs: normalizePrefs(data['prefs']),
-    nextViewId: ids.view || fallback.nextViewId,
-    nextSparkId: ids.spark || fallback.nextSparkId
+// Made once for many reads, as a store makes it: making the schemas takes longer than reading.
+function stateReader(): (data: Record<string, unknown>) => State {
+  const nextIds = nextIdsSchema()
+  const list = listSchema()
+  const view = viewSchema()
+  const spark = sparkSchema()
+  const prefsOf = prefsReader()
+  const history = historyMetaSchema()
+  return (data) => {
+    const fallback = emptyDoc()
+    const ids = nextIds.parse(data['nextIds'])
+    const doc: Doc = {
+      views: validItems(view, list.parse(data['views'])),
+      sparks: validItems(spark, list.parse(data['sparks'])),
+      prefs: prefsOf(data['prefs']),
+      nextViewId: ids.view || fallback.nextViewId,
+      nextSparkId: ids.spark || fallback.nextSparkId
+    }
+    canonicalize(doc)
+    return { doc, rev: Revision.parse(data['rev']), history: history.parse(data['history']) }
   }
-  canonicalize(doc)
-  return { doc, rev: Revision.parse(data['rev']), history: historyMetaSchema().parse(data['history']) }
 }
 
 // A doc as stored, in storage.local and on Drive.
@@ -177,6 +186,9 @@ export class Store {
   private history: HistoryMeta = { first: 0, cursor: 0, end: 0 }
   private readonly kv: KeyValue
   private readonly lock: Lock
+  // Made once: making them takes longer than reading.
+  private readonly parseState = stateReader()
+  private readonly steps = stepSchema()
 
   constructor(kv: KeyValue, lock: Lock) {
     this.kv = kv
@@ -202,13 +214,13 @@ export class Store {
   }
 
   private async read(): Promise<State> {
-    return parseState(await this.kv.get(stateKeys()))
+    return this.parseState(await this.kv.get(stateKeys()))
   }
 
   async load(): Promise<void> {
     const data = await this.kv.get(stateKeys())
     if (data['schema'] === SCHEMA) {
-      this.adopt(parseState(data))
+      this.adopt(this.parseState(data))
       return
     }
     await this.lock(() => this.firstStart())
@@ -286,7 +298,7 @@ export class Store {
         return null
       }
       const key = stepKey(index)
-      const step = parseStep((await this.kv.get(key))[key])
+      const step = this.steps.parse((await this.kv.get(key))[key])
       const history = { first, cursor: cursor + direction, end }
       const side = step?.[direction < 0 ? 'before' : 'after']
       if (side) applySide(state.doc, side)
@@ -390,9 +402,8 @@ export class Store {
       const live = new Set(state.doc.sparks.map((spark) => spark.thumb))
       const keys = stepKeys(state.history.first, state.history.end)
       const stored = keys.length ? await this.kv.get(keys) : {}
-      const schema = stepSchema()
       for (const key of keys) {
-        const step: Step | null = schema.parse(stored[key])
+        const step: Step | null = this.steps.parse(stored[key])
         if (step) stepThumbs(step).forEach((thumb) => live.add(thumb))
       }
       const index = parseThumbIndex(thumbIndex)
