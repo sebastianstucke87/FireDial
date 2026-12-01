@@ -1,4 +1,5 @@
-# Runs after the tests of a pull request pass. A Dependabot patch or minor update is merged.
+# Runs after the tests of a pull request pass. A Dependabot patch or minor update is merged, and main is
+# tested again through release.yml, since a merge with this workflow's token starts no push run.
 # If the merge changed the built add-on, it is tagged with a new version and released to
 # Firefox Add-ons and the Chrome Web Store through release.yml. Releasing only happens while the repository
 # variable DEPENDABOT_RELEASES is 'true', and only after a first release was tagged by hand.
@@ -23,6 +24,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      actions: write
     outputs:
       sha: ${{ steps.merge.outputs.sha }}
     steps:
@@ -52,6 +54,7 @@ jobs:
           fi
           gh pr merge "$PR" --repo "$REPO" --squash --delete-branch --match-head-commit "$SHA"
           echo "sha=$(gh api "repos/$REPO/pulls/$PR" --jq .merge_commit_sha)" >> "$GITHUB_OUTPUT"
+          gh workflow run release.yml --repo "$REPO" --ref main || echo '::warning::The test run on main did not start.'
 
   # Builds the merged commit and the last release with the same version, so only real changes count.
   compare:

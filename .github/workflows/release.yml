@@ -7,7 +7,7 @@ on:
     branches: [main]
     tags: ['v[0-9]*']
   pull_request:
-  # Started on a tag by dependabot.yml, whose tag push alone would start nothing.
+  # Started by dependabot.yml on main after a merge and on a tag: its merges and tag pushes alone start nothing.
   workflow_dispatch:
 
 permissions:
