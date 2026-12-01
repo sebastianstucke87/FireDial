@@ -8,6 +8,7 @@ import { createHash, generateKeyPairSync } from 'node:crypto'
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { error } from 'selenium-webdriver'
 import chrome from 'selenium-webdriver/chrome.js'
 import type chromium from 'selenium-webdriver/chromium.js'
 import edge from 'selenium-webdriver/edge.js'
@@ -17,6 +18,8 @@ import { welcomeOff } from './firefox.ts'
 
 const WAIT = 50 // ms between looks at the page
 const TIMEOUT = 5000 // ms
+// A page load longer than this fails, instead of after WebDriver's 300 s.
+const PAGE_LOAD = 60_000 // ms
 
 // The extension's id comes from its key, so a key of its own gives the tests a known id: the
 // SHA-256 of the key, its first 32 hex digits written with a to p.
@@ -80,7 +83,9 @@ export interface Session {
 }
 
 // hosts: where every address goes instead, e.g. a search engine's; the tests stay offline.
-export async function startChromium(browser: Chromium, { defaults = false, hosts = '' } = {}): Promise<Session> {
+// The first Edge on a fresh CI runner sometimes never finishes loading its first page: that
+// browser is closed and a new one started, once.
+export async function startChromium(browser: Chromium, { defaults = false, hosts = '' } = {}, tries = 2): Promise<Session> {
   const { dir, id } = keyed(resolve(`dist/${browser}`))
   const profile = mkdtempSync(join(tmpdir(), 'firedial-profile-'))
   const downloads = join(profile, 'downloads')
@@ -105,7 +110,17 @@ export async function startChromium(browser: Chromium, { defaults = false, hosts
     for (const folder of [dir, profile]) rmSync(folder, { recursive: true, force: true, maxRetries: 5 })
   }
   const newtab = `chrome-extension://${id}/newtab.html`
-  if (!defaults) await welcomeOff(driver, newtab)
+  await driver.manage().setTimeouts({ pageLoad: PAGE_LOAD })
+  if (!defaults) {
+    try {
+      await welcomeOff(driver, newtab)
+    } catch (problem) {
+      await quit()
+      if (!(problem instanceof error.TimeoutError) || tries <= 1) throw problem
+      console.warn(`${browser} hung on its first page, started again: ${problem.message}`)
+      return startChromium(browser, { defaults, hosts }, tries - 1)
+    }
+  }
   return { driver, newtab, downloads, quit }
 }
 
