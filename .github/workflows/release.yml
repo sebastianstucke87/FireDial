@@ -107,7 +107,15 @@ jobs:
           package-manager-cache: false
       - run: npm ci
       # Every package must carry the npm registry's signature: a tampered tarball fails here.
-      - run: npm audit signatures
+      # The registry sometimes answers "OK" instead of JSON to runners (FETCH_ERROR): only that is retried.
+      - run: |
+          for try in 1 2 3; do
+            if npm audit signatures 2>&1 | tee "$RUNNER_TEMP/signatures.log"; then exit 0; fi
+            grep -q FETCH_ERROR "$RUNNER_TEMP/signatures.log" || exit 1
+            echo "::warning::npm audit signatures: registry fetch failed (try $try of 3)."
+            sleep 10
+          done
+          exit 1
       # Known vulnerabilities in what ships with the extension (zod), not the dev tools.
       - run: npm audit --omit=dev --audit-level=moderate
 
