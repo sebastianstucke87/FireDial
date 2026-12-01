@@ -37,7 +37,16 @@ jobs:
           pr=$(gh api "repos/$REPO/pulls/$PR" --jq '[.user.login, .state, .head.sha] | join(" ")')
           [ "$pr" = "dependabot[bot] open $SHA" ] || { echo "Not an open Dependabot pull request at the tested commit: $pr"; exit 0; }
           message=$(gh api "repos/$REPO/commits/$SHA" --jq .commit.message)
-          if ! grep -q 'update-type: version-update:semver-' <<<"$message" || grep -q 'semver-major' <<<"$message"; then
+          # Merged only if no update is semver-major and every "from A to B" keeps the major version.
+          # The versions matter for security updates of indirect dependencies: they carry no update-type.
+          bumps=$(sed -nE 's/^(Bumps \[[^]]+\]\([^)]*\)|Updates `[^`]+`) from v?([^ ]+) to v?([^ ]+)$/\2 \3/p' <<<"$message")
+          minor=yes
+          [ -n "$bumps" ] || minor=
+          if grep -q 'semver-major' <<<"$message"; then minor=; fi
+          while read -r from to; do
+            [ "${from%%.*}" = "${to%%.*}" ] || minor=
+          done <<<"$bumps"
+          if [ -z "$minor" ]; then
             echo 'Not a patch or minor update: left open for review.'
             exit 0
           fi
