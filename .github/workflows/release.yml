@@ -15,8 +15,8 @@ permissions:
 
 # Tools Dependabot can't update; the lockfile job warns once a newer release is 7 days old.
 env:
-  GH_ACTIONS_LOCK_VERSION: v0.4.1
-  ZIZMOR_VERSION: 1.32.0
+  GH_ACTIONS_LOCK_VERSION: v0.5.1
+  ZIZMOR_VERSION: 1.33.1
 
 jobs:
   # actions.lock must match the workflows and every locked pin must still verify upstream.
