@@ -13,7 +13,7 @@ Pick a layout, columns, light or dark and an accent color. Search, undo, backups
 
 Optional Sync keeps FireDial the same in Firefox, Chrome and Edge, through your own Google Drive or OneDrive.
 
-No ads, no account, no tracking. Your sparks are Chrome bookmarks, so Chrome sync carries them. Open source: https://github.com/sebastianstucke87/FireDial
+No ads, no account, no tracking. Your sparks are Chrome bookmarks, so Chrome sync carries them. Free and open source.
 
 Enjoy your new tab!
 ```
