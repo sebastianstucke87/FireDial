@@ -907,6 +907,20 @@ body.editing .Sparks .Spark {
   }
 }
 
+/* the same, for a section of the settings */
+.Section--reveal {
+  border-radius: 14px;
+  outline: 3px solid transparent;
+  outline-offset: 8px;
+  animation: reveal-section 1s ease-in-out 3;
+}
+
+@keyframes reveal-section {
+  50% {
+    outline-color: var(--accent-mark);
+  }
+}
+
 /* where dragged sparks land: a straight line in the gap */
 .Spark--drop::after,
 .Spark--dropAfter::after {
@@ -1772,7 +1786,7 @@ body.editing .Sparks .Spark {
 
 .Modal progress {
   width: 100%;
-  height: 10px;
+  height: 8px;
   accent-color: var(--accent-mark);
 }
 
@@ -2341,12 +2355,19 @@ kbd {
   box-shadow: none;
 }
 
-/* Previews being taken: stays until done, where the notifications appear */
-.RefreshCard {
+/* Work going on (sync, icons, previews): its cards stay until done, where the notifications
+   appear, which go above them */
+.Cards {
   position: fixed;
   right: var(--firedial-toast-right, 16px);
   bottom: var(--firedial-toast-bottom, 16px);
   z-index: 45;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.RefreshCard {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 10px 12px;

@@ -12,12 +12,14 @@ import { allSites, currentBrowser } from './browser/index.ts'
 import * as z from 'zod/mini'
 
 import { BookmarkSync, samePage } from './bookmarks.ts'
-import { GoogleDrive } from './drive.ts'
-import { deviceName, forgetToken, googleAuth, revokeAccess } from './google.ts'
+import { cloudFor, currentDrive, deviceName } from './cloud.ts'
+import { cloudSchema } from './drive.ts'
+import type { CloudId } from './drive.ts'
 import { SiteIcons } from './icons.ts'
 import { isStoredImage } from './images.ts'
 import { addTo, allocSpark, allocView, newThumbId, nextViewName, SparkId, toLabel, toSparkUrl, ViewId } from './model.ts'
 import type { Doc } from './model.ts'
+import { forgetToken } from './oauth.ts'
 import { browserKeyValue, Store, webLock } from './store.ts'
 import { Sync, syncCommandSchema } from './sync.ts'
 import type { SyncCommand } from './sync.ts'
@@ -167,10 +169,13 @@ const sync = new BookmarkSync(store, browserKeyValue, browser.bookmarks, thisBro
 const PUSH_DELAY = 2000 // ms
 const PULL_COOLDOWN = 30_000 // ms
 const RETRY_DELAY = 60_000 // ms
-const SyncMessage = z.object({ sync: syncCommandSchema() })
-const drive = new GoogleDrive(googleAuth(async () => (await driveSync.state()).email))
+const SyncMessage = z.object({ sync: syncCommandSchema(), cloud: z.catch(cloudSchema(), 'google-drive') })
+const drive = currentDrive(
+  async () => (await driveSync.state()).cloud,
+  async () => (await driveSync.state()).email
+)
 const siteIcons = new SiteIcons(browserKeyValue)
-const driveSync = new Sync(store, browserKeyValue, drive, Date.now, async (name, content) => drive.upload(name, content, await drive.folder('FireDial')))
+const driveSync = new Sync(store, browserKeyValue, drive, Date.now, (name, content) => drive.backup(name, content))
 let pushTimer: ReturnType<typeof setTimeout> | undefined
 let retryTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -180,16 +185,18 @@ async function syncDrive(pull: boolean): Promise<void> {
   if ((await driveSync.state()).status === 'offline') retryTimer = setTimeout(() => void syncDrive(true), RETRY_DELAY)
 }
 
-async function syncCommand(command: SyncCommand): Promise<void> {
-  if (command === 'start') await driveSync.start(await deviceName())
+// cloud: the one a start is for.
+async function syncCommand(command: SyncCommand, cloud: CloudId): Promise<void> {
+  if (command === 'start') await driveSync.start(await deviceName(), cloud)
   else if (command === 'drive' || command === 'local') await driveSync.choose(command)
   else if (command === 'now') await syncDrive(true)
   else if (command === 'pull') {
     if (Date.now() - (await driveSync.state()).lastPull >= PULL_COOLDOWN) await syncDrive(true)
   } else {
+    const used = cloudFor((await driveSync.state()).cloud)
     await (command === 'stop' ? driveSync.stop() : driveSync.deleteFromDrive())
     if ((await driveSync.state()).on) return
-    await (command === 'delete' ? revokeAccess() : forgetToken())
+    await (command === 'delete' ? used.revokeAccess() : forgetToken())
     await thisBrowser.dropSyncAccess()
   }
 }
@@ -201,7 +208,7 @@ const fromFireDial = (sender: browser.runtime.MessageSender): boolean =>
 browser.runtime.onMessage.addListener((message: unknown, sender) => {
   if (!fromFireDial(sender)) return
   const command = SyncMessage.safeParse(message)
-  if (command.success) void syncCommand(command.data.sync)
+  if (command.success) void syncCommand(command.data.sync, command.data.cloud)
 })
 
 browserKeyValue.onChanged((keys) => {

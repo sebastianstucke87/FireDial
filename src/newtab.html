@@ -66,9 +66,11 @@
       </div>
       <div class="BootError" id="bootError" role="alert" hidden>FireDial couldn't load your data. <button type="button" class="Button" data-action="reload">Reload</button></div>
       <main class="Main" id="main"><div class="Sparks" id="sparks"></div></main>
+      <div class="Cards" id="cards">
       <div class="RefreshCard" id="syncCard" role="status" hidden><span id="syncCardText"></span><progress id="syncBar" max="1" value="0"></progress></div>
       <div class="RefreshCard" id="iconCard" role="status" hidden><span id="iconCardText"></span><progress id="iconBar" max="1" value="0"></progress></div>
       <div class="RefreshCard" id="refreshCard" role="status" hidden><span id="refreshText"></span><button type="button" class="Button" data-action="cancel-refresh">Cancel</button><progress id="refreshBar" max="1" value="0"></progress></div>
+      </div>
       <div class="Bars">
         <div class="BarStart">
           <button type="button" class="Trash Skeleton" id="trash" data-action="trash" hidden><svg class="icon"><use href="#i-trash"/></svg><span>Delete</span></button>
@@ -168,10 +170,11 @@
             <input id="importFile" type="file" accept=".json,application/json" hidden>
           </div>
         </section>
-        <section class="Section">
+        <section class="Section" id="syncSection">
           <h3 class="Section__head"><svg class="icon"><use href="#i-sync"/></svg>Sync</h3>
           <div class="Setting" id="syncOff">
-            <button type="button" class="Button" data-sync="start">Sync with Google Drive</button>
+            <button type="button" class="Button" data-sync="start" data-cloud="google-drive">Sync with Google Drive</button>
+            <button type="button" class="Button" data-sync="start" data-cloud="onedrive">Sync with OneDrive</button>
           </div>
           <div id="syncOn" hidden>
             <div class="Setting">
@@ -277,7 +280,7 @@
           <div class="Setting">
             <span class="SyncLabel" id="syncEmail"></span>
             <div class="Buttons">
-              <button type="button" class="Button Button--warn" data-sync="delete"><svg class="icon"><use href="#i-alert"/></svg>Delete from Drive</button>
+              <button type="button" class="Button Button--warn" data-sync="delete"><svg class="icon"><use href="#i-alert"/></svg><span id="syncDeleteLabel">Delete from Google Drive</span></button>
             </div>
           </div>
         </section>
@@ -374,7 +377,7 @@
   <dialog class="Modal" id="syncModal">
     <form method="dialog">
       <div class="SyncChoice">
-        <label class="SyncOption"><input type="radio" name="from" value="drive" checked><span><b>From Drive</b><small id="syncDrive"></small></span></label>
+        <label class="SyncOption"><input type="radio" name="from" value="drive" checked><span><b id="syncFromCloud">From Google Drive</b><small id="syncDrive"></small></span></label>
         <label class="SyncOption"><input type="radio" name="from" value="local"><span><b>From this browser</b><small id="syncLocal"></small></span></label>
       </div>
       <p class="Modal__text" id="syncOutcome" aria-live="polite"></p>
@@ -388,11 +391,11 @@
 
   <dialog class="Modal" id="welcomeModal">
     <form method="dialog">
-      <p class="Modal__text">Import your browser bookmarks or load a few examples.</p>
+      <p class="Modal__text">Import your browser bookmarks, load a few examples or sync.</p>
       <div class="Modal__actions">
-        <button type="button" class="Button" data-close>Skip</button>
         <span class="Spacer"></span>
         <button type="submit" class="Button" value="examples">Load examples</button>
+        <button type="submit" class="Button" value="sync">Sync settings</button>
         <button type="submit" class="Button Button--primary" value="bookmarks" autofocus><svg class="icon"><use href="#i-globe"/></svg>Import bookmarks</button>
       </div>
     </form>

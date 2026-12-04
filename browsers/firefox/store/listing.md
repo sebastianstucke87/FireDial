@@ -29,7 +29,7 @@ FireDial turns your new tab into a speed dial of your bookmarks, in views. Add a
 
 Pick a layout, columns, light or dark and an accent color. Search, undo, backups.
 
-Optional Sync keeps FireDial the same in Firefox, Chrome and Edge, through your own Google Drive.
+Optional Sync keeps FireDial the same in Firefox, Chrome and Edge, through your own Google Drive or OneDrive.
 
 No ads, no account, no tracking. Your sparks are Firefox bookmarks, so Firefox Sync carries them. Open source: https://github.com/sebastianstucke87/FireDial
 
@@ -65,7 +65,7 @@ MIT
 A link to the privacy policy on the site: the field mangles Markdown.
 
 ```text
-FireDial collects no data. Optional Sync keeps your sparks in your own Google Drive. Its privacy policy: https://firedial.org/privacy.html
+FireDial collects no data. Optional Sync keeps your sparks in your own Google Drive or OneDrive. Its privacy policy: https://firedial.org/privacy.html
 ```
 
 ## Screenshots
@@ -81,14 +81,17 @@ The same as in the README and on the Chrome Web Store: `browsers/shared/screensh
 
 ## Permissions, if a reviewer asks
 
-| Permission              | Used for                                                                                                    |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `bookmarks`             | Sparks are stored as bookmarks                                                                              |
-| `menus`                 | The Add to FireDial context menu                                                                            |
-| `activeTab`             | A preview image of the page being added                                                                     |
-| `scripting`             | The short confirmation shown on that page after adding                                                      |
-| `search`                | Searching the web with the user's Firefox search engine                                                     |
-| `downloads`             | Saving backups                                                                                              |
-| `storage`               | Settings, undo history, preview images                                                                      |
-| `unlimitedStorage`      | Preview images can outgrow the default quota                                                                |
-| `<all_urls>` (optional) | Asked for only by the bookmark import, to load each site's icon from the site itself; given back afterwards |
+| Permission              | Used for                                                                                                                                                                                                                                                                                                                   |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bookmarks`             | Sparks are stored as bookmarks                                                                                                                                                                                                                                                                                             |
+| `menus`                 | The Add to FireDial context menu                                                                                                                                                                                                                                                                                           |
+| `activeTab`             | A preview image of the page being added                                                                                                                                                                                                                                                                                    |
+| `scripting`             | The short confirmation shown on that page after adding                                                                                                                                                                                                                                                                     |
+| `search`                | Searching the web with the user's Firefox search engine                                                                                                                                                                                                                                                                    |
+| `downloads`             | Saving backups                                                                                                                                                                                                                                                                                                             |
+| `storage`               | Settings, undo history, preview images                                                                                                                                                                                                                                                                                     |
+| `unlimitedStorage`      | Preview images can outgrow the default quota                                                                                                                                                                                                                                                                               |
+| `identity`              | Signing in to Google or Microsoft for the optional Sync, which keeps the user's sparks in their own Google Drive or OneDrive app folder                                                                                                                                                                                    |
+| `<all_urls>` (optional) | Asked for when the user imports bookmarks, sets Previews to Icon, clears or refreshes a preview, turns on Sync or clicks Allow site access in About → Permissions: to load site icons from the sites and to capture pages. For Load image, only the image's site, until the browser closes. Kept until the user removes it |
+
+Data collection (Firefox's own question): none required; optional `bookmarksInfo` and `websiteContent`, asked when Sync is turned on, as Sync sends sparks and previews to the user's own cloud.

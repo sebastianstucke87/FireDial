@@ -23,7 +23,7 @@ export function showToast(text: string, ms: number, background: string, color: s
   const stack = document.getElementById('firedial-toasts') ?? document.createElement('div')
   stack.id = 'firedial-toasts'
   stack.style.cssText =
-    'all: initial; position: fixed; right: var(--firedial-toast-right, 16px); bottom: var(--firedial-toast-bottom, 16px); z-index: 2147483647; display: flex; flex-direction: column; align-items: flex-end; gap: 8px'
+    'all: initial; position: fixed; right: var(--firedial-toast-right, 16px); bottom: calc(var(--firedial-toast-bottom, 16px) + var(--firedial-cards, 0px)); z-index: 2147483647; display: flex; flex-direction: column; align-items: flex-end; gap: 8px'
   const host = document.createElement('div')
   host.style.cssText = 'all: initial; display: block'
   const remove = (): void => {

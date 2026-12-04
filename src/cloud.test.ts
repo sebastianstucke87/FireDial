@@ -1,0 +1,133 @@
+import assert from 'node:assert/strict'
+import { beforeEach, test } from 'vitest'
+
+import { cloudFor, currentDrive, deviceName } from './cloud.ts'
+import type { CloudId } from './drive.ts'
+import { GoogleDrive } from './drive.ts'
+import { OneDrive } from './onedrive.ts'
+
+// The requests made, and what the browser's sign-in window was asked.
+const requests: { url: string; method: string }[] = []
+const signIns: string[] = []
+let stored: Record<string, unknown> = {}
+let os = 'win'
+
+beforeEach(() => {
+  requests.length = 0
+  signIns.length = 0
+  stored = { syncToken: 'tok' }
+})
+
+Object.defineProperty(navigator, 'onLine', { value: true, configurable: true })
+Object.assign(globalThis, {
+  browser: {
+    runtime: { getURL: (path: string) => `/${path}`, getPlatformInfo: () => Promise.resolve({ os }) },
+    identity: {
+      getRedirectURL: () => 'https://id.example/',
+      launchWebAuthFlow: ({ url }: { url: string }) => {
+        signIns.push(url)
+        const state = new URL(url).searchParams.get('state') ?? ''
+        return Promise.resolve(`https://id.example/#access_token=new&state=${state}`)
+      }
+    },
+    storage: {
+      session: {
+        get: () => Promise.resolve({ ...stored }),
+        set: (values: Record<string, unknown>) => {
+          stored = { ...stored, ...values }
+          return Promise.resolve()
+        },
+        remove: () => {
+          stored = {}
+          return Promise.resolve()
+        }
+      }
+    }
+  },
+  fetch: (input: string | URL | Request, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+    requests.push({ url, method: init?.method ?? 'GET' })
+    if (url.endsWith('$batch')) return Promise.resolve(new Response(JSON.stringify({ responses: [{ id: '0', status: 204 }] })))
+    if (url.includes('/me?')) return Promise.resolve(new Response(JSON.stringify({ mail: 'a@example.com' })))
+    return Promise.resolve(new Response(JSON.stringify({ id: 'x', name: 'n', value: [], files: [] })))
+  }
+})
+
+test('each cloud by the name the user knows, with its own drive', () => {
+  const hint = (): Promise<string> => Promise.resolve('')
+  assert.equal(cloudFor('google-drive').name, 'Google Drive')
+  assert.equal(cloudFor('onedrive').name, 'OneDrive')
+  assert.equal(cloudFor('onedrive').id, 'onedrive')
+  assert.ok(cloudFor('google-drive').drive(hint) instanceof GoogleDrive)
+  assert.ok(cloudFor('onedrive').drive(hint) instanceof OneDrive)
+})
+
+test('signing in goes to the sign-in of each cloud, with the account as a hint', async () => {
+  await cloudFor('onedrive').signIn(true, 'a@example.com')
+  await cloudFor('google-drive').signIn(false)
+  const microsoft = new URL(signIns[0] ?? assert.fail('no Microsoft sign-in'))
+  const google = new URL(signIns[1] ?? assert.fail('no Google sign-in'))
+  assert.equal(microsoft.origin, 'https://login.microsoftonline.com')
+  assert.equal(microsoft.searchParams.get('scope'), 'Files.ReadWrite.AppFolder User.Read')
+  assert.equal(microsoft.searchParams.get('prompt'), 'select_account')
+  assert.equal(microsoft.searchParams.get('login_hint'), 'a@example.com')
+  assert.equal(google.origin, 'https://accounts.google.com')
+  assert.equal(google.searchParams.get('prompt'), 'none')
+  assert.equal(google.searchParams.get('login_hint'), null)
+  assert.equal(stored['syncToken'], 'new')
+})
+
+test('OneDrive access is only forgotten; Google takes it back too', async () => {
+  await cloudFor('onedrive').revokeAccess()
+  assert.deepEqual(stored, {})
+  assert.deepEqual(requests, [])
+  stored = { syncToken: 'tok' }
+  await cloudFor('google-drive').revokeAccess()
+  assert.deepEqual(stored, {})
+  assert.deepEqual(requests, [{ url: 'https://oauth2.googleapis.com/revoke', method: 'POST' }])
+})
+
+test('the current drive follows the cloud sync uses, call by call', async () => {
+  let cloud: CloudId = 'onedrive'
+  const drive = currentDrive(
+    () => Promise.resolve(cloud),
+    () => Promise.resolve('a@example.com')
+  )
+  assert.equal(await drive.email(), 'a@example.com')
+  await drive.list()
+  await drive.read('r')
+  await drive.create('c', 'body')
+  await drive.update('u', 'body')
+  await drive.remove(['d'])
+  await drive.backup('b', new Blob(['{}']))
+  assert.deepEqual(
+    requests.map(({ url, method }) => `${method} ${url.replace('https://graph.microsoft.com/v1.0', '')}`),
+    [
+      'GET /me?$select=mail,userPrincipalName',
+      'GET /me/drive/special/approot:/Sync:/children?%24select=id%2Cname%2Cdescription%2Cfile&%24top=1000',
+      'GET /me/drive/items/r/content',
+      'PUT /me/drive/special/approot:/Sync/c:/content',
+      'PUT /me/drive/items/u/content',
+      'POST /$batch',
+      'PUT /me/drive/special/approot:/b:/content'
+    ]
+  )
+  requests.length = 0
+  cloud = 'google-drive'
+  await drive.read('r')
+  assert.deepEqual(requests, [{ url: 'https://www.googleapis.com/drive/v3/files/r?alt=media', method: 'GET' }])
+})
+
+test('the device: browser and system, as people call them', async () => {
+  const names: string[] = []
+  for (os of ['win', 'mac', 'linux', 'cros', 'android', 'openbsd', 'fuchsia']) names.push(await deviceName())
+  assert.deepEqual(names, [
+    'Firefox on Windows',
+    'Firefox on macOS',
+    'Firefox on Linux',
+    'Firefox on ChromeOS',
+    'Firefox on Android',
+    'Firefox on OpenBSD',
+    'Firefox on fuchsia'
+  ])
+})

@@ -13,6 +13,8 @@
     "!src/upscaler.ts",
     "!src/theme-key.ts",
     "!src/google.ts",
+    "!src/microsoft.ts",
+    "!src/oauth.ts",
     "!src/sync-config.ts",
     "!src/start.ts",
     "!src/jitless.ts"

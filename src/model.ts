@@ -248,6 +248,12 @@ export function plural(count: number, word: string): string {
   return `${count} ${word}${count === 1 ? '' : 's'}`
 }
 
+// What a progress bar says: "Syncing 42%", rounded down so 100% means done. Without a total yet,
+// just what is going on.
+export function percent(doing: string, done: number, total: number): string {
+  return total ? `${doing} ${Math.floor((done / total) * 100)}%` : doing
+}
+
 export function isSparkId(value: unknown): value is SparkId {
   return SparkId.safeParse(value).success
 }

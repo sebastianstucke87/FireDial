@@ -20,9 +20,9 @@ Minimal speed dial for your bookmarks in Firefox and Chrome! Completely free and
 ## Usage
 
 - Right-click a page or link: **Add to FireDial**.
-- **Edit**: settings. **More**: shortcuts, bookmark import, welcome.
+- **Edit**: settings. **More**: hotkeys, bookmark import, examples, resets.
 - Views show sparks by label, e.g. _Work or News_, _all but Private_.
-- **Sync** keeps all browsers the same, through your own Google Drive.
+- **Sync** keeps all browsers the same, through your own Google Drive or OneDrive.
 - Or just your browser's sync: sparks are bookmarks (**Other Bookmarks → FireDial**), previews stay local.
 
 ## Build
@@ -57,7 +57,7 @@ Words used in the code, enforced by `npm test`:
 
 ## Trust
 
-- FireDial collects no data: [privacy policy](https://firedial.org/privacy.html). Sync is optional and goes to your own Google Drive.
+- FireDial collects no data: [privacy policy](https://firedial.org/privacy.html). Sync is optional and goes to your own Google Drive or OneDrive.
 - FireDial is not for sale.
 - FireDial is published at:
   - Website: [firedial.org](https://firedial.org/)

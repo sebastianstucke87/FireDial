@@ -413,7 +413,7 @@ test('About ends with the version, the address and the licenses, and warns in th
   const warnings = await js<string[]>(
     "return [...document.querySelectorAll('.Button--warn')].map((button) => `${button.textContent} ${button.querySelector('use').getAttribute('href')}`)"
   )
-  assert.deepEqual(warnings, ['Import #i-alert', 'Delete from Drive #i-alert', 'Delete all #i-alert', 'Start over #i-alert', 'View and sparks #i-alert'])
+  assert.deepEqual(warnings, ['Import #i-alert', 'Delete from Google Drive #i-alert', 'Delete all #i-alert', 'Start over #i-alert', 'View and sparks #i-alert'])
   assert.ok(
     await js(
       "return [...document.querySelectorAll('#aboutModal .Section:not([hidden]) .Button--warn')].every((button) => button.getBoundingClientRect().height === 40)"
@@ -843,6 +843,33 @@ test('Load examples in More over sparks asks first (Cancel goes back to More) an
   await notification()
   await until('the backup', () => Promise.resolve(saved().length === backups + 1))
   await until('empty', async () => (await stored<unknown[]>('sparks')).length === 0)
+  await edit()
+})
+
+// The labels of these buttons that fit on one line, neither cut nor wrapped.
+const oneLine = (selector: string): Promise<string[]> =>
+  js<string[]>(`
+    const lines = (button) => {
+      const range = document.createRange()
+      const text = [...button.childNodes].findLast((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim())
+      range.selectNodeContents(text)
+      return new Set([...range.getClientRects()].filter((rect) => rect.width > 0).map((rect) => Math.round(rect.bottom))).size
+    }
+    return [...document.querySelectorAll('${selector}')].filter((b) => b.scrollWidth <= b.clientWidth && lines(b) === 1).map((b) => b.textContent.trim())`)
+
+test('Sync settings in the welcome opens the settings at Sync, its buttons in one line each', async () => {
+  await driver.executeAsyncScript("const done = arguments[0]; browser.storage.local.remove('welcomeOff').then(() => done())")
+  await home()
+  await until('the welcome', () => js<boolean>("return document.querySelector('#welcomeModal').open"))
+  assert.deepEqual(await oneLine('#welcomeModal form .Button'), ['Load examples', 'Sync settings', 'Import bookmarks'])
+  await click('#welcomeModal [value=sync]')
+  await driver.executeAsyncScript('const done = arguments[0]; browser.storage.local.set({ welcomeOff: true }).then(() => done())')
+  await until('Sync in the settings', () =>
+    js<boolean>(
+      "const r = document.querySelector('#syncSection').getBoundingClientRect(); return document.body.classList.contains('editing') && !document.querySelector('#welcomeModal').open && r.top >= 0 && r.bottom <= innerHeight"
+    )
+  )
+  assert.deepEqual(await oneLine('[data-sync=start]'), ['Sync with Google Drive', 'Sync with OneDrive'])
   await edit()
 })
 
