@@ -1,8 +1,14 @@
 import * as z from 'zod/mini'
 
-// The user's Google Drive, only FireDial's own hidden app folder in it (scope drive.appdata):
-// nobody else's files, and nothing the user sees among their own. Sync talks to the Drive
-// interface, so tests use a fake.
+// Where sync keeps FireDial: the Drive interface, so tests use a fake. GoogleDrive is the user's
+// Google Drive, only FireDial's own hidden app folder in it (scope drive.appdata): nobody else's
+// files, and nothing the user sees among their own. OneDrive is in onedrive.ts.
+
+// The clouds sync can use.
+export function cloudSchema() {
+  return z.enum(['google-drive', 'onedrive'])
+}
+export type CloudId = z.infer<ReturnType<typeof cloudSchema>>
 
 export interface DriveFile {
   id: string
@@ -15,9 +21,11 @@ export interface Drive {
   read(id: string): Promise<string>
   create(name: string, content: string, props?: Record<string, string>): Promise<DriveFile>
   update(id: string, content: string, props?: Record<string, string>): Promise<void>
-  // Files gone already count as removed. progress hears how many are done so far.
-  remove(ids: readonly string[], progress?: (done: number) => Promise<void>): Promise<void>
+  // Files gone already count as removed.
+  remove(ids: readonly string[]): Promise<void>
   email(): Promise<string>
+  // A backup the user sees, apart from sync's files: Delete from Drive leaves it.
+  backup(name: string, content: Blob): Promise<void>
 }
 
 // No connection: try again later.
@@ -133,7 +141,7 @@ export class GoogleDrive implements Drive {
   }
 
   // In batches: one request deletes up to BATCH_SIZE files, each would take a second on its own.
-  async remove(ids: readonly string[], progress?: (done: number) => Promise<void>): Promise<void> {
+  async remove(ids: readonly string[]): Promise<void> {
     for (let start = 0; start < ids.length; start += BATCH_SIZE) {
       const part = ids.slice(start, start + BATCH_SIZE)
       let statuses = await this.deleteBatch(part)
@@ -145,7 +153,6 @@ export class GoogleDrive implements Drive {
       if (statuses.some((status) => status === 429 || status >= 500)) throw new OfflineError('Google Drive: busy')
       const failed = statuses.find((status) => status >= 300 && status !== 404)
       if (failed) throw new Error(`Google Drive: ${failed} deleting files`)
-      await progress?.(start + part.length)
     }
   }
 
@@ -194,6 +201,10 @@ export class GoogleDrive implements Drive {
     const location = start.headers.get('Location')
     if (!location) throw new Error('Google Drive gave no upload address')
     await this.send(location, { method: 'PUT', body: content }, { 'Content-Type': content.type })
+  }
+
+  async backup(name: string, content: Blob): Promise<void> {
+    await this.upload(name, content, await this.folder('FireDial'))
   }
 
   async email(): Promise<string> {

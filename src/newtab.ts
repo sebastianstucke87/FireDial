@@ -45,6 +45,7 @@ import {
   isBlocked,
   nextViewName,
   normalizeUrl,
+  percent,
   plural,
   removeFrom,
   removeLabels,
@@ -72,7 +73,7 @@ import type { Choice } from './ui/dropdown.ts'
 import { editable } from './ui/editable.ts'
 import { Modal } from './ui/modal.ts'
 import { rememberNudges, scrollHints } from './ui/scrollhint.ts'
-import { acrossBrowsers, initSync, isSyncing, saveToDrive } from './ui/sync.ts'
+import { acrossBrowsers, cloudName, initSync, isSyncing, saveToDrive } from './ui/sync.ts'
 import { showToast, toastArgs } from './ui/toast.ts'
 
 const thisBrowser = currentBrowser() // picked once
@@ -1322,7 +1323,7 @@ async function writeBackup(auto: boolean): Promise<{ name: string; blob: Blob }>
 
 // What may not happen without a backup of what it replaces. outcome: what didn't happen, if that fails.
 // False when there was nothing to keep, so no file.
-// With sync on, a copy goes to the FireDial folder in Google Drive too: the change reaches every
+// With sync on, a copy goes to the FireDial folder in Google Drive or OneDrive too: the change reaches every
 // browser, so the downloads folder of this one may not be where it's missed. The file here is
 // what counts: without Drive, the change still goes ahead.
 async function autoBackup(outcome: string): Promise<boolean> {
@@ -1335,7 +1336,7 @@ async function autoBackup(outcome: string): Promise<boolean> {
   }
   await saveToDrive(backup.name, backup.blob).catch((error: unknown) => {
     console.warn('FireDial backup to Drive:', error)
-    notify('Backup not saved to Google Drive')
+    notify(`Backup not saved to ${cloudName()}`)
   })
   return true
 }
@@ -1376,7 +1377,7 @@ async function importFile(file: File): Promise<string> {
   if (file.size > LIMITS.backupBytes) throw new LimitError('The file is larger than 1 GB')
   showImport('Reading the file')
   const backup = readBackup(await file.text())
-  showImport(isSyncing() ? 'Saving a remote backup before import' : 'Saving a backup before import')
+  showImport('Saving a backup')
   await autoBackup('imported')
   let done = 0
   const sparks = []
@@ -1384,7 +1385,7 @@ async function importFile(file: File): Promise<string> {
   for (const spark of backup.sparks) {
     const shrink = spark.src.startsWith('data:') && !stored.has(spark.src)
     sparks.push({ ...spark, src: shrink ? await shrinkImage(spark.src) : spark.src })
-    showImport(`${++done} of ${plural(backup.sparks.length, 'spark')}`, done / backup.sparks.length)
+    showImport(percent('Importing', ++done, backup.sparks.length), done / backup.sparks.length)
   }
   showImport('Saving')
   await replaceData({ ...backup, sparks })
@@ -2366,7 +2367,8 @@ const confirm = new Confirm()
 const ICON_SIZE = 96 // px at most: under SMALL_IMAGE, so it shows as an icon
 
 // Access to all sites is asked for only with something to import, by the Import button itself.
-async function importBookmarks(): Promise<void> {
+// fromWelcome: its question as tall as the welcome it takes the place of.
+async function importBookmarks(fromWelcome = false): Promise<void> {
   aboutModal.close()
   const [root] = await browser.bookmarks.getTree()
   const { bookmarkMap } = await browserKeyValue.get('bookmarkMap')
@@ -2376,7 +2378,7 @@ async function importBookmarks(): Promise<void> {
     return
   }
   let access: Promise<boolean> = Promise.resolve(false)
-  const sure = await confirm.ask(
+  const asked = confirm.ask(
     {
       title: 'Import bookmarks',
       text: `Import ${plural(plan.sparks.length, 'bookmark')} from ${plural(plan.folders, 'folder')}${plan.known ? ` (${plan.known} ${plan.known === 1 ? 'is' : 'are'} in FireDial already)` : ''}. Folders become labels; top folders also become views. The browser's bookmarks stay as they are.`,
@@ -2386,6 +2388,9 @@ async function importBookmarks(): Promise<void> {
       access = browser.permissions.request(allSites()).catch(() => false)
     }
   )
+  if (fromWelcome) asTallAsWelcome(confirm.form)
+  const sure = await asked
+  confirm.form.style.minHeight = ''
   if (!sure) return
   const allowed = await access
   if (!allowed) {
@@ -2525,11 +2530,17 @@ async function keepIcons(found: ReadonlyMap<string, string>): Promise<void> {
 function askIconAccess(): Promise<boolean> {
   return browser.permissions.request(allSites()).catch(() => false)
 }
+// The notifications go above the cards of work going on.
+new ResizeObserver(([entry]) => {
+  const height = entry?.target.getBoundingClientRect().height ?? 0
+  document.documentElement.style.setProperty('--firedial-cards', height ? `${height + 8}px` : '0px')
+}).observe(html('#cards'))
+
 const iconCard = html('#iconCard')
 const iconBar = $('#iconBar', HTMLProgressElement)
 
 function showIconCard(done: number, total: number): void {
-  html('#iconCardText').textContent = `Finding icons: ${done} of ${total}`
+  html('#iconCardText').textContent = percent('Finding icons', done, total)
   iconBar.value = done / total
   iconCard.hidden = false
 }
@@ -2634,10 +2645,10 @@ const pageTitle = document.title
 
 // The card, and FireDial's tab title: in Chrome the page being captured is in front, the tab strip isn't.
 function showRefresh(done: number, total: number): void {
-  html('#refreshText').textContent = total > 1 ? `Refreshing previews: ${done + 1} of ${total}` : 'Refreshing preview'
+  html('#refreshText').textContent = total > 1 ? percent('Refreshing previews', done, total) : 'Refreshing preview'
   refreshBar.value = done / total
   refreshCard.hidden = false
-  document.title = total > 1 ? `Refreshing ${done + 1} of ${total}` : 'Refreshing preview'
+  document.title = total > 1 ? percent('Refreshing', done, total) : 'Refreshing preview'
 }
 
 // Each marked spark. The new previews show in place, so only what failed gets a notification.
@@ -2939,14 +2950,25 @@ async function askWelcome(): Promise<string> {
   return (await welcomeModal.open()) === 'save' ? welcomeChoice : ''
 }
 
-// Cancel in Load examples goes back to the welcome.
+// Import bookmarks or Load examples that leave FireDial without a spark (cancelled, nothing to
+// import) go back to the welcome.
 async function answerWelcome(): Promise<void> {
   for (;;) {
     const choice = await askWelcome()
-    if (choice === 'bookmarks') await importBookmarks()
-    else if (choice === 'examples' && !(await loadExamples(true))) continue
-    return
+    if (choice === 'bookmarks') await importBookmarks(true)
+    else if (choice === 'examples') await loadExamples(true)
+    else if (choice === 'sync') showSync()
+    if (store.doc.sparks.length || (choice !== 'bookmarks' && choice !== 'examples')) return
   }
+}
+
+// The settings at Sync, its section marked like a revealed spark: its buttons start it.
+function showSync(): void {
+  setEditing(true)
+  const section = html('#syncSection')
+  section.scrollIntoView({ block: 'center' })
+  section.classList.add('Section--reveal')
+  section.addEventListener('animationend', () => section.classList.remove('Section--reveal'), { once: true })
 }
 
 async function welcome(): Promise<void> {
@@ -3032,6 +3054,7 @@ async function init(): Promise<void> {
     askFromAbout,
     {
       open: (title, detail) => void openWork(title, detail),
+      show: showImport,
       close: () => importModal.close()
     },
     notify

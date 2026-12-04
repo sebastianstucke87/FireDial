@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test, vi } from 'vitest'
 
-import { GoogleDrive, OfflineError, SignInError } from './drive.ts'
+import { cloudSchema, GoogleDrive, OfflineError, SignInError } from './drive.ts'
 
 interface Call {
   method: string
@@ -180,13 +180,8 @@ const batch = (statuses: number[]): Response =>
 test('a batch request: one delete per file, a hundred at most', async () => {
   const ids = Array.from({ length: 150 }, (_, index) => `id${index}`)
   const { fetcher, call, count } = google([batch(Array<number>(100).fill(204)), batch(Array<number>(50).fill(204))])
-  const progress: number[] = []
-  await new GoogleDrive(auth, fetcher).remove(ids, (done) => {
-    progress.push(done)
-    return Promise.resolve()
-  })
+  await new GoogleDrive(auth, fetcher).remove(ids)
   assert.equal(count(), 2)
-  assert.deepEqual(progress, [100, 150])
   assert.equal(call(0).method, 'POST')
   assert.equal(call(0).url, 'https://www.googleapis.com/batch/drive/v3')
   const boundary = /^multipart\/mixed; boundary=(firedial-[\w-]+)$/.exec(call(0).headers['content-type'] ?? '')?.[1] ?? assert.fail('no boundary')
@@ -255,4 +250,19 @@ test('an upload goes to the resumable address; no address is an error', async ()
 
 test('no email from Google: none', async () => {
   for (const answer of [{}, { user: {} }, { user: 5 }]) assert.equal(await new GoogleDrive(auth, google([json(answer)]).fetcher).email(), '')
+})
+
+test('the clouds sync knows', () => {
+  assert.deepEqual(
+    ['google-drive', 'onedrive', 'dropbox'].map((id) => cloudSchema().safeParse(id).success),
+    [true, true, false]
+  )
+})
+
+test('a backup goes into the FireDial folder', async () => {
+  const start = new Response('', { status: 200, headers: { Location: 'https://upload.example/session' } })
+  const { fetcher, call } = google([json({ files: [{ id: 'f1', name: 'FireDial' }] }), start, json({ id: 'x' })])
+  await new GoogleDrive(auth, fetcher).backup('backup.json', new Blob(['{}'], { type: 'application/json' }))
+  assert.equal(new URL(call(0).url).searchParams.get('q'), "name = 'FireDial' and mimeType = 'application/vnd.google-apps.folder' and trashed = false")
+  assert.deepEqual(JSON.parse(String(call(1).body)), { name: 'backup.json', parents: ['f1'] })
 })

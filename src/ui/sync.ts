@@ -4,9 +4,10 @@
 import * as z from 'zod/mini'
 
 import { currentBrowser } from '../browser/index.ts'
-import { GoogleDrive } from '../drive.ts'
-import { googleAuth, signIn } from '../google.ts'
-import { plural } from '../model.ts'
+import { cloudFor } from '../cloud.ts'
+import { cloudSchema } from '../drive.ts'
+import type { CloudId } from '../drive.ts'
+import { percent, plural } from '../model.ts'
 import { browserKeyValue } from '../store.ts'
 import { parseSyncState } from '../sync.ts'
 import type { SyncCommand, SyncState } from '../sync.ts'
@@ -18,20 +19,20 @@ const MINUTE = 60_000 // ms
 const HOUR = 60 * MINUTE
 const DAY = 24 * HOUR
 
-// Easy to take back: both sides keep everything, so a plain question.
-const STOP_SYNC = {
+// Easy to take back: both sides keep everything, so a plain question. cloud: Google Drive, OneDrive.
+export const stopSync = (cloud: string): Question => ({
   title: 'Stop sync',
-  text: 'Stop syncing with Google Drive. This browser and Drive keep their sparks. To remove them from Drive click here.',
+  text: `Stop syncing with ${cloud}. This browser and ${cloud} keep their sparks. To remove them from ${cloud} click here.`,
   button: 'Stop sync',
   plain: true,
   link: 'click here'
-}
+})
 
-const DELETE_FROM_DRIVE = {
-  title: 'Delete from Drive',
-  text: 'Delete from Drive. This will delete all FireDial sparks, views and previews from your Google Drive and stop sync. This browser keeps them, as do the backups in the FireDial folder in Google Drive.',
-  button: 'Delete from Drive'
-}
+export const deleteFromCloud = (cloud: string): Question => ({
+  title: `Delete from ${cloud}`,
+  text: `Delete from ${cloud}. This will delete all FireDial sparks, views and previews from your ${cloud} and stop sync. This browser keeps them, as do the backups in the FireDial folder in ${cloud}.`,
+  button: `Delete from ${cloud}`
+})
 
 export function ago(at: number, now = Date.now()): string {
   const passed = Math.max(0, now - at)
@@ -56,24 +57,31 @@ export const isSyncing = (): boolean => syncing
 export const acrossBrowsers = (question: Question): Question =>
   syncing ? { ...question, text: `${question.text} Your other synced browsers follow.` } : question
 
-let account = '' // the Google account sync uses
+let account = '' // the account sync uses
+let cloud: CloudId = 'google-drive' // where it syncs
+
+// Google Drive or OneDrive: the one sync uses, by the name the user knows.
+export const cloudName = (): string => cloudFor(cloud).name
 
 // A file in the FireDial folder of the user's Drive, when sync is on; nothing otherwise.
 export async function saveToDrive(name: string, content: Blob): Promise<void> {
   if (!syncing) return
-  const drive = new GoogleDrive(googleAuth(() => Promise.resolve(account)))
-  await drive.upload(name, content, await drive.folder('FireDial'))
+  await cloudFor(cloud)
+    .drive(() => Promise.resolve(account))
+    .backup(name, content)
 }
 
-const send = (command: SyncCommand): Promise<unknown> => browser.runtime.sendMessage({ sync: command }).catch(() => undefined)
+const send = (command: SyncCommand, to?: CloudId): Promise<unknown> =>
+  browser.runtime.sendMessage({ sync: command, ...(to ? { cloud: to } : {}) }).catch(() => undefined)
 
 const Progress = z.catch(z.nullable(z.object({ done: z.number(), total: z.number(), deleting: z.catch(z.boolean(), false) })), null)
 
 // The card of Refresh previews, while many previews move (the first sync) or go (Delete from Drive).
-// Deleting goes a hundred at a time: until the first hundred are gone, the bar just runs.
+// Deleting goes in about ten steps: until the first is done, the bar just runs.
 // What Delete from Drive shows on the page that asked: the same modal as Delete all.
 export interface Work {
   open(title: string, detail: string): void
+  show(detail: string, share?: number): void // without a share, the bar just runs
   close(): void
 }
 
@@ -90,10 +98,13 @@ async function showProgress(): Promise<void> {
   html('#syncCard').hidden = !progress || deleteAsked !== ''
   if (!progress) return
   const { done, total, deleting } = progress
-  html('#syncCardText').textContent = deleting ? 'Deleting from Drive' : `Syncing ${Math.floor((done / total) * 100)}%`
+  const share = total ? done / total : 0
+  const text = percent(deleting ? 'Deleting' : 'Syncing', done, total)
+  html('#syncCardText').textContent = text
   const bar = $('#syncBar', HTMLProgressElement)
   if (deleting && !done) bar.removeAttribute('value')
-  else bar.value = done / total
+  else bar.value = share
+  if (deleting && deleteAsked) work?.show(text, done ? share : undefined)
 }
 
 // askFromAbout: Delete from Drive is in About, whose questions take its place while they're asked.
@@ -123,7 +134,10 @@ export function initSync(
     status.classList.toggle('SyncStatus--alert', signin)
     now.hidden = signin
     login.hidden = !signin
-    html('#syncEmail').textContent = state.email
+    const name = cloudName()
+    html('#syncEmail').textContent = `${name} · ${state.email}`
+    html('#syncDeleteLabel').textContent = `Delete from ${name}`
+    html('#syncFromCloud').textContent = `From ${name}`
     html('#aboutSync').hidden = !running
     editToggle.classList.toggle('EditToggle--alert', signin)
   }
@@ -133,7 +147,7 @@ export function initSync(
     const { choice } = state
     if (!choice) return
     html('#syncOutcome').textContent = $('input[value=local]', HTMLInputElement, modal.form).checked
-      ? `Replaces the ${plural(choice.sparks, 'spark')} on Drive and in your other browsers.`
+      ? `Replaces the ${plural(choice.sparks, 'spark')} on ${cloudName()} and in your other browsers.`
       : `Replaces the ${plural(choice.local, 'spark')} in this browser.`
   }
   modal.form.addEventListener('change', showOutcome)
@@ -156,6 +170,7 @@ export function initSync(
     if (was.on && !state.on && state.problem) notify(state.problem) // sync stopped itself
     syncing = state.on
     account = state.email
+    cloud = state.cloud
     render()
     if (starting && state.status === 'choose') {
       starting = false
@@ -163,38 +178,40 @@ export function initSync(
     }
   }
 
-  // The click opens Google's sign-in; the background takes it from there.
-  async function start(hint = ''): Promise<boolean> {
+  // The click opens the cloud's sign-in; the background takes it from there.
+  async function start(to: CloudId, hint = ''): Promise<boolean> {
     try {
-      await signIn(true, hint)
+      await cloudFor(to).signIn(true, hint)
       return true
     } catch {
       return false // closed, or no connection: the button is still there
     }
   }
 
-  const commands: Readonly<Record<string, () => Promise<unknown>>> = {
-    start: async () => {
+  // button: the one clicked, which names the cloud for a start.
+  const commands: Readonly<Record<string, (button?: HTMLElement) => Promise<unknown>>> = {
+    start: async (button) => {
+      const to = cloudSchema().parse(button?.dataset['cloud'])
       // One question by the click: access to the sites, so the sparks synced in get their icons,
       // and in Firefox whether FireDial may send sparks and previews off the computer.
       if (!(await currentBrowser().askSyncAccess())) return
-      if (!(await start())) return
+      if (!(await start(to))) return
       starting = true
-      await send('start')
+      await send('start', to)
     },
     now: () => send('now'),
     signin: async () => {
-      if (await start(state.email)) await send('now')
+      if (await start(state.cloud, state.email)) await send('now')
     },
     stop: async () => {
-      const answer = await confirm.answer(STOP_SYNC)
+      const answer = await confirm.answer(stopSync(cloudName()))
       if (answer === 'yes') await send('stop')
       if (answer === 'link') await commands['delete']?.()
     },
     delete: () =>
-      askFromAbout(DELETE_FROM_DRIVE, async () => {
+      askFromAbout(deleteFromCloud(cloudName()), async () => {
         deleteAsked = 'asked'
-        progress.open('Delete from Drive', 'Deleting')
+        progress.open(`Delete from ${cloudName()}`, 'Deleting')
         await send('delete')
       })
   }
@@ -202,7 +219,7 @@ export function initSync(
   document.addEventListener('click', (event) => {
     const button = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-sync]') : null
     const run = commands[button?.dataset['sync'] ?? '']
-    if (run) void run()
+    if (button && run) void run(button)
   })
   browserKeyValue.onChanged((keys) => {
     if (keys.has('sync')) void refresh()

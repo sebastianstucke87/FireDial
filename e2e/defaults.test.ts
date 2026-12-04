@@ -32,7 +32,7 @@ after(async () => {
 test('a fresh install starts empty with a welcome, in every new tab while there is no spark; Load examples brings the default views and sparks, each with its image', async () => {
   await until(driver, 'the welcome', () => js<boolean>("return document.querySelector('#welcomeModal').open"))
   assert.equal(await js<number>("return document.querySelectorAll('#sparks .Spark[data-id]').length"), 0, 'empty')
-  await driver.findElement({ css: '#welcomeModal .Modal__actions [data-close]' }).click()
+  await driver.findElement({ css: '#welcomeModal .Modal__close' }).click()
   await driver.navigate().refresh()
   await until(driver, 'the welcome again, still empty', () => js<boolean>("return document.querySelector('#welcomeModal').open"))
   await driver.findElement({ css: '#welcomeModal [value=bookmarks]' }).click()
@@ -40,6 +40,7 @@ test('a fresh install starts empty with a welcome, in every new tab while there 
     js<boolean>("return document.querySelector('#welcomeModal').open === false && document.querySelector('dialog[open]') !== null")
   )
   await driver.findElement({ css: 'dialog[open] .Modal__actions [data-close]' }).click()
+  await until(driver, 'the welcome back after Cancel', () => js<boolean>("return document.querySelector('#welcomeModal').open"))
   await driver.navigate().refresh()
   await until(driver, 'the welcome after an import that brought nothing', () => js<boolean>("return document.querySelector('#welcomeModal').open"))
   await driver.findElement({ css: '#welcomeModal [value=examples]' }).click()

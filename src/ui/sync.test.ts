@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'vitest'
 
 import { parseSyncState } from '../sync.ts'
-import { ago, statusText } from './sync.ts'
+import { ago, deleteFromCloud, statusText, stopSync } from './sync.ts'
 
 const NOW = 10 * 86_400_000
 
@@ -20,4 +20,12 @@ test('the status line', () => {
   assert.equal(statusText({ ...state, status: 'offline' }, NOW), 'Offline · retrying')
   assert.equal(statusText({ ...state, status: 'signin' }, NOW), 'Paused · sign in again')
   assert.equal(statusText({ ...state, status: 'syncing' }, NOW), 'Syncing…')
+})
+
+test('the questions name the cloud sync uses', () => {
+  assert.equal(stopSync('OneDrive').text, 'Stop syncing with OneDrive. This browser and OneDrive keep their sparks. To remove them from OneDrive click here.')
+  const remove = deleteFromCloud('Google Drive')
+  assert.equal(remove.title, 'Delete from Google Drive')
+  assert.equal(remove.button, 'Delete from Google Drive')
+  assert.match(remove.text, /from your Google Drive and stop sync\. .* backups in the FireDial folder in Google Drive\.$/)
 })

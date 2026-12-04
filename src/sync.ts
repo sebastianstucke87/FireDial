@@ -1,5 +1,5 @@
-// Sync through the user's Google Drive: every browser signed in to the same account has the same
-// FireDial. Drive holds state.json (the doc and a version that counts up with each change) and
+// Sync through the user's Google Drive or OneDrive (Drive here, either one): every browser signed
+// in to the same account has the same FireDial. Drive holds state.json (the doc and a version that counts up with each change) and
 // one file per image, named by its id: images never change, so only missing ones move. The sites'
 // icons go together in icons.json, read again only when another browser changed it.
 //
@@ -11,8 +11,8 @@
 import * as z from 'zod/mini'
 
 import { backupName, exportParts } from './backup.ts'
-import type { Drive, DriveFile } from './drive.ts'
-import { OfflineError, SignInError } from './drive.ts'
+import type { CloudId, Drive, DriveFile } from './drive.ts'
+import { cloudSchema, OfflineError, SignInError } from './drive.ts'
 import { applySide, diff } from './history.ts'
 import { addIcons, iconsFrom, readIcons, sitesOf } from './icons.ts'
 import { isStoredImage } from './images.ts'
@@ -38,6 +38,10 @@ const SHOWN_FROM = 10 // previews moving at once before the page shows how far i
 const READS = 20
 const WRITES = 8
 const PROGRESS_EVERY = 250 // ms between progress updates: each is a storage write
+// Delete from Drive goes in this many parts, a few at once, so its bar moves even when the cloud
+// deletes them all in one request.
+const DELETE_STEPS = 10
+const DELETES = 4
 
 // Runs task for each item, limit at a time.
 async function inParallel<T>(items: readonly T[], limit: number, task: (item: T) => Promise<void>): Promise<void> {
@@ -62,6 +66,7 @@ type Stamp = z.infer<ReturnType<typeof stampSchema>>
 function syncStateSchema() {
   return z.object({
     on: z.catch(z.boolean(), false),
+    cloud: z.catch(cloudSchema(), 'google-drive'), // syncs from before OneDrive were all Google Drive
     status: z.catch(z.enum(['off', 'syncing', 'ok', 'offline', 'signin', 'choose']), 'off'),
     email: z.catch(z.string(), ''),
     device: z.catch(z.string(), ''), // this browser, e.g. Firefox on Windows
@@ -229,10 +234,10 @@ export class Sync {
   }
 
   // Turns sync on. Drive empty: this browser's sparks go up. Sparks on both sides: the user picks.
-  start(device: string): Promise<void> {
+  start(device: string, cloud: CloudId = 'google-drive'): Promise<void> {
     return this.serial(async () => {
       await this.kv.remove(['syncBase', 'syncIcons'])
-      await this.kv.set({ sync: { ...parseSyncState({}), on: true, status: 'syncing', device } })
+      await this.kv.set({ sync: { ...parseSyncState({}), on: true, status: 'syncing', device, cloud } })
       await this.update({ email: await this.drive.email() })
       const remote = await this.fetchRemote(await this.drive.list())
       if (!remote) return this.cycle(true)
@@ -314,7 +319,12 @@ export class Sync {
       try {
         const ids = (await this.drive.list()).map((file) => file.id)
         const total = ids.length
-        await this.drive.remove(ids, async (done) => {
+        const size = Math.max(1, Math.ceil(total / DELETE_STEPS))
+        const parts = Array.from({ length: Math.ceil(total / size) }, (_, index) => ids.slice(index * size, (index + 1) * size))
+        let done = 0
+        await inParallel(parts, DELETES, async (part) => {
+          await this.drive.remove(part)
+          done += part.length
           await this.kv.set({ syncProgress: { done, total, deleting: true } })
         })
       } finally {

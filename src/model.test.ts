@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'vitest'
 
 import {
+  percent,
   isBlocked,
   isColor,
   isLabelColor,
@@ -331,4 +332,11 @@ test('the checks tell valid ids and choices from anything else', () => {
     [isLabelColor, 'solid', 'rainbow']
   ] as const
   for (const [check, valid, other] of checks) assert.deepEqual([check(valid), check(other), check(undefined)], [true, false, false])
+})
+
+test('a progress text is in whole percent, rounded down, and without a total just what is going on', () => {
+  assert.equal(percent('Syncing', 1, 3), 'Syncing 33%')
+  assert.equal(percent('Deleting', 199, 200), 'Deleting 99%')
+  assert.equal(percent('Importing', 5, 5), 'Importing 100%')
+  assert.equal(percent('Deleting', 0, 0), 'Deleting')
 })

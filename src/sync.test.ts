@@ -76,14 +76,21 @@ class FakeDrive implements Drive {
     return Promise.resolve()
   }
 
-  async remove(ids: readonly string[], progress?: (done: number) => Promise<void>): Promise<void> {
+  removes = 0 // requests to remove
+
+  remove(ids: readonly string[]): Promise<void> {
     this.check()
+    this.removes += 1
     for (const id of ids) this.files.delete(id)
-    await progress?.(ids.length)
+    return Promise.resolve()
   }
 
   email(): Promise<string> {
     return Promise.resolve('me@example.com')
+  }
+
+  backup(): Promise<void> {
+    return Promise.resolve() // sync keeps its backups through keep
   }
 
   names(): string[] {
@@ -451,9 +458,13 @@ test('what a page may ask the background', () => {
 })
 
 test('a sync state from nothing, or from something broken, is off', () => {
-  const off = { on: false, status: 'off', email: '', device: '', version: 0, last: null, lastPull: 0, problem: '', choice: null }
+  const off = { on: false, cloud: 'google-drive', status: 'off', email: '', device: '', version: 0, last: null, lastPull: 0, problem: '', choice: null }
   assert.deepEqual(parseSyncState(undefined), off)
-  assert.deepEqual(parseSyncState({ on: 1, status: 'x', email: 2, device: 3, version: 'a', last: 4, lastPull: 'b', problem: 5, choice: 6 }), off)
+  assert.deepEqual(
+    parseSyncState({ on: 1, cloud: 'dropbox', status: 'x', email: 2, device: 3, version: 'a', last: 4, lastPull: 'b', problem: 5, choice: 6 }),
+    off
+  )
+  assert.equal(parseSyncState({ cloud: 'onedrive' }).cloud, 'onedrive')
   for (const status of ['off', 'syncing', 'ok', 'offline', 'signin', 'choose']) assert.equal(parseSyncState({ status }).status, status)
   assert.deepEqual(parseSyncState({ last: { device: 5 } }).last, { device: '', at: 0 })
 })
@@ -723,6 +734,7 @@ test('Delete from Drive shows how far it is from the start, and stops showing it
   await a.sync.deleteFromDrive()
   assert.deepEqual(seen, [
     { done: 0, total: 0, deleting: true },
+    { done: 1, total: 2, deleting: true },
     { done: 2, total: 2, deleting: true }
   ])
   assert.equal(a.kv.data.has('syncProgress'), false)
@@ -735,6 +747,25 @@ test('Delete from Drive shows how far it is from the start, and stops showing it
   assert.equal(b.kv.data.has('syncProgress'), false)
   assert.equal(b.kv.data.has('syncBase'), true)
   assert.equal((await b.sync.state()).status, 'offline')
+})
+
+test('Delete from Drive goes in about ten steps, so its bar moves however few files there are', async () => {
+  const drive = new FakeDrive()
+  const a = await synced(drive, 'a')
+  for (let index = 0; index < 24; index++) await drive.create(`thumb-${index}`, '')
+  const total = drive.files.size
+  assert.equal(total, 25) // with state.json
+  const seen = written(a, 'syncProgress')
+  drive.removes = 0 // pushes remove unused previews too
+  await a.sync.deleteFromDrive()
+  assert.equal(drive.removes, 9) // three at a time
+  const done = seen.map((progress) => z.object({ done: z.number(), total: z.number() }).parse(progress))
+  assert.deepEqual(
+    done.map((each) => each.done),
+    [0, 3, 6, 9, 12, 15, 18, 21, 24, 25]
+  )
+  assert.ok(done.slice(1).every((each) => each.total === total))
+  assert.equal(drive.files.size, 0)
 })
 
 test('a few previews move without showing how far; ten do', async () => {
