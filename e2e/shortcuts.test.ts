@@ -111,31 +111,41 @@ const shortcuts: Record<string, () => Promise<void>> = {
     await press(`${base}/temporary`, Key.ENTER)
     await sparksAre(SPARKS + 1)
     await js('document.activeElement.blur()')
-    await chord(Key.CONTROL, 'z')
-    await driver.sleep(300)
-    assert.equal(await sparkCount(), SPARKS + 1, "normal mode doesn't undo")
-    await clickEdit()
-    await chord(Key.CONTROL, 'z')
+    await chord(Key.CONTROL, 'z') // outside Edit too
     await sparksAre(SPARKS)
   },
   'Ctrl Y': async () => {
     await chord(Key.CONTROL, 'y')
-    await driver.sleep(300)
-    assert.equal(await sparkCount(), SPARKS, "normal mode doesn't redo")
-    await clickEdit()
-    await chord(Key.CONTROL, 'y')
     await sparksAre(SPARKS + 1)
+    await clickEdit()
     await chord(Key.CONTROL, 'z')
     await sparksAre(SPARKS)
   },
-  'Ctrl + click': async () => {
+  'Ctrl + click, middle click': async () => {
     const element = await tile(3)
     await expectNewTab(() => clickWith(Key.CONTROL, element), 3)
     assert.equal(await selectedCount(), 0)
+    const other = await tile(4)
+    await expectNewTab(() => driver.actions().move({ origin: other }).press(Button.MIDDLE).release(Button.MIDDLE).perform(), 4)
   },
-  'Mouse middle click': async () => {
-    const element = await tile(4)
-    await expectNewTab(() => driver.actions().move({ origin: element }).press(Button.MIDDLE).release(Button.MIDDLE).perform(), 4)
+  N: async () => {
+    await press('n')
+    await until('Add spark', () => js("return document.querySelector('#sparkModal').open"))
+    await press(Key.ESCAPE)
+    await until('closed', () => js("return !document.querySelector('#sparkModal').open"))
+  },
+  E: async () => {
+    await press('e')
+    await until('Edit', () => js("return document.body.classList.contains('editing')"))
+    await press('e')
+    await until('Done', () => js("return !document.body.classList.contains('editing')"))
+  },
+  F2: async () => {
+    await focusSpark(0)
+    await press(Key.F2)
+    await until('Edit spark', () => js("return document.querySelector('#sparkModal').open"))
+    await press(Key.ESCAPE)
+    await until('closed', () => js("return !document.querySelector('#sparkModal').open"))
   },
   'Middle click on a view': async () => {
     const [current, ...others] = await driver.getAllWindowHandles()

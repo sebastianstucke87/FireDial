@@ -23,7 +23,8 @@ test('the status line', () => {
 })
 
 test('the questions name the cloud sync uses', () => {
-  assert.equal(stopSync('OneDrive').text, 'Stop syncing with OneDrive. This browser and OneDrive keep their sparks. To remove them from OneDrive click here.')
+  assert.equal(stopSync('OneDrive').text, 'Stop syncing with OneDrive. This browser and OneDrive keep their sparks. To remove them: Delete from OneDrive.')
+  assert.equal(stopSync('OneDrive').link, 'Delete from OneDrive')
   const remove = deleteFromCloud('Google Drive')
   assert.equal(remove.title, 'Delete from Google Drive')
   assert.equal(remove.button, 'Delete from Google Drive')

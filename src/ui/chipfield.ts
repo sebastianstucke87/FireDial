@@ -8,6 +8,7 @@ import type { LabelName } from '../model.ts'
 import { $$, closest, el, icon } from './dom.ts'
 
 let pressing = false
+let fields = 0 // for ids: the field names its list, and the list's options
 document.addEventListener('pointerdown', () => {
   pressing = true
 })
@@ -30,11 +31,17 @@ export class ChipField {
   private readonly list = el('div', { class: 'Suggest ChipField__list', role: 'listbox', hidden: true })
   private readonly options: Options
   private index = 0
+  private readonly id = `chips-${++fields}`
 
   constructor(root: HTMLElement, options: Options) {
     this.options = options
+    this.list.id = this.id
     this.input = el('input', {
       type: 'text',
+      role: 'combobox',
+      'aria-autocomplete': 'list',
+      'aria-controls': this.id,
+      'aria-expanded': 'false',
       'aria-label': options.label,
       placeholder: 'Select labels', // the same everywhere
       autocomplete: 'off',
@@ -94,6 +101,11 @@ export class ChipField {
       if (item) this.highlight(this.items().indexOf(item))
     })
     this.box.append(this.input) // no onChange yet: the page may still be setting up
+    // The field says whether its list is open, however the list opens or closes.
+    new MutationObserver(() => {
+      this.input.setAttribute('aria-expanded', String(!this.list.hidden))
+      if (this.list.hidden) this.input.removeAttribute('aria-activedescendant')
+    }).observe(this.list, { attributes: true, attributeFilter: ['hidden'] })
   }
 
   set(values: readonly LabelName[]): void {
@@ -173,8 +185,13 @@ export class ChipField {
     const items = this.items()
     this.index = index < 0 ? -1 : (index + items.length) % Math.max(items.length, 1)
     items.forEach((item, at) => {
+      item.id = `${this.id}-${at}`
       item.classList.toggle('SuggestItem--active', at === this.index)
+      item.setAttribute('aria-selected', String(at === this.index))
     })
+    const active = items[this.index]
+    if (active) this.input.setAttribute('aria-activedescendant', active.id)
+    else this.input.removeAttribute('aria-activedescendant')
   }
 
   private onKey(event: KeyboardEvent): void {

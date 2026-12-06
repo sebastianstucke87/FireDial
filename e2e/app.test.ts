@@ -133,11 +133,11 @@ const dropOnTrash = (selector: string): Promise<void> =>
 
 async function about(): Promise<void> {
   await click('[data-action="about"]')
-  await until('About', async () => (await openDialogs()).join() === 'FireDial')
+  await until('About', async () => (await openDialogs()).join() === 'About FireDial')
 }
 
-async function confirmFromAbout(action: string): Promise<void> {
-  await about()
+// A question from the settings, answered yes
+async function confirmInSettings(action: string): Promise<void> {
   await click(`[data-action="${action}"]`)
   await driver.findElement(By.css('.Confirm input')).click()
   await driver.findElement(By.css('dialog[open] .Button--primary')).click()
@@ -202,13 +202,23 @@ test('the sidebar is called Settings, with an icon and a title per section', asy
   await home()
   await edit()
   const labels = await js<string[]>("return [...document.querySelectorAll('.Options .Setting > label')].map((label) => label.textContent)")
-  assert.deepEqual(labels, ['Counts', 'Previews', 'Titles', 'Layout', 'Columns', 'Spacing', 'Duplicates', 'Chips', 'All and Unlabeled', 'Colors'])
+  assert.deepEqual(labels, ['Counts', 'All and Unlabeled', 'Previews', 'Titles', 'Layout', 'Columns', 'Spacing', 'Duplicates', 'On sparks', 'Colors'])
   assert.equal(await text('.Options h2'), 'Settings')
   assert.deepEqual(
     await js(
       "return [...document.querySelectorAll('.Options .Section__head')].map((head) => `${head.textContent} ${head.querySelector('use').getAttribute('href')}`)"
     ),
-    ['Color #i-droplet', 'Views #i-sidebar', 'Sparks #i-grid', 'Labels #i-tag', 'Backup #i-archive', 'Sync #i-sync']
+    [
+      'Look #i-droplet',
+      'Views #i-sidebar',
+      'Sparks #i-grid',
+      'Labels #i-tag',
+      'Backup #i-archive',
+      'Import #i-globe',
+      'Sync #i-sync',
+      'Permissions #i-globe',
+      'Start fresh #i-undo'
+    ]
   )
   assert.equal(await js("return document.querySelector('#editToggle use').getAttribute('href')"), '#i-edit')
   assert.equal(await js("return document.querySelector('.Options').getBoundingClientRect().width"), 360)
@@ -413,22 +423,28 @@ test('About ends with the version, the address and the licenses, and warns in th
   const warnings = await js<string[]>(
     "return [...document.querySelectorAll('.Button--warn')].map((button) => `${button.textContent} ${button.querySelector('use').getAttribute('href')}`)"
   )
-  assert.deepEqual(warnings, ['Import #i-alert', 'Delete from Google Drive #i-alert', 'Delete all #i-alert', 'Start over #i-alert', 'View and sparks #i-alert'])
+  assert.deepEqual(warnings, [
+    'Restore #i-alert',
+    'Delete from Google Drive #i-alert',
+    'Delete all #i-alert',
+    'Start over #i-alert',
+    'View and sparks #i-alert'
+  ])
   assert.ok(
     await js(
-      "return [...document.querySelectorAll('#aboutModal .Section:not([hidden]) .Button--warn')].every((button) => button.getBoundingClientRect().height === 40)"
+      "return [...document.querySelectorAll('.Options .Button--warn')].filter((button) => button.checkVisibility()).every((button) => button.getBoundingClientRect().height === 40)"
     ),
     'each label on one line'
   )
   assert.deepEqual(
     await js(
-      "return [...new Set([...document.querySelectorAll('#aboutModal .Buttons:has([data-action=ask-start-over]) .Button')].flatMap((button) => { const box = button.getBoundingClientRect(); return [`top ${Math.round(box.top)}`, `width ${Math.round(box.width)}`] }))].length"
+      "return [...new Set([...document.querySelectorAll('.Options .Buttons:has([data-action=ask-start-over]) .Button')].flatMap((button) => { const box = button.getBoundingClientRect(); return [`top ${Math.round(box.top)}`, `width ${Math.round(box.width)}`] }))].length"
     ),
     2,
     'the resets in one row, all as wide'
   )
   assert.ok(
-    await js("return [...document.querySelectorAll('#aboutModal .Buttons .Button')].every((button) => button.scrollWidth <= button.clientWidth)"),
+    await js("return [...document.querySelectorAll('.Options .Button')].every((button) => button.scrollWidth <= button.clientWidth)"),
     'every label fits its button'
   )
   assert.equal(
@@ -444,7 +460,7 @@ test('About ends with the version, the address and the licenses, and warns in th
     await js(
       "return [...document.querySelectorAll('#aboutModal .Section__head')].map((head) => `${head.textContent} ${head.querySelector('use').getAttribute('href')}`)"
     ),
-    ['Hotkeys #i-keyboard', 'Hotkeys in Edit #i-edit', 'Import #i-archive', 'Sync #i-sync', 'Permissions #i-globe', 'Welcome #i-flame', 'Resets #i-undo']
+    ['Keys and clicks #i-keyboard', 'Keys and clicks in Edit #i-edit']
   )
   assert.ok(await js("return document.querySelector('#aboutModal .Divider').nextElementSibling.matches('.Modal__foot')"))
   await press(Key.ESCAPE)
@@ -486,6 +502,7 @@ test("Esc closes a modal and nothing else, and the page's menu has no Edit", asy
 test('a dialog that scrolls on shows it at that edge, and the chevron only until it is first scrolled, for good', async () => {
   await home()
   await driver.executeAsyncScript("const done = arguments[0]; browser.storage.local.remove('nudged').then(() => done())")
+  await driver.manage().window().setRect({ width: 1400, height: 600 }) // About scrolls only in a low window
   await home()
   await edit()
   await about()
@@ -504,21 +521,23 @@ test('a dialog that scrolls on shows it at that edge, and the chevron only until
   assert.equal(await js<number>("return document.querySelectorAll('.Rail .ScrollEdge--fresh').length"), 0, 'none in the view list')
   await press(Key.ESCAPE)
   await edit()
+  await driver.manage().window().setRect({ width: 1400, height: 900 })
 })
 
-test('a question replaces About instead of covering it, and Cancel brings it back', async () => {
+test('a question from the settings has Cancel first, and Cancel or Esc leaves the settings as they were', async () => {
   await home()
   await edit()
-  await about()
   await click('[data-action="ask-delete-everything"]')
   assert.deepEqual(await openDialogs(), ['Delete all'])
   assert.equal(await js("return document.querySelector('dialog[open] .Modal__actions').firstElementChild.textContent"), 'Cancel')
   await click('dialog[open] [data-close].Button')
-  await until('About again', async () => (await openDialogs()).join() === 'FireDial')
+  await until('closed', async () => (await openDialogs()).length === 0)
   await click('[data-action="ask-reset-settings"]')
   assert.deepEqual(await openDialogs(), ['Reset settings'])
   await press(Key.ESCAPE)
-  await until('About again', async () => (await openDialogs()).join() === 'FireDial')
+  await until('closed', async () => (await openDialogs()).length === 0)
+  assert.ok(await js("return document.body.classList.contains('editing')"), 'still in Edit')
+  await edit()
 })
 
 test('Esc takes back what was typed in place', async () => {
@@ -544,7 +563,7 @@ test('Reset settings leaves the sparks, and needs no notification: it shows', as
   await edit()
   await click('[data-setting="color"] [data-value="ocean"]')
   await until('the color', () => js("return document.documentElement.dataset.color === 'ocean'"))
-  await confirmFromAbout('ask-reset-settings')
+  await confirmInSettings('ask-reset-settings')
   await until('the color back', () => js("return document.documentElement.dataset.color === 'firedial'"))
   assert.equal(await sparkCount(), 2)
   assert.ok(await noNotification())
@@ -688,7 +707,7 @@ test('Import asks first, then opens the file picker with the click still countin
       window.pickerAllowed = navigator.userActivation.isActive
     })`)
   await click('[data-action="import"]')
-  assert.deepEqual(await openDialogs(), ['Import'])
+  assert.deepEqual(await openDialogs(), ['Restore backup'])
   await click('dialog[open] [data-close].Button')
   await until('the question to close', async () => (await openDialogs()).length === 0)
   assert.equal(await js('return window.pickerAllowed'), null)
@@ -721,9 +740,9 @@ test('Import saves a backup first, sums up over the result already shown, and le
   })
   const file = saved().find((name) => !before.includes(name))
   assert.match(file ?? '', /^firedial_\d{4}-\d{2}-\d{2}_\d{6}_autobackup\.json$/)
-  assert.deepEqual(await openDialogs(), ['Import complete'])
+  assert.deepEqual(await openDialogs(), ['Backup restored'])
   // Without access to the sites, Done asks for it: new sites' icons need it.
-  assert.equal(await text('#importDetail'), 'Imported 2 views with 3 sparks. New sites need site access for their icons.')
+  assert.equal(await text('#importDetail'), 'Restored 2 views with 3 sparks. New sites need site access for their icons.')
   assert.equal(await text('#importDone'), 'Allow site access')
   const colors = await js<string[]>(`
     const modal = document.querySelector('#importModal')
@@ -745,7 +764,7 @@ test('a file without sparks changes nothing, and a broken one says so', async ()
   await edit()
   const before = saved()
   await importFile({ format: 'firedial', views: [{ kind: 'normal', title: 'Empty' }], sparks: [] })
-  assert.deepEqual(await openDialogs(), ['Import failed'])
+  assert.deepEqual(await openDialogs(), ['Restore failed'])
   assert.match(await text('#importDetail'), /no sparks/)
   assert.equal(await text('#importDone'), 'Close')
   await click('#importDone')
@@ -758,9 +777,9 @@ test('Delete everything saves a backup first, then takes the bookmarks along', a
   await home()
   await edit()
   const before = saved()
-  await confirmFromAbout('ask-delete-everything')
+  await confirmInSettings('ask-delete-everything')
   await until('everything gone', async () => (await stored<unknown[]>('sparks')).length === 0)
-  assert.deepEqual(await notifications(), ['Backup saved'])
+  assert.deepEqual(await notifications(), ['Backup saved to Downloads'])
   const file = saved().find((name) => !before.includes(name))
   assert.match(file ?? '', /_autobackup(\(\d+\))?\.json$/) // (1): the same second as the last one
   const backup: unknown = JSON.parse(readFileSync(join(downloads, file ?? ''), 'utf8'))
@@ -786,9 +805,9 @@ test('Start over saves a backup, then starts as a fresh install: empty, default 
   await until('the setting', () => js("return document.documentElement.dataset.counts === 'off'"))
   await driver.executeAsyncScript("const done = arguments[0]; browser.storage.local.remove('welcomeOff').then(() => done())")
   const before = saved().length
-  await confirmFromAbout('ask-start-over')
+  await confirmInSettings('ask-start-over')
   await until('the welcome', () => js<boolean>("return document.querySelector('#welcomeModal').open"))
-  assert.deepEqual(await notifications(), ['Backup saved'])
+  assert.deepEqual(await notifications(), ['Backup saved to Downloads'])
   await until('the backup', () => Promise.resolve(saved().length === before + 1))
   assert.equal((await stored<unknown[]>('sparks')).length, 0, 'empty')
   assert.equal((await stored<{ showCounts: boolean }>('prefs')).showCounts, true)
@@ -805,7 +824,7 @@ test('Start over saves a backup, then starts as a fresh install: empty, default 
   await edit()
   assert.equal(await canUndo(), false)
   const backups = saved().length
-  await confirmFromAbout('ask-delete-everything')
+  await confirmInSettings('ask-delete-everything')
   await notification()
   await until('the backup', () => Promise.resolve(saved().length === backups + 1)) // before the next test counts them
   const left = (): Promise<number> =>
@@ -816,30 +835,30 @@ test('Start over saves a backup, then starts as a fresh install: empty, default 
   await edit()
 })
 
-test('Load examples in More over sparks asks first (Cancel goes back to More) and saves a backup', async () => {
+test('Load examples in the settings over sparks asks first (Cancel changes nothing) and saves a backup', async () => {
   const examples = z.object({ sparks: z.array(z.object({ title: z.string() })) }).parse(JSON.parse(readFileSync('src/defaults.json', 'utf8'))).sparks.length
   await home()
   await edit()
   await importFile({ format: 'firedial', views: [{ kind: 'normal', title: 'A' }], sparks: [{ id: 0, title: 'a', url: `${base}/a`, labels: ['A'] }] })
   await click('#importDone')
-  await about()
   await click('[data-action="load-examples"]')
   await until('the question', async () => (await openDialogs()).join() === 'Load examples')
   assert.equal(await js<string>("return document.querySelector('dialog[open] [data-close]:not(.Modal__close)').textContent"), 'Cancel')
   await click('dialog[open] [data-close]:not(.Modal__close)')
-  await until('More again', async () => (await openDialogs()).join() === 'FireDial')
+  await until('closed', async () => (await openDialogs()).length === 0)
+  assert.equal((await stored<unknown[]>('sparks')).length, 1)
   await click('[data-action="load-examples"]')
   await until('the question', async () => (await openDialogs()).join() === 'Load examples')
   const before = saved().length
   await driver.findElement(By.css('.Confirm input')).click()
   await driver.findElement(By.css('dialog[open] .Button--primary')).click()
   await until('the examples', async () => (await stored<unknown[]>('sparks')).length === examples)
-  assert.deepEqual(await notifications(), ['Backup saved'])
+  assert.deepEqual(await notifications(), ['Backup saved to Downloads'])
   await until('the backup', () => Promise.resolve(saved().length === before + 1))
   assert.notEqual(await stored<boolean | undefined>('welcome'), true, 'not asked on its own')
   await edit()
   const backups = saved().length
-  await confirmFromAbout('ask-delete-everything')
+  await confirmInSettings('ask-delete-everything')
   await notification()
   await until('the backup', () => Promise.resolve(saved().length === backups + 1))
   await until('empty', async () => (await stored<unknown[]>('sparks')).length === 0)
@@ -857,11 +876,11 @@ const oneLine = (selector: string): Promise<string[]> =>
     }
     return [...document.querySelectorAll('${selector}')].filter((b) => b.scrollWidth <= b.clientWidth && lines(b) === 1).map((b) => b.textContent.trim())`)
 
-test('Sync settings in the welcome opens the settings at Sync, its buttons in one line each', async () => {
+test('Sync in the welcome opens the settings at Sync, its buttons in one line each', async () => {
   await driver.executeAsyncScript("const done = arguments[0]; browser.storage.local.remove('welcomeOff').then(() => done())")
   await home()
   await until('the welcome', () => js<boolean>("return document.querySelector('#welcomeModal').open"))
-  assert.deepEqual(await oneLine('#welcomeModal form .Button'), ['Load examples', 'Sync settings', 'Import bookmarks'])
+  assert.deepEqual(await oneLine('#welcomeModal form .Button'), ['Load examples', 'Sync', 'Import bookmarks'])
   await click('#welcomeModal [value=sync]')
   await driver.executeAsyncScript('const done = arguments[0]; browser.storage.local.set({ welcomeOff: true }).then(() => done())')
   await until('Sync in the settings', () =>
@@ -878,15 +897,15 @@ test('a fresh FireDial has nothing to back up, until something changed', async (
   await edit()
   const before = saved()
   await importFile({ format: 'firedial', views: [{ kind: 'normal', title: 'A' }], sparks: [{ id: 0, title: 'a', url: `${base}/a`, labels: ['A'] }] })
-  assert.deepEqual(await openDialogs(), ['Import complete'])
+  assert.deepEqual(await openDialogs(), ['Backup restored'])
   await click('#importDone')
   assert.deepEqual(saved(), before)
-  await confirmFromAbout('ask-delete-everything')
-  assert.deepEqual(await notifications(), ['Backup saved'])
+  await confirmInSettings('ask-delete-everything')
+  assert.deepEqual(await notifications(), ['Backup saved to Downloads'])
   await until('the backup', () => Promise.resolve(saved().length === before.length + 1))
   await home()
   await edit()
-  await confirmFromAbout('ask-delete-everything')
+  await confirmInSettings('ask-delete-everything')
   await until('the question gone', async () => (await openDialogs()).length === 0)
   assert.ok(await noNotification(), 'no backup')
   assert.equal(saved().length, before.length + 1)
@@ -894,8 +913,8 @@ test('a fresh FireDial has nothing to back up, until something changed', async (
   await edit()
   await click('[data-setting="counts"] [data-value="off"]')
   await until('the setting', () => js("return document.documentElement.dataset.counts === 'off'"))
-  await confirmFromAbout('ask-delete-everything')
-  assert.deepEqual(await notifications(), ['Backup saved'])
+  await confirmInSettings('ask-delete-everything')
+  assert.deepEqual(await notifications(), ['Backup saved to Downloads'])
 })
 
 test('another open tab has nothing left to undo either', async () => {
@@ -907,7 +926,7 @@ test('another open tab has nothing left to undo either', async () => {
   await driver.switchTo().newWindow('tab')
   await home()
   await edit()
-  await confirmFromAbout('ask-delete-everything')
+  await confirmInSettings('ask-delete-everything')
   await notification()
   await driver.close()
   await driver.switchTo().window(first)
@@ -1014,9 +1033,10 @@ test("the trash takes one spark, a selection, one view or all that's marked", as
     return [trash.left - content.left, content.bottom - trash.bottom].map(Math.round)`)
   assert.deepEqual(place, [24, 20])
   assert.equal(await text('#trash'), 'Delete')
-  assert.equal(await js("return getComputedStyle(document.querySelector('#trash')).borderTopStyle"), 'dashed')
+  assert.equal(await js("return getComputedStyle(document.querySelector('#trash')).borderTopStyle"), 'solid')
   await js("document.querySelector('.Group .Handle').dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: new DataTransfer() }))")
   assert.equal(await text('#trash'), 'Drop to delete')
+  assert.equal(await js("return getComputedStyle(document.querySelector('#trash')).borderTopStyle"), 'dashed')
   await js("document.dispatchEvent(new DragEvent('dragend', { bubbles: true }))")
   assert.equal(await text('#trash'), 'Delete')
   const all = await viewNames()

@@ -63,7 +63,7 @@ import {
 } from './model.ts'
 import type { LabelName, Prefs, Rule, Sort, Spark, SparkId, ThumbId, View } from './model.ts'
 import { browserKeyValue, Store, webLock } from './store.ts'
-import { THEME_KEY } from './theme-key.ts'
+import { FRAME_KEY, THEME_KEY } from './theme-key.ts'
 import type { CommitOptions, ImportedData, Mutate } from './store.ts'
 import { sameItems, SelectionTrail } from './trail.ts'
 import { clearable } from './ui/clearable.ts'
@@ -151,7 +151,25 @@ const viewIdOf = (node: HTMLElement): ViewId | null => {
 const sparkById = (id: SparkId | null): Spark | undefined => store.doc.sparks.find((spark) => spark.id === id)
 const viewById = (id: ViewId | null): View | undefined => store.doc.views.find((view) => view.id === id)
 const isTyping = (): boolean => document.activeElement?.matches('input:not([type=range]), textarea') ?? false
-const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error))
+// What went wrong, in plain words. The browser's own messages and codes go to the console.
+const DOWNLOAD_ERRORS: readonly (readonly [string, string])[] = [
+  ['USER_', 'The download was cancelled'],
+  ['FILE_', "The file couldn't be saved"],
+  ['NETWORK_', 'No connection'],
+  ['SERVER_', 'The server refused the download']
+]
+function errorText(error: unknown): string {
+  const text = error instanceof Error ? error.message : String(error)
+  const plain =
+    error instanceof DOMException && error.name === 'QuotaExceededError'
+      ? 'Not enough storage space'
+      : error instanceof TypeError && /fetch|network/i.test(text)
+        ? 'No connection'
+        : DOWNLOAD_ERRORS.find(([code]) => text.startsWith(code))?.[1]
+  if (plain === undefined) return text
+  console.warn('FireDial:', error)
+  return plain
+}
 // The views the sidebar lists: All and Unlabeled only when shown, or when there's no other view.
 function listedViews(views: readonly View[]): View[] {
   const normal = views.filter((view) => view.kind === 'normal')
@@ -330,9 +348,10 @@ function applyAccent(accent: string): void {
 
 // The page's first paint happens before the store is read: theme.ts paints it in the last theme
 // shown, so a dark FireDial doesn't flash light. Only the colors, never data.
-function rememberTheme(theme: string): void {
+function rememberTheme(theme: string, prefs: Prefs): void {
   try {
     localStorage.setItem(THEME_KEY, theme)
+    localStorage.setItem(FRAME_KEY, JSON.stringify({ rail: prefs.groupWidth, color: prefs.color, custom: prefs.customColor }))
   } catch {
     // no localStorage: the first paint is light
   }
@@ -342,7 +361,7 @@ function applyPrefs(): void {
   const root = document.documentElement
   const { prefs } = store.doc
   root.dataset['theme'] = prefs.theme === 'system' ? (darkScheme.matches ? 'dark' : 'light') : prefs.theme
-  rememberTheme(root.dataset['theme'])
+  rememberTheme(root.dataset['theme'], prefs)
   root.dataset['color'] = prefs.color
   root.style.setProperty('--custom', prefs.customColor)
   applyAccent(accentOf(prefs))
@@ -354,7 +373,6 @@ function applyPrefs(): void {
   applyDensity(prefs.density)
   applyGroupWidth(prefs.groupWidth)
   applyColumns(prefs.columns)
-  html('#customValue').textContent = prefs.customColor.toUpperCase()
   if (document.activeElement !== customInput) customInput.value = prefs.customColor.toUpperCase()
   for (const cell of $$('.Hex', HTMLElement)) cell.setAttribute('aria-pressed', String(prefs.color === 'custom' && cell.dataset['hex'] === prefs.customColor))
   html('#app').classList.toggle('App--options', editing)
@@ -385,7 +403,8 @@ function applyColumns(columns: number): void {
   style.setProperty('--columns-shown', String(shown))
   columnsInput.max = String(limit)
   columnsInput.value = String(shown)
-  columnsOut.value = String(shown)
+  // The most the window holds, short of the slider's own end: it says why it stops there.
+  columnsOut.value = shown === limit && limit < MAX_COLUMNS ? `${shown} (max)` : String(shown)
 }
 
 function applyDensity(density: number): void {
@@ -446,7 +465,8 @@ const labelChip = (label: LabelName, remove = false): HTMLElement =>
 
 const viewChoices = (): Choice<ViewId>[] => listedViews(store.doc.views).map((view) => ({ value: view.id, label: view.title }))
 
-// Not a link, so Firefox's context menu shows no link items for views.
+// Not a link, so Firefox's context menu shows no link items for views. The name is the row's button;
+// the row itself is no button, as it holds the field to rename the view in Edit.
 function viewItem(view: View, count: number): HTMLElement {
   const isActive = view.id === active && !query
   const input = el('input', { class: 'NameInput', maxlength: LIMITS.label, 'aria-label': 'View name' })
@@ -465,13 +485,11 @@ function viewItem(view: View, count: number): HTMLElement {
     'div',
     {
       class: `Group${isActive ? ' Group--active' : ''}${markedViews.has(view.id) ? ' Group--marked' : ''}`,
-      role: 'button',
-      tabindex: 0,
       'data-id': view.id,
       'data-kind': view.kind
     },
     el('span', { class: 'Handle', draggable: true }, icon('grip')),
-    el('span', { class: 'Name' }, view.title),
+    el('button', { type: 'button', class: 'Name', ...(isActive ? { 'aria-current': 'true' } : {}) }, view.title),
     input,
     el('small', {}, String(count))
   )
@@ -637,7 +655,7 @@ function sparkTile(spark: Spark): HTMLElement {
 function addTile(): HTMLElement {
   return el(
     'div',
-    { class: 'Spark AddSpark Skeleton', role: 'button', tabindex: 0, 'aria-label': 'New spark' },
+    { class: 'Spark AddSpark Skeleton', role: 'button', tabindex: 0, 'aria-label': 'Add spark' },
     el('div', { class: 'Thumb' }),
     el('div', { class: 'Text' }, el('div', { class: 'Title' }, ' ')),
     el('span', { class: 'Plus' }, icon('plus'))
@@ -726,6 +744,7 @@ function renderBulk(): void {
   html('span', clearBulk).textContent = selection.size > 1 ? 'Clear previews' : 'Clear preview'
   removeButton.hidden = !editing || !selection.size || view?.kind !== 'normal' || Boolean(query)
   html('span', removeButton).textContent = view ? `Remove from ${view.title}` : 'Remove'
+  html('#viewFilter').hidden = !editing || view?.kind !== 'normal' || Boolean(query)
 }
 
 function setSelection(ids: Iterable<SparkId>, views: Iterable<ViewId> = markedViews): void {
@@ -777,7 +796,7 @@ function setEditing(on: boolean): void {
   if (!on) {
     selectionTrail.clear()
     clearSelection()
-  }
+  } else void showSiteAccess()
   applyPrefs()
   renderViews()
   void renderSparks()
@@ -1064,13 +1083,23 @@ function renderSuggest(): void {
   highlight(0)
 }
 
+// The highlighted suggestion is the one a screen reader reads out, the focus staying in the field.
 function highlight(index: number): void {
   const items = suggestItems()
   suggestIndex = (index + items.length) % items.length
   items.forEach((item, i) => {
+    item.id = `suggest-${i}`
     item.classList.toggle('SuggestItem--active', i === suggestIndex)
+    item.setAttribute('aria-selected', String(i === suggestIndex))
   })
+  searchInput.setAttribute('aria-activedescendant', items[suggestIndex]?.id ?? '')
 }
+
+// The field says whether its list is open, however the list opens or closes.
+new MutationObserver(() => {
+  searchInput.setAttribute('aria-expanded', String(!suggestBox.hidden))
+  if (suggestBox.hidden) searchInput.removeAttribute('aria-activedescendant')
+}).observe(suggestBox, { attributes: true, attributeFilter: ['hidden'] })
 
 function runSuggestion(item: HTMLElement | null | undefined, newTab: boolean): void {
   if (!item) return
@@ -1171,8 +1200,8 @@ suggestBox.addEventListener('click', (event) => {
 async function startMerging(): Promise<void> {
   const groups = duplicateGroups(store.doc.sparks)
   if (groups.length) {
-    const text = `Merge ${groups.flat().length} sparks that share an address into ${groups.length}. A backup is saved first.`
-    if (!(await confirm.ask({ title: 'Merge duplicates', text, button: 'Merge' }))) return
+    const text = `Merge ${groups.flat().length} sparks that share an address into ${groups.length}. A backup is saved to Downloads first.`
+    if (!(await confirm.ask({ title: 'Merge duplicates', text, button: 'Merge', plain: true }))) return // Undo takes it back
     try {
       await autoBackup('merged')
     } catch (error) {
@@ -1402,20 +1431,35 @@ function endImport(title: string, detail: string, button: string): void {
   importDone.hidden = false
 }
 
-async function importFile(file: File): Promise<string> {
+// Cancel works until the sparks are saved: nothing has changed before that, but the backup.
+class Cancelled extends Error {}
+const importCancel = $('#importCancel', HTMLButtonElement)
+let importing: AbortController | null = null
+importCancel.addEventListener('click', () => {
+  importing?.abort()
+})
+
+async function importFile(file: File, cancel: AbortSignal): Promise<string> {
   if (file.size > LIMITS.backupBytes) throw new LimitError('The file is larger than 1 GB')
+  const go = (): void => {
+    if (cancel.aborted) throw new Cancelled()
+  }
   showImport('Reading the file')
   const backup = readBackup(await file.text(), store.doc.prefs.mergeDuplicates)
+  go()
   showImport('Saving a backup')
-  await autoBackup('imported')
+  await autoBackup('restored')
   let done = 0
   const sparks = []
   const stored = await store.images() // as they are: shrunk, they'd count as new and sync again
   for (const spark of backup.sparks) {
+    go()
     const shrink = spark.src.startsWith('data:') && !stored.has(spark.src)
     sparks.push({ ...spark, src: shrink ? await shrinkImage(spark.src) : spark.src })
-    showImport(percent('Importing', ++done, backup.sparks.length), done / backup.sparks.length)
+    showImport(percent('Restoring', ++done, backup.sparks.length), done / backup.sparks.length)
   }
+  go()
+  importCancel.hidden = true
   showImport('Saving')
   await replaceData({ ...backup, sparks })
   await addIcons(browserKeyValue, backup.icons)
@@ -1451,19 +1495,25 @@ function openWork(title: string, detail: string): Promise<string> {
 
 // The page follows after Done, so the modal keeps its look until then.
 async function runImport(file: File): Promise<void> {
-  importModal.title = 'Importing'
+  importModal.title = 'Restoring'
   importModal.dismissible = false
   importProgress.hidden = false
   importDone.hidden = true
+  importCancel.hidden = false
+  importing = new AbortController()
   const closed = importModal.open()
   try {
-    const summary = await importFile(file)
+    const summary = await importFile(file, importing.signal)
     const ask = !(await browser.permissions.contains(allSites()).catch(() => false))
     importDone.dataset['ask'] = ask ? 'sites' : ''
-    endImport('Import complete', ask ? `${summary}. New sites need site access for their icons.` : summary, ask ? 'Allow site access' : 'Done')
+    endImport('Backup restored', ask ? `${summary}. New sites need site access for their icons.` : summary, ask ? 'Allow site access' : 'Done')
   } catch (error) {
     importDone.dataset['ask'] = ''
-    endImport('Import failed', errorText(error), 'Close')
+    if (error instanceof Cancelled) importModal.close()
+    else endImport('Restore failed', errorText(error), 'Close')
+  } finally {
+    importing = null
+    importCancel.hidden = true
   }
   await afterChange() // behind the result, so it's there to see before Done
   await closed
@@ -1555,14 +1605,15 @@ function oneSparkMenu(spark: Spark): MenuEntry[] {
       void openLabelModal()
     }
   }
-  const fromThese = { icon: 'plus', label: 'Add view', run: () => void newViewFrom(spark) }
+  const fromThis = { icon: 'plus', label: 'New view from this', run: () => void newViewFrom(spark) }
+  // In Edit, arranging comes first: Copy URL makes room for Labels and New view.
   return [
     open,
     { icon: 'edit', label: 'Edit spark', run: () => void openSparkModal(spark) },
-    ...(editing ? [labels, fromThese] : []),
+    ...(editing ? [labels, fromThis] : []),
     { icon: 'image', label: 'Refresh preview', run: () => void refreshPreviews([spark]) },
     { icon: 'image-off', label: 'Clear preview', run: () => void clearPreviews([spark]), disabled: !spark.thumb },
-    copy,
+    ...(editing ? [] : [copy]),
     { icon: 'trash', label: 'Delete', run: () => void deleteSpark(spark) }
   ]
 }
@@ -1576,7 +1627,7 @@ function markedMenu(sparks: readonly Spark[]): MenuEntry[] {
   return [
     open,
     { icon: 'tag', label: 'Labels', run: () => void openLabelModal() },
-    ...(first ? [{ icon: 'plus', label: 'Add view', run: () => void newViewFrom(first) }] : []),
+    ...(first ? [{ icon: 'plus', label: 'New view from these', run: () => void newViewFrom(first) }] : []),
     { icon: 'image', label: 'Refresh previews', run: () => void refreshPreviews(sparks) },
     { icon: 'image-off', label: 'Clear previews', run: () => void clearPreviews(sparks), disabled: !sparks.some((spark) => spark.thumb) },
     { icon: 'trash', label: `Delete ${count}`, run: () => void deleteItems(new Set(sparks.map((spark) => spark.id)), new Set()) }
@@ -1587,7 +1638,7 @@ function viewMenu(view: View): MenuEntry[] {
   const own =
     view.kind === 'normal'
       ? [
-          { icon: 'search', label: 'Edit view', run: () => void openRuleModal(view) },
+          { icon: 'funnel', label: 'Filter', run: () => void openRuleModal(view) },
           { icon: 'trash', label: 'Delete', run: () => void deleteOneView(view) }
         ]
       : []
@@ -1615,7 +1666,7 @@ function pageMenu(): MenuEntry[] {
   return [
     { icon: 'plus', label: 'Add spark', run: () => void openSparkModal() },
     { icon: 'plus', label: 'Add view', run: startNewGroup },
-    ...(editing && view?.kind === 'normal' && !query ? [{ icon: 'search', label: 'Edit view', run: () => void openRuleModal(view) }] : []),
+    ...(editing && view?.kind === 'normal' && !query ? [{ icon: 'funnel', label: 'Filter', run: () => void openRuleModal(view) }] : []),
     {
       icon: 'edit',
       label: editing ? 'Done' : 'Edit',
@@ -1805,7 +1856,7 @@ async function openSparkModal(spark?: Spark): Promise<void> {
   html('#sparkSave', sparkForm).textContent = spark ? 'Save' : 'Add'
   titleField.value = spark?.title ?? ''
   urlField.value = spark?.url ?? ''
-  fieldOf(urlField).classList.remove('Field--invalid')
+  markUrl(null)
   const view = activeView()
   if (spark) await loadThumbs([spark])
   const srcBefore = spark ? thumbOf(spark) : ''
@@ -1836,6 +1887,15 @@ async function openSparkModal(spark?: Spark): Promise<void> {
   )
 }
 
+// A URL that can't be saved: the field marked, and why in words under it.
+const urlError = html('#sparkUrlError')
+function markUrl(problem: string | null): void {
+  fieldOf(urlField).classList.toggle('Field--invalid', problem !== null)
+  urlField.toggleAttribute('aria-invalid', problem !== null)
+  urlError.hidden = problem === null
+  html('span', urlError).textContent = problem ?? ''
+}
+
 // No usable URL, no save: mark the field instead of a browser tooltip. Registered before the modal's listener.
 sparkForm.addEventListener('submit', (event) => {
   sparkLabels.commit()
@@ -1848,13 +1908,13 @@ sparkForm.addEventListener('submit', (event) => {
   if (urlField.value.trim() && toSparkUrl(normalizeUrl(urlField.value))) return
   event.preventDefault()
   event.stopImmediatePropagation()
-  fieldOf(urlField).classList.add('Field--invalid')
+  markUrl(urlField.value.trim() ? `URLs can't be over ${LIMITS.url} characters` : 'Add a URL')
   urlField.focus()
 })
 
 // Only title and URL change the preview: redrawing it for other fields makes the image flash.
 sparkForm.addEventListener('input', (event) => {
-  if (event.target === urlField) fieldOf(urlField).classList.remove('Field--invalid')
+  if (event.target === urlField) markUrl(null)
   if (event.target === urlField || event.target === titleField) renderPreview()
 })
 
@@ -2196,11 +2256,15 @@ const actions: Readonly<Record<string, (event: Event) => void>> = {
   about: () => {
     openAbout()
   },
-  'ask-delete-everything': () => void askFromAbout(acrossBrowsers(DELETE_EVERYTHING), deleteEverything),
-  'ask-reset-settings': () => void askFromAbout(RESET_SETTINGS, resetSettings),
+  'ask-delete-everything': () => void askThen(acrossBrowsers(DELETE_EVERYTHING), deleteEverything),
+  'ask-reset-settings': () => void askThen(RESET_SETTINGS, resetSettings),
   'allow-sites': () => void askIconAccess().then(showSiteAccess),
-  'ask-start-over': () => void askFromAbout(acrossBrowsers(START_OVER), startOver),
-  'load-examples': () => void loadExamplesFromMore(),
+  'ask-start-over': () => void askThen(acrossBrowsers(START_OVER), startOver),
+  'load-examples': () => void loadExamples(false),
+  'filter-view': () => {
+    const view = activeView()
+    if (view) void openRuleModal(view)
+  },
   reload: () => {
     location.reload()
   }
@@ -2312,7 +2376,8 @@ document.addEventListener('keydown', (event) => {
     else if (query) clearSearch()
     return
   }
-  if (mod && (key === 'z' || key === 'y') && editing && !narrow.matches) {
+  // Undo everywhere: dropping sparks on a view or an import changes things outside Edit too.
+  if (mod && (key === 'z' || key === 'y') && !narrow.matches) {
     event.preventDefault()
     void (key === 'y' || event.shiftKey ? redo() : undo())
     return
@@ -2344,6 +2409,16 @@ document.addEventListener('keydown', (event) => {
   }
 
   const tile = focused?.closest('#sparks .Spark')
+  const plain = !mod && !event.altKey && !event.shiftKey
+  if (plain && !narrow.matches && (key === 'e' || key === 'n' || event.key === 'F2')) {
+    const focusedSpark = tile instanceof HTMLElement ? sparkById(sparkIdOf(tile)) : undefined
+    if (event.key === 'F2' && !focusedSpark) return
+    event.preventDefault()
+    if (event.key === 'F2' && focusedSpark) void openSparkModal(focusedSpark)
+    else if (key === 'n') void openSparkModal()
+    else setEditing(!editing)
+    return
+  }
   const step = ARROW_STEPS[event.key]
   if (tile instanceof HTMLElement && step !== undefined) {
     event.preventDefault()
@@ -2380,20 +2455,21 @@ document.addEventListener('focusout', () => {
 
 function openAbout(): void {
   html('#aboutVersion').textContent = `FireDial ${browser.runtime.getManifest().version}`
-  void showSiteAccess()
   void aboutModal.open()
 }
 
-// In words, not colours: whether FireDial may reach the sites, for their icons and previews.
+// In words, not colours: whether FireDial may reach the sites, for their icons and previews. The
+// button says it, as its verb's result once given.
 async function showSiteAccess(): Promise<void> {
   const allowed = await browser.permissions.contains(allSites()).catch(() => false)
-  html('#siteAccess').textContent = `Site access: ${allowed ? 'allowed' : 'not allowed'}`
-  $('#allowSites', HTMLButtonElement).disabled = allowed
+  const button = $('#allowSites', HTMLButtonElement)
+  button.textContent = allowed ? 'Site access allowed' : 'Allow site access'
+  button.disabled = allowed
 }
 browser.permissions.onAdded.addListener(() => void showSiteAccess())
 browser.permissions.onRemoved.addListener(() => void showSiteAccess())
 
-const aboutModal = new Modal($('#aboutModal', HTMLDialogElement), 'FireDial')
+const aboutModal = new Modal($('#aboutModal', HTMLDialogElement), 'About FireDial')
 const confirm = new Confirm()
 
 // The browser's bookmarks, once: read only, into labels and views; then each site's icon, which is
@@ -2413,7 +2489,6 @@ function importText(plan: ImportPlan): string {
 }
 
 async function importBookmarks(fromWelcome = false): Promise<void> {
-  aboutModal.close()
   const [root] = await browser.bookmarks.getTree()
   const { bookmarkMap } = await browserKeyValue.get('bookmarkMap')
   const plan = root ? planImport(root, store.doc, parseMap(bookmarkMap).root, thisBrowser.bookmarks, store.doc.prefs.mergeDuplicates) : null
@@ -2426,7 +2501,8 @@ async function importBookmarks(fromWelcome = false): Promise<void> {
     {
       title: 'Import bookmarks',
       text: `${importText(plan)} Folders become labels; top folders also become views. The browser's bookmarks stay as they are.`,
-      button: 'Import'
+      button: 'Import',
+      plain: true // Undo takes it back
     },
     () => {
       access = browser.permissions.request(allSites()).catch(() => false)
@@ -2436,11 +2512,8 @@ async function importBookmarks(fromWelcome = false): Promise<void> {
   const sure = await asked
   confirm.form.style.minHeight = ''
   if (!sure) return
-  const allowed = await access
-  if (!allowed) {
-    notify('Not imported: FireDial needs access to the sites for their icons')
-    return
-  }
+  // Without site access, the sparks come in all the same, with the icons the browser has.
+  await access
   const added = new Set<SparkId>()
   let labeled = 0
   await change((doc) => {
@@ -2813,14 +2886,15 @@ async function openLabelModal(): Promise<void> {
   })
 }
 
-// Editing a view's filter: it starts with all sparks or none, includes the sparks with some
-// labels and excludes those with others. The grid shows the result while the dialog is open.
-const ruleModal = new Modal($('#ruleModal', HTMLDialogElement), 'Edit view')
+// A view's filter: it starts with all sparks or with its own (those with its label, which always
+// show), includes the sparks with some labels and excludes those with others. The grid shows the
+// result while the dialog is open, and the dialog how many that is.
+const ruleModal = new Modal($('#ruleModal', HTMLDialogElement), 'Filter')
 const ruleAll = html('#ruleAll')
-// From all sparks the labels narrow the view down (Require), from none they add to it (Include).
+// From all sparks the labels narrow the view down (Require), from its own they add to it (Include).
 const INCLUDE_WORDS = {
-  all: ['Require', 'Keeps only sparks with all of these labels.', '#i-funnel'],
-  none: ['Include', 'Adds sparks with any of these labels.', '#i-plus']
+  all: ['Require all of', '#i-funnel'],
+  none: ['Include any of', '#i-plus']
 } as const
 let ruleView: ViewId | null = null
 
@@ -2848,10 +2922,9 @@ const ruleBaseAll = (): boolean =>
 
 function renderRuleAll(on: boolean): void {
   for (const button of $$('button', HTMLButtonElement, ruleAll)) button.setAttribute('aria-pressed', String((button.dataset['value'] === 'on') === on))
-  const [head, note, symbol] = on ? INCLUDE_WORDS.all : INCLUDE_WORDS.none
+  const [head, symbol] = on ? INCLUDE_WORDS.all : INCLUDE_WORDS.none
   $('#ruleIncludeIcon use', SVGUseElement).setAttribute('href', symbol)
   html('#ruleIncludeHead').textContent = head
-  html('#ruleIncludeNote').textContent = note
   ruleInclude.input.setAttribute('aria-label', head)
 }
 
@@ -2859,6 +2932,8 @@ function renderRuleAll(on: boolean): void {
 function previewRule(): void {
   if (ruleView === null) return
   draftRule = { view: ruleView, rule: { all: ruleBaseAll(), include: [...ruleInclude.values], exclude: [...ruleExclude.values] } }
+  const shown = shownDoc().views.find((view) => view.id === ruleView)
+  html('#ruleCount').textContent = shown ? plural(membersOf(shownDoc(), shown).length, 'spark') : ''
   renderViews()
   void renderSparks()
 }
@@ -2867,6 +2942,8 @@ async function openRuleModal(view: View): Promise<void> {
   if (view.kind !== 'normal') return
   setActive(view.id)
   ruleView = null // no preview while the fields are filled
+  ruleModal.title = `Filter ${view.title}`
+  html('#ruleOwn').textContent = view.title
   renderRuleAll(view.rule.all)
   ruleInclude.set(view.rule.include)
   ruleExclude.set(view.rule.exclude)
@@ -2915,33 +2992,35 @@ async function askDeleteViews(views: readonly View[]): Promise<'view' | 'sparks'
   return deleteChoice === 'sparks' ? 'sparks' : 'view'
 }
 
-const IMPORT: Question = { title: 'Import', text: 'Import a backup. This will replace all FireDial bookmarks, sparks and views.', button: 'Import' }
+// "FireDial's bookmark folder": the bookmarks FireDial keeps in step with the sparks.
+const IMPORT: Question = {
+  title: 'Restore backup',
+  text: "Restore a backup. This will replace all sparks and views, and FireDial's bookmark folder.",
+  button: 'Restore'
+}
 const DELETE_EVERYTHING: Question = {
   title: 'Delete all',
-  text: 'Delete all. This will delete all FireDial bookmarks, sparks and views.',
+  text: "Delete all. This will delete all sparks and views, and FireDial's bookmark folder.",
   button: 'Delete all'
 }
 const START_OVER: Question = {
   title: 'Start over',
-  text: 'Start over as a fresh install. This will delete all FireDial bookmarks, sparks and views, and reset the settings.',
+  text: "Start over as a fresh install. This will delete all sparks and views, and FireDial's bookmark folder, and reset the settings.",
   button: 'Start over'
 }
 const LOAD_EXAMPLES: Question = {
   title: 'Load examples',
-  text: 'Load the examples. This will replace all FireDial bookmarks, sparks and views.',
+  text: "Load the examples. This will replace all sparks and views, and FireDial's bookmark folder.",
   button: 'Load examples'
 }
 const RESET_SETTINGS: Question = {
   title: 'Reset settings',
-  text: 'Reset settings back to their defaults. This is safe for bookmarks, sparks and views.',
+  text: 'Reset settings back to their defaults. This is safe for sparks and views.',
   button: 'Reset settings'
 }
 
-// One modal at a time: the question replaces About, and Cancel brings it back.
-async function askFromAbout(question: Question, run: () => Promise<void>): Promise<void> {
-  aboutModal.close()
+async function askThen(question: Question, run: () => Promise<void>): Promise<void> {
   if (await confirm.ask(question)) await run()
-  else void aboutModal.open()
 }
 
 async function resetSettings(): Promise<void> {
@@ -2962,9 +3041,12 @@ async function deleteEverything(): Promise<void> {
   if (saved === null) return
   setEditing(false)
   await afterChange()
-  if (saved) notify('Backup saved')
+  if (saved) notify(backupSaved())
   void welcome()
 }
+
+// Where the backup before a change went: the downloads folder, and the cloud with sync on.
+const backupSaved = (): string => `Backup saved to Downloads${isSyncing() ? ` and ${cloudName()}` : ''}`
 
 // The examples in defaults.json, with the default settings.
 const demoSparks = async (): Promise<ImportedData> => readBackup(await (await fetch(browser.runtime.getURL('defaults.json'))).text())
@@ -2981,7 +3063,7 @@ async function startOver(): Promise<void> {
   if (saved === null) return
   setEditing(false)
   await afterChange()
-  if (saved) notify('Backup saved')
+  if (saved) notify(backupSaved())
   void welcome()
 }
 
@@ -3035,12 +3117,6 @@ async function welcome(): Promise<void> {
   if (welcomeOff !== true) await answerWelcome()
 }
 
-// Cancel goes back to More.
-async function loadExamplesFromMore(): Promise<void> {
-  aboutModal.close()
-  if (!(await loadExamples(false))) void aboutModal.open()
-}
-
 // Over what's there only with a backup first, as Start over. False when that's cancelled.
 async function loadExamples(fromWelcome: boolean): Promise<boolean> {
   if (isVanilla(store.doc)) {
@@ -3064,7 +3140,7 @@ async function loadExamples(fromWelcome: boolean): Promise<boolean> {
   if (saved === null) return true
   setEditing(false)
   await afterChange()
-  if (saved) notify('Backup saved')
+  if (saved) notify(backupSaved())
   return true
 }
 
@@ -3109,7 +3185,7 @@ async function init(): Promise<void> {
   void loadEngines()
   initSync(
     confirm,
-    askFromAbout,
+    askThen,
     {
       open: (title, detail) => void openWork(title, detail),
       show: showImport,
