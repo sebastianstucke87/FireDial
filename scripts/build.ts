@@ -34,7 +34,9 @@ rmSync('dist', { recursive: true, force: true })
 
 // FireDial's license, then those of what it bundles: zod in js/, the Onest font in fonts/.
 const license = (title: string, file: string): string => `${title}\n\n${readFileSync(file, 'utf8').trimEnd()}\n`
-const licenses = [license('FireDial', 'LICENSE'), license('zod', 'node_modules/zod/LICENSE'), license('Onest font', 'src/fonts/OFL.txt')].join('\n\n')
+const licenses = [license('FireDial', 'LICENSE'), license('zod', 'node_modules/zod/LICENSE'), license('Onest font', 'src/fonts/OFL.txt')].join(
+  `\n\n${'='.repeat(72)}\n\n` // a line where one license ends and the next begins
+)
 
 for (const target of targets) {
   const out = `dist/${target.browser}`

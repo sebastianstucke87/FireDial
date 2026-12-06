@@ -486,6 +486,7 @@ input::placeholder {
 
 /* the bar in the middle of the space above --first-row; below it, .Main's padding comes on top */
 .Top {
+  container: top / inline-size; /* Edit view and the sort follow its width */
   display: grid;
   grid-template-columns: 1fr minmax(0, 600px) 1fr;
   justify-content: center;
@@ -503,19 +504,52 @@ input::placeholder {
   visibility: hidden;
   flex: none;
   width: 170px;
+  max-width: 100%;
 }
 
 .editing .ViewSort {
   visibility: visible;
 }
 
-/* in Edit the search makes room: it and Edit view and the sort sit together in the middle */
+/* in Edit the search makes room: it and Edit view and the sort sit together in the middle.
+   Narrower, Edit view and the sort get a line of their own, half each, as wide as the search;
+   narrower still, each its own line. The width that counts is the top's, less what the settings cover. */
 .editing .Top {
-  grid-template-columns: minmax(0, 600px) auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
 }
 
 .editing .SearchWrap {
-  grid-column: 1;
+  flex: 1 1 280px;
+  max-width: 600px;
+}
+
+.editing .TopEnd {
+  flex: none;
+}
+
+@container top (width < 610px) {
+  .editing .SearchWrap,
+  .editing .TopEnd {
+    flex: 0 0 100%;
+  }
+
+  .editing .TopEnd {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    max-width: 600px;
+  }
+
+  .editing .ViewSort {
+    width: auto;
+  }
+}
+
+@container top (width < 300px) {
+  .editing .TopEnd {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* Edit view, in Edit only, before the sort */
@@ -2278,6 +2312,11 @@ kbd {
     right: calc(var(--options) + 24px + var(--scrollbar));
   }
 
+  /* the settings lie over the page here: the top keeps clear of them like the bars */
+  .App--options .Top {
+    padding-right: calc(var(--options) + 24px);
+  }
+
   .Options {
     position: fixed;
     inset: 0 0 0 auto;
@@ -2460,7 +2499,7 @@ kbd {
   flex: 1 1 0;
   flex-wrap: wrap-reverse;
   gap: 8px;
-  min-width: 0;
+  min-width: min-content; /* Delete never slides under Undo: the bars wrap first */
   pointer-events: none;
 }
 

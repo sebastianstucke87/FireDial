@@ -172,53 +172,43 @@
           <div id="syncOn" hidden>
             <div class="Setting">
               <span class="SyncLabel" id="syncStatus" aria-live="polite"></span>
-              <div class="Buttons">
-                <button type="button" class="Button" data-sync="now">Sync now</button>
-                <button type="button" class="Button Button--primary" data-sync="signin" hidden>Sign in</button>
-                <button type="button" class="Button" data-sync="stop">Stop sync</button>
-              </div>
+              <button type="button" class="Button" data-sync="now">Sync now</button>
+              <button type="button" class="Button Button--primary" data-sync="signin" hidden>Sign in</button>
+              <button type="button" class="Button" data-sync="stop">Stop sync</button>
             </div>
             <div class="Setting">
               <span class="SyncLabel" id="syncEmail"></span>
-              <div class="Buttons">
-                <button type="button" class="Button Button--warn" data-sync="delete"><svg class="icon"><use href="#i-alert"/></svg><span id="syncDeleteLabel">Delete from Google Drive</span></button>
-              </div>
+              <button type="button" class="Button Button--warn" data-sync="delete"><svg class="icon"><use href="#i-alert"/></svg><span id="syncDeleteLabel">Delete from Google Drive</span></button>
             </div>
           </div>
         </section>
         <section class="Section">
           <h3 class="Section__head"><svg class="icon"><use href="#i-archive"/></svg>Backup</h3>
           <div class="Setting">
-            <div class="Buttons">
-              <button type="button" class="Button" data-action="export">Export</button>
-              <button type="button" class="Button Button--warn" data-action="import"><svg class="icon"><use href="#i-alert"/></svg>Restore</button>
-            </div>
+            <button type="button" class="Button" data-action="export">Export</button>
+            <button type="button" class="Button Button--warn" data-action="import"><svg class="icon"><use href="#i-alert"/></svg>Restore</button>
             <input id="importFile" type="file" accept=".json,application/json" hidden>
           </div>
         </section>
         <section class="Section">
           <h3 class="Section__head"><svg class="icon"><use href="#i-globe"/></svg>Import</h3>
           <div class="Setting">
-            <div class="Buttons">
-              <button type="button" class="Button" data-action="import-bookmarks">Import bookmarks</button>
-              <button type="button" class="Button" data-action="load-examples">Load examples</button>
-            </div>
+            <button type="button" class="Button" data-action="import-bookmarks">Import bookmarks</button>
+            <button type="button" class="Button" data-action="load-examples">Load examples</button>
           </div>
         </section>
         <section class="Section">
           <h3 class="Section__head"><svg class="icon"><use href="#i-globe"/></svg>Permissions</h3>
           <div class="Setting">
-            <div class="Buttons">
-              <button type="button" class="Button" data-action="allow-sites" id="allowSites">Allow site access</button>
-            </div>
+            <button type="button" class="Button" data-action="allow-sites" id="allowSites">Allow site access</button>
           </div>
         </section>
         <section class="Section">
           <h3 class="Section__head"><svg class="icon"><use href="#i-undo"/></svg>Start fresh</h3>
           <div class="Setting">
+            <button type="button" class="Button" data-action="ask-reset-settings">Reset settings</button>
             <button type="button" class="Button Button--warn" data-action="ask-delete-everything"><svg class="icon"><use href="#i-alert"/></svg>Delete all</button>
             <button type="button" class="Button Button--warn" data-action="ask-start-over"><svg class="icon"><use href="#i-alert"/></svg>Start over</button>
-            <button type="button" class="Button" data-action="ask-reset-settings">Reset settings</button>
           </div>
         </section>
         <section class="Section Section--about">

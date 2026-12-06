@@ -1212,7 +1212,7 @@ suggestBox.addEventListener('click', (event) => {
 async function startMerging(): Promise<void> {
   const groups = duplicateGroups(store.doc.sparks)
   if (groups.length) {
-    const text = `Merge ${groups.flat().length} sparks that share an address into ${groups.length}. A backup is saved to Downloads first.`
+    const text = `Merge ${groups.flat().length} sparks that share an address into ${groups.length}, and new ones as they come. A backup is saved to Downloads first.`
     if (!(await confirm.ask({ title: 'Merge duplicates', text, button: 'Merge', plain: true }))) return // Undo takes it back
     try {
       await autoBackup('merged')
