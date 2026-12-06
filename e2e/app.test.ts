@@ -426,6 +426,8 @@ test('About ends with the version, the address and the licenses, and warns in th
   assert.deepEqual(warnings, [
     'Delete from Google Drive #i-alert',
     'Restore #i-alert',
+    'Load examples #i-alert',
+    'Reset settings #i-alert',
     'Delete all #i-alert',
     'Start over #i-alert',
     'View and sparks #i-alert'

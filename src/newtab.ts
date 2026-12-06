@@ -438,7 +438,7 @@ function renderHistory(): void {
 const SORT_CHOICES: Choice<Sort>[] = [
   { value: 'manual', label: 'Custom' },
   { value: 'name', label: 'Name' },
-  { value: 'address', label: 'Address' },
+  { value: 'address', label: 'URL' },
   { value: 'date', label: 'Date added' }
 ]
 
@@ -1215,8 +1215,8 @@ suggestBox.addEventListener('click', (event) => {
 async function startMerging(): Promise<void> {
   const groups = duplicateGroups(store.doc.sparks)
   if (groups.length) {
-    const text = `Merge ${groups.flat().length} sparks that share an address into ${groups.length}, and new ones as they come. A backup is saved to Downloads first.`
-    if (!(await confirm.ask({ title: 'Merge duplicates', text, button: 'Merge', plain: true }))) return // Undo takes it back
+    const text = `Merge ${groups.flat().length} sparks that share a URL into ${groups.length}, and new ones as they come. A backup is saved to Downloads first.`
+    if (!(await confirm.ask({ title: 'Merge duplicates', text, button: 'Merge' }))) return
     try {
       await autoBackup('merged')
     } catch (error) {
@@ -1374,7 +1374,7 @@ customInput.addEventListener('keydown', (event) => {
 })
 
 function applyNarrow(): void {
-  searchInput.placeholder = narrow.matches ? 'Search' : 'Search or enter address'
+  searchInput.placeholder = narrow.matches ? 'Search' : 'Search or enter URL'
   viewPick.close()
   viewSort.close()
   if (narrow.matches && editing) setEditing(false)
@@ -1865,7 +1865,7 @@ async function loadDraftLink(): Promise<void> {
     const response = await fetch(link, { credentials: 'omit' })
     const blob = response.ok ? await readImage(response) : null
     if (!blob?.type.startsWith('image/')) {
-      notify('Not loaded: no image at that address')
+      notify('Not loaded: no image at that URL')
       return
     }
     const src = await shrinkImage(await blobToDataUrl(blob))
