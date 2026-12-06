@@ -171,7 +171,8 @@ test('the default settings, and the accent of each color', () => {
     showCounts: true,
     layout: 'wide',
     showLabels: true,
-    showBuiltIn: true,
+    showAll: true,
+    showUnlabeled: true,
     labelColor: 'monochrome',
     mergeDuplicates: true
   })
@@ -399,10 +400,24 @@ test('adding to a full spark changes no spark at all', () => {
 
 test('label settings fall back to their defaults', () => {
   assert.equal(normalizePrefs({}).showLabels, true)
-  assert.equal(normalizePrefs({}).showBuiltIn, true)
-  assert.equal(normalizePrefs({ showBuiltIn: false }).showBuiltIn, false)
+  assert.equal(normalizePrefs({}).showAll, true)
+  assert.equal(normalizePrefs({}).showUnlabeled, true)
+  assert.equal(normalizePrefs({ showAll: false }).showAll, false)
+  assert.equal(normalizePrefs({ showAll: false }).showUnlabeled, true, 'each on its own')
+  assert.equal(normalizePrefs({ showUnlabeled: false }).showUnlabeled, false)
+  assert.equal(normalizePrefs({ showAll: 'no' }).showAll, true)
   assert.equal(normalizePrefs({ labelColor: 'colorful' }).labelColor, 'colorful')
   assert.equal(normalizePrefs({ labelColor: 'rainbow' }).labelColor, defaultPrefs().labelColor)
+})
+
+test('the one setting for All and Unlabeled from an older FireDial carries over to each', () => {
+  const old = normalizePrefs({ showBuiltIn: false })
+  assert.equal(old.showAll, false)
+  assert.equal(old.showUnlabeled, false)
+  assert.equal('showBuiltIn' in old, false, 'and goes')
+  assert.equal(normalizePrefs({ showBuiltIn: true }).showAll, true)
+  assert.equal(normalizePrefs({ showBuiltIn: false, showAll: true }).showAll, true, 'a newer one wins')
+  assert.deepEqual(normalizePrefs(null), defaultPrefs())
 })
 
 test('All and Unlabeled get back their own rules; Unsorted from an older FireDial is Unlabeled', () => {

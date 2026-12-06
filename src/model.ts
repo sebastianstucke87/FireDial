@@ -191,7 +191,8 @@ export interface Prefs {
   showCounts: boolean
   layout: Layout
   showLabels: boolean // chips on the sparks
-  showBuiltIn: boolean // All and Unlabeled in the sidebar
+  showAll: boolean // All in the sidebar
+  showUnlabeled: boolean // Unlabeled in the sidebar
   labelColor: LabelColor
   mergeDuplicates: boolean // sparks with the same address become one
 }
@@ -219,7 +220,8 @@ export function defaultPrefs(): Prefs {
     showCounts: true,
     layout: 'wide',
     showLabels: true,
-    showBuiltIn: true,
+    showAll: true,
+    showUnlabeled: true,
     labelColor: 'monochrome',
     mergeDuplicates: true
   }
@@ -339,39 +341,46 @@ function step(fallback: number, min: number, max: number) {
 function prefsSchema() {
   const fallback = defaultPrefs()
   const oldGroupWidths = [196, 236, 296] // px: the width was once a step from 1 to 3
-  return z.object({
-    columns: step(fallback.columns, MIN_COLUMNS, MAX_COLUMNS),
-    density: step(fallback.density, 1, DENSITY_STEPS),
-    groupWidth: z.catch(
-      z.pipe(
-        z.coerce.number(),
-        z.transform((value: number) =>
-          clamp(Math.round(oldGroupWidths[Math.round(value) - 1] ?? value) || fallback.groupWidth, MIN_GROUP_WIDTH, MAX_GROUP_WIDTH)
-        )
+  // One setting once showed or hid both All and Unlabeled: it carries over to each.
+  const split = (raw: unknown): unknown =>
+    raw !== null && typeof raw === 'object' && 'showBuiltIn' in raw ? { showAll: raw.showBuiltIn, showUnlabeled: raw.showBuiltIn, ...raw } : raw
+  return z.pipe(
+    z.transform(split),
+    z.object({
+      columns: step(fallback.columns, MIN_COLUMNS, MAX_COLUMNS),
+      density: step(fallback.density, 1, DENSITY_STEPS),
+      groupWidth: z.catch(
+        z.pipe(
+          z.coerce.number(),
+          z.transform((value: number) =>
+            clamp(Math.round(oldGroupWidths[Math.round(value) - 1] ?? value) || fallback.groupWidth, MIN_GROUP_WIDTH, MAX_GROUP_WIDTH)
+          )
+        ),
+        fallback.groupWidth
       ),
-      fallback.groupWidth
-    ),
-    theme: z.catch(z.enum(THEMES), fallback.theme),
-    color: z.catch(
-      z.pipe(
-        z.transform((color: unknown) => (color === 'graphite' ? 'custom' : color)),
-        z.enum(COLORS)
+      theme: z.catch(z.enum(THEMES), fallback.theme),
+      color: z.catch(
+        z.pipe(
+          z.transform((color: unknown) => (color === 'graphite' ? 'custom' : color)),
+          z.enum(COLORS)
+        ),
+        fallback.color
+      ), // graphite is now the custom color's default
+      customColor: z.pipe(
+        textSchema(),
+        z.transform((text: string) => toHexColor(text) ?? fallback.customColor)
       ),
-      fallback.color
-    ), // graphite is now the custom color's default
-    customColor: z.pipe(
-      textSchema(),
-      z.transform((text: string) => toHexColor(text) ?? fallback.customColor)
-    ),
-    showTitle: z.catch(z.boolean(), true),
-    showIcons: z.catch(z.boolean(), false),
-    showCounts: z.catch(z.boolean(), true),
-    layout: z.catch(z.enum(LAYOUTS), fallback.layout),
-    showLabels: z.catch(z.boolean(), fallback.showLabels),
-    showBuiltIn: z.catch(z.boolean(), fallback.showBuiltIn),
-    labelColor: z.catch(z.enum(LABEL_COLORS), fallback.labelColor),
-    mergeDuplicates: z.catch(z.boolean(), false) // on for new installs; those from before it came stay as they were
-  })
+      showTitle: z.catch(z.boolean(), true),
+      showIcons: z.catch(z.boolean(), false),
+      showCounts: z.catch(z.boolean(), true),
+      layout: z.catch(z.enum(LAYOUTS), fallback.layout),
+      showLabels: z.catch(z.boolean(), fallback.showLabels),
+      showAll: z.catch(z.boolean(), fallback.showAll),
+      showUnlabeled: z.catch(z.boolean(), fallback.showUnlabeled),
+      labelColor: z.catch(z.enum(LABEL_COLORS), fallback.labelColor),
+      mergeDuplicates: z.catch(z.boolean(), false) // on for new installs; those from before it came stay as they were
+    })
+  )
 }
 
 // Made once for many reads: making it takes longer than reading.

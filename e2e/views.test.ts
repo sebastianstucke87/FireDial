@@ -287,6 +287,12 @@ test('labels hide, or take grey, the accent or their own color, in one setting',
   await click('[data-setting="titles"] [data-value="off"]')
   await until('no titles', () => js("return !document.querySelector('#sparks .Spark[data-id] .Title').checkVisibility()"))
   assert.ok(await js('return document.querySelector(arguments[0]).checkVisibility()', chip), 'the chips stay without titles')
+  assert.ok(
+    await js(
+      "const height = (tile) => tile.getBoundingClientRect().height; return height(document.querySelector('#sparks .AddSpark')) <= Math.max(...[...document.querySelectorAll('#sparks .Spark[data-id]')].map(height))"
+    ),
+    'the add tile no higher than the sparks'
+  )
   await click('[data-setting="titles"] [data-value="on"]')
   await click('[data-setting="labels"] [data-value="monochrome"]')
 })
@@ -346,12 +352,16 @@ test('the search finds sparks by their labels, and a label picked shows exactly 
   await showView('All')
 })
 
-test('All and Unlabeled can be hidden from the sidebar', async () => {
-  await click('[data-setting="builtIn"] [data-value="off"]')
+test('All and Unlabeled can each be hidden from the sidebar', async () => {
+  await click('[data-setting="unlabeled"] [data-value="off"]')
+  await until('All without Unlabeled', async () => (await viewNames()).join() === 'All,Work,Homeoffice')
+  await click('[data-setting="all"] [data-value="off"]')
   await until('only the own views', async () => (await viewNames()).join() === 'Work,Homeoffice')
   assert.equal(await js<string>("return document.querySelector('.Group--active .Name').textContent"), 'Work', 'the first one listed instead')
-  await click('[data-setting="builtIn"] [data-value="on"]')
-  await until('All back', async () => (await viewNames())[0] === 'All')
+  await click('[data-setting="unlabeled"] [data-value="on"]')
+  await until('Unlabeled without All', async () => (await viewNames()).join() === 'Unlabeled,Work,Homeoffice')
+  await click('[data-setting="all"] [data-value="on"]')
+  await until('All back', async () => (await viewNames()).join() === 'All,Unlabeled,Work,Homeoffice')
   await showView('All')
 })
 

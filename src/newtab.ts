@@ -177,8 +177,9 @@ function errorText(error: unknown): string {
 }
 // The views the sidebar lists: All and Unlabeled only when shown, or when there's no other view.
 function listedViews(views: readonly View[]): View[] {
-  const normal = views.filter((view) => view.kind === 'normal')
-  return store.doc.prefs.showBuiltIn || !normal.length ? [...views] : normal
+  const { showAll, showUnlabeled } = store.doc.prefs
+  const listed = views.filter((view) => view.kind === 'normal' || (view.kind === 'all' ? showAll : showUnlabeled))
+  return listed.some((view) => view.kind === 'normal') || (showAll && showUnlabeled) ? listed : [...views]
 }
 const isListed = (id: ViewId): boolean => listedViews(store.doc.views).some((view) => view.id === id)
 const firstViewId = (): ViewId => listedViews(store.doc.views)[0]?.id ?? active
@@ -335,7 +336,8 @@ function settingValue(prefs: Prefs, name: string | undefined): string {
   if (name === 'theme') return prefs.theme
   if (name === 'color') return prefs.color
   if (name === 'labels') return prefs.showLabels ? prefs.labelColor : 'hide'
-  if (name === 'builtIn') return prefs.showBuiltIn ? 'on' : 'off'
+  if (name === 'all') return prefs.showAll ? 'on' : 'off'
+  if (name === 'unlabeled') return prefs.showUnlabeled ? 'on' : 'off'
   if (name === 'duplicates') return prefs.mergeDuplicates ? 'merge' : 'allow'
   return prefs.layout
 }
@@ -663,7 +665,8 @@ function addTile(): HTMLElement {
     'div',
     { class: 'Spark AddSpark Skeleton', role: 'button', tabindex: 0, 'aria-label': 'Add spark' },
     el('div', { class: 'Thumb' }),
-    el('div', { class: 'Text' }, el('div', { class: 'Title' }, ' ')),
+    // a stand-in label: laid out like a spark with labels, so it's as high as one
+    el('div', { class: 'Text' }, el('div', { class: 'Title' }, ' '), el('div', { class: 'Chips' }, el('span', { class: 'Chip' }, ' '))),
     el('span', { class: 'Plus' }, icon('plus'))
   )
 }
@@ -1245,7 +1248,8 @@ function applySetting(prefs: Prefs, name: string, value: string): void {
   else if (name === 'labels' && isLabelColor(value)) {
     prefs.showLabels = true
     prefs.labelColor = value
-  } else if (name === 'builtIn') prefs.showBuiltIn = value === 'on'
+  } else if (name === 'all') prefs.showAll = value === 'on'
+  else if (name === 'unlabeled') prefs.showUnlabeled = value === 'on'
   else if (name === 'duplicates') prefs.mergeDuplicates = value === 'merge'
   if (prefs.layout === 'list' && !prefs.showTitle && !prefs.showLabels) prefs.showTitle = true // into the list with both hidden
 }
