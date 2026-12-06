@@ -509,7 +509,16 @@ input::placeholder {
   visibility: visible;
 }
 
-/* the open view's filter, in Edit only, before the sort */
+/* in Edit the search makes room: it and Edit view and the sort sit together in the middle */
+.editing .Top {
+  grid-template-columns: minmax(0, 600px) auto;
+}
+
+.editing .SearchWrap {
+  grid-column: 1;
+}
+
+/* Edit view, in Edit only, before the sort */
 .TopEnd {
   display: flex;
   align-items: center;
@@ -517,10 +526,27 @@ input::placeholder {
   justify-self: start;
 }
 
-.ViewFilter {
+.Button.ViewFilter {
   flex: none;
+  gap: 8px;
   height: 48px;
+  padding: 0 18px 0 16px;
+  border: 2px solid var(--accent-mark);
   border-radius: 24px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 400;
+}
+
+.Button.ViewFilter:hover {
+  background: var(--surface-2);
+}
+
+/* All and Unlabeled have no rule: the button stays where it is, off */
+.Button.ViewFilter:disabled {
+  border-color: var(--border);
+  background: var(--surface);
 }
 
 .ViewSort .Dropdown__button {
@@ -1457,6 +1483,11 @@ body.editing .Sparks .Spark {
   color: var(--muted);
   font-weight: 500;
   cursor: pointer;
+}
+
+.Segmented button:disabled {
+  color: var(--disabled);
+  cursor: default;
 }
 
 .Segmented button[aria-pressed='true'] {

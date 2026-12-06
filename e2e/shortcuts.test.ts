@@ -128,18 +128,6 @@ const shortcuts: Record<string, () => Promise<void>> = {
     const other = await tile(4)
     await expectNewTab(() => driver.actions().move({ origin: other }).press(Button.MIDDLE).release(Button.MIDDLE).perform(), 4)
   },
-  N: async () => {
-    await press('n')
-    await until('Add spark', () => js("return document.querySelector('#sparkModal').open"))
-    await press(Key.ESCAPE)
-    await until('closed', () => js("return !document.querySelector('#sparkModal').open"))
-  },
-  E: async () => {
-    await press('e')
-    await until('Edit', () => js("return document.body.classList.contains('editing')"))
-    await press('e')
-    await until('Done', () => js("return !document.body.classList.contains('editing')"))
-  },
   F2: async () => {
     await focusSpark(0)
     await press(Key.F2)

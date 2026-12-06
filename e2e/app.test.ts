@@ -202,7 +202,7 @@ test('the sidebar is called Settings, with an icon and a title per section', asy
   await home()
   await edit()
   const labels = await js<string[]>("return [...document.querySelectorAll('.Options .Setting > label')].map((label) => label.textContent)")
-  assert.deepEqual(labels, ['Counts', 'All and Unlabeled', 'Previews', 'Titles', 'Layout', 'Columns', 'Spacing', 'Duplicates', 'On sparks', 'Colors'])
+  assert.deepEqual(labels, ['Counts', 'All and Unlabeled', 'Previews', 'Titles', 'Layout', 'Columns', 'Spacing', 'Duplicates', 'On sparks'])
   assert.equal(await text('.Options h2'), 'Settings')
   assert.deepEqual(
     await js(
@@ -213,9 +213,9 @@ test('the sidebar is called Settings, with an icon and a title per section', asy
       'Views #i-sidebar',
       'Sparks #i-grid',
       'Labels #i-tag',
+      'Sync #i-sync',
       'Backup #i-archive',
       'Import #i-globe',
-      'Sync #i-sync',
       'Permissions #i-globe',
       'Start fresh #i-undo'
     ]
@@ -424,8 +424,8 @@ test('About ends with the version, the address and the licenses, and warns in th
     "return [...document.querySelectorAll('.Button--warn')].map((button) => `${button.textContent} ${button.querySelector('use').getAttribute('href')}`)"
   )
   assert.deepEqual(warnings, [
-    'Restore #i-alert',
     'Delete from Google Drive #i-alert',
+    'Restore #i-alert',
     'Delete all #i-alert',
     'Start over #i-alert',
     'View and sparks #i-alert'
@@ -438,10 +438,10 @@ test('About ends with the version, the address and the licenses, and warns in th
   )
   assert.deepEqual(
     await js(
-      "return [...new Set([...document.querySelectorAll('.Options .Buttons:has([data-action=ask-start-over]) .Button')].flatMap((button) => { const box = button.getBoundingClientRect(); return [`top ${Math.round(box.top)}`, `width ${Math.round(box.width)}`] }))].length"
+      "return [...new Set([...document.querySelectorAll('.Options .Setting:has([data-action=ask-start-over]) .Button')].map((button) => Math.round(button.getBoundingClientRect().width)))].length"
     ),
-    2,
-    'the resets in one row, all as wide'
+    1,
+    'the resets one under the other, all as wide'
   )
   assert.ok(
     await js("return [...document.querySelectorAll('.Options .Button')].every((button) => button.scrollWidth <= button.clientWidth)"),

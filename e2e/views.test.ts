@@ -177,8 +177,8 @@ test('removing a label the sparks lack changes nothing, and labels say nothing',
 test("a view's filter shows sparks by their labels, the grid follows while editing, Cancel takes it back", async () => {
   await addView('Homeoffice')
   assert.equal(await sparkCount(), 0)
-  await contextMenu('#main', 'Filter')
-  await until('the filter', async () => (await openDialogs()).join() === 'Filter Homeoffice')
+  await contextMenu('#main', 'Edit view')
+  await until('the filter', async () => (await openDialogs()).join() === 'Edit view')
   await driver.findElement(By.css('#ruleInclude input')).click()
   assert.deepEqual(await suggested('#ruleInclude'), ['Trip to Rome 1', 'web 2', 'Work 1'], 'each label but its own, with its count')
   await pick('#ruleInclude', 'web')
@@ -197,8 +197,8 @@ test("a view's filter shows sparks by their labels, the grid follows while editi
   await until('web alone', async () => (await sparkTitles()).join() === 'beta.example')
   await js("document.querySelector('#ruleModal [data-close]').click()")
   await until('the grid back', async () => (await sparkCount()) === 0)
-  await contextMenu(await row('Homeoffice'), 'Filter')
-  await until('the filter', async () => (await openDialogs()).join() === 'Filter Homeoffice')
+  await contextMenu(await row('Homeoffice'), 'Edit view')
+  await until('the filter', async () => (await openDialogs()).join() === 'Edit view')
   assert.deepEqual(await js("return [...document.querySelectorAll('#ruleModal .Chip')].length"), 0, 'Cancel kept nothing')
   await pick('#ruleInclude', 'web')
   await pick('#ruleExclude', 'Work')
@@ -246,39 +246,74 @@ test('Remove from a view takes its label, and says what its filter still shows',
   assert.ok(await noNotification(), 'the grid shows it')
   await click('#undo')
   await until('back in Work', async () => (await sparkCount()) === 1)
-  await contextMenu(await row('Work'), 'Filter')
-  await until('the filter', async () => (await openDialogs()).join() === 'Filter Work')
+  await contextMenu(await row('Work'), 'Edit view')
+  await until('the filter', async () => (await openDialogs()).join() === 'Edit view')
   await pick('#ruleInclude', 'web')
   await click('#ruleModal .Button--primary')
   await until('web in Work, by name', async () => (await sparkTitles()).join() === 'beta.example,gamma.example')
   await js("[...document.querySelectorAll('#sparks .Spark[data-id]')].find((tile) => tile.querySelector('.Title').textContent === 'gamma.example').click()")
   await click('#removeFromView')
-  assert.equal(await notification(), '1 spark still shown: the filter picks them', 'out of sight: only its label went')
+  assert.equal(await notification(), '1 spark still shown: the view picks them', 'out of sight: only its label went')
   assert.equal(await sparkCount(), 2)
   await click('#undo')
   await click('#undo')
   await until('Work as before', async () => (await sparkTitles()).join() === 'gamma.example')
 })
 
-test('chips hide, and take grey, the accent or their own color', async () => {
+test('labels hide, or take grey, the accent or their own color, in one setting', async () => {
   await showView('All')
   const chip = '#sparks .Chip'
   const background = (): Promise<string> => js('return getComputedStyle(document.querySelector(arguments[0])).backgroundColor', chip)
-  await click('[data-setting="labelColor"] [data-value="monochrome"]')
+  const pressed = (): Promise<string> => js('return document.querySelector(\'[data-setting="labels"] [aria-pressed="true"]\').dataset.value')
+  assert.deepEqual(await js('return [...document.querySelectorAll(\'[data-setting="labels"] button\')].map((button) => button.textContent)'), [
+    'Hide',
+    'Mono',
+    'Solid',
+    'Colorful'
+  ])
+  await click('[data-setting="labels"] [data-value="monochrome"]')
   await until('grey', async () => (await js('return document.documentElement.dataset.labelColor')) === 'monochrome')
   const grey = await background()
-  await click('[data-setting="labelColor"] [data-value="solid"]')
+  await click('[data-setting="labels"] [data-value="solid"]')
   await until('the accent', async () => (await background()) === 'rgb(194, 65, 12)')
-  await click('[data-setting="labelColor"] [data-value="colorful"]')
+  await click('[data-setting="labels"] [data-value="colorful"]')
   await until('its own color', async () => ![grey, 'rgb(194, 65, 12)'].includes(await background()))
-  await click('[data-setting="labels"] [data-value="off"]')
+  await click('[data-setting="labels"] [data-value="hide"]')
   await until('no chips', () => js('return !document.querySelector(arguments[0]).checkVisibility()', chip))
-  await click('[data-setting="labels"] [data-value="on"]')
+  assert.equal(await pressed(), 'hide')
+  await click('[data-setting="labels"] [data-value="colorful"]')
   await until('the chips back', () => js('return document.querySelector(arguments[0]).checkVisibility()', chip))
+  assert.equal(await pressed(), 'colorful')
   await click('[data-setting="titles"] [data-value="off"]')
   await until('no titles', () => js("return !document.querySelector('#sparks .Spark[data-id] .Title').checkVisibility()"))
   assert.ok(await js('return document.querySelector(arguments[0]).checkVisibility()', chip), 'the chips stay without titles')
   await click('[data-setting="titles"] [data-value="on"]')
+  await click('[data-setting="labels"] [data-value="monochrome"]')
+})
+
+test('in the list, titles and labels are never both hidden', async () => {
+  await showView('All')
+  assert.equal(
+    await js("const button = document.querySelector('#viewFilter'); return button.checkVisibility() && button.disabled"),
+    true,
+    'All has no rule: off, not gone'
+  )
+  const off = (setting: string, value: string): Promise<boolean> =>
+    js(`return document.querySelector('[data-setting="${setting}"] [data-value="${value}"]').disabled`)
+  await click('[data-setting="titles"] [data-value="off"]')
+  await click('[data-setting="labels"] [data-value="hide"]')
+  assert.equal(await off('labels', 'hide'), false, 'other layouts: both can go')
+  await click('[data-setting="layout"] [data-value="list"]')
+  await until('titles back in the list', () => js("return document.documentElement.dataset.titles === 'on'"))
+  assert.equal(await off('titles', 'off'), true)
+  await click('[data-setting="labels"] [data-value="monochrome"]')
+  await until('labels', () => js("return document.documentElement.dataset.labels === 'on'"))
+  assert.equal(await off('titles', 'off'), false)
+  await click('[data-setting="titles"] [data-value="off"]')
+  await until('no titles', () => js("return document.documentElement.dataset.titles === 'off'"))
+  assert.equal(await off('labels', 'hide'), true)
+  await click('[data-setting="titles"] [data-value="on"]')
+  await click('[data-setting="layout"] [data-value="wide"]')
 })
 
 test('a click on a chip opens the view of that name, or shows its sparks in the search', async () => {

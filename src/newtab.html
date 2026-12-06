@@ -56,14 +56,14 @@
         <div class="SearchWrap">
           <label class="Input Search">
             <svg class="icon"><use href="#i-search"/></svg>
-            <input type="text" id="search" placeholder="Search or enter address" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-controls="suggest" aria-expanded="false">
+            <input type="text" id="search" autofocus placeholder="Search or enter address" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-controls="suggest" aria-expanded="false">
           </label>
           <!-- [html-validate-disable-next prefer-native-element: search suggestions, not a select] -->
           <div class="Suggest" id="suggest" role="listbox" hidden></div>
         </div>
         <div class="GroupPick" id="groupPick"></div>
         <div class="TopEnd">
-          <button type="button" class="Button ViewFilter" id="viewFilter" data-action="filter-view" hidden><svg class="icon"><use href="#i-funnel"/></svg>Filter</button>
+          <button type="button" class="Button ViewFilter" id="viewFilter" data-action="filter-view" hidden><svg class="icon"><use href="#i-funnel"/></svg>Edit view</button>
           <div class="ViewSort" id="viewSort"></div>
         </div>
       </div>
@@ -160,30 +160,7 @@
           <h3 class="Section__head"><svg class="icon"><use href="#i-tag"/></svg>Labels</h3>
           <div class="Setting">
             <label>On sparks</label>
-            <div class="Segmented" data-setting="labels"><button type="button" data-value="on">Show</button><button type="button" data-value="off">Hide</button></div>
-          </div>
-          <div class="Setting">
-            <label>Colors</label>
-            <div class="Segmented" data-setting="labelColor"><button type="button" data-value="monochrome">Mono</button><button type="button" data-value="solid">Solid</button><button type="button" data-value="colorful">Colorful</button></div>
-          </div>
-        </section>
-        <section class="Section">
-          <h3 class="Section__head"><svg class="icon"><use href="#i-archive"/></svg>Backup</h3>
-          <div class="Setting">
-            <div class="Buttons">
-              <button type="button" class="Button" data-action="export">Export</button>
-              <button type="button" class="Button Button--warn" data-action="import"><svg class="icon"><use href="#i-alert"/></svg>Restore</button>
-            </div>
-            <input id="importFile" type="file" accept=".json,application/json" hidden>
-          </div>
-        </section>
-        <section class="Section">
-          <h3 class="Section__head"><svg class="icon"><use href="#i-globe"/></svg>Import</h3>
-          <div class="Setting">
-            <div class="Buttons">
-              <button type="button" class="Button" data-action="import-bookmarks">Import bookmarks</button>
-              <button type="button" class="Button" data-action="load-examples">Load examples</button>
-            </div>
+            <div class="Segmented" data-setting="labels"><button type="button" data-value="hide">Hide</button><button type="button" data-value="monochrome">Mono</button><button type="button" data-value="solid">Solid</button><button type="button" data-value="colorful">Colorful</button></div>
           </div>
         </section>
         <section class="Section" id="syncSection">
@@ -210,6 +187,25 @@
           </div>
         </section>
         <section class="Section">
+          <h3 class="Section__head"><svg class="icon"><use href="#i-archive"/></svg>Backup</h3>
+          <div class="Setting">
+            <div class="Buttons">
+              <button type="button" class="Button" data-action="export">Export</button>
+              <button type="button" class="Button Button--warn" data-action="import"><svg class="icon"><use href="#i-alert"/></svg>Restore</button>
+            </div>
+            <input id="importFile" type="file" accept=".json,application/json" hidden>
+          </div>
+        </section>
+        <section class="Section">
+          <h3 class="Section__head"><svg class="icon"><use href="#i-globe"/></svg>Import</h3>
+          <div class="Setting">
+            <div class="Buttons">
+              <button type="button" class="Button" data-action="import-bookmarks">Import bookmarks</button>
+              <button type="button" class="Button" data-action="load-examples">Load examples</button>
+            </div>
+          </div>
+        </section>
+        <section class="Section">
           <h3 class="Section__head"><svg class="icon"><use href="#i-globe"/></svg>Permissions</h3>
           <div class="Setting">
             <div class="Buttons">
@@ -220,10 +216,8 @@
         <section class="Section">
           <h3 class="Section__head"><svg class="icon"><use href="#i-undo"/></svg>Start fresh</h3>
           <div class="Setting">
-            <div class="Buttons">
-              <button type="button" class="Button Button--warn" data-action="ask-delete-everything"><svg class="icon"><use href="#i-alert"/></svg>Delete all</button>
-              <button type="button" class="Button Button--warn" data-action="ask-start-over"><svg class="icon"><use href="#i-alert"/></svg>Start over</button>
-            </div>
+            <button type="button" class="Button Button--warn" data-action="ask-delete-everything"><svg class="icon"><use href="#i-alert"/></svg>Delete all</button>
+            <button type="button" class="Button Button--warn" data-action="ask-start-over"><svg class="icon"><use href="#i-alert"/></svg>Start over</button>
             <button type="button" class="Button" data-action="ask-reset-settings">Reset settings</button>
           </div>
         </section>
@@ -292,8 +286,6 @@
               <dt><kbd>&larr;</kbd> <kbd>&uarr;</kbd> <kbd>&rarr;</kbd> <kbd>&darr;</kbd></dt><dd>Move between sparks</dd>
               <dt><kbd>Ctrl</kbd> + click, middle click</dt><dd>Open in a new tab</dd>
               <dt>Middle click on a view</dt><dd>Open all its sparks</dd>
-              <dt><kbd>N</kbd></dt><dd>Add spark</dd>
-              <dt><kbd>E</kbd></dt><dd>Edit or Done</dd>
               <dt><kbd>F2</kbd></dt><dd>Edit the spark</dd>
               <dt><kbd>Ctrl</kbd> <kbd>Z</kbd></dt><dd>Undo</dd>
               <dt><kbd>Ctrl</kbd> <kbd>Y</kbd></dt><dd>Redo</dd>
@@ -335,7 +327,7 @@
         <section class="Section">
           <h3 class="Section__head"><svg class="icon"><use href="#i-grid"/></svg>Start with</h3>
           <div class="Setting">
-            <div class="Segmented" id="ruleAll"><button type="button" data-value="on">All sparks</button><button type="button" data-value="off"><svg class="icon"><use href="#i-tag"/></svg><span id="ruleOwn">Its own</span></button></div>
+            <div class="Segmented" id="ruleAll"><button type="button" data-value="on">All sparks</button><button type="button" data-value="off">Own sparks</button></div>
           </div>
         </section>
         <section class="Section">
@@ -354,7 +346,6 @@
       <div class="Modal__actions">
         <button type="button" class="Button" data-close>Cancel</button>
         <span class="Spacer"></span>
-        <output class="Modal__note" id="ruleCount" aria-live="polite"></output>
         <button type="submit" class="Button Button--primary">Save</button>
       </div>
     </form>

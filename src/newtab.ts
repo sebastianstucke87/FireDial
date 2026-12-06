@@ -150,7 +150,12 @@ const viewIdOf = (node: HTMLElement): ViewId | null => {
 
 const sparkById = (id: SparkId | null): Spark | undefined => store.doc.sparks.find((spark) => spark.id === id)
 const viewById = (id: ViewId | null): View | undefined => store.doc.views.find((view) => view.id === id)
-const isTyping = (): boolean => document.activeElement?.matches('input:not([type=range]), textarea') ?? false
+// The empty search box has the focus from the start: that's waiting, not typing. Keys and other tabs' changes go on.
+const isTyping = (): boolean => {
+  const active = document.activeElement
+  if (active instanceof HTMLInputElement && active.id === 'search' && active.value === '') return false
+  return active?.matches('input:not([type=range]), textarea') ?? false
+}
 // What went wrong, in plain words. The browser's own messages and codes go to the console.
 const DOWNLOAD_ERRORS: readonly (readonly [string, string])[] = [
   ['USER_', 'The download was cancelled'],
@@ -329,9 +334,8 @@ function settingValue(prefs: Prefs, name: string | undefined): string {
   if (name === 'counts') return prefs.showCounts ? 'on' : 'off'
   if (name === 'theme') return prefs.theme
   if (name === 'color') return prefs.color
-  if (name === 'labels') return prefs.showLabels ? 'on' : 'off'
+  if (name === 'labels') return prefs.showLabels ? prefs.labelColor : 'hide'
   if (name === 'builtIn') return prefs.showBuiltIn ? 'on' : 'off'
-  if (name === 'labelColor') return prefs.labelColor
   if (name === 'duplicates') return prefs.mergeDuplicates ? 'merge' : 'allow'
   return prefs.layout
 }
@@ -381,7 +385,9 @@ function applyPrefs(): void {
   html('#trash').hidden = !editing
   renderBulk()
   for (const button of $$('[data-setting] > button', HTMLButtonElement)) {
-    button.setAttribute('aria-pressed', String(settingValue(prefs, button.parentElement?.dataset['setting']) === button.dataset['value']))
+    const name = button.parentElement?.dataset['setting']
+    button.setAttribute('aria-pressed', String(settingValue(prefs, name) === button.dataset['value']))
+    button.disabled = isBlank(prefs, name, button.dataset['value'])
   }
 }
 
@@ -404,7 +410,7 @@ function applyColumns(columns: number): void {
   columnsInput.max = String(limit)
   columnsInput.value = String(shown)
   // The most the window holds, short of the slider's own end: it says why it stops there.
-  columnsOut.value = shown === limit && limit < MAX_COLUMNS ? `${shown} (max)` : String(shown)
+  columnsOut.value = String(shown)
 }
 
 function applyDensity(density: number): void {
@@ -744,7 +750,10 @@ function renderBulk(): void {
   html('span', clearBulk).textContent = selection.size > 1 ? 'Clear previews' : 'Clear preview'
   removeButton.hidden = !editing || !selection.size || view?.kind !== 'normal' || Boolean(query)
   html('span', removeButton).textContent = view ? `Remove from ${view.title}` : 'Remove'
-  html('#viewFilter').hidden = !editing || view?.kind !== 'normal' || Boolean(query)
+  // the same place in every view while editing: off where a view has no rule to edit
+  const editView = $('#viewFilter', HTMLButtonElement)
+  editView.hidden = !editing
+  editView.disabled = view?.kind !== 'normal' || Boolean(query)
 }
 
 function setSelection(ids: Iterable<SparkId>, views: Iterable<ViewId> = markedViews): void {
@@ -863,7 +872,7 @@ async function removeFromActive(ids: ReadonlySet<SparkId>): Promise<void> {
     return undefined
   })
   clearSelection()
-  if (result.stillShown) notify(`${plural(result.stillShown, 'spark')} still shown: the filter picks them`)
+  if (result.stillShown) notify(`${plural(result.stillShown, 'spark')} still shown: the view picks them`)
 }
 
 // Puts the sparks before or after the target spark in the open view's order; without a target, at its end.
@@ -1151,8 +1160,11 @@ searchInput.addEventListener('input', () => {
 })
 
 searchInput.addEventListener('keydown', (event) => {
-  event.stopPropagation()
   const open = !suggestBox.hidden
+  // Nothing typed yet (the box has the focus from the start): / stays out, and the page's keys work
+  if (searchInput.value === '' && event.key === '/') event.preventDefault()
+  if (searchInput.value === '' && !open && (event.key === 'Escape' || event.key === 'Delete' || event.ctrlKey || event.metaKey)) return
+  event.stopPropagation()
   if (event.key === 'ArrowDown') {
     event.preventDefault()
     if (!open || suggestIndex === suggestItems().length - 1) {
@@ -1214,6 +1226,14 @@ async function startMerging(): Promise<void> {
   })
 }
 
+// A list row of only its preview says nothing: in the list, titles and labels can't both be hidden.
+function isBlank(prefs: Prefs, name: string | undefined, value: string | undefined): boolean {
+  if (prefs.layout !== 'list') return false
+  if (name === 'titles' && value === 'off') return !prefs.showLabels
+  if (name === 'labels' && value === 'hide') return !prefs.showTitle
+  return false
+}
+
 function applySetting(prefs: Prefs, name: string, value: string): void {
   if (name === 'titles') prefs.showTitle = value === 'on'
   else if (name === 'previews') prefs.showIcons = value === 'icon'
@@ -1221,10 +1241,13 @@ function applySetting(prefs: Prefs, name: string, value: string): void {
   else if (name === 'theme' && isTheme(value)) prefs.theme = value
   else if (name === 'color' && isColor(value)) prefs.color = value
   else if (name === 'layout' && isLayout(value)) prefs.layout = value
-  else if (name === 'labels') prefs.showLabels = value === 'on'
-  else if (name === 'builtIn') prefs.showBuiltIn = value === 'on'
-  else if (name === 'labelColor' && isLabelColor(value)) prefs.labelColor = value
+  else if (name === 'labels' && value === 'hide') prefs.showLabels = false
+  else if (name === 'labels' && isLabelColor(value)) {
+    prefs.showLabels = true
+    prefs.labelColor = value
+  } else if (name === 'builtIn') prefs.showBuiltIn = value === 'on'
   else if (name === 'duplicates') prefs.mergeDuplicates = value === 'merge'
+  if (prefs.layout === 'list' && !prefs.showTitle && !prefs.showLabels) prefs.showTitle = true // into the list with both hidden
 }
 
 function changePrefs(edit: (prefs: Prefs) => void): Promise<void> {
@@ -1638,7 +1661,7 @@ function viewMenu(view: View): MenuEntry[] {
   const own =
     view.kind === 'normal'
       ? [
-          { icon: 'funnel', label: 'Filter', run: () => void openRuleModal(view) },
+          { icon: 'funnel', label: 'Edit view', run: () => void openRuleModal(view) },
           { icon: 'trash', label: 'Delete', run: () => void deleteOneView(view) }
         ]
       : []
@@ -1666,7 +1689,7 @@ function pageMenu(): MenuEntry[] {
   return [
     { icon: 'plus', label: 'Add spark', run: () => void openSparkModal() },
     { icon: 'plus', label: 'Add view', run: startNewGroup },
-    ...(editing && view?.kind === 'normal' && !query ? [{ icon: 'funnel', label: 'Filter', run: () => void openRuleModal(view) }] : []),
+    ...(editing && view?.kind === 'normal' && !query ? [{ icon: 'funnel', label: 'Edit view', run: () => void openRuleModal(view) }] : []),
     {
       icon: 'edit',
       label: editing ? 'Done' : 'Edit',
@@ -2410,13 +2433,11 @@ document.addEventListener('keydown', (event) => {
 
   const tile = focused?.closest('#sparks .Spark')
   const plain = !mod && !event.altKey && !event.shiftKey
-  if (plain && !narrow.matches && (key === 'e' || key === 'n' || event.key === 'F2')) {
-    const focusedSpark = tile instanceof HTMLElement ? sparkById(sparkIdOf(tile)) : undefined
-    if (event.key === 'F2' && !focusedSpark) return
+  if (plain && !narrow.matches && event.key === 'F2' && tile instanceof HTMLElement) {
+    const focusedSpark = sparkById(sparkIdOf(tile))
+    if (!focusedSpark) return
     event.preventDefault()
-    if (event.key === 'F2' && focusedSpark) void openSparkModal(focusedSpark)
-    else if (key === 'n') void openSparkModal()
-    else setEditing(!editing)
+    void openSparkModal(focusedSpark)
     return
   }
   const step = ARROW_STEPS[event.key]
@@ -2889,7 +2910,7 @@ async function openLabelModal(): Promise<void> {
 // A view's filter: it starts with all sparks or with its own (those with its label, which always
 // show), includes the sparks with some labels and excludes those with others. The grid shows the
 // result while the dialog is open, and the dialog how many that is.
-const ruleModal = new Modal($('#ruleModal', HTMLDialogElement), 'Filter')
+const ruleModal = new Modal($('#ruleModal', HTMLDialogElement), 'Edit view')
 const ruleAll = html('#ruleAll')
 // From all sparks the labels narrow the view down (Require), from its own they add to it (Include).
 const INCLUDE_WORDS = {
@@ -2932,8 +2953,6 @@ function renderRuleAll(on: boolean): void {
 function previewRule(): void {
   if (ruleView === null) return
   draftRule = { view: ruleView, rule: { all: ruleBaseAll(), include: [...ruleInclude.values], exclude: [...ruleExclude.values] } }
-  const shown = shownDoc().views.find((view) => view.id === ruleView)
-  html('#ruleCount').textContent = shown ? plural(membersOf(shownDoc(), shown).length, 'spark') : ''
   renderViews()
   void renderSparks()
 }
@@ -2942,8 +2961,6 @@ async function openRuleModal(view: View): Promise<void> {
   if (view.kind !== 'normal') return
   setActive(view.id)
   ruleView = null // no preview while the fields are filled
-  ruleModal.title = `Filter ${view.title}`
-  html('#ruleOwn').textContent = view.title
   renderRuleAll(view.rule.all)
   ruleInclude.set(view.rule.include)
   ruleExclude.set(view.rule.exclude)
@@ -3180,6 +3197,7 @@ async function init(): Promise<void> {
   await render()
   document.documentElement.classList.remove('Booting')
   if (revealing !== null) revealSpark(revealing)
+  else if (document.activeElement === document.body) searchInput.focus() // in case the page loaded without focus
   void welcome()
   store.watch(() => void followStore())
   void loadEngines()
