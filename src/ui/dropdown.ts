@@ -23,6 +23,7 @@ export class Dropdown<T> {
   private readonly list = el('div', { class: 'Dropdown__list', role: 'listbox', hidden: true })
   private readonly text = el('span')
   private readonly onPick: (value: T) => void
+  private readonly label: string
   private choices: readonly Choice<T>[] = []
   private current: T | null = null
 
@@ -30,6 +31,7 @@ export class Dropdown<T> {
   constructor(root: HTMLElement, label: string, onPick: (value: T) => void = () => undefined, lead?: string) {
     this.root = root
     this.onPick = onPick
+    this.label = label
     const chevron = icon('chevron')
     chevron.classList.add('Dropdown__chevron')
     this.button = el(
@@ -76,6 +78,8 @@ export class Dropdown<T> {
     this.choices = choices
     this.current = value
     this.text.textContent = choices.find((choice) => choice.value === value)?.label ?? ''
+    // The name says the choice too, as the button shows it: "Sort: Name".
+    this.button.setAttribute('aria-label', this.text.textContent ? `${this.label}: ${this.text.textContent}` : this.label)
     this.list.replaceChildren(
       ...choices.map((choice, index) =>
         el('button', { type: 'button', class: 'Dropdown__option', role: 'option', 'aria-selected': choice.value === value, 'data-index': index }, choice.label)

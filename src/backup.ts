@@ -26,7 +26,7 @@ export function backupName(now: Date, auto: boolean): string {
 
 // merged: duplicates that became one with another spark.
 export function importSummary(views: number, sparks: number, skipped: number, merged = 0): string {
-  return `Imported ${plural(views, 'view')} with ${plural(sparks, 'spark')}${merged ? `, merged ${plural(merged, 'duplicate')}` : ''}${skipped ? `, skipped ${skipped} (URL empty or too long)` : ''}`
+  return `Restored ${plural(views, 'view')} with ${plural(sparks, 'spark')}${merged ? `, merged ${plural(merged, 'duplicate')}` : ''}${skipped ? `, skipped ${skipped} (URL empty or too long)` : ''}`
 }
 
 // In parts, so the file may get bigger than a single string can. No version number: an import

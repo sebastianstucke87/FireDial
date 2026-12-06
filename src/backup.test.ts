@@ -112,9 +112,9 @@ test('backups are named by the local time, automatic ones say so', () => {
 })
 
 test('the import summary counts in the right number', () => {
-  assert.equal(importSummary(1, 1, 0), 'Imported 1 view with 1 spark')
-  assert.equal(importSummary(3, 292, 0), 'Imported 3 views with 292 sparks')
-  assert.equal(importSummary(2, 5, 1), 'Imported 2 views with 5 sparks, skipped 1 (URL empty or too long)')
+  assert.equal(importSummary(1, 1, 0), 'Restored 1 view with 1 spark')
+  assert.equal(importSummary(3, 292, 0), 'Restored 3 views with 292 sparks')
+  assert.equal(importSummary(2, 5, 1), 'Restored 2 views with 5 sparks, skipped 1 (URL empty or too long)')
 })
 
 test('an export lists every spark, those without a picture with an empty one', () => {
@@ -202,6 +202,6 @@ test('merging duplicates: a file says whether, one from before keeps what is set
 })
 
 test('the import summary counts merged duplicates', () => {
-  assert.equal(importSummary(1, 4, 0, 1), 'Imported 1 view with 4 sparks, merged 1 duplicate')
-  assert.equal(importSummary(1, 4, 2, 3), 'Imported 1 view with 4 sparks, merged 3 duplicates, skipped 2 (URL empty or too long)')
+  assert.equal(importSummary(1, 4, 0, 1), 'Restored 1 view with 4 sparks, merged 1 duplicate')
+  assert.equal(importSummary(1, 4, 2, 3), 'Restored 1 view with 4 sparks, merged 3 duplicates, skipped 2 (URL empty or too long)')
 })

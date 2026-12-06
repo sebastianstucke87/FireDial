@@ -38,9 +38,7 @@ async function notifications(): Promise<string[]> {
 }
 
 async function startImport(): Promise<void> {
-  await js('document.querySelector(\'[data-action="about"]\').click()')
-  await until('About', async () => (await openDialogs()).join() === 'FireDial')
-  await driver.findElement(By.css('[data-action="import-bookmarks"]')).click()
+  await js('document.querySelector(\'[data-action="import-bookmarks"]\').click()') // in the settings
 }
 
 before(async () => {
@@ -81,7 +79,6 @@ test('an import asks with numbers, makes labels and views, then loads the icons 
   await startImport()
   await until('the question', async () => (await openDialogs()).join() === 'Import bookmarks')
   assert.match(await js<string>("return document.querySelector('dialog[open] .Confirm').textContent"), /^Import 3 bookmarks from 3 folders\./)
-  await driver.findElement(By.css('dialog[open] .Confirm input')).click()
   await driver.findElement(By.css('dialog[open] .Button--primary')).click()
   await until('the views', async () => (await viewNames()).join() === 'All,Unlabeled,Work')
   await until('the site icon', () =>
@@ -118,7 +115,6 @@ test('a second import adds nothing, and undo takes the import back: icons are no
 test('a bookmark added in Firefox after an import is new to the next one', async () => {
   await startImport()
   await until('the question', async () => (await openDialogs()).join() === 'Import bookmarks')
-  await driver.findElement(By.css('dialog[open] .Confirm input')).click()
   await driver.findElement(By.css('dialog[open] .Button--primary')).click()
   await until('the views', async () => (await viewNames()).join() === 'All,Unlabeled,Work')
   await driver.executeAsyncScript(

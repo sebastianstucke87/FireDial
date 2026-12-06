@@ -22,10 +22,10 @@ const DAY = 24 * HOUR
 // Easy to take back: both sides keep everything, so a plain question. cloud: Google Drive, OneDrive.
 export const stopSync = (cloud: string): Question => ({
   title: 'Stop sync',
-  text: `Stop syncing with ${cloud}. This browser and ${cloud} keep their sparks. To remove them from ${cloud} click here.`,
+  text: `Stop syncing with ${cloud}. This browser and ${cloud} keep their sparks. To remove them: Delete from ${cloud}.`,
   button: 'Stop sync',
   plain: true,
-  link: 'click here'
+  link: `Delete from ${cloud}`
 })
 
 export const deleteFromCloud = (cloud: string): Question => ({
@@ -107,10 +107,10 @@ async function showProgress(): Promise<void> {
   if (deleting && deleteAsked) work?.show(text, done ? share : undefined)
 }
 
-// askFromAbout: Delete from Drive is in About, whose questions take its place while they're asked.
+// askFirst: asks the question, and runs what follows only on yes.
 export function initSync(
   confirm: Confirm,
-  askFromAbout: (question: Question, run: () => Promise<void>) => Promise<void>,
+  askFirst: (question: Question, run: () => Promise<void>) => Promise<void>,
   progress: Work,
   notify: (text: string) => void
 ): void {
@@ -138,8 +138,15 @@ export function initSync(
     html('#syncEmail').textContent = `${name} · ${state.email}`
     html('#syncDeleteLabel').textContent = `Delete from ${name}`
     html('#syncFromCloud').textContent = `From ${name}`
-    html('#aboutSync').hidden = !running
     editToggle.classList.toggle('EditToggle--alert', signin)
+    // The dot on Edit, in words too.
+    if (signin) {
+      editToggle.title = `Sync paused: sign in to ${name}`
+      editToggle.setAttribute('aria-description', editToggle.title)
+    } else {
+      editToggle.removeAttribute('title')
+      editToggle.removeAttribute('aria-description')
+    }
   }
 
   // What the choice replaces, so nobody picks the wrong side by accident.
@@ -209,7 +216,7 @@ export function initSync(
       if (answer === 'link') await commands['delete']?.()
     },
     delete: () =>
-      askFromAbout(deleteFromCloud(cloudName()), async () => {
+      askFirst(deleteFromCloud(cloudName()), async () => {
         deleteAsked = 'asked'
         progress.open(`Delete from ${cloudName()}`, 'Deleting')
         await send('delete')
