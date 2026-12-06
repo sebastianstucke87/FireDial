@@ -13,10 +13,12 @@ import {
   allocSpark,
   canonicalize,
   checkLimits,
+  duplicateGroups,
   emptyDoc,
   isThumbId,
   LIMITS,
   makeView,
+  mergeDuplicates,
   newThumbId,
   prefsReader,
   sparkSchema,
@@ -55,6 +57,20 @@ export const browserKeyValue: KeyValue = {
 const LOCK_TIMEOUT = 10_000 // ms: a stuck tab must not block the others for good
 
 export const webLock: Lock = (task) => navigator.locks.request('firedial', { signal: AbortSignal.timeout(LOCK_TIMEOUT) }, task)
+
+// How sharp an image is: its pixels, 0 when it can't be read.
+export type Sharpness = (src: string) => Promise<number>
+
+const imagePixels: Sharpness = async (src) => {
+  try {
+    const bitmap = await createImageBitmap(await (await fetch(src)).blob())
+    const pixels = bitmap.width * bitmap.height
+    bitmap.close()
+    return pixels
+  } catch {
+    return 0
+  }
+}
 // Stryker restore all
 
 export function thumbKey(id: ThumbId): string {
@@ -107,6 +123,7 @@ export interface CommitOptions {
   active?: ViewId // the view shown while changing, for undo to return to
   unchecked?: boolean // from outside FireDial: over-limit data is kept rather than refused
   ifRevision?: number // only if the store is still at this revision
+  keep?: () => SparkId | undefined // merging duplicates: the spark whose name stays, once the change is made
 }
 
 // A change: edits the doc it gets, and may return the view to show afterwards.
@@ -173,6 +190,11 @@ function changedItems(doc: Doc, { after }: Step): Record<string, unknown> {
   }
 }
 
+// A list in parts of size, for storage reads and writes that stay small.
+function inChunks<T>(items: readonly T[], size: number): T[][] {
+  return Array.from({ length: Math.ceil(items.length / size) }, (_, index) => items.slice(index * size, (index + 1) * size))
+}
+
 function stepKeys(from: number, to: number): string[] {
   return Array.from({ length: Math.max(0, to - from) }, (_, index) => stepKey(from + index))
 }
@@ -186,13 +208,15 @@ export class Store {
   private history: HistoryMeta = { first: 0, cursor: 0, end: 0 }
   private readonly kv: KeyValue
   private readonly lock: Lock
+  private readonly sharpness: Sharpness
   // Made once: making them takes longer than reading.
   private readonly parseState = stateReader()
   private readonly steps = stepSchema()
 
-  constructor(kv: KeyValue, lock: Lock) {
+  constructor(kv: KeyValue, lock: Lock, sharpness: Sharpness = imagePixels) {
     this.kv = kv
     this.lock = lock
+    this.sharpness = sharpness
   }
 
   get revision(): number {
@@ -254,6 +278,7 @@ export class Store {
       if (options.ifRevision !== undefined && options.ifRevision !== state.rev) return false
       const after = structuredClone(state.doc)
       const activeAfter = mutate(after) ?? options.active ?? null
+      await this.merge(after, options.thumbs ?? {}, options.keep?.())
       canonicalize(after)
       if (!options.unchecked) checkLimits(after)
       const step = diff(state.doc, after, options.active ?? null, activeAfter)
@@ -273,7 +298,7 @@ export class Store {
       }
       await this.kv.set(items)
       const dropped = [...stepKeys(cursor + 1, state.history.end), ...(overflow ? [stepKey(first)] : [])]
-      if (dropped.length) await this.kv.remove(dropped)
+      await this.kv.remove(dropped)
       this.adopt({ doc: after, rev: state.rev + 1, history })
       return true
     })
@@ -292,7 +317,7 @@ export class Store {
     return this.lock(async () => {
       const state = await this.read()
       const { first, cursor, end } = state.history
-      const index = direction < 0 ? cursor - 1 : cursor
+      const index = direction === -1 ? cursor - 1 : cursor
       if (index < first || index >= end) {
         this.adopt(state)
         return null
@@ -300,7 +325,7 @@ export class Store {
       const key = stepKey(index)
       const step = this.steps.parse((await this.kv.get(key))[key])
       const history = { first, cursor: cursor + direction, end }
-      const side = step?.[direction < 0 ? 'before' : 'after']
+      const side = step?.[direction === -1 ? 'before' : 'after']
       if (side) applySide(state.doc, side)
       await this.kv.set({ ...(step ? changedItems(state.doc, step) : {}), rev: state.rev + 1, history })
       this.adopt({ doc: state.doc, rev: state.rev + 1, history })
@@ -331,12 +356,13 @@ export class Store {
         doc.nextViewId += 1
         doc.views.push({ ...view, sort, rule, order: order.flatMap((key) => sparkIds.get(key) ?? []) })
       }
+      await this.merge(doc, Object.fromEntries(thumbs))
       canonicalize(doc) // a title twice: the first one stays; All and Unlabeled get their own rules
+      const used = new Set(doc.sparks.map((spark) => spark.thumb))
+      for (const id of [...thumbs.keys()]) if (!used.has(id)) thumbs.delete(id) // a merged copy's image isn't stored
       checkLimits(doc)
       const entries = [...thumbs].filter(([id]) => !kept.has(id))
-      for (let start = 0; start < entries.length; start += THUMB_CHUNK) {
-        await this.kv.set(Object.fromEntries(entries.slice(start, start + THUMB_CHUNK).map(([id, src]) => [thumbKey(id), src])))
-      }
+      for (const part of inChunks(entries, THUMB_CHUNK)) await this.kv.set(Object.fromEntries(part.map(([id, src]) => [thumbKey(id), src])))
       const history = { first: 0, cursor: 0, end: 0 }
       await this.kv.set({ ...docItems(doc), rev: state.rev + 1, history, thumbIndex: [...thumbs.keys()] })
       await this.kv.remove(['thumbColors', ...stepKeys(state.history.first, state.history.end), ...oldThumbs.filter((id) => !thumbs.has(id)).map(thumbKey)])
@@ -345,11 +371,20 @@ export class Store {
     })
   }
 
+  // While the doc merges duplicates, those it has become one. Only their previews are read, for
+  // their sharpness: new ones from fresh, the others from storage.
+  private async merge(doc: Doc, fresh: Readonly<Record<ThumbId, string>>, keep?: SparkId): Promise<void> {
+    if (!doc.prefs.mergeDuplicates) return
+    const stored = await this.thumbs(duplicateGroups(doc.sparks).flatMap((group) => group.map((spark) => spark.thumb).filter(isThumbId)))
+    const sharpness = new Map<ThumbId, number>()
+    for (const [id, src] of stored) sharpness.set(id, await this.sharpness(fresh[id] ?? src))
+    mergeDuplicates(doc, sharpness, keep)
+  }
+
   // The images stored here, each with its ids: one image may show on several sparks.
   private async imagesById(ids: readonly ThumbId[]): Promise<Map<string, ThumbId[]>> {
     const known = new Map<string, ThumbId[]>()
-    for (let start = 0; start < ids.length; start += THUMB_CHUNK) {
-      const part = ids.slice(start, start + THUMB_CHUNK)
+    for (const part of inChunks(ids, THUMB_CHUNK)) {
       const found = await this.kv.get(part.map(thumbKey))
       for (const id of part) {
         const src = found[thumbKey(id)]
@@ -372,7 +407,6 @@ export class Store {
   }
 
   async thumbs(ids: readonly ThumbId[]): Promise<Map<ThumbId, string>> {
-    if (!ids.length) return new Map()
     const stored = await this.kv.get(ids.map(thumbKey))
     const text = textSchema()
     return new Map(ids.map((id) => [id, text.parse(stored[thumbKey(id)])]))

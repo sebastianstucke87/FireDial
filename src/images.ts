@@ -17,23 +17,25 @@ export async function readImage(response: Response, max: number = LIMITS.imageBy
   }
   const chunks: Uint8Array<ArrayBuffer>[] = []
   let size = 0
-  const reader = response.body?.getReader()
-  for (let part = await reader?.read(); part && !part.done; part = await reader?.read()) {
+  const reader = (response.body ?? new Blob().stream()).getReader() // no body: an empty one
+  for (let part = await reader.read(); !part.done; part = await reader.read()) {
     size += part.value.byteLength
     if (size > max) {
-      await reader?.cancel().catch(() => undefined)
+      await reader.cancel().catch(() => undefined)
       throw tooLarge
     }
     chunks.push(part.value)
   }
-  return new Blob(chunks, { type: response.headers.get('Content-Type')?.split(';')[0]?.trim() ?? '' })
+  return new Blob(chunks, { type: (response.headers.get('Content-Type') ?? '').replace(/;.*/, '').trim() })
 }
 
 // Workers have no FileReader everywhere, so by hand. In chunks: spreading a whole image overflows the stack.
 export async function blobToDataUrl(blob: Blob): Promise<string> {
   const bytes = new Uint8Array(await blob.arrayBuffer())
-  let binary = ''
-  for (let start = 0; start < bytes.length; start += 0x8000) binary += String.fromCharCode(...bytes.subarray(start, start + 0x8000))
+  const chunks = Array.from({ length: Math.ceil(bytes.length / 0x8000) }, (_, index) =>
+    String.fromCharCode(...bytes.subarray(index * 0x8000, (index + 1) * 0x8000))
+  )
+  const binary = chunks.join('')
   return `data:${blob.type || 'application/octet-stream'};base64,${btoa(binary)}`
 }
 

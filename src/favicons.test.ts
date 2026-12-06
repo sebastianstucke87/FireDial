@@ -290,6 +290,18 @@ test('a page is read only up to the limit', async () => {
   assert.equal(await pageStart(new Response(null)), '')
 })
 
+test('a page that ends at the limit is not read further', async () => {
+  let pulled = 0
+  const body = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      pulled += 1
+      if (pulled > 2) controller.error(new Error('read past the limit'))
+      else controller.enqueue(new TextEncoder().encode('abcd'))
+    }
+  })
+  assert.equal(await pageStart(new Response(body), 8), 'abcdabcd')
+})
+
 test('sites are asked without cookies, and a site without page or icon counts as failed', async () => {
   const inits: RequestInit[] = []
   const oks: boolean[] = []

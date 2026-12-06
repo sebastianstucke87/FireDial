@@ -49,7 +49,7 @@ async function inParallel<T>(items: readonly T[], limit: number, task: (item: T)
   const worker = async (): Promise<void> => {
     for (let item = queue.shift(); item !== undefined; item = queue.shift()) await task(item)
   }
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker))
+  await Promise.all(Array.from({ length: limit }, worker)) // a worker without items is done at once
 }
 
 // What a FireDial page asks the background for: { sync: command }.
@@ -155,7 +155,7 @@ function renumber(side: Side, sparkIds: ReadonlyMap<SparkId, SparkId>, viewIds: 
     sparkOrder: side.sparkOrder?.map(spark) ?? null,
     viewOrder: side.viewOrder?.map(view) ?? null,
     prefs: side.prefs,
-    active: side.active === null ? null : view(side.active)
+    active: null // made by diff without a view to show
   }
 }
 
@@ -190,10 +190,10 @@ export class Sync {
   private readonly kv: KeyValue
   private readonly drive: Drive
   private readonly now: () => number
-  private readonly keep: Keep
+  private readonly keep: Keep | undefined
   private queue: Promise<unknown> = Promise.resolve()
 
-  constructor(store: Store, kv: KeyValue, drive: Drive, now: () => number = Date.now, keep: Keep = () => Promise.resolve()) {
+  constructor(store: Store, kv: KeyValue, drive: Drive, now: () => number = Date.now, keep?: Keep) {
     this.store = store
     this.kv = kv
     this.drive = drive
@@ -262,7 +262,7 @@ export class Sync {
       // The side that gets replaced is kept as a backup first; without one, nothing is replaced.
       try {
         const replaced = from === 'drive' ? await this.localBackup() : remote && (await this.remoteBackup(remote, files))
-        if (replaced) await this.keep(backupName(new Date(this.now()), true), replaced)
+        if (replaced) await this.keep?.(backupName(new Date(this.now()), true), replaced)
       } catch (error) {
         console.warn('FireDial sync: no backup, so not started', error)
         await this.kv.remove(['syncBase', 'syncIcons'])

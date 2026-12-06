@@ -117,7 +117,7 @@ test('menus, closed sites and the page API differ by browser', () => {
   assert.deepEqual(firefox().menuContexts, ['all', 'tab'])
   assert.deepEqual(chrome().menuContexts, ['all'])
   assert.equal(firefox().closedSites.size, 0)
-  assert.ok(chrome().closedSites.has('https://chromewebstore.google.com'))
+  assert.deepEqual([...chrome().closedSites], ['https://chrome.google.com', 'https://chromewebstore.google.com'])
   assert.equal(firefox().pageApi, 'browser')
   assert.equal(chrome().pageApi, 'chrome')
   assert.equal(chromeFor('Brave').product, 'Brave')
@@ -152,7 +152,7 @@ test('Firefox without a list of engines has none to offer', async () => {
 
 test("Edge's icon copies come without a type: they're PNGs", async () => {
   favicon = new Response(new Uint8Array([0x89, 0x50, 0x4e, 0x47]))
-  assert.match(await edge().iconOf('https://a.example/'), /^data:image\/png;base64,/)
+  assert.equal(await edge().iconOf('https://a.example/'), 'data:image/png;base64,iVBORw==')
   take()
 })
 

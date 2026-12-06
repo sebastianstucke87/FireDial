@@ -1379,6 +1379,15 @@ body.editing .Sparks .Spark {
   height: 15px;
 }
 
+/* a choice that saves a backup first and changes sparks: the warning sign until it's chosen */
+.Segmented__warn {
+  color: var(--accent-mark);
+}
+
+.Segmented button[aria-pressed='true'] .Segmented__warn {
+  display: none;
+}
+
 .Swatches {
   display: grid;
   grid-template-columns: repeat(4, 1fr);

@@ -30,7 +30,7 @@
   "thresholds": {
     "high": 95,
     "low": 85,
-    "break": 90
+    "break": 95
   },
   "incremental": true,
   "incrementalFile": "reports/stryker-incremental.json"

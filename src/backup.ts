@@ -24,8 +24,9 @@ export function backupName(now: Date, auto: boolean): string {
   return `firedial_${date}_${time}${auto ? '_autobackup' : ''}.json`
 }
 
-export function importSummary(views: number, sparks: number, skipped: number): string {
-  return `Imported ${plural(views, 'view')} with ${plural(sparks, 'spark')}${skipped ? `, skipped ${skipped} (URL empty or too long)` : ''}`
+// merged: duplicates that became one with another spark.
+export function importSummary(views: number, sparks: number, skipped: number, merged = 0): string {
+  return `Imported ${plural(views, 'view')} with ${plural(sparks, 'spark')}${merged ? `, merged ${plural(merged, 'duplicate')}` : ''}${skipped ? `, skipped ${skipped} (URL empty or too long)` : ''}`
 }
 
 // In parts, so the file may get bigger than a single string can. No version number: an import
@@ -57,18 +58,19 @@ function backupFileSchema() {
 }
 
 // A file's text: one that isn't even JSON gets the same answer as any other unknown file.
-export function readBackup(text: string): Parsed {
+export function readBackup(text: string, merge?: boolean): Parsed {
   let data: unknown
   try {
     data = JSON.parse(text)
   } catch {
     throw new Error('Unknown file format')
   }
-  return parseBackup(data)
+  return parseBackup(data, merge)
 }
 
-// Over-long titles are cut, sparks with an over-long URL left out.
-export function parseBackup(data: unknown): Parsed {
+// Over-long titles are cut, sparks with an over-long URL left out. merge: whether duplicates are
+// merged here, which a file from before that setting keeps.
+export function parseBackup(data: unknown, merge?: boolean): Parsed {
   const file = backupFileSchema().safeParse(data)
   if (!file.success) throw new Error('Unknown file format')
   const raw = file.data
@@ -90,5 +92,7 @@ export function parseBackup(data: unknown): Parsed {
   if (sparks.length > LIMITS.sparks) throw new LimitError(`The file has ${sparks.length} sparks, FireDial holds at most ${LIMITS.sparks}`)
   if (!sparks.length) throw new Error('The file has no sparks, so nothing was imported')
   const icons = iconsFrom(raw.icons, sitesOf(sparks.map((spark) => spark.url)))
-  return { views, sparks, prefs: normalizePrefs(raw.prefs), skipped: raw.sparks.length - sparks.length, icons }
+  const prefs = normalizePrefs(raw.prefs)
+  if (merge !== undefined && !(typeof raw.prefs === 'object' && raw.prefs !== null && 'mergeDuplicates' in raw.prefs)) prefs.mergeDuplicates = merge
+  return { views, sparks, prefs, skipped: raw.sparks.length - sparks.length, icons }
 }
