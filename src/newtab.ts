@@ -11,11 +11,14 @@ import { loadIcons } from './favicons.ts'
 import { addIcons, iconWidth, isSmallIcon, originOf, originOfKey, readIcons, SiteIcons, SMALL_ICON, sitesOf } from './icons.ts'
 import { blobToDataUrl, isStoredImage, readImage, siteAccess } from './images.ts'
 import { planImport } from './import.ts'
+import type { ImportPlan } from './import.ts'
 import {
   accentOf,
   addLabels,
   addTo,
   allocSpark,
+  duplicateGroups,
+  findByAddress,
   allocView,
   arrange,
   carries,
@@ -311,6 +314,7 @@ function settingValue(prefs: Prefs, name: string | undefined): string {
   if (name === 'labels') return prefs.showLabels ? 'on' : 'off'
   if (name === 'builtIn') return prefs.showBuiltIn ? 'on' : 'off'
   if (name === 'labelColor') return prefs.labelColor
+  if (name === 'duplicates') return prefs.mergeDuplicates ? 'merge' : 'allow'
   return prefs.layout
 }
 
@@ -669,12 +673,18 @@ async function addSparkFromUrl(text: string): Promise<void> {
     return renderSparks()
   }
   const viewId = active
-  await change((doc) => {
-    const spark = allocSpark(doc, { title: toLabel(titleFromUrl(url)), url, thumb: null })
-    const view = doc.views.find((each) => each.id === viewId)
-    if (view) addTo([spark], view)
-    return undefined
-  })
+  let known: SparkId | undefined // merging duplicates: the spark with this address, which keeps its name
+  await change(
+    (doc) => {
+      known = doc.prefs.mergeDuplicates ? findByAddress(doc.sparks, url)?.id : undefined
+      const spark = allocSpark(doc, { title: toLabel(titleFromUrl(url)), url, thumb: null })
+      const view = doc.views.find((each) => each.id === viewId)
+      if (view) addTo([spark], view)
+      return undefined
+    },
+    { keep: () => known }
+  )
+  if (known !== undefined) revealSpark(known)
 }
 
 // Selection and edit mode
@@ -1157,6 +1167,24 @@ suggestBox.addEventListener('click', (event) => {
 
 // Options: applied immediately, saved to prefs, undoable
 
+// Merging duplicates merges those there are, in the same step, after asking and a backup.
+async function startMerging(): Promise<void> {
+  const groups = duplicateGroups(store.doc.sparks)
+  if (groups.length) {
+    const text = `Merge ${groups.flat().length} sparks that share an address into ${groups.length}. A backup is saved first.`
+    if (!(await confirm.ask({ title: 'Merge duplicates', text, button: 'Merge' }))) return
+    try {
+      await autoBackup('merged')
+    } catch (error) {
+      notify(errorText(error))
+      return
+    }
+  }
+  await changePrefs((prefs) => {
+    prefs.mergeDuplicates = true
+  })
+}
+
 function applySetting(prefs: Prefs, name: string, value: string): void {
   if (name === 'titles') prefs.showTitle = value === 'on'
   else if (name === 'previews') prefs.showIcons = value === 'icon'
@@ -1167,6 +1195,7 @@ function applySetting(prefs: Prefs, name: string, value: string): void {
   else if (name === 'labels') prefs.showLabels = value === 'on'
   else if (name === 'builtIn') prefs.showBuiltIn = value === 'on'
   else if (name === 'labelColor' && isLabelColor(value)) prefs.labelColor = value
+  else if (name === 'duplicates') prefs.mergeDuplicates = value === 'merge'
 }
 
 function changePrefs(edit: (prefs: Prefs) => void): Promise<void> {
@@ -1376,7 +1405,7 @@ function endImport(title: string, detail: string, button: string): void {
 async function importFile(file: File): Promise<string> {
   if (file.size > LIMITS.backupBytes) throw new LimitError('The file is larger than 1 GB')
   showImport('Reading the file')
-  const backup = readBackup(await file.text())
+  const backup = readBackup(await file.text(), store.doc.prefs.mergeDuplicates)
   showImport('Saving a backup')
   await autoBackup('imported')
   let done = 0
@@ -1390,7 +1419,8 @@ async function importFile(file: File): Promise<string> {
   showImport('Saving')
   await replaceData({ ...backup, sparks })
   await addIcons(browserKeyValue, backup.icons)
-  return importSummary(backup.views.filter((view) => view.kind === 'normal').length, sparks.length, backup.skipped)
+  const merged = sparks.length - store.doc.sparks.length
+  return importSummary(backup.views.filter((view) => view.kind === 'normal').length, store.doc.sparks.length, backup.skipped, merged)
 }
 
 // Steps that can take a while (the backup goes to Drive too) behind the import modal, which closes
@@ -1794,14 +1824,15 @@ async function openSparkModal(spark?: Spark): Promise<void> {
   const thumb = src === srcBefore ? (spark?.thumb ?? null) : newThumb
   if (newThumb) thumbs.set(newThumb, src)
   const labels = [...sparkLabels.values]
+  let edited: SparkId | undefined // merging duplicates: this one keeps the name just given
   await change(
     (doc) => {
       const target = doc.sparks.find((item) => item.id === spark?.id)
       if (target) Object.assign(target, { title, url, thumb, labels })
-      else allocSpark(doc, { title, url, thumb, labels })
+      edited = (target ?? allocSpark(doc, { title, url, thumb, labels })).id
       return undefined
     },
-    newThumb ? { thumbs: { [newThumb]: src } } : {}
+    { ...(newThumb ? { thumbs: { [newThumb]: src } } : {}), keep: () => edited }
   )
 }
 
@@ -2186,6 +2217,10 @@ document.addEventListener('click', (event) => {
   const setting = closest(event, '[data-setting] > button')
   const name = setting?.parentElement?.dataset['setting']
   const value = setting?.dataset['value']
+  if (name === 'duplicates' && value === 'merge' && !store.doc.prefs.mergeDuplicates) {
+    void startMerging()
+    return
+  }
   if (name && value) {
     if (name === 'color') honeycombPanel.hidden = value !== 'custom' || !honeycombPanel.hidden
     const icons = name === 'previews' && value === 'icon'
@@ -2368,12 +2403,21 @@ const ICON_SIZE = 96 // px at most: under SMALL_IMAGE, so it shows as an icon
 
 // Access to all sites is asked for only with something to import, by the Import button itself.
 // fromWelcome: its question as tall as the welcome it takes the place of.
+// What an import of the browser's bookmarks will do, in words.
+function importText(plan: ImportPlan): string {
+  const known = plan.known ? `${plan.known} ${plan.known === 1 ? 'is' : 'are'} in FireDial already` : ''
+  const labels = plan.labeled.length ? `${plural(plan.labeled.length, 'spark')} there get${plan.labeled.length === 1 ? 's' : ''} their folders as labels` : ''
+  if (!plan.sparks.length) return `${[known, labels].filter(Boolean).join('; ')}.`
+  const rest = [known, labels].filter(Boolean).join('; ')
+  return `Import ${plural(plan.sparks.length, 'bookmark')} from ${plural(plan.folders, 'folder')}${rest ? ` (${rest})` : ''}.`
+}
+
 async function importBookmarks(fromWelcome = false): Promise<void> {
   aboutModal.close()
   const [root] = await browser.bookmarks.getTree()
   const { bookmarkMap } = await browserKeyValue.get('bookmarkMap')
-  const plan = root ? planImport(root, store.doc, parseMap(bookmarkMap).root, thisBrowser.bookmarks) : null
-  if (!plan?.sparks.length) {
+  const plan = root ? planImport(root, store.doc, parseMap(bookmarkMap).root, thisBrowser.bookmarks, store.doc.prefs.mergeDuplicates) : null
+  if (!plan?.sparks.length && !plan?.labeled.length) {
     notify(plan?.known ? 'Nothing new to import' : 'No bookmarks to import')
     return
   }
@@ -2381,7 +2425,7 @@ async function importBookmarks(fromWelcome = false): Promise<void> {
   const asked = confirm.ask(
     {
       title: 'Import bookmarks',
-      text: `Import ${plural(plan.sparks.length, 'bookmark')} from ${plural(plan.folders, 'folder')}${plan.known ? ` (${plan.known} ${plan.known === 1 ? 'is' : 'are'} in FireDial already)` : ''}. Folders become labels; top folders also become views. The browser's bookmarks stay as they are.`,
+      text: `${importText(plan)} Folders become labels; top folders also become views. The browser's bookmarks stay as they are.`,
       button: 'Import'
     },
     () => {
@@ -2398,12 +2442,26 @@ async function importBookmarks(fromWelcome = false): Promise<void> {
     return
   }
   const added = new Set<SparkId>()
+  let labeled = 0
   await change((doc) => {
     for (const title of plan.views) if (!viewTitled(doc.views, title)) allocView(doc, title)
     for (const spark of plan.sparks) added.add(allocSpark(doc, { ...spark, thumb: null }).id)
+    for (const { url, labels } of plan.labeled) {
+      const known = findByAddress(doc.sparks, url)
+      try {
+        if (known) labeled += addLabels([known], labels)
+      } catch (error) {
+        if (!(error instanceof LimitError)) throw error // a spark with all the labels it can hold keeps them
+      }
+    }
     return undefined
   })
-  if (added.size) notify(`Imported ${plural(added.size, 'bookmark')}${plan.views.length ? `, ${plural(plan.views.length, 'new view')}` : ''}`)
+  const parts = [
+    added.size ? `Imported ${plural(added.size, 'bookmark')}` : '',
+    added.size && plan.views.length ? plural(plan.views.length, 'new view') : '',
+    labeled ? `${added.size ? 'labeled' : 'Labeled'} ${plural(labeled, 'spark')}` : ''
+  ].filter(Boolean)
+  if (parts.length) notify(parts.join(', '))
   await findIcons(
     store.doc.sparks.filter((spark) => added.has(spark.id)),
     'all'

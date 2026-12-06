@@ -5,7 +5,7 @@ import { chromeBookmarks } from './browser/chrome.ts'
 import { firefoxBookmarks } from './browser/firefox.ts'
 import { planImport } from './import.ts'
 import type { BookmarkNode, ImportPlan } from './import.ts'
-import { allocSpark, allocView, emptyDoc, SparkUrl, toLabel } from './model.ts'
+import { allocSpark, allocView, emptyDoc, LabelName, SparkUrl, toLabel } from './model.ts'
 
 let next = 0
 const bookmark = (title: string, url: string): BookmarkNode => ({ id: `b${next++}`, title, type: 'bookmark', url })
@@ -254,4 +254,46 @@ test('a comma in a folder name becomes a space; place: only counts at the start'
     ['Odd', 'not an address', '']
   ])
   assert.equal(plan.known, 1, 'an address URL can not read is compared as it is')
+})
+
+const doubled = (): BookmarkNode =>
+  tree(
+    area(
+      'toolbar_____',
+      'Toolbar',
+      folder('Work', bookmark('Known', 'https://known.example'), bookmark('New', 'https://new.example/')),
+      folder('Home', folder('Docs', bookmark('Known again', 'https://known.example/'), bookmark('New again', 'https://new.example/'))),
+      folder('Read', bookmark('Known once more', 'https://known.example/'))
+    )
+  )
+
+for (const merge of [false, true]) {
+  test(`an address there already: left out, or its folders become labels (${merge ? 'duplicates merged' : 'duplicates kept'})`, () => {
+    const doc = emptyDoc()
+    const labels = [LabelName.parse('Other'), LabelName.parse('work')]
+    allocSpark(doc, { title: toLabel('Known'), url: SparkUrl.parse('https://known.example/'), thumb: null, labels })
+    const plan = planImport(doubled(), doc, null, firefoxBookmarks(), merge)
+    assert.deepEqual(shape(plan), [['New', 'https://new.example/', merge ? 'Work, Home, Docs' : 'Work']])
+    assert.deepEqual(
+      plan.labeled.map(({ url, labels }) => [url, labels.join(', ')]),
+      merge ? [['https://known.example/', 'Home, Docs, Read']] : [],
+      'Work it has already, in another case; once for all its folders'
+    )
+    assert.deepEqual(plan.views, merge ? ['Work', 'Home', 'Read'] : ['Work'])
+    assert.equal(plan.known, 4)
+    if (!merge) assert.deepEqual(planImport(doubled(), doc, null, firefoxBookmarks()), plan, 'unasked: kept')
+  })
+}
+
+test('merging: an address with no new folders labels nothing', () => {
+  const doc = emptyDoc()
+  allocSpark(doc, { title: toLabel('Known'), url: SparkUrl.parse('https://known.example/'), thumb: null, labels: [LabelName.parse('Work')] })
+  const plan = planImport(
+    tree(area('toolbar_____', 'Toolbar', bookmark('Loose', 'https://known.example/'), folder('Work', bookmark('K', 'https://known.example/')))),
+    doc,
+    null,
+    firefoxBookmarks(),
+    true
+  )
+  assert.deepEqual([plan.sparks.length, plan.labeled.length, plan.views.length, plan.known], [0, 0, 0, 2])
 })

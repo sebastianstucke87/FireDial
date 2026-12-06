@@ -17,7 +17,7 @@ import { cloudSchema } from './drive.ts'
 import type { CloudId } from './drive.ts'
 import { SiteIcons } from './icons.ts'
 import { isStoredImage } from './images.ts'
-import { addTo, allocSpark, allocView, newThumbId, nextViewName, SparkId, toLabel, toSparkUrl, ViewId } from './model.ts'
+import { addTo, allocSpark, allocView, findByAddress, newThumbId, nextViewName, SparkId, toLabel, toSparkUrl, ViewId } from './model.ts'
 import type { Doc } from './model.ts'
 import { forgetToken } from './oauth.ts'
 import { browserKeyValue, Store, webLock } from './store.ts'
@@ -117,15 +117,17 @@ async function addSpark(info: browser.menus.OnClickData, tab: browser.tabs.Tab |
   const thumb = src ? newThumbId() : null
 
   const added: (Reveal & { name: string })[] = []
+  let known: SparkId | undefined // merging duplicates: the spark with this address, which keeps its name
   await store.commit(
     (doc: Doc) => {
       const view = (viewId === null ? undefined : doc.views.find((each) => each.id === viewId)) ?? allocView(doc, nextViewName(doc.views))
+      known = doc.prefs.mergeDuplicates ? findByAddress(doc.sparks, url)?.id : undefined
       const spark = allocSpark(doc, { title, url, thumb })
       addTo([spark], view)
-      added.push({ viewId: view.id, sparkId: spark.id, name: view.title })
+      added.push({ viewId: view.id, sparkId: known ?? spark.id, name: view.title })
       return view.id
     },
-    thumb ? { thumbs: { [thumb]: src } } : {}
+    { ...(thumb ? { thumbs: { [thumb]: src } } : {}), keep: () => known }
   )
   const [spark] = added
   if (spark) await toast(tab, `Added to ${spark.name}`, { viewId: spark.viewId, sparkId: spark.sparkId })

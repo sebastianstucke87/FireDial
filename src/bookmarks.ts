@@ -11,7 +11,7 @@
 
 import * as z from 'zod/mini'
 
-import { allocSpark, canonicalize, labelKey, listOf, makeView, SparkId, toLabel, toLabelNames, toSparkUrl, ViewId, viewSchema } from './model.ts'
+import { allocSpark, labelKey, listOf, makeView, sameAddress, SparkId, toLabel, toLabelNames, toSparkUrl, ViewId, viewSchema } from './model.ts'
 import type { Doc, LabelName, Spark, View } from './model.ts'
 import type { BookmarkTree } from './browser/index.ts'
 import type { KeyValue, Store } from './store.ts'
@@ -83,46 +83,49 @@ function viewData(): string {
 }
 const DATA_CHUNK = 60_000 // characters of JSON in one address
 
+const urlOf = (node: TreeNode): string => node.url ?? ''
+const childrenOf = (node: TreeNode | undefined): TreeNode[] => node?.children ?? []
+
 function isData(tree: BookmarkTree, node: TreeNode): boolean {
-  return tree.isBookmark(node) && (node.url ?? '').startsWith(dataUrl())
+  return tree.isBookmark(node) && urlOf(node).startsWith(dataUrl())
 }
 function isSpark(tree: BookmarkTree, node: TreeNode): boolean {
   return tree.isBookmark(node) && !isData(tree, node)
 }
 function childBookmarks(tree: BookmarkTree, node: TreeNode): TreeNode[] {
-  return (node.children ?? []).filter((child) => isSpark(tree, child))
+  return childrenOf(node).filter((child) => isSpark(tree, child))
 }
 function dataOf(tree: BookmarkTree, root: TreeNode, prefix: string): TreeNode[] {
-  return (root.children ?? []).filter((node) => isData(tree, node) && (node.url ?? '').startsWith(prefix))
+  return childrenOf(root).filter((node) => isData(tree, node) && urlOf(node).startsWith(prefix))
 }
 
 // The addresses that hold this value: part/parts#JSON, in order.
 function dataUrls(prefix: string, value: unknown): string[] {
   const text = encodeURIComponent(JSON.stringify(value))
-  const chunks: string[] = []
-  for (let start = 0; start < text.length; start += DATA_CHUNK) chunks.push(text.slice(start, start + DATA_CHUNK))
+  const chunks = Array.from({ length: Math.ceil(text.length / DATA_CHUNK) }, (_, index) => text.slice(index * DATA_CHUNK, (index + 1) * DATA_CHUNK))
   return chunks.map((chunk, index) => `${prefix}${index + 1}-${chunks.length}#${chunk}`)
 }
 
 // The value; undefined without data bookmarks, or with some of them missing or broken.
 function readData(prefix: string, nodes: readonly TreeNode[]): unknown {
-  const parts = new Map<number, string>()
+  const parts = new Map<number, string | undefined>()
   let total = 0
   for (const node of nodes) {
-    const match = /^(\d+)-(\d+)#(.*)$/s.exec((node.url ?? '').slice(prefix.length))
+    const match = /^(\d+)-(\d+)#(.*)/s.exec(urlOf(node).slice(prefix.length))
     if (!match) return undefined
     const [, index, count, chunk] = match
     if (total && total !== Number(count)) return undefined
     total = Number(count)
     if (Number(index) < 1 || Number(index) > total) return undefined // a part that can't belong
-    parts.set(Number(index), chunk ?? '')
+    parts.set(Number(index), chunk)
   }
   if (!total || parts.size !== total) return undefined
   try {
-    return JSON.parse(decodeURIComponent(Array.from({ length: total }, (_, index) => parts.get(index + 1) ?? '').join('')))
+    return JSON.parse(decodeURIComponent(Array.from({ length: total }, (_, index) => parts.get(index + 1)).join('')))
   } catch {
-    return undefined
+    // a broken part
   }
+  return undefined
 }
 
 export function labelDataUrls(labels: Readonly<Record<string, readonly LabelName[]>>): string[] {
@@ -152,23 +155,15 @@ export function readViewData(nodes: readonly TreeNode[]): SyncedView[] | null {
 }
 
 // Firefox stores URLs normalized: https://a.example becomes https://a.example/.
-function canonicalUrl(url: string): string {
-  try {
-    return new URL(url).href
-  } catch {
-    return url
-  }
-}
-
 function sameUrl(a: string, b: string): boolean {
-  return canonicalUrl(a) === canonicalUrl(b)
+  return sameAddress(a) === sameAddress(b)
 }
 
 // What's left of an address once a site's redirects don't matter: to https, to or from www.
 function pageOf(url: string): string {
   try {
     const { protocol, hostname, port, pathname, search, hash } = new URL(url)
-    return `${/^https?:$/.test(protocol) ? '' : protocol}//${hostname.replace(/^www\./, '')}:${port}${pathname}${search}${hash}`
+    return `${protocol === 'https:' ? 'http:' : protocol}//${hostname.replace(/^www\./, '')}:${port}${pathname}${search}${hash}`
   } catch {
     return url
   }
@@ -204,15 +199,14 @@ function applyViews(doc: Doc, synced: readonly SyncedView[], sparkIds: ReadonlyM
 // goes from the doc, and the order of the bookmarks is All's order. Sparks a push couldn't map stay.
 function applyTree(doc: Doc, root: TreeNode, map: BookmarkMap, tree: BookmarkTree): void {
   const sparkIds = reversed(map.sparks)
-  const sparks = new Map(doc.sparks.map((spark) => [spark.id, spark]))
   const seen = new Set<SparkId>()
   const position = new Map<number, number>()
   const labels = readLabelData(dataOf(tree, root, labelData()))
 
   for (const node of childBookmarks(tree, root)) {
     const known = sparkIds.get(node.id)
-    const spark = known === undefined ? undefined : sparks.get(known)
-    const url = toSparkUrl(node.url ?? '')
+    const spark = doc.sparks.find((item) => item.id === known)
+    const url = toSparkUrl(urlOf(node))
     if (spark) seen.add(spark.id)
     if (!url) continue
     const target: Spark = spark ?? allocSpark(doc, { title: toLabel(node.title), url, thumb: null })
@@ -234,21 +228,23 @@ function applyTree(doc: Doc, root: TreeNode, map: BookmarkMap, tree: BookmarkTre
   )
   const views = readViewData(dataOf(tree, root, viewData()))
   if (views) applyViews(doc, views, reversed(map.sparks))
-  canonicalize(doc)
 }
 
-async function fetchRoot(api: BookmarkApi, id: string): Promise<TreeNode | null> {
-  try {
-    return (await api.getSubTree(id))[0] ?? null
-  } catch {
-    return null // deleted
-  }
+// The folder with what's in it; undefined once it's deleted.
+async function fetchRoot(api: BookmarkApi, id: string): Promise<TreeNode | undefined> {
+  const [root] = await api.getSubTree(id).catch(() => [])
+  return root
+}
+
+// The folder the map names; undefined while there's none yet, or once it's deleted.
+async function mappedRoot(api: BookmarkApi, map: BookmarkMap): Promise<TreeNode | undefined> {
+  return map.root === null ? undefined : fetchRoot(api, map.root)
 }
 
 // Other Bookmarks, where FireDial's folder goes.
 async function otherBookmarks(api: BookmarkApi, tree: BookmarkTree): Promise<string> {
   const [top] = await api.getTree()
-  const other = tree.otherBookmarks(top?.children ?? [])
+  const other = tree.otherBookmarks(childrenOf(top))
   if (!other) throw new Error('No Other Bookmarks')
   return other.id
 }
@@ -264,7 +260,7 @@ export async function hasBookmarkFolder(api: BookmarkApi, tree: BookmarkTree): P
 
 // The root folder. It comes back if it's gone: deleting it must not wipe FireDial.
 async function ensureRoot(api: BookmarkApi, tree: BookmarkTree, map: BookmarkMap): Promise<TreeNode> {
-  const current = map.root === null ? null : await fetchRoot(api, map.root)
+  const current = await mappedRoot(api, map)
   if (current) return current
   map.sparks.clear()
   const parent = await otherBookmarks(api, tree)
@@ -293,7 +289,10 @@ class Pusher {
   private async attempt<T>(write: () => Promise<T>): Promise<T | null> {
     try {
       const result = await write()
-      if (++this.writes % SAVE_EVERY === 0) await this.save()
+      if (++this.writes === SAVE_EVERY) {
+        this.writes = 0
+        await this.save()
+      }
       return result
     } catch (error) {
       console.warn('FireDial bookmark sync:', error)
@@ -312,13 +311,12 @@ class Pusher {
   }
 
   private async pushSparks(doc: Doc, root: TreeNode): Promise<void> {
-    const bookmarks = new Map(childBookmarks(this.tree, root).map((node) => [node.id, node]))
+    const children = childBookmarks(this.tree, root)
     const taken = new Set(this.map.sparks.values())
     for (const spark of doc.sparks) {
       const mapped = this.map.sparks.get(spark.id)
-      const existing = mapped === undefined ? undefined : bookmarks.get(mapped)
-      // A bookmark nobody claims with this address: an interrupted first sync, or a reinstall.
-      const node = existing ?? childBookmarks(this.tree, root).find((item) => sameUrl(item.url ?? '', spark.url) && !taken.has(item.id))
+      // Else a bookmark nobody claims with this address: an interrupted first sync, or a reinstall.
+      const node = children.find((item) => item.id === mapped) ?? children.find((item) => sameUrl(urlOf(item), spark.url) && !taken.has(item.id))
       if (!node) {
         const created = await this.attempt(() => this.api.create({ parentId: root.id, title: spark.title, url: spark.url }))
         if (created) this.map.sparks.set(spark.id, created.id)
@@ -326,7 +324,7 @@ class Pusher {
       }
       taken.add(node.id)
       this.map.sparks.set(spark.id, node.id)
-      if (node.title !== spark.title || !sameUrl(node.url ?? '', spark.url)) {
+      if (node.title !== spark.title || !sameUrl(urlOf(node), spark.url)) {
         await this.attempt(() => this.api.update(node.id, { title: spark.title, url: spark.url }))
       }
     }
@@ -337,7 +335,7 @@ class Pusher {
   private async arrange(doc: Doc, rootId: string): Promise<void> {
     const root = await fetchRoot(this.api, rootId)
     if (!root) return
-    const current = (root.children ?? []).map((node) => node.id)
+    const current = childrenOf(root).map((node) => node.id)
     const wanted = doc.sparks.flatMap((spark) => this.map.sparks.get(spark.id) ?? []).filter((id) => current.includes(id))
     for (const [index, id] of wanted.entries()) {
       if (current[index] === id) continue
@@ -364,7 +362,7 @@ class Pusher {
     const present = new Set(childBookmarks(this.tree, root).map((node) => node.id))
     const own = new Set(this.map.sparks.values())
     const labels: Record<string, LabelName[]> = {}
-    for (const [id, kept] of readLabelData(nodes) ?? []) {
+    for (const [id, kept] of readLabelData(nodes) ?? new Map<string, LabelName[]>()) {
       if (present.has(id) && !own.has(id) && kept.length) labels[id] = kept
     }
     for (const spark of doc.sparks) {
@@ -480,12 +478,7 @@ export class BookmarkSync {
   private async pull(): Promise<void> {
     await this.store.load()
     const { map, syncedRev } = await this.readSyncState()
-    if (this.store.revision !== syncedRev) {
-      this.wantPush = true
-      this.wantPull = true
-      return
-    }
-    const root = map.root === null ? null : await fetchRoot(this.api, map.root)
+    const root = await mappedRoot(this.api, map)
     if (!root) {
       map.root = null // gone: push puts it back
       await this.kv.set({ bookmarkMap: serializeMap(map) })
@@ -500,10 +493,16 @@ export class BookmarkSync {
       { unchecked: true, ifRevision: syncedRev }
     )
     if (!applied) {
+      // FireDial changed since the last push: that goes first.
       this.wantPush = true
       this.wantPull = true
       return
     }
-    await this.kv.set({ bookmarkMap: serializeMap(map), syncedRev: this.store.revision })
+    // Merged duplicates left bookmarks without a spark: a push takes them out. Otherwise the push
+    // finds nothing to do.
+    const ids = new Set(this.store.doc.sparks.map((spark) => spark.id))
+    const merged = [...map.sparks.keys()].some((id) => !ids.has(id))
+    await this.kv.set({ bookmarkMap: serializeMap(map), ...(merged ? {} : { syncedRev: this.store.revision }) })
+    this.wantPush = true
   }
 }

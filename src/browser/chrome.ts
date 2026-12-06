@@ -47,7 +47,11 @@ export function chromeFor(product: string): Browser {
     },
     // Access to the sites, so the sparks synced in get their icons; sync starts either way.
     askSyncAccess: async () => {
-      await browser.permissions.request(allSites()).catch(() => false)
+      try {
+        await browser.permissions.request(allSites())
+      } catch {
+        // asked outside a click, say: sync starts anyway
+      }
       return true
     },
     dropSyncAccess: () => Promise.resolve(),

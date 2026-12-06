@@ -193,6 +193,7 @@ export interface Prefs {
   showLabels: boolean // chips on the sparks
   showBuiltIn: boolean // All and Unlabeled in the sidebar
   labelColor: LabelColor
+  mergeDuplicates: boolean // sparks with the same address become one
 }
 
 // views in sidebar order; sparks in All's own order.
@@ -219,7 +220,8 @@ export function defaultPrefs(): Prefs {
     layout: 'wide',
     showLabels: true,
     showBuiltIn: true,
-    labelColor: 'monochrome'
+    labelColor: 'monochrome',
+    mergeDuplicates: true
   }
 }
 
@@ -367,7 +369,8 @@ function prefsSchema() {
     layout: z.catch(z.enum(LAYOUTS), fallback.layout),
     showLabels: z.catch(z.boolean(), fallback.showLabels),
     showBuiltIn: z.catch(z.boolean(), fallback.showBuiltIn),
-    labelColor: z.catch(z.enum(LABEL_COLORS), fallback.labelColor)
+    labelColor: z.catch(z.enum(LABEL_COLORS), fallback.labelColor),
+    mergeDuplicates: z.catch(z.boolean(), false) // on for new installs; those from before it came stay as they were
   })
 }
 
@@ -663,6 +666,54 @@ export function canonicalize(doc: Doc): void {
   }
   for (const view of doc.views) if (view.kind !== 'normal') view.rule = view.kind === 'all' ? { ...noRule(), all: true } : noRule()
   normalizeOrders(doc)
+}
+
+// Duplicates: sparks whose addresses are the same, compared as Firefox stores them and nothing
+// else: # and www count.
+export function sameAddress(url: string): string {
+  try {
+    return new URL(url).href
+  } catch {
+    return url
+  }
+}
+
+export function findByAddress<S extends Item>(sparks: readonly S[], url: string): S | undefined {
+  const key = sameAddress(url)
+  return sparks.find((spark) => sameAddress(spark.url) === key)
+}
+
+// The sparks that share an address with another, by address, each group in All's order.
+export function duplicateGroups<S extends Item>(sparks: readonly S[]): [S, ...S[]][] {
+  const byAddress = new Map<string, [S, ...S[]]>()
+  for (const spark of sparks) {
+    const key = sameAddress(spark.url)
+    const group = byAddress.get(key)
+    if (group) group.push(spark)
+    else byAddress.set(key, [spark])
+  }
+  return [...byAddress.values()].filter((group) => group.length > 1)
+}
+
+// Each group of duplicates becomes one spark, in the place of the first: the labels of all, the
+// name of the one added last (or of keep), and the sharpest preview, the newest of equally sharp
+// ones. sharpness: a preview's pixels, 0 when unknown. In each view the spark takes every place
+// one of them had: canonicalize then keeps the highest. The number of sparks that went.
+export function mergeDuplicates(doc: Doc, sharpness: ReadonlyMap<ThumbId, number>, keep?: SparkId): number {
+  let gone = 0
+  for (const group of duplicateGroups(doc.sparks)) {
+    const [first] = group
+    const byAge = group.toSorted((a, b) => a.id - b.id)
+    const kept = group.find((spark) => spark.id === keep) ?? byAge.at(-1) ?? first
+    kept.labels = onceEach([kept, ...group].flatMap((spark) => spark.labels)).slice(0, LIMITS.labelsPerSpark)
+    const sharp = (spark: Spark): number => (spark.thumb ? (sharpness.get(spark.thumb) ?? 0) : -1)
+    kept.thumb = byAge.reduce((best, spark) => (sharp(spark) >= sharp(best) ? spark : best)).thumb
+    const ids = new Set(group.map((spark) => spark.id))
+    doc.sparks = doc.sparks.flatMap((spark) => (spark === first ? [kept] : ids.has(spark.id) ? [] : [spark]))
+    for (const view of doc.views) view.order = view.order.map((id) => (ids.has(id) ? kept.id : id))
+    gone += group.length - 1
+  }
+  return gone
 }
 
 export function checkLimits(doc: Doc): void {

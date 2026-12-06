@@ -1,7 +1,22 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
 
-import { addTo, allocSpark, allocView, emptyDoc, LabelName, LimitError, LIMITS, makeView, newThumbId, SparkId, SparkUrl, toLabel, ViewId } from './model.ts'
+import {
+  addTo,
+  allocSpark,
+  allocView,
+  defaultPrefs,
+  emptyDoc,
+  LabelName,
+  LimitError,
+  LIMITS,
+  makeView,
+  newThumbId,
+  SparkId,
+  SparkUrl,
+  toLabel,
+  ViewId
+} from './model.ts'
 import type { Doc, Spark } from './model.ts'
 import { Store, thumbKey } from './store.ts'
 import type { KeyValue, Lock } from './store.ts'
@@ -63,6 +78,15 @@ const add = (store: Store, title: string): Promise<boolean> =>
   })
 
 const titles = (store: Store): string[] => store.doc.sparks.map((spark) => spark.title)
+
+// Both states of merging duplicates: kept (as before the setting came) and merged.
+const STATES = [false, true] as const
+const state = (merge: boolean): string => (merge ? 'duplicates merged' : 'duplicates kept')
+
+async function merging(kv: ReturnType<typeof memory>, store: Store, merge: boolean): Promise<void> {
+  kv.data.set('prefs', { ...defaultPrefs(), mergeDuplicates: merge })
+  await store.load()
+}
 
 async function tabs(count: number, kv = memory()): Promise<Store[]> {
   const lock = queue()
@@ -202,19 +226,27 @@ test('a change touching nothing leaves no step', async () => {
   assert.equal(store.canUndo, false)
 })
 
-test('#13: limits refuse a change and leave the doc alone', async () => {
-  const [store] = await tabs(1)
-  assert.ok(store)
-  await assert.rejects(
-    store.commit((doc) => {
+for (const merge of STATES) {
+  test(`#13: limits refuse a change and leave the doc alone; merged duplicates count once (${state(merge)})`, async () => {
+    const kv = memory()
+    const [store] = await tabs(1, kv)
+    assert.ok(store)
+    await merging(kv, store, merge)
+    const commit = store.commit((doc) => {
       for (let count = 0; count <= LIMITS.sparks; count++) addSpark(doc, 'x')
       return undefined
-    }),
-    LimitError
-  )
-  assert.equal(store.doc.sparks.length, 0)
-  assert.equal(store.canUndo, false)
-})
+    })
+    if (merge) {
+      await commit
+      assert.equal(store.doc.sparks.length, 1)
+      assert.equal(store.canUndo, true)
+      return
+    }
+    await assert.rejects(commit, LimitError)
+    assert.equal(store.doc.sparks.length, 0)
+    assert.equal(store.canUndo, false)
+  })
+}
 
 test('#13: the oldest undo steps fall off', async () => {
   const kv = memory({ schema: 4, history: { first: 5, cursor: 5 + LIMITS.undo, end: 5 + LIMITS.undo } })
@@ -426,18 +458,22 @@ test('undo returns to the view shown before, redo to the one shown after', async
   assert.equal(await store.redo(), home)
 })
 
-test('data from outside may go over the limits', async () => {
-  const [store] = await tabs(1)
-  assert.ok(store)
-  await store.commit(
-    (doc) => {
-      for (let count = 0; count <= LIMITS.sparks; count++) addSpark(doc, 'x')
-      return undefined
-    },
-    { unchecked: true }
-  )
-  assert.equal(store.doc.sparks.length, LIMITS.sparks + 1)
-})
+for (const merge of STATES) {
+  test(`data from outside may go over the limits (${state(merge)})`, async () => {
+    const kv = memory()
+    const [store] = await tabs(1, kv)
+    assert.ok(store)
+    await merging(kv, store, merge)
+    await store.commit(
+      (doc) => {
+        for (let count = 0; count <= LIMITS.sparks; count++) addSpark(doc, 'x')
+        return undefined
+      },
+      { unchecked: true }
+    )
+    assert.equal(store.doc.sparks.length, merge ? 1 : LIMITS.sparks + 1)
+  })
+}
 
 test('undo keeps exactly the limit of steps after older ones went', async () => {
   const end = 4 + LIMITS.undo
@@ -523,110 +559,130 @@ test('other tabs hear about changes, not about colors, and refresh tells whether
   assert.deepEqual(titles(a), ['x'])
 })
 
-test('import: views keep their order by key, unknown keys drop out, every image is kept, the old ones go', async () => {
-  const kv = memory()
-  const [store] = await tabs(1, kv)
-  assert.ok(store)
-  const old = newThumbId()
-  await store.commit(
-    (doc) => {
-      addSpark(doc, 'old').thumb = old
-      return undefined
-    },
-    { thumbs: { [old]: 'data:old' } }
-  )
-  await store.saveColors(new Map([[old, '#000000']]))
-  const many = 450
-  const rule = { all: false, include: [], exclude: [] }
-  const one = LabelName.parse('One')
-  const first = await store.replaceAll({
-    views: [
-      { kind: 'normal', title: one, sort: 'manual', rule, order: [9, 2, 1] },
-      { kind: 'all', title: LabelName.parse('Everything'), sort: 'name', rule, order: [] },
-      { kind: 'normal', title: LabelName.parse('one'), sort: 'manual', rule, order: [] }
-    ],
-    sparks: [
-      { key: 1, title: toLabel('p'), url: url('https://p.example/'), src: '', labels: [one] },
-      { key: 2, title: toLabel('two'), url: url('https://two.example/'), src: '', labels: [one] },
-      ...Array.from({ length: many }, (_, index) => ({
-        key: 100 + index,
-        title: toLabel(`p${index}`),
-        url: url('https://p.example/'),
-        src: `data:${index}`,
-        labels: []
-      }))
-    ],
-    prefs: store.doc.prefs
+for (const merge of STATES) {
+  test(`import: views keep their order by key, unknown keys drop out, every image is kept, the old ones go (${state(merge)})`, async () => {
+    const kv = memory()
+    const [store] = await tabs(1, kv)
+    assert.ok(store)
+    await merging(kv, store, merge)
+    const old = newThumbId()
+    await store.commit(
+      (doc) => {
+        addSpark(doc, 'old').thumb = old
+        return undefined
+      },
+      { thumbs: { [old]: 'data:old' } }
+    )
+    await store.saveColors(new Map([[old, '#000000']]))
+    const many = 450
+    const rule = { all: false, include: [], exclude: [] }
+    const one = LabelName.parse('One')
+    const first = await store.replaceAll({
+      views: [
+        { kind: 'normal', title: one, sort: 'manual', rule, order: [9, 2, 1] },
+        { kind: 'all', title: LabelName.parse('Everything'), sort: 'name', rule, order: [] },
+        { kind: 'normal', title: LabelName.parse('one'), sort: 'manual', rule, order: [] }
+      ],
+      sparks: [
+        { key: 1, title: toLabel('p'), url: url('https://p.example/'), src: '', labels: [one] },
+        { key: 2, title: toLabel('two'), url: url('https://two.example/'), src: '', labels: [one] },
+        ...Array.from({ length: many }, (_, index) => ({
+          key: 100 + index,
+          title: toLabel(`p${index}`),
+          url: url('https://p.example/'),
+          src: `data:${index}`,
+          labels: []
+        }))
+      ],
+      prefs: store.doc.prefs
+    })
+    const last = `p${many - 1}`
+    assert.deepEqual(
+      store.doc.views.map((view) => [view.kind, view.title, view.sort]),
+      [
+        ['unlabeled', 'Unlabeled', 'name'],
+        ['normal', 'One', 'manual'],
+        ['all', 'Everything', 'name']
+      ],
+      'the second "one" is the same view; Unlabeled comes back'
+    )
+    assert.equal(first, store.doc.views[2]?.id, 'All shows first')
+    const view = store.doc.views[1]
+    assert.ok(view)
+    assert.deepEqual(
+      view.order.map((id) => store.doc.sparks.find((spark) => spark.id === id)?.title),
+      ['two', merge ? last : 'p'],
+      'merged: the newest copy, in the place of the highest'
+    )
+    const ids = store.doc.sparks.flatMap((spark) => (spark.thumb ? [spark.thumb] : []))
+    assert.equal(ids.length, merge ? 1 : many)
+    const images = await store.thumbs(ids)
+    assert.equal(images.get(ids.at(-1) ?? newThumbId()), `data:${many - 1}`)
+    assert.deepEqual(kv.data.get('thumbIndex'), ids, 'merged: only the image that stays is stored')
+    assert.ok(!kv.data.has(thumbKey(old)))
+    assert.ok(!kv.data.has('thumbColors'))
+    assert.equal(store.doc.sparks.length, merge ? 2 : many + 2)
   })
-  assert.deepEqual(
-    store.doc.views.map((view) => [view.kind, view.title, view.sort]),
-    [
-      ['unlabeled', 'Unlabeled', 'name'],
-      ['normal', 'One', 'manual'],
-      ['all', 'Everything', 'name']
-    ],
-    'the second "one" is the same view; Unlabeled comes back'
-  )
-  assert.equal(first, store.doc.views[2]?.id, 'All shows first')
-  const view = store.doc.views[1]
-  assert.ok(view)
-  assert.deepEqual(
-    view.order.map((id) => store.doc.sparks.find((spark) => spark.id === id)?.title),
-    ['two', 'p']
-  )
-  const ids = store.doc.sparks.flatMap((spark) => (spark.thumb ? [spark.thumb] : []))
-  assert.equal(ids.length, many)
-  const images = await store.thumbs(ids)
-  assert.equal(images.get(ids[many - 1] ?? newThumbId()), `data:${many - 1}`)
-  assert.deepEqual(kv.data.get('thumbIndex'), ids)
-  assert.ok(!kv.data.has(thumbKey(old)))
-  assert.ok(!kv.data.has('thumbColors'))
-})
+}
 
-test('import: an image already here keeps its id, so it doesn’t move again', async () => {
-  const kv = spied()
-  const [store] = await tabs(1, kv)
-  assert.ok(store)
-  const [same, twice, gone] = [newThumbId(), newThumbId(), newThumbId()]
-  await store.commit(
-    (doc) => {
-      addSpark(doc, 'same').thumb = same
-      addSpark(doc, 'twice').thumb = twice
-      addSpark(doc, 'gone').thumb = gone
-      return undefined
-    },
-    { thumbs: { [same]: 'data:same', [twice]: 'data:same', [gone]: 'data:gone' } }
-  )
-  kv.writes.length = 0
-  const rule = { all: false, include: [], exclude: [] }
-  const spark = (key: number, src: string) => ({ key, title: toLabel(`s${key}`), url: url('https://s.example/'), src, labels: [] })
-  await store.replaceAll({
-    views: [{ kind: 'all', title: LabelName.parse('All'), sort: 'name', rule, order: [] }],
-    sparks: [spark(1, 'data:same'), spark(2, 'data:same'), spark(3, 'data:same'), spark(4, 'data:new')],
-    prefs: store.doc.prefs
+for (const merge of STATES) {
+  test(`import: an image already here keeps its id, so it doesn’t move again; merged, only the one that stays (${state(merge)})`, async () => {
+    const kv = spied()
+    const [store] = await tabs(1, kv)
+    assert.ok(store)
+    await merging(kv, store, merge)
+    const [same, twice, gone] = [newThumbId(), newThumbId(), newThumbId()]
+    await store.commit(
+      (doc) => {
+        addSpark(doc, 'same').thumb = same
+        addSpark(doc, 'twice').thumb = twice
+        addSpark(doc, 'gone').thumb = gone
+        return undefined
+      },
+      { thumbs: { [same]: 'data:same', [twice]: 'data:same', [gone]: 'data:gone' } }
+    )
+    kv.writes.length = 0
+    const rule = { all: false, include: [], exclude: [] }
+    const spark = (key: number, src: string) => ({ key, title: toLabel(`s${key}`), url: url('https://s.example/'), src, labels: [] })
+    await store.replaceAll({
+      views: [{ kind: 'all', title: LabelName.parse('All'), sort: 'name', rule, order: [] }],
+      sparks: [spark(1, 'data:same'), spark(2, 'data:same'), spark(3, 'data:same'), spark(4, 'data:new')],
+      prefs: store.doc.prefs
+    })
+    const ids = store.doc.sparks.map((one) => one.thumb)
+    if (merge) {
+      assert.deepEqual(titles(store), ['s4'])
+      assert.deepEqual([...(await store.thumbs(ids.flatMap((id) => (id ? [id] : [])))).values()], ['data:new'])
+      for (const id of [same, twice, gone]) assert.ok(!kv.data.has(thumbKey(id)))
+      return
+    }
+    assert.deepEqual(ids.slice(0, 2), [same, twice], 'an image on two sparks keeps both ids')
+    assert.equal(new Set(ids).size, 4, 'one id per spark')
+    const images = await store.thumbs(ids.flatMap((id) => (id ? [id] : [])))
+    assert.deepEqual([...images.values()], ['data:same', 'data:same', 'data:same', 'data:new'])
+    assert.ok(!kv.data.has(thumbKey(gone)))
+    assert.ok(!kv.writes.flat().some((key) => key === thumbKey(same) || key === thumbKey(twice)), 'nor is it written again')
   })
-  const ids = store.doc.sparks.map((one) => one.thumb)
-  assert.deepEqual(ids.slice(0, 2), [same, twice], 'an image on two sparks keeps both ids')
-  assert.equal(new Set(ids).size, 4, 'one id per spark')
-  const images = await store.thumbs(ids.flatMap((id) => (id ? [id] : [])))
-  assert.deepEqual([...images.values()], ['data:same', 'data:same', 'data:same', 'data:new'])
-  assert.ok(!kv.data.has(thumbKey(gone)))
-  assert.ok(!kv.writes.flat().some((key) => key === thumbKey(same) || key === thumbKey(twice)), 'nor is it written again')
-})
+}
 
-test('import refuses more sparks than FireDial holds', async () => {
-  const [store] = await tabs(1)
-  assert.ok(store)
-  const spark = { key: 0, title: toLabel('s'), url: url('https://s.example/'), src: '', labels: [] }
-  await assert.rejects(
-    store.replaceAll({
+for (const merge of STATES) {
+  test(`import refuses more sparks than FireDial holds; merged duplicates count once (${state(merge)})`, async () => {
+    const [store] = await tabs(1)
+    assert.ok(store)
+    const spark = { key: 0, title: toLabel('s'), url: url('https://s.example/'), src: '', labels: [] }
+    const imported = store.replaceAll({
       views: [],
       sparks: Array.from({ length: LIMITS.sparks + 1 }, () => spark),
-      prefs: store.doc.prefs
-    }),
-    LimitError
-  )
-})
+      prefs: { ...store.doc.prefs, mergeDuplicates: merge }
+    })
+    if (!merge) {
+      await assert.rejects(imported, LimitError)
+      return
+    }
+    await imported
+    assert.equal(store.doc.sparks.length, 1)
+  })
+}
 
 test('only image ids count as colors', async () => {
   const kv = memory()
@@ -716,4 +772,121 @@ test('the images stored here are listed as they are, without the ones gone missi
   )
   kv.data.delete(thumbKey(lost))
   assert.deepEqual([...(await store.images())], ['data:a'])
+})
+
+const sameAddress = (store: Store, title: string, src = ''): Promise<boolean> => {
+  const thumb = src ? newThumbId() : null
+  return store.commit(
+    (doc) => {
+      allocSpark(doc, { title: toLabel(title), url: url('https://same.example/'), thumb })
+      return undefined
+    },
+    thumb ? { thumbs: { [thumb]: src } } : {}
+  )
+}
+
+for (const merge of STATES) {
+  test(`a spark of an address there is already (${state(merge)})`, async () => {
+    const kv = memory()
+    const [store, other] = await tabs(2, kv)
+    assert.ok(store && other)
+    await merging(kv, store, merge)
+    await sameAddress(store, 'one')
+    await sameAddress(store, 'two')
+    assert.deepEqual(titles(store), merge ? ['two'] : ['one', 'two'])
+    await other.refresh()
+    assert.deepEqual(titles(other), titles(store), 'what other tabs read')
+  })
+
+  test(`an import with duplicates (${state(merge)})`, async () => {
+    const [store] = await tabs(1)
+    assert.ok(store)
+    const spark = (key: number) => ({ key, title: toLabel(`s${key}`), url: url('https://same.example/'), src: '', labels: [LabelName.parse(`l${key}`)] })
+    await store.replaceAll({ views: [], sparks: [spark(1), spark(2)], prefs: { ...store.doc.prefs, mergeDuplicates: merge } })
+    assert.deepEqual(
+      store.doc.sparks.map((each) => [each.title, each.labels]),
+      merge
+        ? [['s2', ['l2', 'l1']]]
+        : [
+            ['s1', ['l1']],
+            ['s2', ['l2']]
+          ]
+    )
+    assert.equal(store.doc.prefs.mergeDuplicates, merge)
+  })
+}
+
+test('merging: the name of keep stays', async () => {
+  const [store] = await tabs(1)
+  assert.ok(store)
+  await sameAddress(store, 'mine')
+  let kept: SparkId | undefined
+  await store.commit(
+    (doc) => {
+      kept = doc.sparks[0]?.id
+      allocSpark(doc, { title: toLabel('from the page'), url: url('https://same.example'), thumb: null })
+      return undefined
+    },
+    { keep: () => kept }
+  )
+  assert.deepEqual(titles(store), ['mine'])
+  assert.equal(store.doc.sparks[0]?.id, kept)
+})
+
+test('merging: the sharpest preview stays, stored or new; none never wins', async () => {
+  const kv = memory()
+  const measured: string[] = []
+  const store = new Store(kv, queue(), (src) => {
+    measured.push(src)
+    return Promise.resolve(src.length)
+  })
+  await store.load()
+  await merging(kv, store, false)
+  await sameAddress(store, 'plain')
+  await sameAddress(store, 'sharp', 'data:sharpest')
+  await sameAddress(store, 'blurry', 'data:b')
+  await store.commit((doc) => {
+    doc.prefs.mergeDuplicates = true
+    return undefined
+  })
+  assert.deepEqual(titles(store), ['blurry'])
+  assert.deepEqual(measured.toSorted(), ['data:b', 'data:sharpest'], 'only the previews of duplicates are read')
+  const [thumb] = store.doc.sparks.map((spark) => spark.thumb)
+  assert.ok(thumb)
+  assert.deepEqual([...(await store.thumbs([thumb])).values()], ['data:sharpest'])
+  await sameAddress(store, 'newer', 'data:less')
+  const [next] = store.doc.sparks.map((spark) => spark.thumb)
+  assert.ok(next)
+  assert.deepEqual([...(await store.thumbs([next])).values()], ['data:sharpest'], 'a new one that is less sharp')
+  await sameAddress(store, 'newest', 'data:sharpest yet')
+  const [best] = store.doc.sparks.map((spark) => spark.thumb)
+  assert.ok(best)
+  assert.deepEqual([...(await store.thumbs([best])).values()], ['data:sharpest yet'], 'a new one that is sharper')
+})
+
+test('turning merging on is one undo step: the duplicates and the setting come back', async () => {
+  const kv = memory()
+  const [store] = await tabs(1, kv)
+  assert.ok(store)
+  await merging(kv, store, false)
+  await sameAddress(store, 'one')
+  await sameAddress(store, 'two')
+  await store.commit((doc) => {
+    doc.prefs.mergeDuplicates = true
+    return undefined
+  })
+  assert.deepEqual(titles(store), ['two'])
+  await store.undo()
+  assert.deepEqual(titles(store), ['one', 'two'])
+  assert.equal(store.doc.prefs.mergeDuplicates, false)
+  await store.redo()
+  assert.deepEqual(titles(store), ['two'])
+})
+
+test('a new install merges duplicates, one from before the setting keeps them', async () => {
+  const [fresh] = await tabs(1)
+  assert.equal(fresh?.doc.prefs.mergeDuplicates, true)
+  const kv = memory({ schema: 4, prefs: { columns: 6 }, sparks: [], views: [] })
+  const [older] = await tabs(1, kv)
+  assert.equal(older?.doc.prefs.mergeDuplicates, false)
 })

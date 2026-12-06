@@ -185,3 +185,23 @@ test('icons go into a backup and come back: images only, small ones, of the spar
   const large = { 'https://a.example': `data:image/png;base64,${'A'.repeat(70_000)}` }
   assert.equal(parseBackup(withIcons(large)).icons.size, 0)
 })
+
+test('merging duplicates: a file says whether, one from before keeps what is set here', () => {
+  const sparks = [{ title: 'A', url: 'https://a.example/' }]
+  const withPrefs = (prefs: unknown): unknown => ({ format: 'firedial', views: [], sparks, prefs })
+  for (const here of [false, true]) {
+    assert.equal(parseBackup(file([], sparks), here).prefs.mergeDuplicates, here, 'no settings at all')
+    assert.equal(parseBackup(withPrefs(null), here).prefs.mergeDuplicates, here, 'settings of nothing')
+    assert.equal(parseBackup(withPrefs({ columns: 4 }), here).prefs.mergeDuplicates, here, 'settings from before')
+    for (const there of [false, true]) {
+      assert.equal(parseBackup(withPrefs({ mergeDuplicates: there }), here).prefs.mergeDuplicates, there)
+    }
+  }
+  assert.equal(readBackup(JSON.stringify(withPrefs({ columns: 4 })), true).prefs.mergeDuplicates, true)
+  assert.equal(parseBackup(withPrefs({ columns: 4 })).prefs.mergeDuplicates, false, 'unasked: as read')
+})
+
+test('the import summary counts merged duplicates', () => {
+  assert.equal(importSummary(1, 4, 0, 1), 'Imported 1 view with 4 sparks, merged 1 duplicate')
+  assert.equal(importSummary(1, 4, 2, 3), 'Imported 1 view with 4 sparks, merged 3 duplicates, skipped 2 (URL empty or too long)')
+})

@@ -6,7 +6,21 @@ import type { BookmarkApi, TreeNode } from './bookmarks.ts'
 import { chromeBookmarks } from './browser/chrome.ts'
 import { firefoxBookmarks } from './browser/firefox.ts'
 import type { BookmarkTree } from './browser/index.ts'
-import { addLabels, addTo, allocSpark, allocView, arrange, LabelName, LIMITS, moveInView, removeLabels, SparkId, SparkUrl, toLabel } from './model.ts'
+import {
+  addLabels,
+  addTo,
+  allocSpark,
+  allocView,
+  arrange,
+  defaultPrefs,
+  LabelName,
+  LIMITS,
+  moveInView,
+  removeLabels,
+  SparkId,
+  SparkUrl,
+  toLabel
+} from './model.ts'
 import type { Doc, Spark, View } from './model.ts'
 import { Store } from './store.ts'
 import type { KeyValue, Lock } from './store.ts'
@@ -177,13 +191,21 @@ interface Setup {
   settle: () => Promise<void>
 }
 
-async function setup(api = new FakeBookmarks()): Promise<Setup> {
+// merge: whether duplicates are merged; unset, as a new install has it.
+async function setup(api = new FakeBookmarks(), merge?: boolean): Promise<Setup> {
   const kv = memory()
   const store = new Store(kv, noLock)
   const sync = new BookmarkSync(store, kv, api, api.browserTree)
   await store.load()
+  if (merge !== undefined) {
+    kv.data.set('prefs', { ...defaultPrefs(), mergeDuplicates: merge })
+    await store.load()
+  }
   return { kv, store, api, sync, settle: () => sync.start() }
 }
+
+const STATES = [false, true] as const
+const state = (merge: boolean): string => (merge ? 'duplicates merged' : 'duplicates kept')
 
 const viewOf = (doc: Doc, title: string): View => {
   const view = doc.views.find((each) => each.title === title)
@@ -200,8 +222,8 @@ function spark(doc: Doc, title: string, view?: string): Spark {
 const DATA = ['FireDial labels', 'FireDial views']
 
 // Home has a and b, Linux has c.
-async function seeded(): Promise<Setup> {
-  const context = await setup()
+async function seeded(merge?: boolean): Promise<Setup> {
+  const context = await setup(undefined, merge)
   await context.store.commit((doc) => {
     allocView(doc, 'Home')
     allocView(doc, 'Linux')
@@ -617,13 +639,16 @@ test('the map is saved along the way of a long push', async () => {
   assert.equal(context.kv.sets.filter((keys) => keys.join() === 'bookmarkMap').length, 2)
 })
 
-test('a pull takes everything from Firefox, even over the limits', async () => {
-  const { store, api, settle } = await seeded()
-  const folder = api.folder()
-  for (let index = 0; index < LIMITS.sparks; index++) folder.children?.push({ id: `many${index}`, title: 'm', type: 'bookmark', url: 'https://m.example/' })
-  await settle()
-  assert.equal(store.doc.sparks.length, LIMITS.sparks + 3)
-})
+for (const merge of STATES) {
+  test(`a pull takes everything from Firefox, even over the limits; duplicates become one bookmark (${state(merge)})`, async () => {
+    const { store, api, settle } = await seeded(merge)
+    const folder = api.folder()
+    for (let index = 0; index < LIMITS.sparks; index++) folder.children?.push({ id: `many${index}`, title: 'm', type: 'bookmark', url: 'https://m.example/' })
+    await settle()
+    assert.equal(store.doc.sparks.length, merge ? 1 + 3 : LIMITS.sparks + 3)
+    assert.equal(api.shape().filter((title) => title === 'm').length, merge ? 1 : LIMITS.sparks)
+  })
+}
 
 test('jobs asked for at once run one after the other', async () => {
   const context = await setup()
@@ -647,6 +672,22 @@ test('a failed job is logged and the next one runs', async () => {
   getChildren.mockRestore()
   await context.settle()
   assert.deepEqual(context.api.shape(), ['a', 'b', 'c', ...DATA])
+})
+
+test('a folder that can not be read once made is logged', async () => {
+  const context = await setup()
+  const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  onTestFinished(() => errors.mockRestore())
+  vi.spyOn(context.api, 'getSubTree').mockRejectedValue(new Error('down'))
+  await context.settle()
+  assert.deepEqual(errors.mock.calls, [['FireDial bookmark sync:', new Error('Bookmark folder vanished')]])
+})
+
+test('a push alone leaves edits in Firefox for the pull', async () => {
+  const { store, kv, api } = await seeded()
+  await api.create({ parentId: api.folder().id, title: 'new', url: 'https://new.example/' })
+  await new BookmarkSync(store, kv, api, api.browserTree).requestPush()
+  assert.deepEqual(titles(store), ['a', 'b', 'c'])
 })
 
 test('a pull waits for Firefox to calm down, and pushes what FireDial changed first', async () => {
@@ -845,19 +886,21 @@ test('a removal in FireDial leaves the map and the bookmarks at once', async () 
   assert.equal(parseMap(kv.data.get('bookmarkMap')).sparks.size, 2)
 })
 
-test('two sparks of the same address keep a bookmark each, also when adopted again', async () => {
-  const context = await setup()
-  await context.store.commit((doc) => {
-    for (const title of ['one', 'two']) allocSpark(doc, { title: toLabel(title), url: SparkUrl.parse('https://same.example/'), thumb: null })
-    return undefined
+for (const merge of STATES) {
+  test(`two sparks of the same address keep a bookmark each, also when adopted again; merged, one (${state(merge)})`, async () => {
+    const context = await setup(undefined, merge)
+    await context.store.commit((doc) => {
+      for (const title of ['one', 'two']) allocSpark(doc, { title: toLabel(title), url: SparkUrl.parse('https://same.example/'), thumb: null })
+      return undefined
+    })
+    await context.settle()
+    context.kv.data.delete('bookmarkMap')
+    context.kv.data.delete('syncedRev')
+    await context.settle()
+    assert.deepEqual(context.api.shape(), [...(merge ? ['two'] : ['one', 'two']), 'FireDial views'])
+    assert.deepEqual(titles(context.store), merge ? ['two'] : ['one', 'two'])
   })
-  await context.settle()
-  context.kv.data.delete('bookmarkMap')
-  context.kv.data.delete('syncedRev')
-  await context.settle()
-  assert.deepEqual(context.api.shape(), ['one', 'two', 'FireDial views'])
-  assert.deepEqual(titles(context.store), ['one', 'two'])
-})
+}
 
 test('swapping two neighbors moves one bookmark', async () => {
   const context = await seeded()

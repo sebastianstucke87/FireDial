@@ -17,6 +17,12 @@ import {
   canonicalize,
   checkLimits,
   defaultPrefs,
+  duplicateGroups,
+  findByAddress,
+  LabelName,
+  mergeDuplicates,
+  sameAddress,
+  ThumbId,
   emptyDoc,
   isVanilla,
   labelProblem,
@@ -39,7 +45,7 @@ import {
   viewSchema,
   ViewId
 } from './model.ts'
-import type { Doc, LabelName, Spark } from './model.ts'
+import type { Doc, Spark } from './model.ts'
 
 // Small limits: the limit tests then build 1,000 sparks, not 100,000, which matters for mutation testing.
 Object.assign(LIMITS, { views: 20, sparks: 1000 })
@@ -166,12 +172,129 @@ test('the default settings, and the accent of each color', () => {
     layout: 'wide',
     showLabels: true,
     showBuiltIn: true,
-    labelColor: 'monochrome'
+    labelColor: 'monochrome',
+    mergeDuplicates: true
   })
   assert.deepEqual(emptyDoc().prefs, defaultPrefs())
   const accents = (['firedial', 'rose', 'berry', 'violet', 'ocean', 'teal', 'forest', 'custom'] as const).map((color) => accentOf({ ...defaultPrefs(), color }))
   assert.deepEqual(accents, ['#c2410c', '#be123c', '#a3307a', '#6d28d9', '#1d4ed8', '#0f766e', '#166534', '#3f3f46'])
   assert.deepEqual([normalizePrefs({ showTitle: 'x' }).showTitle, normalizePrefs({ showCounts: 'x' }).showCounts], [true, true])
+})
+
+test('settings from before merging duplicates came keep duplicates', () => {
+  assert.equal(normalizePrefs({ columns: 5 }).mergeDuplicates, false)
+  assert.equal(normalizePrefs({ mergeDuplicates: 'x' }).mergeDuplicates, false)
+  assert.equal(normalizePrefs({ mergeDuplicates: true }).mergeDuplicates, true)
+})
+
+const at = (text: string): SparkUrl => SparkUrl.parse(text)
+const thumb = (text: string): ThumbId => ThumbId.parse(text)
+
+test('the same address: as Firefox stores it, # and www count', () => {
+  assert.equal(sameAddress('https://a.example'), sameAddress('https://a.example/'))
+  assert.equal(sameAddress('HTTPS://A.example/x'), 'https://a.example/x')
+  assert.notEqual(sameAddress('https://a.example/'), sameAddress('https://www.a.example/'))
+  assert.notEqual(sameAddress('https://a.example/'), sameAddress('http://a.example/'))
+  assert.notEqual(sameAddress('https://a.example/#x'), sameAddress('https://a.example/'))
+  assert.equal(sameAddress('not a url'), 'not a url')
+  const doc = emptyDoc()
+  const spark = allocSpark(doc, { title: toLabel('A'), url: at('https://a.example'), thumb: null })
+  assert.equal(findByAddress(doc.sparks, 'https://a.example/'), spark)
+  assert.equal(findByAddress(doc.sparks, 'https://b.example/'), undefined)
+})
+
+test('duplicates are found by address, in All order', () => {
+  const doc = emptyDoc()
+  const [a, b, c, d] = ['https://a.example/', 'https://b.example/', 'https://a.example', 'https://b.example/'].map((url, index) =>
+    allocSpark(doc, { title: toLabel(String(index)), url: at(url), thumb: null })
+  )
+  allocSpark(doc, { title: toLabel('alone'), url: at('https://c.example/'), thumb: null })
+  assert.deepEqual(duplicateGroups(doc.sparks), [
+    [a, c],
+    [b, d]
+  ])
+})
+
+test('merging duplicates: labels of all, the highest place, the newest name, the sharpest preview', () => {
+  const doc = emptyDoc()
+  const work = allocView(doc, 'Work')
+  const home = allocView(doc, 'Home')
+  const other = allocSpark(doc, { title: toLabel('Other'), url: at('https://o.example/'), thumb: null, labels: [work.title] })
+  const old = allocSpark(doc, { title: toLabel('Old'), url: at('https://a.example/'), thumb: thumb('small'), labels: [work.title] })
+  const sharp = allocSpark(doc, { title: toLabel('Sharp'), url: at('https://a.example'), thumb: thumb('big'), labels: [home.title, work.title] })
+  const plain = allocSpark(doc, { title: toLabel('Newest'), url: at('https://a.example/'), thumb: null, labels: [] })
+  canonicalize(doc)
+  work.sort = 'manual'
+  work.order = [sharp.id, other.id, old.id]
+  const gone = mergeDuplicates(
+    doc,
+    new Map([
+      [thumb('small'), 10],
+      [thumb('big'), 20]
+    ])
+  )
+  assert.equal(gone, 2)
+  assert.deepEqual(work.order, [plain.id, other.id, plain.id], 'every place one of them had')
+  canonicalize(doc)
+  assert.deepEqual(
+    doc.sparks.map((spark) => [spark.id, spark.title, spark.thumb, spark.labels]),
+    [
+      [other.id, 'Other', null, ['Work']],
+      [plain.id, 'Newest', 'big', ['Work', 'Home']]
+    ]
+  )
+  assert.deepEqual(work.order, [plain.id, other.id], 'the highest place')
+  assert.deepEqual(home.order, [plain.id])
+  assert.deepEqual(doc.views.find((view) => view.kind === 'all')?.order, [other.id, plain.id])
+})
+
+test('merging duplicates: age, not place, picks the name; of equally sharp previews the newer', () => {
+  const doc = emptyDoc()
+  const older = allocSpark(doc, { title: toLabel('Older'), url: at('https://a.example/'), thumb: thumb('old') })
+  const newer = allocSpark(doc, { title: toLabel('Newer'), url: at('https://a.example/'), thumb: thumb('new') })
+  const oldest = allocSpark(doc, { title: toLabel('Oldest'), url: at('https://b.example/'), thumb: thumb('sharp') })
+  const newest = allocSpark(doc, { title: toLabel('Newest'), url: at('https://b.example/'), thumb: thumb('blurry') })
+  doc.sparks = [newer, older, newest, oldest] // moved: All's order isn't their age
+  const sharpness = new Map([
+    [thumb('old'), 5],
+    [thumb('new'), 5],
+    [thumb('sharp'), 9],
+    [thumb('blurry'), 1]
+  ])
+  assert.equal(mergeDuplicates(doc, sharpness), 2)
+  assert.deepEqual(
+    doc.sparks.map((spark) => [spark.title, spark.thumb]),
+    [
+      ['Newer', 'new'],
+      ['Newest', 'sharp']
+    ]
+  )
+})
+
+test('merging duplicates: keep names the one whose name stays, equally sharp previews go by age', () => {
+  const doc = emptyDoc()
+  const first = allocSpark(doc, { title: toLabel('First'), url: at('https://a.example/'), thumb: thumb('one') })
+  const second = allocSpark(doc, { title: toLabel('Second'), url: at('https://a.example/'), thumb: thumb('two') })
+  assert.equal(mergeDuplicates(doc, new Map(), first.id), 1)
+  assert.deepEqual(
+    doc.sparks.map((spark) => [spark.id, spark.title, spark.thumb]),
+    [[first.id, 'First', 'two']]
+  )
+  assert.equal(second.title, 'Second')
+  assert.equal(mergeDuplicates(doc, new Map()), 0, 'nothing left to merge')
+})
+
+test('merging duplicates: no preview never wins, labels stop at the limit', () => {
+  const doc = emptyDoc()
+  const many = Array.from({ length: LIMITS.labelsPerSpark }, (_, index) => LabelName.parse(`l${index}`))
+  allocSpark(doc, { title: toLabel('A'), url: at('https://a.example/'), thumb: thumb('one'), labels: many })
+  allocSpark(doc, { title: toLabel('B'), url: at('https://a.example/'), thumb: null, labels: [LabelName.parse('extra')] })
+  mergeDuplicates(doc, new Map())
+  const [merged] = doc.sparks
+  assert.ok(merged)
+  assert.equal(merged.thumb, 'one')
+  assert.equal(merged.labels.length, LIMITS.labelsPerSpark)
+  assert.ok(merged.labels.includes(LabelName.parse('extra')), 'the kept one comes first')
 })
 
 test('new views and sparks get the next ids', () => {

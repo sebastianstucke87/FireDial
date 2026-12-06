@@ -34,7 +34,7 @@ const attribute = (tag: string, name: string): string | null => {
 function sizeOf(sizes: string | null): number {
   if (!sizes) return 0
   if (/\bany\b/i.test(sizes)) return 1000
-  return Math.max(0, ...[...sizes.matchAll(/(\d+)x\d+/gi)].map((match) => Number(match[1])))
+  return Math.max(0, ...[...sizes.matchAll(/(\d+)x/gi)].map((match) => Number(match[1])))
 }
 
 // The base a page's addresses are relative to.
@@ -50,12 +50,12 @@ function baseOf(html: string, pageUrl: string): string {
 // The web app manifest a page names, if any.
 export function manifestUrl(html: string, pageUrl: string): string | null {
   for (const [tag] of html.matchAll(/<link\b[^>]*>/gi)) {
-    const rel = (attribute(tag, 'rel') ?? '').toLowerCase().split(/\s+/)
+    const rel = (attribute(tag, 'rel') ?? '').toLowerCase().split(/\s/)
     const href = attribute(tag, 'href')
     if (!rel.includes('manifest') || !href) continue
     try {
       const url = new URL(href, baseOf(html, pageUrl))
-      return /^https?:$/.test(url.protocol) ? url.href : null
+      return ['http:', 'https:'].includes(url.protocol) ? url.href : null
     } catch {
       return null
     }
@@ -93,7 +93,7 @@ export function iconUrls(html: string, pageUrl: string, more: readonly IconLink[
   const links: IconLink[] = [...more]
   const baseUrl = baseOf(html, pageUrl)
   for (const [tag] of html.matchAll(/<link\b[^>]*>/gi)) {
-    const rel = (attribute(tag, 'rel') ?? '').toLowerCase().split(/\s+/)
+    const rel = (attribute(tag, 'rel') ?? '').toLowerCase().split(/\s/)
     const href = attribute(tag, 'href')
     if (!href) continue
     let url: string
@@ -172,15 +172,15 @@ export async function runAdaptive<Item>(
 
 // The start of a page's text, up to max bytes: the rest isn't loaded.
 export async function pageStart(response: Response, max: number = PAGE_MAX): Promise<string> {
-  const reader = response.body?.getReader()
+  const reader = (response.body ?? new Blob().stream()).getReader() // no body: an empty one
   const decoder = new TextDecoder()
   let text = ''
   let size = 0
-  for (let part = await reader?.read(); part && !part.done; part = await reader?.read()) {
+  for (let part = await reader.read(); !part.done; part = await reader.read()) {
     text += decoder.decode(part.value.subarray(0, max - size), { stream: true })
     size += part.value.byteLength
     if (size >= max) {
-      await reader?.cancel().catch(() => undefined)
+      await reader.cancel().catch(() => undefined)
       break
     }
   }

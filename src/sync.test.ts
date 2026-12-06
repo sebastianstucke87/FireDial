@@ -146,6 +146,7 @@ test('first sync with an empty Drive uploads this browser', async () => {
   assert.equal(state.status, 'ok')
   assert.equal(state.version, 1)
   assert.deepEqual(state.last, { device: 'Firefox on Windows', at: 1000 })
+  assert.equal(state.cloud, 'google-drive', 'unless another is named')
 })
 
 test('a preview on Drive that is no image is left out', async () => {
@@ -323,7 +324,9 @@ test('without a backup, the choice replaces nothing and sync stops', async () =>
   await add(b.store, 'mine')
   await b.sync.start('Chrome on Windows')
   await b.kv.set({ syncBase: {}, syncIcons: {} })
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
   await b.sync.choose('drive')
+  assert.deepEqual(warn.mock.calls, [['FireDial sync: no backup, so not started', new Error('quota')]])
   assert.equal(b.kv.data.has('syncIcons'), false)
   assert.deepEqual(titles(b.store), ['mine'])
   const state = await b.sync.state()
@@ -1061,3 +1064,24 @@ test('rebase of an edit that keeps the order', () => {
   )
   assert.equal(doc.prefs.columns, 7)
 })
+
+for (const merge of [false, true]) {
+  test(`the same address added on two devices (${merge ? 'duplicates merged' : 'duplicates kept'})`, async () => {
+    const drive = new FakeDrive()
+    const a = await synced(drive, 'a')
+    await a.store.commit((doc) => {
+      doc.prefs.mergeDuplicates = merge
+      return undefined
+    })
+    await a.sync.run(false)
+    const b = await synced(drive)
+    assert.equal(b.store.doc.prefs.mergeDuplicates, merge, 'the setting syncs')
+    await add(a.store, 'x')
+    await a.sync.run(false)
+    await add(b.store, 'x')
+    await b.sync.run(false)
+    assert.deepEqual(titles(b.store), merge ? ['a', 'x'] : ['a', 'x', 'x'])
+    await a.sync.run(true)
+    assert.deepEqual(titles(a.store), titles(b.store))
+  })
+}
