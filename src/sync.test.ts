@@ -501,14 +501,14 @@ test('rebase of nothing changed here: the remote doc, with ids never going back'
   allocSpark(local, { title: toLabel('gone'), url: SparkUrl.parse('https://a.example/'), thumb: null })
   allocView(local, 'Gone')
   local.sparks = []
-  local.views = local.views.slice(0, 2)
+  local.views = local.views.slice(0, 3)
   const remote = structuredClone(base)
   remote.prefs.columns = 7
   const doc = rebase(base, base, remote)
   assert.deepEqual(doc, remote)
   const kept = rebase(local, local, remote)
   assert.equal(kept.nextSparkId, 1)
-  assert.equal(kept.nextViewId, 3)
+  assert.equal(kept.nextViewId, 4)
   assert.equal(kept.prefs.columns, 7)
 })
 
@@ -529,11 +529,12 @@ test('rebase keeps the ids made here when the remote doc made none', () => {
     [
       [0, 'All'],
       [1, 'Unlabeled'],
-      [2, 'Mine']
+      [2, 'Offline'],
+      [3, 'Mine']
     ]
   )
   assert.equal(doc.nextSparkId, 1)
-  assert.equal(doc.nextViewId, 3)
+  assert.equal(doc.nextViewId, 4)
   assert.equal(doc.prefs.columns, 7)
 })
 
@@ -567,13 +568,14 @@ test('rebase: only what’s new here gets a new id, a change to something known 
     [
       [0, 'All'],
       [1, 'Unlabeled'],
-      [2, 'Older'],
-      [3, 'Theirs'],
-      [4, 'Mine']
+      [2, 'Offline'],
+      [3, 'Older'],
+      [4, 'Theirs'],
+      [5, 'Mine']
     ]
   )
   assert.equal(doc.nextSparkId, 3)
-  assert.equal(doc.nextViewId, 5)
+  assert.equal(doc.nextViewId, 6)
 })
 
 test('rebase: a new order made here wins, otherwise the remote one stays', () => {
@@ -583,7 +585,7 @@ test('rebase: a new order made here wins, otherwise the remote one stays', () =>
   for (const title of ['X', 'Y']) allocView(base, title)
   const remote = structuredClone(base)
   remote.sparks.reverse()
-  remote.views = [...remote.views.slice(0, 2), ...remote.views.slice(2).reverse()]
+  remote.views = [...remote.views.slice(0, 3), ...remote.views.slice(3).reverse()]
   const added = structuredClone(base)
   allocSpark(added, { title: toLabel('c'), url, thumb: null })
   allocView(added, 'Z')
@@ -594,11 +596,11 @@ test('rebase: a new order made here wins, otherwise the remote one stays', () =>
   )
   assert.deepEqual(
     kept.views.map((view) => view.title),
-    ['All', 'Unlabeled', 'Y', 'X', 'Z']
+    ['All', 'Unlabeled', 'Offline', 'Y', 'X', 'Z']
   )
   const moved = structuredClone(base)
   moved.sparks.reverse()
-  moved.views = [...moved.views.slice(0, 2), ...moved.views.slice(2).reverse()]
+  moved.views = [...moved.views.slice(0, 3), ...moved.views.slice(3).reverse()]
   const remoteChanged = structuredClone(base)
   remoteChanged.prefs.columns = 7
   const mine = rebase(base, moved, remoteChanged)
@@ -608,7 +610,7 @@ test('rebase: a new order made here wins, otherwise the remote one stays', () =>
   )
   assert.deepEqual(
     mine.views.map((view) => view.title),
-    ['All', 'Unlabeled', 'Y', 'X']
+    ['All', 'Unlabeled', 'Offline', 'Y', 'X']
   )
 })
 
@@ -622,7 +624,7 @@ test('taking a doc keeps the higher ids of this browser', async () => {
   })
   await b.sync.start('Chrome on Windows')
   assert.deepEqual(titles(b.store), ['a'])
-  assert.equal(b.store.doc.nextViewId, 3)
+  assert.equal(b.store.doc.nextViewId, 4)
 })
 
 test('trouble while sync is off leaves the status alone', async () => {
@@ -715,16 +717,18 @@ test('nothing runs while sync is off or waits for the answer', async () => {
   assert.equal((await b.sync.state()).status, 'choose')
 })
 
-test('stop and Delete from Drive forget the base and the icons seen', async () => {
+test('stop and Delete from Drive forget the base, the icons and the checks seen', async () => {
   for (const end of ['stop', 'delete'] as const) {
     const drive = new FakeDrive()
     const a = await browserWith(drive)
     await add(a.store, 'a')
     await a.kv.set({ 'icon:https://a.example': { src: 'data:image/png;base64,AAAA', at: 1 } })
+    await a.kv.set({ 'check:https://a.example/': { at: 1, offline: true } })
     await a.sync.start('Firefox on Windows')
-    assert.deepEqual([a.kv.data.has('syncBase'), a.kv.data.has('syncIcons')], [true, true])
+    const seen = (): boolean[] => ['syncBase', 'syncIcons', 'syncChecks'].map((key) => a.kv.data.has(key))
+    assert.deepEqual(seen(), [true, true, true])
     await (end === 'stop' ? a.sync.stop() : a.sync.deleteFromDrive())
-    assert.deepEqual([a.kv.data.has('syncBase'), a.kv.data.has('syncIcons')], [false, false], end)
+    assert.deepEqual(seen(), [false, false, false], end)
   }
 })
 
@@ -881,12 +885,13 @@ test('icons sync: one browser’s icons reach another, and icons found there com
 class CountingDrive extends FakeDrive {
   reads: string[] = []
   writes: string[] = []
-  iconsFailure: Error | null = null
+  failures = new Map<string, Error>() // file name: what reading it throws
 
   override read(id: string): Promise<string> {
     const name = this.files.get(id)?.name ?? id
     this.reads.push(name)
-    if (name === 'icons.json' && this.iconsFailure) return Promise.reject(this.iconsFailure)
+    const failure = this.failures.get(name)
+    if (failure) return Promise.reject(failure)
     return super.read(id)
   }
 
@@ -953,6 +958,77 @@ test('start forgets which icons it saw before', async () => {
   assert.deepEqual(b.kv.data.get('icon:https://a.example'), { src: ICON, at: 1000 })
 })
 
+test('checks sync: the newer check of each URL wins in every browser', async () => {
+  const drive = new CountingDrive()
+  const a = await browserWith(drive)
+  await add(a.store, 'a')
+  await add(a.store, 'b')
+  await a.kv.set({ 'check:https://a.example/': { at: 5, offline: true }, 'check:https://elsewhere.example/': { at: 5, offline: true } })
+  await a.sync.start('Firefox on Windows')
+  const [file] = [...drive.files.values()].filter((each) => each.name === 'checks.json')
+  assert.deepEqual(JSON.parse(file?.content ?? ''), { 'https://a.example/': { at: 5, offline: true } }, 'only the sparks’ URLs')
+  const b = await browserWith(drive)
+  await b.kv.set({ 'check:https://a.example/': { at: 3, offline: false }, 'check:https://b.example/': { at: 9, offline: false } })
+  await b.sync.start('Chrome on Windows')
+  assert.deepEqual(b.kv.data.get('check:https://a.example/'), { at: 5, offline: true }, 'the newer one comes')
+  drive.reset()
+  await b.sync.run(true)
+  assert.deepEqual(drive.count('checks.json'), { reads: 0, writes: 0 }, 'nothing new')
+  await a.sync.run(true)
+  assert.deepEqual(a.kv.data.get('check:https://b.example/'), { at: 9, offline: false })
+  // A newer check found here goes up: a site back online.
+  await a.kv.set({ 'check:https://a.example/': { at: 7, offline: false } })
+  drive.reset()
+  await a.sync.run(true)
+  assert.deepEqual(drive.count('checks.json'), { reads: 1, writes: 1 })
+  await b.sync.run(true)
+  assert.deepEqual(b.kv.data.get('check:https://a.example/'), { at: 7, offline: false })
+  // An older one here stays here.
+  await b.kv.set({ 'check:https://b.example/': { at: 1, offline: true } })
+  drive.reset()
+  await b.sync.run(true)
+  assert.deepEqual(drive.count('checks.json'), { reads: 0, writes: 0 })
+  // A browser with nothing newer reads and writes nothing back.
+  const c = await browserWith(drive)
+  drive.reset()
+  await c.sync.start('Edge on Windows')
+  assert.deepEqual(drive.count('checks.json'), { reads: 1, writes: 0 })
+  assert.deepEqual(c.kv.data.get('check:https://a.example/'), { at: 7, offline: false })
+  // checks.json gone from Drive: written again.
+  for (const [id, each] of drive.files) if (each.name === 'checks.json') drive.files.delete(id)
+  await c.sync.run(true)
+  const [again] = [...drive.files.values()].filter((each) => each.name === 'checks.json')
+  assert.deepEqual(JSON.parse(again?.content ?? ''), {
+    'https://a.example/': { at: 7, offline: false },
+    'https://b.example/': { at: 9, offline: false }
+  })
+})
+
+test('checks.json that fails to load is trouble', async () => {
+  const drive = new CountingDrive()
+  const a = await browserWith(drive)
+  await add(a.store, 'a')
+  await a.kv.set({ 'check:https://a.example/': { at: 1, offline: true } })
+  await a.sync.start('Firefox on Windows')
+  const b = await browserWith(drive)
+  drive.failures.set('checks.json', new OfflineError('no'))
+  vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+  await b.sync.start('Chrome on Windows')
+  assert.equal((await b.sync.state()).status, 'offline')
+})
+
+test('checks.json that is no JSON counts as none, and a Drive backup holds the checks', async () => {
+  const drive = new FakeDrive()
+  const a = await browserWith(drive)
+  await add(a.store, 'a')
+  await a.kv.set({ 'check:https://a.example/': { at: 1, offline: true } })
+  await drive.create('checks.json', 'garbage', { stamp: 'x' })
+  await a.sync.start('Firefox on Windows')
+  assert.equal((await a.sync.state()).status, 'ok')
+  const [file] = [...drive.files.values()].filter((each) => each.name === 'checks.json')
+  assert.deepEqual(JSON.parse(file?.content ?? ''), { 'https://a.example/': { at: 1, offline: true } })
+})
+
 test('icons.json that is no JSON counts as none; one that fails to load is trouble', async () => {
   const drive = new CountingDrive()
   const a = await browserWith(drive)
@@ -964,7 +1040,7 @@ test('icons.json that is no JSON counts as none; one that fails to load is troub
   const [file] = [...drive.files.values()].filter((each) => each.name === 'icons.json')
   assert.deepEqual(JSON.parse(file?.content ?? ''), { 'https://a.example': ICON })
   const b = await browserWith(drive)
-  drive.iconsFailure = new OfflineError('no')
+  drive.failures.set('icons.json', new OfflineError('no'))
   vi.spyOn(console, 'warn').mockImplementation(() => undefined)
   await b.sync.start('Chrome on Windows')
   assert.equal((await b.sync.state()).status, 'offline')

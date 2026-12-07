@@ -24,7 +24,7 @@ const file = (views: unknown[], sparks: unknown[]): unknown => ({ format: 'fired
 
 test('an export imports back, views with their rule, sort and order', () => {
   const doc = sampleDoc()
-  doc.views[2]?.order.push(SparkId.parse(0))
+  doc.views.find((view) => view.title === 'Work')?.order.push(SparkId.parse(0))
   const parts = exportParts(doc, new Map([[ThumbId.parse('x'), 'data:image/png;base64,AAAA']]))
   const parsed = parseBackup(JSON.parse(parts.join('')))
   assert.deepEqual(
@@ -32,6 +32,7 @@ test('an export imports back, views with their rule, sort and order', () => {
     [
       ['all', 'All', 'name', [], []],
       ['unlabeled', 'Unlabeled', 'name', [], []],
+      ['offline', 'Offline', 'name', [], []],
       ['normal', 'Work', 'name', ['Docs'], [0]]
     ]
   )
@@ -168,6 +169,18 @@ test('an imported preview that is no image is left out', () => {
     parseBackup(file).sparks.map((spark) => spark.src),
     ['', '']
   )
+})
+
+test('Offline checks go into a backup and come back, for the sparks’ URLs only', () => {
+  const checks = new Map([
+    ['https://a.example/', { at: 5, offline: true }],
+    ['https://elsewhere.example/', { at: 5, offline: true }]
+  ])
+  const parsed = parseBackup(JSON.parse(exportParts(sampleDoc(), new Map(), new Map(), checks).join('')))
+  assert.deepEqual([...parsed.checks], [['https://a.example/', { at: 5, offline: true }]])
+  const without = parseBackup(JSON.parse(exportParts(sampleDoc(), new Map()).join('')))
+  assert.equal(without.checks.size, 0)
+  assert.equal(parseBackup({ format: 'firedial', views: [], sparks: [{ id: 0, title: 'a', url: 'https://a.example/' }], checks: 'x' }).checks.size, 0)
 })
 
 const withIcons = (icons: unknown): unknown => ({ format: 'firedial', views: [], sparks: [{ id: 0, title: 'a', url: 'https://a.example/' }], icons })

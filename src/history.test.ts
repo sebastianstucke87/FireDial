@@ -133,7 +133,7 @@ test('undo leaves what others changed since then', () => {
   now.prefs.columns = 6
   canonicalize(now)
   applySide(now, step.before)
-  assert.deepEqual(viewTitles(now), ['All', 'Unlabeled', 'Home', 'Work', 'Theirs'])
+  assert.deepEqual(viewTitles(now), ['All', 'Unlabeled', 'Offline', 'Home', 'Work', 'Theirs'])
   assert.deepEqual(titles(now), ['Home:a', 'Home:b', 'Work:c', 'Work:d', ':x'])
   assert.equal(now.prefs.columns, 6)
   assert.ok(now.views.some((view) => view.id === theirs.id))

@@ -1,7 +1,8 @@
 // Sync through the user's Google Drive or OneDrive (Drive here, either one): every browser signed
 // in to the same account has the same FireDial. Drive holds state.json (the doc and a version that counts up with each change) and
 // one file per image, named by its id: images never change, so only missing ones move. The sites'
-// icons go together in icons.json, read again only when another browser changed it.
+// icons go together in icons.json, read again only when another browser changed it; so do the
+// Offline checks in checks.json.
 //
 // Each browser keeps the doc as it last synced it (the base). A change here is pushed when the
 // version on Drive is still the one the base came from; otherwise the newer doc is pulled first
@@ -15,6 +16,8 @@ import type { CloudId, Drive, DriveFile } from './drive.ts'
 import { cloudSchema, OfflineError, SignInError } from './drive.ts'
 import { applySide, diff } from './history.ts'
 import { addIcons, iconsFrom, readIcons, sitesOf } from './icons.ts'
+import { addChecks, checksFrom, readChecks } from './offline.ts'
+import type { Check } from './offline.ts'
 import { isStoredImage } from './images.ts'
 import type { Step } from './history.ts'
 import { LimitError, LIMITS, SparkId, ViewId } from './model.ts'
@@ -30,6 +33,9 @@ function thumbPrefix(): string {
 }
 function iconsFile(): string {
   return 'icons.json'
+}
+function checksFile(): string {
+  return 'checks.json'
 }
 const ROUNDS = 5 // pull-then-push rounds before giving up until the next change
 const SHOWN_FROM = 10 // previews moving at once before the page shows how far it is
@@ -178,9 +184,12 @@ export type Keep = (name: string, content: Blob) => Promise<void>
 function sitesOfDoc(doc: Doc): Set<string> {
   return sitesOf(doc.sparks.map((spark) => spark.url))
 }
+function urlsOfDoc(doc: Doc): Set<string> {
+  return new Set(doc.sparks.map((spark) => spark.url))
+}
 
-const backupBlob = (doc: Doc, images: ReadonlyMap<ThumbId, string>, icons: ReadonlyMap<string, string>): Blob => {
-  const blob = new Blob(exportParts(doc, images, icons), { type: 'application/json' })
+const backupBlob = (doc: Doc, images: ReadonlyMap<ThumbId, string>, icons: ReadonlyMap<string, string>, checks: ReadonlyMap<string, Check>): Blob => {
+  const blob = new Blob(exportParts(doc, images, icons, checks), { type: 'application/json' })
   if (blob.size > LIMITS.backupBytes) throw new LimitError('The backup would be larger than 1 GB')
   return blob
 }
@@ -236,7 +245,7 @@ export class Sync {
   // Turns sync on. Drive empty: this browser's sparks go up. Sparks on both sides: the user picks.
   start(device: string, cloud: CloudId = 'google-drive'): Promise<void> {
     return this.serial(async () => {
-      await this.kv.remove(['syncBase', 'syncIcons'])
+      await this.kv.remove(['syncBase', 'syncIcons', 'syncChecks'])
       await this.kv.set({ sync: { ...parseSyncState({}), on: true, status: 'syncing', device, cloud } })
       await this.update({ email: await this.drive.email() })
       const remote = await this.fetchRemote(await this.drive.list())
@@ -265,7 +274,7 @@ export class Sync {
         if (replaced) await this.keep?.(backupName(new Date(this.now()), true), replaced)
       } catch (error) {
         console.warn('FireDial sync: no backup, so not started', error)
-        await this.kv.remove(['syncBase', 'syncIcons'])
+        await this.kv.remove(['syncBase', 'syncIcons', 'syncChecks'])
         await this.kv.set({ sync: { ...parseSyncState({}), problem: 'Sync not started: the backup failed' } })
         return
       }
@@ -279,7 +288,7 @@ export class Sync {
   private async localBackup(): Promise<Blob> {
     await this.store.load()
     const doc = this.store.doc
-    return backupBlob(doc, await this.store.thumbs([...thumbsOf(doc)]), await readIcons(this.kv, sitesOfDoc(doc)))
+    return backupBlob(doc, await this.store.thumbs([...thumbsOf(doc)]), await readIcons(this.kv, sitesOfDoc(doc)), await readChecks(this.kv, urlsOfDoc(doc)))
   }
 
   // Drive's doc with its previews, as a backup file.
@@ -293,7 +302,13 @@ export class Sync {
       if (isStoredImage(src)) images.set(id, src)
     })
     const icons = byName.get(iconsFile())
-    return backupBlob(doc, images, icons ? await this.iconsOnDrive(icons, sitesOfDoc(doc)) : new Map())
+    const checks = byName.get(checksFile())
+    return backupBlob(
+      doc,
+      images,
+      icons ? await this.iconsOnDrive(icons, sitesOfDoc(doc)) : new Map(),
+      checks ? await this.checksOnDrive(checks, urlsOfDoc(doc)) : new Map()
+    )
   }
 
   // Sends changes made here; with pull, also checks Drive for newer ones.
@@ -306,7 +321,7 @@ export class Sync {
 
   stop(): Promise<void> {
     return this.serial(async () => {
-      await this.kv.remove(['syncBase', 'syncIcons'])
+      await this.kv.remove(['syncBase', 'syncIcons', 'syncChecks'])
       await this.kv.set({ sync: parseSyncState({}) })
     })
   }
@@ -330,7 +345,7 @@ export class Sync {
       } finally {
         await this.kv.remove('syncProgress')
       }
-      await this.kv.remove(['syncBase', 'syncIcons'])
+      await this.kv.remove(['syncBase', 'syncIcons', 'syncChecks'])
       await this.kv.set({ sync: parseSyncState({}) })
     })
   }
@@ -353,6 +368,7 @@ export class Sync {
   private async synced(remote: Remote): Promise<void> {
     await this.kv.set({ syncBase: docItems(remote.doc) })
     await this.syncIcons(remote.doc, remote.files)
+    await this.syncChecks(remote.doc, remote.files)
     await this.update({ status: 'ok', version: remote.version, last: remote.stamp, lastPull: this.now() })
   }
 
@@ -391,6 +407,44 @@ export class Sync {
     if (file) await this.drive.update(file.id, body, { stamp: next.stamp })
     else await this.drive.create(iconsFile(), body, { stamp: next.stamp })
     await this.kv.set({ syncIcons: next })
+  }
+
+  private async checksOnDrive(file: string, urls: ReadonlySet<string>): Promise<Map<string, Check>> {
+    try {
+      return checksFrom(JSON.parse(await this.drive.read(file)), urls)
+    } catch (error) {
+      if (error instanceof SyntaxError) return new Map() // not JSON: as if there were none
+      throw error
+    }
+  }
+
+  // Offline checks both ways, the newer check of each URL winning: read when another browser
+  // changed checks.json, written when a check here is newer than what it held.
+  private async syncChecks(doc: Doc, listed?: readonly DriveFile[]): Promise<void> {
+    const urls = urlsOfDoc(doc)
+    const file = (listed ?? (await this.drive.list())).find((each) => each.name === checksFile())
+    const stamp = file?.props['stamp'] ?? ''
+    const { syncChecks } = await this.kv.get('syncChecks')
+    // What checks.json held when this browser last read or wrote it: its stamp, and when each URL was checked.
+    let seen = z.object({ stamp: z.catch(z.string(), ''), at: z.catch(z.record(z.string(), z.number()), {}) }).parse(syncChecks ?? {})
+    let onDrive: Map<string, Check> | null = null
+    const atOf = (checks: ReadonlyMap<string, Check>): Record<string, number> => Object.fromEntries([...checks].map(([url, check]) => [url, check.at]))
+    if (file && stamp !== seen.stamp) {
+      onDrive = await this.checksOnDrive(file.id, urls)
+      await addChecks(this.kv, onDrive)
+      seen = { stamp, at: atOf(onDrive) }
+      await this.kv.set({ syncChecks: seen })
+    }
+    const here = await readChecks(this.kv, urls)
+    const known = stamp === seen.stamp ? seen.at : {}
+    if (![...here].some(([url, check]) => check.at > (known[url] ?? -Infinity))) return
+    onDrive ??= file ? await this.checksOnDrive(file.id, urls) : new Map<string, Check>()
+    const checks = new Map([...onDrive, ...here]) // here holds what Drive had, or newer
+    const next = { stamp: crypto.randomUUID(), at: atOf(checks) }
+    const body = JSON.stringify(Object.fromEntries(checks))
+    if (file) await this.drive.update(file.id, body, { stamp: next.stamp })
+    else await this.drive.create(checksFile(), body, { stamp: next.stamp })
+    await this.kv.set({ syncChecks: next })
   }
 
   // Previews to or from Drive. Many of them take a while (the first sync): FireDial pages show how
@@ -452,6 +506,7 @@ export class Sync {
       }
       if (!changed) {
         await this.syncIcons(local, files)
+        await this.syncChecks(local, files)
         return this.update({ status: 'ok', lastPull: this.now() })
       }
       return this.push(local, files, state)
@@ -479,6 +534,7 @@ export class Sync {
     else await this.drive.create(stateFile(), body, props)
     await this.kv.set({ syncBase: docItems(local) })
     await this.syncIcons(local, files)
+    await this.syncChecks(local, files)
     await this.update({ status: 'ok', version, last: stamp, lastPull: this.now() })
     // Images no doc on Drive refers to any more.
     const keep = new Set([...wanted].map(thumbName))

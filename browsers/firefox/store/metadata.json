@@ -4,6 +4,6 @@
   "categories": { "firefox": ["tabs", "bookmarks"] },
   "version": {
     "license": "MIT",
-    "approval_notes": "TypeScript bundled with esbuild, not minified. Rebuild: npm ci && npm run build, needs Node 26. Output is in dist/firefox. Optional Sync: identity.launchWebAuthFlow with Google (scopes drive.appdata and drive.file) or Microsoft (personal accounts, scopes Files.ReadWrite.AppFolder and User.Read). Data goes only to the user's own Google Drive (its app folder, plus backups in a visible FireDial folder) or OneDrive (its app folder Apps/FireDial). Asked for with the optional data collection permissions bookmarksInfo and websiteContent."
+    "approval_notes": "TypeScript bundled with esbuild, not minified. Rebuild: npm ci && npm run build, needs Node 26. Output is in dist/firefox. Optional Sync: identity.launchWebAuthFlow with Google (scopes drive.appdata and drive.file) or Microsoft (personal accounts, scopes Files.ReadWrite.AppFolder and User.Read). Data goes only to the user's own Google Drive (its app folder, plus backups in a visible FireDial folder) or OneDrive (its app folder Apps/FireDial). Asked for with the optional data collection permissions bookmarksInfo and websiteContent. The optional <all_urls> also lets the Offline view check spark URLs: one GET with credentials omitted, when the user opens a spark (at most once a day per URL) or clicks Check; no timer."
   }
 }

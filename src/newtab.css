@@ -188,7 +188,11 @@ html:has(.App--options) {
   --firedial-toast-bottom: calc(var(--bars) + 12px);
 }
 
+/* --logo: FireDial's size; --slot: the flame's width, and the views' icon column */
 .Rail {
+  --logo: min(30px, calc(var(--rail) * 0.13));
+  --slot: calc(var(--logo) * 1.33);
+
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -243,22 +247,22 @@ html:has(.App--options) {
   flex-shrink: 0;
   align-items: center;
   height: calc(var(--first-row) - 14px - 12px - 2px);
-  padding: 0 8px;
+  padding: 0 12px; /* as the views': the flame over their icons, the name in line with theirs */
 }
 
 /* as large as the narrowest group sidebar holds it */
 .Logo {
   display: flex;
   align-items: center;
-  gap: 0.33em;
+  gap: 8px;
   font-weight: 700;
-  font-size: min(30px, calc(var(--rail) * 0.13));
+  font-size: var(--logo);
   letter-spacing: -0.02em;
 }
 
 .Logo svg {
-  width: 1.33em;
-  height: 1.33em;
+  width: var(--slot);
+  height: var(--slot);
   color: var(--accent-mark);
 }
 
@@ -279,7 +283,7 @@ html:has(.App--options) {
   gap: 8px;
   width: 100%;
   min-height: 40px;
-  padding: 0 12px;
+  padding: 0 14px 0 12px; /* the count as far from the right edge as from top and bottom */
   border: 0;
   border-radius: 12px;
   flex-shrink: 0;
@@ -377,18 +381,34 @@ html:has(.App--options) {
   opacity: 0.4;
 }
 
+/* All, Unlabeled and Offline have an icon a view's name can't copy; every view keeps its place,
+   so all names start in one line, under FireDial */
+.Group__icon {
+  display: flex;
+  flex: none;
+  justify-content: center;
+  width: var(--slot);
+}
+
+.Group__icon .icon {
+  width: 16px;
+  height: 16px;
+}
+
 .Handle {
   display: none;
 }
 
-/* edit mode: handle, editable name */
+/* edit mode: the handle in the icons' place, the editable name where the name stands */
 .editing .Group {
-  padding: 0 14px 0 6px;
   cursor: default;
 }
 
 .editing .Handle {
   display: flex;
+  flex: none;
+  justify-content: center;
+  width: var(--slot);
   color: var(--muted);
   cursor: grab;
 }
@@ -401,11 +421,11 @@ html:has(.App--options) {
   display: none;
 }
 
-/* while the sidebar is resized: the normal look, so the names show the width they will have */
-.editing.resizing .Group {
-  padding-left: 12px;
-} /* the right edge stays as in Edit, so the counts hold still */
+.editing:not(.resizing) .Group__icon {
+  display: none;
+}
 
+/* while the sidebar is resized: the normal look, so the names show the width they will have */
 .editing.resizing .Handle,
 .editing.resizing .NameInput {
   display: none;
@@ -431,6 +451,7 @@ html:has(.App--options) {
 
 .editing .NameInput {
   display: block;
+  margin-left: -9px; /* its text where the name starts: less its padding and border */
 }
 
 .editing .Group:not(.Group--active) .NameInput {
@@ -2131,6 +2152,16 @@ body.editing .Sparks .Spark {
 
 .Button--warn .icon {
   color: var(--accent-mark);
+}
+
+/* in Settings, every ! in one column; the names stay centered like the other buttons' */
+.Options .Button--warn {
+  position: relative;
+}
+
+.Options .Button--warn .icon {
+  position: absolute;
+  left: 16px;
 }
 
 .Button--warn:hover {

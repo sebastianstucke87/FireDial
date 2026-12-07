@@ -506,7 +506,7 @@ test('views changed on one device reach the other, keeping their ids where they 
   await second.settle()
   assert.deepEqual(
     second.store.doc.views.map((view) => view.title),
-    ['All', 'Unlabeled', 'Linux', 'Fresh']
+    ['All', 'Unlabeled', 'Offline', 'Linux', 'Fresh']
   )
   assert.equal(viewOf(second.store.doc, 'Linux').id, linux)
   assert.equal(viewOf(second.store.doc, 'Linux').sort, 'date')
@@ -785,7 +785,7 @@ test('broken data bookmarks leave labels and views alone', async () => {
   assert.deepEqual(labelsOf(store), [['Home'], ['Home'], ['Linux'], []])
   assert.deepEqual(
     store.doc.views.map((view) => view.title),
-    ['All', 'Unlabeled', 'Home', 'Linux']
+    ['All', 'Unlabeled', 'Offline', 'Home', 'Linux']
   )
 })
 
