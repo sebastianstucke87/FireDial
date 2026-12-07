@@ -345,7 +345,15 @@ function render(): Promise<void> {
   applyPrefs()
   renderViews()
   renderSelection()
-  return refreshOffline().then(renderSparks)
+  const shown = renderSparks()
+  redrawOffline()
+  return shown
+}
+
+// Offline once the checks of new sparks are read: drawn again only if it changed.
+function redrawOffline(): void {
+  const before = offlineUrls
+  void refreshOffline().then(() => (offlineUrls === before ? undefined : renderSparks()))
 }
 
 // What Offline shows: the sparks' URLs found offline, read for the URLs not read yet.
@@ -2806,8 +2814,7 @@ browserKeyValue.onChanged((keys) => {
   const urls = [...keys].map(urlOfKey).filter((url) => url !== null)
   if (!urls.length) return
   checks.forget(urls)
-  const before = offlineUrls
-  void refreshOffline().then(() => (offlineUrls === before ? undefined : renderSparks()))
+  redrawOffline()
 })
 
 // Back from another tab: sites visited meanwhile may be in the browser's copies now.

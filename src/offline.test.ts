@@ -193,6 +193,20 @@ test('checks are kept per URL, for this browser and the next tab', async () => {
   assert.equal(writes, 0)
 })
 
+test('a URL is read once, checked or not, until another tab changes it', async () => {
+  const kv = memory()
+  const asked: string[][] = []
+  const checks = new Checks({ ...kv, get: (keys: string | string[]) => Promise.resolve(void asked.push([keys].flat())).then(() => kv.get(keys)) })
+  await checks.load(['https://a.example/', 'https://b.example/'])
+  await checks.load(['https://a.example/', 'https://b.example/'])
+  await checks.save(new Map([['https://c.example/', true]]))
+  await checks.load(['https://c.example/'])
+  assert.deepEqual(asked, [['check:https://a.example/', 'check:https://b.example/']])
+  checks.forget(['https://a.example/'])
+  await checks.load(['https://a.example/', 'https://b.example/'])
+  assert.deepEqual(asked.at(-1), ['check:https://a.example/'])
+})
+
 test('broken entries read as never checked', async () => {
   const kv = memory()
   await kv.set({ 'check:https://a.example/': { at: 'soon', offline: true }, 'check:https://b.example/': 'x' })
