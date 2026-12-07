@@ -170,6 +170,7 @@ export class Checks {
   private readonly kv: KeyValue
   private readonly now: () => number
   private readonly known = new Map<string, Check>()
+  private readonly read = new Set<string>() // the URLs read, checked or not
 
   constructor(kv: KeyValue, now: () => number = Date.now) {
     this.kv = kv
@@ -178,7 +179,8 @@ export class Checks {
 
   // Reads the URLs not read yet.
   async load(urls: readonly string[]): Promise<void> {
-    const missing = urls.filter((url) => !this.known.has(url))
+    const missing = urls.filter((url) => !this.read.has(url))
+    for (const url of missing) this.read.add(url)
     for (const [url, check] of await readChecks(this.kv, missing)) this.known.set(url, check)
   }
 
@@ -215,6 +217,7 @@ export class Checks {
     for (const [url, offline] of found) {
       const check = { at: this.now(), offline }
       this.known.set(url, check)
+      this.read.add(url)
       items[checkKey(url)] = check
     }
     await this.kv.set(items)
@@ -222,7 +225,10 @@ export class Checks {
 
   // Another tab or the background saved these: read again when next asked.
   forget(urls: Iterable<string>): void {
-    for (const url of urls) this.known.delete(url)
+    for (const url of urls) {
+      this.known.delete(url)
+      this.read.delete(url)
+    }
   }
 }
 
