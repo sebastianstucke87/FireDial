@@ -202,7 +202,7 @@ test('the sidebar is called Settings, with an icon and a title per section', asy
   await home()
   await edit()
   const labels = await js<string[]>("return [...document.querySelectorAll('.Options .Setting > label')].map((label) => label.textContent)")
-  assert.deepEqual(labels, ['Counts', 'All', 'Unlabeled', 'Previews', 'Titles', 'Layout', 'Columns', 'Spacing', 'Duplicates', 'On sparks'])
+  assert.deepEqual(labels, ['Counts', 'All', 'Unlabeled', 'Offline', 'Previews', 'Titles', 'Layout', 'Columns', 'Spacing', 'Duplicates', 'On sparks'])
   assert.equal(await text('.Options h2'), 'Settings')
   assert.deepEqual(
     await js(
@@ -438,6 +438,19 @@ test('About ends with the version, the address and the licenses, and warns in th
     ),
     'each label on one line'
   )
+  const marks = await js<{ icon: number; right: number; label: number }[]>(`
+    return [...document.querySelectorAll('.Options .Button--warn')].filter((button) => button.checkVisibility()).map((button) => {
+      const icon = button.querySelector('.icon').getBoundingClientRect()
+      const range = document.createRange()
+      range.selectNodeContents(button.lastChild)
+      return { icon: Math.round(icon.left - button.getBoundingClientRect().left), right: icon.right, label: range.getBoundingClientRect().left }
+    })`)
+  assert.ok(marks.length >= 4)
+  assert.deepEqual(new Set(marks.map(({ icon }) => icon)).size, 1, 'every ! in one column')
+  assert.ok(
+    marks.every(({ right, label }) => label > right),
+    'no name runs into its !'
+  )
   assert.deepEqual(
     await js(
       "return [...new Set([...document.querySelectorAll('.Options .Setting:has([data-action=ask-start-over]) .Button')].map((button) => Math.round(button.getBoundingClientRect().width)))].length"
@@ -552,7 +565,7 @@ test('Esc takes back what was typed in place', async () => {
   assert.equal(await js("return document.querySelector('.NewGroupInput').placeholder"), 'Add name')
   await press('Nothing', Key.ESCAPE)
   await until('the button again', () => js("return document.querySelector('#newGroup') !== null"))
-  assert.equal(await js("return document.querySelectorAll('.Group').length"), 2)
+  assert.equal(await js("return document.querySelectorAll('.Group').length"), 3)
   await edit()
   await driver.findElement(By.css('.Group .NameInput')).click()
   await press('Renamed', Key.ESCAPE)
@@ -596,13 +609,13 @@ test('a drop on a view adds the sparks there too, and says so', async () => {
   await edit()
   await js(`
     const dataTransfer = new DataTransfer()
-    const [tile, view] = [document.querySelector('#sparks .Spark[data-id]'), document.querySelectorAll('.Group')[2]]
+    const [tile, view] = [document.querySelector('#sparks .Spark[data-id]'), document.querySelectorAll('.Group')[3]]
     tile.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer }))
     view.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer }))
     view.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }))`)
   assert.equal(await notification(), 'Added 1 spark to Elsewhere')
   assert.equal(await sparkCount(), 2, 'still in All')
-  await js("document.querySelectorAll('.Group')[2].click()")
+  await js("document.querySelectorAll('.Group')[3].click()")
   await until('one spark in Elsewhere', async () => (await sparkCount()) === 1)
   await js("document.querySelector('#sparks .EditSpark').click()")
   await until('Edit', async () => (await openDialogs()).join() === 'Edit spark')
@@ -613,7 +626,7 @@ test('a drop on a view adds the sparks there too, and says so', async () => {
 
 test('what the context menu does out of sight gets a notification', async () => {
   await home()
-  await js("document.querySelectorAll('.Group')[2].click()")
+  await js("document.querySelectorAll('.Group')[3].click()")
   await until('one spark', async () => (await sparkCount()) === 1)
   const menu = async (selector: string, label: string): Promise<void> => {
     await driver
@@ -624,7 +637,7 @@ test('what the context menu does out of sight gets a notification', async () => 
   }
   await menu('#sparks .Spark[data-id]', 'Copy URL')
   assert.equal(await notification(), 'URL copied')
-  await menu('.Group:nth-child(3)', 'Open all')
+  await menu('.Group:nth-child(4)', 'Open all')
   await until('the tab', async () => (await driver.getAllWindowHandles()).length === 2)
   assert.equal(await notification(), 'Opened 1 tab')
   const [current, ...opened] = await driver.getAllWindowHandles()
@@ -634,9 +647,9 @@ test('what the context menu does out of sight gets a notification', async () => 
     await driver.close()
   }
   await driver.switchTo().window(current)
-  await menu('.Group:nth-child(3)', 'Delete')
+  await menu('.Group:nth-child(4)', 'Delete')
   await answerDelete('view')
-  await until('the view to go', () => js("return document.querySelectorAll('.Group').length === 2"))
+  await until('the view to go', () => js("return document.querySelectorAll('.Group').length === 3"))
   assert.equal(await sparkCount(), 2, 'its spark stays')
 })
 
@@ -993,7 +1006,7 @@ test('a box marks views like sparks, and a click on a view still shows it', asyn
   await edit()
 })
 
-test('Del and the bar delete marked views after asking, and All and Unlabeled stay', async () => {
+test('Del and the bar delete marked views after asking, and All, Unlabeled and Offline stay', async () => {
   await home()
   await js("document.querySelector('.Group').click()")
   await edit()
@@ -1020,7 +1033,7 @@ test('Del and the bar delete marked views after asking, and All and Unlabeled st
   assert.equal(await marked(), all.length)
   await click('#trash')
   await answerDelete('view')
-  await until('All and Unlabeled alone', async () => (await viewNames()).join() === 'All,Unlabeled')
+  await until('All, Unlabeled and Offline alone', async () => (await viewNames()).join() === 'All,Unlabeled,Offline')
   await click('#undo')
   await until('the views to return', async () => (await viewNames()).length === all.length)
   await edit()

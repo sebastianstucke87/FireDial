@@ -109,6 +109,38 @@ test('All shows everything, Unlabeled the sparks without any label', () => {
   assert.deepEqual(shown(of, 'Unlabeled'), ['Blank'])
 })
 
+test('Offline shows the sparks whose URL was found offline, and none without that', () => {
+  const of = shelf()
+  const offline = makeView(ViewId.parse(nextView++), 'offline', name('Offline'))
+  of.views.push(offline)
+  assert.deepEqual(titles(membersOf(of, offline)), [])
+  of.offline = new Set(['https://jira.example', 'https://recipe.example', 'https://gone.example'])
+  assert.deepEqual(titles(membersOf(of, offline)), ['Jira', 'Recipe'])
+  // Adding gives no label, and removing takes none.
+  const jira = of.sparks[1]
+  assert.ok(jira)
+  assert.equal(addTo([jira], offline), 0)
+  assert.deepEqual(removeFrom(offline, [jira]), { changed: 0, stillShown: 1 })
+  assert.deepEqual(jira.labels, [name('jira')])
+})
+
+test('Offline keeps its own order without knowing what it shows; sparks gone drop out', () => {
+  const of = shelf()
+  const offline = makeView(ViewId.parse(nextView++), 'offline', name('Offline'))
+  of.views.push(offline)
+  of.offline = new Set(['https://jira.example', 'https://recipe.example', 'https://netflix.example'])
+  moveInView(of, offline, [SparkId.parse(5)], SparkId.parse(1), false)
+  assert.deepEqual(titles(arrange(of, offline)), ['Recipe', 'Jira', 'Netflix'])
+  // The doc alone, as a commit has it: the order stays.
+  const doc = { views: of.views, sparks: of.sparks }
+  normalizeOrders(doc)
+  assert.deepEqual(offline.order, [5, 1, 2])
+  of.sparks = of.sparks.filter((each) => each.title !== 'Jira')
+  normalizeOrders(of)
+  assert.deepEqual(offline.order, [5, 2])
+  assert.deepEqual(titles(arrange(of, offline)), ['Recipe', 'Netflix'])
+})
+
 test('a view sorts by name, address or newest first, and keeps its own order for later', () => {
   const of = shelf()
   const all = of.views[0]
@@ -263,18 +295,18 @@ test('views move before or after another in the sidebar; unknown ids change noth
   assert.ok(a && b && c)
   const order = (): string[] => doc.views.map((each) => each.title)
   moveViews(doc, [c.id], a.id, false)
-  assert.deepEqual(order(), ['All', 'Unlabeled', 'C', 'A', 'B'])
+  assert.deepEqual(order(), ['All', 'Unlabeled', 'Offline', 'C', 'A', 'B'])
   moveViews(doc, [c.id], b.id, true)
-  assert.deepEqual(order(), ['All', 'Unlabeled', 'A', 'B', 'C'])
+  assert.deepEqual(order(), ['All', 'Unlabeled', 'Offline', 'A', 'B', 'C'])
   moveViews(doc, [a.id], ViewId.parse(0), false)
-  assert.deepEqual(order(), ['A', 'All', 'Unlabeled', 'B', 'C'])
+  assert.deepEqual(order(), ['A', 'All', 'Unlabeled', 'Offline', 'B', 'C'])
   for (const [id, target] of [
     [a.id, a.id],
     [ViewId.parse(99), b.id],
     [b.id, ViewId.parse(99)]
   ] as const)
     moveViews(doc, [id], target, true)
-  assert.deepEqual(order(), ['A', 'All', 'Unlabeled', 'B', 'C'])
+  assert.deepEqual(order(), ['A', 'All', 'Unlabeled', 'Offline', 'B', 'C'])
 })
 
 test('marked views move together, in their order, wherever they were', () => {
@@ -283,11 +315,11 @@ test('marked views move together, in their order, wherever they were', () => {
   assert.ok(a && b && c && d)
   const order = (): string[] => doc.views.map((each) => each.title)
   moveViews(doc, [d.id, b.id], a.id, false)
-  assert.deepEqual(order(), ['All', 'Unlabeled', 'B', 'D', 'A', 'C'])
+  assert.deepEqual(order(), ['All', 'Unlabeled', 'Offline', 'B', 'D', 'A', 'C'])
   moveViews(doc, [b.id, d.id], c.id, true)
-  assert.deepEqual(order(), ['All', 'Unlabeled', 'A', 'C', 'B', 'D'])
+  assert.deepEqual(order(), ['All', 'Unlabeled', 'Offline', 'A', 'C', 'B', 'D'])
   moveViews(doc, [a.id, c.id], c.id, true)
-  assert.deepEqual(order(), ['All', 'Unlabeled', 'A', 'C', 'B', 'D'], 'onto a moving one: nothing')
+  assert.deepEqual(order(), ['All', 'Unlabeled', 'Offline', 'A', 'C', 'B', 'D'], 'onto a moving one: nothing')
 })
 
 test('a move onto one of the moving sparks, or before the first one, changes nothing', () => {

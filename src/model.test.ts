@@ -173,6 +173,7 @@ test('the default settings, and the accent of each color', () => {
     showLabels: true,
     showAll: true,
     showUnlabeled: true,
+    showOffline: true,
     labelColor: 'monochrome',
     mergeDuplicates: true
   })
@@ -186,6 +187,60 @@ test('settings from before merging duplicates came keep duplicates', () => {
   assert.equal(normalizePrefs({ columns: 5 }).mergeDuplicates, false)
   assert.equal(normalizePrefs({ mergeDuplicates: 'x' }).mergeDuplicates, false)
   assert.equal(normalizePrefs({ mergeDuplicates: true }).mergeDuplicates, true)
+})
+
+test('settings from before Offline came leave it hidden', () => {
+  assert.equal(normalizePrefs({ columns: 5 }).showOffline, false)
+  assert.equal(normalizePrefs({ showOffline: 'x' }).showOffline, false)
+  assert.equal(normalizePrefs({ showOffline: true }).showOffline, true)
+})
+
+test('an Offline that an older FireDial made a normal view turns back into Offline', () => {
+  const offline = (doc: Doc): [number, string, string][] => doc.views.map((view) => [view.id, view.kind, view.title])
+  const fresh = (): Doc => {
+    const doc = emptyDoc()
+    const old = doc.views[2]
+    assert.ok(old)
+    old.kind = 'normal'
+    return doc
+  }
+  const doc = fresh()
+  canonicalize(doc)
+  assert.deepEqual(offline(doc), [
+    [0, 'all', 'All'],
+    [1, 'unlabeled', 'Unlabeled'],
+    [2, 'offline', 'Offline']
+  ])
+  assert.equal(doc.nextViewId, 3)
+  // One the user made stays: it has a rule, or sparks of its own.
+  const word = toLabelName('x')
+  const own = toLabelName('offline')
+  assert.ok(word && own)
+  for (const change of [
+    (each: Doc) => void (each.views[2] && (each.views[2].rule.all = true)),
+    (each: Doc) => void (each.views[2] && (each.views[2].rule.include = [word])),
+    (each: Doc) => void (each.views[2] && (each.views[2].rule.exclude = [word])),
+    (each: Doc) => void allocSpark(each, { title: toLabel('a'), url: SparkUrl.parse('https://a.example'), thumb: null, labels: [own] })
+  ]) {
+    const kept = fresh()
+    change(kept)
+    canonicalize(kept)
+    assert.deepEqual(
+      kept.views.map((view) => view.kind),
+      ['all', 'unlabeled', 'offline', 'normal']
+    )
+    assert.equal(kept.views[3]?.id, 2)
+  }
+  // Another title is another view.
+  const other = fresh()
+  const renamed = toLabelName('Gone')
+  assert.ok(renamed)
+  if (other.views[2]) other.views[2].title = renamed
+  canonicalize(other)
+  assert.deepEqual(
+    other.views.map((view) => view.kind),
+    ['all', 'unlabeled', 'offline', 'normal']
+  )
 })
 
 const at = (text: string): SparkUrl => SparkUrl.parse(text)
@@ -300,7 +355,7 @@ test('merging duplicates: no preview never wins, labels stop at the limit', () =
 
 test('new views and sparks get the next ids', () => {
   const doc = emptyDoc()
-  assert.deepEqual([allocView(doc, 'a').id, allocView(doc, 'b').id, doc.nextViewId], [2, 3, 4])
+  assert.deepEqual([allocView(doc, 'a').id, allocView(doc, 'b').id, doc.nextViewId], [3, 4, 5])
 })
 
 test('a new view is numbered one above the highest "New View #n"', () => {
@@ -312,14 +367,15 @@ test('a new view is numbered one above the highest "New View #n"', () => {
   assert.equal(nextViewName(views), 'New View #13')
 })
 
-test('a doc always has All and Unlabeled once, and each normal title once', () => {
+test('a doc always has All, Unlabeled and Offline once, and each normal title once', () => {
   const doc: Doc = { ...emptyDoc(), views: [], nextViewId: 5 }
   canonicalize(doc)
   assert.deepEqual(
     doc.views.map((view) => [view.id, view.kind, view.title]),
     [
       [6, 'all', 'All'],
-      [5, 'unlabeled', 'Unlabeled']
+      [5, 'unlabeled', 'Unlabeled'],
+      [7, 'offline', 'Offline']
     ]
   )
   const work = toLabelName('Work')
@@ -328,7 +384,7 @@ test('a doc always has All and Unlabeled once, and each normal title once', () =
   canonicalize(doc)
   assert.deepEqual(
     doc.views.map((view) => view.id),
-    [6, 5, 9]
+    [6, 5, 7, 9]
   )
 })
 
@@ -420,7 +476,7 @@ test('the one setting for All and Unlabeled from an older FireDial carries over 
   assert.deepEqual(normalizePrefs(null), defaultPrefs())
 })
 
-test('All and Unlabeled get back their own rules; Unsorted from an older FireDial is Unlabeled', () => {
+test('All, Unlabeled and Offline get back their own rules; Unsorted from an older FireDial is Unlabeled', () => {
   const doc = emptyDoc()
   const word = toLabelName('x')
   assert.ok(word)
@@ -430,9 +486,11 @@ test('All and Unlabeled get back their own rules; Unsorted from an older FireDia
     doc.views.map((view) => view.rule),
     [
       { all: true, include: [], exclude: [] },
+      { all: false, include: [], exclude: [] },
       { all: false, include: [], exclude: [] }
     ]
   )
+  assert.equal(viewSchema().parse({ id: 3, kind: 'offline', title: 'Offline' }).kind, 'offline')
   assert.equal(viewSchema().parse({ id: 3, kind: 'unsorted', title: 'Unsorted' }).kind, 'unlabeled')
   assert.equal(viewSchema().parse({ id: 3, kind: 'odd', title: 'Odd' }).kind, 'normal')
 })

@@ -10,6 +10,7 @@ import { saveFile } from './download.ts'
 import { loadIcons } from './favicons.ts'
 import { addIcons, iconWidth, isSmallIcon, originOf, originOfKey, readIcons, SiteIcons, SMALL_ICON, sitesOf } from './icons.ts'
 import { blobToDataUrl, isStoredImage, readImage, siteAccess } from './images.ts'
+import { addChecks, checkAll, Checks, isCheckable, readChecks, urlOfKey } from './offline.ts'
 import { planImport } from './import.ts'
 import type { ImportPlan } from './import.ts'
 import {
@@ -135,6 +136,9 @@ let lastSelected = -1
 let renderToken = 0
 let stale = false
 let revealing: SparkId | null = null
+const checks = new Checks(browserKeyValue)
+let offlineUrls: ReadonlySet<string> = new Set() // the sparks' URLs found offline
+let checking = false // Check is running
 
 // Helpers
 
@@ -175,11 +179,14 @@ function errorText(error: unknown): string {
   console.warn('FireDial:', error)
   return plain
 }
-// The views the sidebar lists: All and Unlabeled only when shown, or when there's no other view.
+// The views the sidebar lists: All, Unlabeled and Offline only when shown; All and Unlabeled also
+// when there's no other view.
 function listedViews(views: readonly View[]): View[] {
-  const { showAll, showUnlabeled } = store.doc.prefs
-  const listed = views.filter((view) => view.kind === 'normal' || (view.kind === 'all' ? showAll : showUnlabeled))
-  return listed.some((view) => view.kind === 'normal') || (showAll && showUnlabeled) ? listed : [...views]
+  const { showAll, showUnlabeled, showOffline } = store.doc.prefs
+  const shown: Readonly<Record<View['kind'], boolean>> = { normal: true, all: showAll, unlabeled: showUnlabeled, offline: showOffline }
+  const listed = views.filter((view) => shown[view.kind])
+  const fallback = views.filter((view) => view.kind !== 'offline' || showOffline)
+  return listed.some((view) => view.kind === 'normal') || (showAll && showUnlabeled) ? listed : fallback
 }
 const isListed = (id: ViewId): boolean => listedViews(store.doc.views).some((view) => view.id === id)
 const firstViewId = (): ViewId => listedViews(store.doc.views)[0]?.id ?? active
@@ -245,15 +252,27 @@ async function copyBlocked(url: string): Promise<void> {
   notify('URL copied: paste it in the address bar')
 }
 
+// The background looks whether a spark just opened is offline; nothing here waits for it.
+function sparkOpened(url: string): void {
+  void browser.runtime.sendMessage({ opened: url }).catch(() => undefined)
+}
+
 function openTab(url: string): void {
-  if (isBlocked(url)) void copyBlocked(url)
-  else void browser.tabs.create({ url, active: false })
+  if (isBlocked(url)) {
+    void copyBlocked(url)
+    return
+  }
+  sparkOpened(url)
+  void browser.tabs.create({ url, active: false })
 }
 
 function openUrl(url: string, newTab: boolean): void {
   if (newTab) openTab(url)
   else if (isBlocked(url)) void copyBlocked(url)
-  else location.href = url
+  else {
+    sparkOpened(url)
+    location.href = url
+  }
 }
 
 // Changes: every change goes through the store, so all of them are undoable and reach all tabs.
@@ -326,7 +345,17 @@ function render(): Promise<void> {
   applyPrefs()
   renderViews()
   renderSelection()
-  return renderSparks()
+  return refreshOffline().then(renderSparks)
+}
+
+// What Offline shows: the sparks' URLs found offline, read for the URLs not read yet.
+async function refreshOffline(): Promise<void> {
+  const urls = [...new Set(store.doc.sparks.map((spark) => spark.url))]
+  await checks.load(urls)
+  const next = checks.offline(urls)
+  if (next.size === offlineUrls.size && [...next].every((url) => offlineUrls.has(url))) return
+  offlineUrls = next
+  renderViews()
 }
 
 function settingValue(prefs: Prefs, name: string | undefined): string {
@@ -338,6 +367,7 @@ function settingValue(prefs: Prefs, name: string | undefined): string {
   if (name === 'labels') return prefs.showLabels ? prefs.labelColor : 'hide'
   if (name === 'all') return prefs.showAll ? 'on' : 'off'
   if (name === 'unlabeled') return prefs.showUnlabeled ? 'on' : 'off'
+  if (name === 'offline') return prefs.showOffline ? 'on' : 'off'
   if (name === 'duplicates') return prefs.mergeDuplicates ? 'merge' : 'allow'
   return prefs.layout
 }
@@ -391,6 +421,7 @@ function applyPrefs(): void {
     button.setAttribute('aria-pressed', String(settingValue(prefs, name) === button.dataset['value']))
     button.disabled = isBlank(prefs, name, button.dataset['value'])
   }
+  checkButton.disabled = !prefs.showOffline || checking
 }
 
 // The most columns the current layout and spacing fit, without the options next to the grid.
@@ -443,11 +474,11 @@ const SORT_CHOICES: Choice<Sort>[] = [
 ]
 
 // The doc as shown: with the rule being edited in place of the stored one.
-function shownDoc(): { views: View[]; sparks: Spark[] } {
+function shownDoc(): { views: View[]; sparks: Spark[]; offline: ReadonlySet<string> } {
   const { views, sparks } = store.doc
   const draft = draftRule
-  if (!draft) return { views, sparks }
-  return { views: views.map((view) => (view.id === draft.view ? { ...view, rule: draft.rule } : view)), sparks }
+  if (!draft) return { views, sparks, offline: offlineUrls }
+  return { views: views.map((view) => (view.id === draft.view ? { ...view, rule: draft.rule } : view)), sparks, offline: offlineUrls }
 }
 
 function renderViews(): void {
@@ -473,6 +504,9 @@ const labelChip = (label: LabelName, remove = false): HTMLElement =>
 
 const viewChoices = (): Choice<ViewId>[] => listedViews(store.doc.views).map((view) => ({ value: view.id, label: view.title }))
 
+// The built-in views' icons; views of the user's own have none.
+const VIEW_ICONS: Readonly<Record<View['kind'], string>> = { all: 'grid', unlabeled: 'tag-off', offline: 'globe-off', normal: '' }
+
 // Not a link, so Firefox's context menu shows no link items for views. The name is the row's button;
 // the row itself is no button, as it holds the field to rename the view in Edit.
 function viewItem(view: View, count: number): HTMLElement {
@@ -497,6 +531,7 @@ function viewItem(view: View, count: number): HTMLElement {
       'data-kind': view.kind
     },
     el('span', { class: 'Handle', draggable: true }, icon('grip')),
+    el('span', { class: 'Group__icon', 'aria-hidden': 'true' }, ...(VIEW_ICONS[view.kind] ? [icon(VIEW_ICONS[view.kind])] : [])),
     el('button', { type: 'button', class: 'Name', ...(isActive ? { 'aria-current': 'true' } : {}) }, view.title),
     input,
     el('small', {}, String(count))
@@ -898,7 +933,8 @@ function reorderSparks(ids: ReadonlySet<SparkId>, targetId: SparkId | null, afte
   const viewId = active
   return change((doc) => {
     const view = doc.views.find((each) => each.id === viewId)
-    if (view) moveInView(doc, view, [...ids], targetId, after)
+    // Offline's sparks aren't in the doc: the shelf brings them. All moves the doc's sparks themselves.
+    if (view) moveInView(view.kind === 'offline' ? { views: doc.views, sparks: doc.sparks, offline: offlineUrls } : doc, view, [...ids], targetId, after)
     return undefined
   })
 }
@@ -1250,6 +1286,7 @@ function applySetting(prefs: Prefs, name: string, value: string): void {
     prefs.labelColor = value
   } else if (name === 'all') prefs.showAll = value === 'on'
   else if (name === 'unlabeled') prefs.showUnlabeled = value === 'on'
+  else if (name === 'offline') prefs.showOffline = value === 'on'
   else if (name === 'duplicates') prefs.mergeDuplicates = value === 'merge'
   if (prefs.layout === 'list' && !prefs.showTitle && !prefs.showLabels) prefs.showTitle = true // into the list with both hidden
 }
@@ -1394,7 +1431,11 @@ const importDone = html('#importDone')
 async function writeBackup(auto: boolean): Promise<{ name: string; blob: Blob }> {
   const ids = store.doc.sparks.map((spark) => spark.thumb).filter((thumb) => thumb !== null)
   const icons = await readIcons(browserKeyValue, sitesOf(store.doc.sparks.map((spark) => spark.url)))
-  const blob = new Blob(exportParts(store.doc, await store.thumbs(ids), icons), { type: 'application/json' })
+  const checked = await readChecks(
+    browserKeyValue,
+    store.doc.sparks.map((spark) => spark.url)
+  )
+  const blob = new Blob(exportParts(store.doc, await store.thumbs(ids), icons, checked), { type: 'application/json' })
   if (blob.size > LIMITS.backupBytes) throw new LimitError('The backup would be larger than 1 GB')
   const name = backupName(new Date(), auto)
   const url = URL.createObjectURL(blob)
@@ -1490,6 +1531,7 @@ async function importFile(file: File, cancel: AbortSignal): Promise<string> {
   showImport('Saving')
   await replaceData({ ...backup, sparks })
   await addIcons(browserKeyValue, backup.icons)
+  await addChecks(browserKeyValue, backup.checks)
   const merged = sparks.length - store.doc.sparks.length
   return importSummary(backup.views.filter((view) => view.kind === 'normal').length, store.doc.sparks.length, backup.skipped, merged)
 }
@@ -1584,7 +1626,7 @@ async function copyUrl(spark: Spark): Promise<void> {
 const MANY_TABS = 15 // from here on, opening (or refreshing) that many pages asks first
 
 async function openAll(view: View): Promise<void> {
-  const urls = arrange(store.doc, view).map((spark) => spark.url)
+  const urls = arrange(shownDoc(), view).map((spark) => spark.url)
   if (!urls.length) {
     notify(`${view.title} has no sparks`)
     return
@@ -2286,6 +2328,7 @@ const actions: Readonly<Record<string, (event: Event) => void>> = {
   'ask-delete-everything': () => void askThen(acrossBrowsers(DELETE_EVERYTHING), deleteEverything),
   'ask-reset-settings': () => void askThen(RESET_SETTINGS, resetSettings),
   'allow-sites': () => void askIconAccess().then(showSiteAccess),
+  'check-offline': () => void checkOffline(askIconAccess()), // only the click itself may ask
   'ask-start-over': () => void askThen(acrossBrowsers(START_OVER), startOver),
   'load-examples': () => void loadExamples(false),
   'filter-view': () => {
@@ -2315,7 +2358,8 @@ document.addEventListener('click', (event) => {
   if (name && value) {
     if (name === 'color') honeycombPanel.hidden = value !== 'custom' || !honeycombPanel.hidden
     const icons = name === 'previews' && value === 'icon'
-    const access = icons ? askIconAccess() : Promise.resolve(false) // only the click itself may ask
+    const offline = name === 'offline' && value === 'on' // sparks opened are checked: that asks the sites
+    const access = icons || offline ? askIconAccess() : Promise.resolve(false) // only the click itself may ask
     void changePrefs((prefs) => {
       applySetting(prefs, name, value)
     })
@@ -2359,7 +2403,7 @@ document.addEventListener('click', (event) => {
     } else if (isBlocked(spark.url)) {
       event.preventDefault()
       void copyBlocked(spark.url)
-    }
+    } else sparkOpened(spark.url)
     return // the link opens the spark
   }
 
@@ -2387,6 +2431,7 @@ document.addEventListener('auxclick', (event) => {
   const url = sparkById(sparkIdOf(tile))?.url ?? ''
   if (editing || isBlocked(url)) event.preventDefault()
   if (!editing && isBlocked(url)) void copyBlocked(url)
+  else if (!editing && url) sparkOpened(url)
 })
 
 const ARROW_STEPS: Readonly<Record<string, number | 'down' | 'up'>> = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 'down', ArrowUp: 'up' }
@@ -2700,6 +2745,70 @@ function showIconCard(done: number, total: number): void {
   iconBar.value = done / total
   iconCard.hidden = false
 }
+
+// Check: every spark's URL, to find the offline ones. Results show as they come in; the end says
+// how many are offline, as the Edit panel covers the sparks.
+const checkCard = html('#checkCard')
+const checkBar = $('#checkBar', HTMLProgressElement)
+const checkButton = $('#checkOffline', HTMLButtonElement)
+
+async function checkOffline(access: Promise<boolean>): Promise<void> {
+  if (checking) return
+  if (!(await access)) {
+    notify('Check needs site access')
+    return
+  }
+  const urls = [...new Set(store.doc.sparks.map((spark) => spark.url))].filter((url) => {
+    const origin = originOf(url)
+    return isCheckable(url) && origin !== null && !thisBrowser.closedSites.has(origin)
+  })
+  checking = true
+  applyPrefs()
+  let batch = new Map<string, boolean>()
+  const show = async (): Promise<void> => {
+    const shown = batch
+    if (!shown.size) return // nothing new: the grid stays as it is
+    batch = new Map()
+    await checks.save(shown)
+    await refreshOffline()
+    await renderSparks()
+  }
+  const timer = setInterval(() => void show(), ICON_BATCH)
+  try {
+    showCheckCard(0, urls.length)
+    const { found, connected } = await checkAll(urls, {
+      onDone: showCheckCard,
+      onFound: (url, offline) => batch.set(url, offline)
+    })
+    clearInterval(timer)
+    batch = found
+    await show()
+    const offline = store.doc.sparks.filter((spark) => offlineUrls.has(spark.url)).length
+    if (urls.length && !connected) notify('No connection')
+    else notify(offline ? `${plural(offline, 'spark')} offline` : 'No sparks offline')
+    if (isSyncing()) void browser.runtime.sendMessage({ sync: 'now' }).catch(() => undefined)
+  } finally {
+    clearInterval(timer)
+    checking = false
+    checkCard.hidden = true
+    applyPrefs()
+  }
+}
+
+function showCheckCard(done: number, total: number): void {
+  html('#checkCardText').textContent = percent('Checking sparks', done, total)
+  checkBar.value = total ? done / total : 0
+  checkCard.hidden = false
+}
+
+// Checks another tab or the background made: read again, and shown if Offline changes.
+browserKeyValue.onChanged((keys) => {
+  const urls = [...keys].map(urlOfKey).filter((url) => url !== null)
+  if (!urls.length) return
+  checks.forget(urls)
+  const before = offlineUrls
+  void refreshOffline().then(() => (offlineUrls === before ? undefined : renderSparks()))
+})
 
 // Back from another tab: sites visited meanwhile may be in the browser's copies now.
 document.addEventListener('visibilitychange', () => {

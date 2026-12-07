@@ -117,7 +117,7 @@ export function toLabelNames(items: readonly unknown[]): LabelName[] {
 }
 
 const SORTS = ['manual', 'name', 'address', 'date'] as const
-const KINDS = ['all', 'unlabeled', 'normal'] as const
+const KINDS = ['all', 'unlabeled', 'offline', 'normal'] as const
 export type Sort = (typeof SORTS)[number]
 type Kind = (typeof KINDS)[number]
 
@@ -193,6 +193,7 @@ export interface Prefs {
   showLabels: boolean // chips on the sparks
   showAll: boolean // All in the sidebar
   showUnlabeled: boolean // Unlabeled in the sidebar
+  showOffline: boolean // Offline in the sidebar, and sparks checked when opened
   labelColor: LabelColor
   mergeDuplicates: boolean // sparks with the same address become one
 }
@@ -222,6 +223,7 @@ export function defaultPrefs(): Prefs {
     showLabels: true,
     showAll: true,
     showUnlabeled: true,
+    showOffline: true,
     labelColor: 'monochrome',
     mergeDuplicates: true
   }
@@ -377,6 +379,7 @@ function prefsSchema() {
       showLabels: z.catch(z.boolean(), fallback.showLabels),
       showAll: z.catch(z.boolean(), fallback.showAll),
       showUnlabeled: z.catch(z.boolean(), fallback.showUnlabeled),
+      showOffline: z.catch(z.boolean(), false), // on for new installs; those from before it came stay as they were
       labelColor: z.catch(z.enum(LABEL_COLORS), fallback.labelColor),
       mergeDuplicates: z.catch(z.boolean(), false) // on for new installs; those from before it came stay as they were
     })
@@ -397,7 +400,8 @@ export function normalizePrefs(raw: unknown): Prefs {
 }
 
 // Views: what the sidebar lists. A view shows the sparks that carry its own label (its title),
-// plus those its rule picks by their labels. All and Unlabeled are views with a rule of their own.
+// plus those its rule picks by their labels. All, Unlabeled and Offline are views with a rule of their own:
+// Offline shows the sparks whose URL was found offline, which the shelf brings along.
 // Rules look at labels only, never at other views, so views can't nest or loop.
 
 export interface Item {
@@ -410,6 +414,7 @@ export interface Item {
 export interface Shelf<S extends Item> {
   views: View[]
   sparks: S[] // in All's own order
+  offline?: ReadonlySet<string> // the URLs found offline; none without it
 }
 
 export function carries(spark: Item, name: string): boolean {
@@ -429,15 +434,16 @@ function inNormal(spark: Item, view: View): boolean {
   return (all ? include.every(has) : include.some(has)) && !exclude.some(has)
 }
 
-function shows(view: View, spark: Item): boolean {
+function shows(view: View, spark: Item, offline: ReadonlySet<string> = new Set()): boolean {
   if (view.kind === 'all') return true
   if (view.kind === 'unlabeled') return !spark.labels.length
+  if (view.kind === 'offline') return offline.has(spark.url)
   return inNormal(spark, view)
 }
 
 // The sparks a view shows, in All's order.
 export function membersOf<S extends Item>(shelf: Shelf<S>, view: View): S[] {
-  return shelf.sparks.filter((spark) => shows(view, spark))
+  return shelf.sparks.filter((spark) => shows(view, spark, shelf.offline))
 }
 
 // A to Z, whatever the case: a comparer for sort, made once per sort, since making one is slow.
@@ -475,11 +481,17 @@ export function arrange<S extends Item>(shelf: Shelf<S>, view: View): S[] {
 }
 
 // Each view's own order holds exactly what it shows: what left drops out, what's new goes to the
-// end, in All's order. All's own order is the order of the sparks.
+// end, in All's order. All's own order is the order of the sparks. What Offline shows isn't in the
+// doc: its order only loses the sparks that are gone, and shows the others at the end.
 export function normalizeOrders<S extends Item>(shelf: Shelf<S>): void {
+  const ids = new Set(shelf.sparks.map((spark) => spark.id))
   for (const view of shelf.views) {
     if (view.kind === 'all') {
       view.order = shelf.sparks.map((spark) => spark.id)
+      continue
+    }
+    if (view.kind === 'offline') {
+      view.order = view.order.filter((id) => ids.has(id))
       continue
     }
     const members = new Set(membersOf(shelf, view).map((spark) => spark.id))
@@ -534,7 +546,7 @@ export function removeLabels(sparks: readonly Item[], names: readonly string[]):
   return relabel(sparks, (labels) => labels.filter((label) => !names.some((name) => sameLabel(label, name))))
 }
 
-// Adding to a view gives its own label. All and Unlabeled have none: nothing changes.
+// Adding to a view gives its own label. All, Unlabeled and Offline have none: nothing changes.
 export function addTo(sparks: readonly Item[], view: View): number {
   return view.kind === 'normal' ? addLabels(sparks, [view.title]) : 0
 }
@@ -655,9 +667,10 @@ export function isVanilla(doc: Doc): boolean {
   return !doc.sparks.length && shape(doc) === shape(fresh) && JSON.stringify(normalizePrefs(doc.prefs)) === JSON.stringify(fresh.prefs)
 }
 
-// Every doc has All and Unlabeled once each, and normal views with titles of their own: what
-// undo or sync bring in otherwise is put right. Then each view's order follows what it shows.
+// Every doc has All, Unlabeled and Offline once each, and normal views with titles of their own:
+// what undo or sync bring in otherwise is put right. Then each view's order follows what it shows.
 export function canonicalize(doc: Doc): void {
+  restoreOffline(doc)
   const seen = new Set<string>()
   doc.views = doc.views.filter((view) => {
     const key = view.kind === 'normal' ? `normal:${labelKey(view.title)}` : view.kind
@@ -673,8 +686,29 @@ export function canonicalize(doc: Doc): void {
     doc.views.unshift(makeView(ViewId.parse(doc.nextViewId), kind, title))
     doc.nextViewId += 1
   }
+  if (!seen.has('offline')) {
+    const at = doc.views.findIndex((view) => view.kind === 'unlabeled') + 1
+    doc.views.splice(at, 0, makeView(ViewId.parse(doc.nextViewId), 'offline', LabelName.parse('Offline')))
+    doc.nextViewId += 1
+  }
   for (const view of doc.views) if (view.kind !== 'normal') view.rule = view.kind === 'all' ? { ...noRule(), all: true } : noRule()
   normalizeOrders(doc)
+}
+
+// A FireDial from before Offline reads it as a normal view, and sync may bring that back. Without
+// an Offline view, a normal one called Offline that shows nothing of its own turns back into it.
+function restoreOffline(doc: Doc): void {
+  if (doc.views.some((view) => view.kind === 'offline')) return
+  const old = doc.views.find(
+    (view) =>
+      view.kind === 'normal' &&
+      sameLabel(view.title, 'Offline') &&
+      !view.rule.all &&
+      !view.rule.include.length &&
+      !view.rule.exclude.length &&
+      !doc.sparks.some((spark) => carries(spark, view.title))
+  )
+  if (old) old.kind = 'offline'
 }
 
 // Duplicates: sparks whose addresses are the same, compared as Firefox stores them and nothing
@@ -736,10 +770,14 @@ export function newThumbId(): ThumbId {
 
 export function emptyDoc(): Doc {
   return {
-    views: [makeView(ViewId.parse(0), 'all', LabelName.parse('All')), makeView(ViewId.parse(1), 'unlabeled', LabelName.parse('Unlabeled'))],
+    views: [
+      makeView(ViewId.parse(0), 'all', LabelName.parse('All')),
+      makeView(ViewId.parse(1), 'unlabeled', LabelName.parse('Unlabeled')),
+      makeView(ViewId.parse(2), 'offline', LabelName.parse('Offline'))
+    ],
     sparks: [],
     prefs: defaultPrefs(),
-    nextViewId: 2,
+    nextViewId: 3,
     nextSparkId: 0
   }
 }

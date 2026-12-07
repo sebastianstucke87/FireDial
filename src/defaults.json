@@ -29,6 +29,17 @@
       }
     },
     {
+      "kind": "offline",
+      "title": "Offline",
+      "sort": "name",
+      "order": [],
+      "rule": {
+        "all": false,
+        "include": [],
+        "exclude": []
+      }
+    },
+    {
       "kind": "normal",
       "title": "Open Web",
       "sort": "name",

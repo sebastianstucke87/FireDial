@@ -87,7 +87,7 @@ before(async () => {
   await driver.manage().window().setRect({ width: 1400, height: 900 })
   await driver.get(NEWTAB)
   await until('the page', () => js("return document.querySelector('#sparks .AddSpark') !== null"))
-  assert.deepEqual(await viewNames(), ['All', 'Unlabeled'], 'a fresh FireDial has its two views')
+  assert.deepEqual(await viewNames(), ['All', 'Unlabeled', 'Offline'], 'a fresh FireDial has its three views')
   await addSpark('https://alpha.example/')
   await addSpark('https://beta.example/')
   await edit()
@@ -352,18 +352,28 @@ test('the search finds sparks by their labels, and a label picked shows exactly 
   await showView('All')
 })
 
-test('All and Unlabeled can each be hidden from the sidebar', async () => {
-  await click('[data-setting="unlabeled"] [data-value="off"]')
-  await until('All without Unlabeled', async () => (await viewNames()).join() === 'All,Work,Homeoffice')
-  await click('[data-setting="all"] [data-value="off"]')
-  await until('only the own views', async () => (await viewNames()).join() === 'Work,Homeoffice')
-  assert.equal(await js<string>("return document.querySelector('.Group--active .Name').textContent"), 'Work', 'the first one listed instead')
-  await click('[data-setting="unlabeled"] [data-value="on"]')
-  await until('Unlabeled without All', async () => (await viewNames()).join() === 'Unlabeled,Work,Homeoffice')
-  await click('[data-setting="all"] [data-value="on"]')
-  await until('All back', async () => (await viewNames()).join() === 'All,Unlabeled,Work,Homeoffice')
-  await showView('All')
-})
+for (const offline of [false, true]) {
+  test(`All and Unlabeled can each be hidden from the sidebar (Offline ${offline ? 'shown' : 'hidden'})`, async () => {
+    await click(`[data-setting="offline"] [data-value="${offline ? 'on' : 'off'}"]`)
+    const names = (...list: string[]): string => list.filter((name) => offline || name !== 'Offline').join()
+    await until('Offline as set', async () => (await viewNames()).join() === names('All', 'Unlabeled', 'Offline', 'Work', 'Homeoffice'))
+    await click('[data-setting="unlabeled"] [data-value="off"]')
+    await until('All without Unlabeled', async () => (await viewNames()).join() === names('All', 'Offline', 'Work', 'Homeoffice'))
+    await click('[data-setting="all"] [data-value="off"]')
+    await until('only the own views', async () => (await viewNames()).join() === names('Offline', 'Work', 'Homeoffice'))
+    assert.equal(
+      await js<string>("return document.querySelector('.Group--active .Name').textContent"),
+      names('Offline', 'Work').split(',')[0],
+      'the first one listed instead'
+    )
+    await click('[data-setting="unlabeled"] [data-value="on"]')
+    await until('Unlabeled without All', async () => (await viewNames()).join() === names('Unlabeled', 'Offline', 'Work', 'Homeoffice'))
+    await click('[data-setting="all"] [data-value="on"]')
+    await until('All back', async () => (await viewNames()).join() === names('All', 'Unlabeled', 'Offline', 'Work', 'Homeoffice'))
+    await click('[data-setting="offline"] [data-value="on"]')
+    await showView('All')
+  })
+}
 
 test('deleting a view asks, and the view only leaves its sparks and their label', async () => {
   const before = await viewNames()

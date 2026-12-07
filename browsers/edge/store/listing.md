@@ -31,7 +31,7 @@ No, I am not using remote code.
 
 ### Data usage
 
-Nothing collected by the developer. Sync is optional: it sends the user's sparks, settings and previews to their own Google Drive app folder (scope `drive.appdata`) and the backups to a FireDial folder in their Drive (scope `drive.file`), or both to FireDial's app folder in their OneDrive (scope `Files.ReadWrite.AppFolder`), nowhere else. Tick "Website content" (previews) and the certifications.
+Nothing collected by the developer. Sync is optional: it sends the user's sparks, settings, previews and offline checks to their own Google Drive app folder (scope `drive.appdata`) and the backups to a FireDial folder in their Drive (scope `drive.file`), or both to FireDial's app folder in their OneDrive (scope `Files.ReadWrite.AppFolder`), nowhere else. Tick "Website content" (previews) and the certifications.
 
 ### Privacy policy URL
 
@@ -47,6 +47,8 @@ At least 250 characters.
 FireDial turns your new tab into a speed dial of your bookmarks, in views. Add any page with a right-click.
 
 Pick a layout, columns, light or dark and an accent color. Search, undo, backups.
+
+The Offline view shows the sparks whose page is gone.
 
 Optional Sync keeps FireDial the same in Firefox, Chrome and Edge, through your own Google Drive or OneDrive.
 
