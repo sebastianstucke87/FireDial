@@ -27,9 +27,7 @@ Same as `description` in `browsers/firefox/manifest.json`.
 ```
 FireDial turns your new tab into a speed dial of your bookmarks, in views. Add any page with a right-click.
 
-Pick a layout, columns, light or dark and an accent color. Search, undo, backups.
-
-The Offline view shows the sparks whose page is gone.
+Pick a layout, light or dark and a color. Search, undo, backups. Offline shows sparks whose page is gone.
 
 Optional Sync keeps FireDial the same in Firefox, Chrome and Edge, through your own Google Drive or OneDrive.
 
