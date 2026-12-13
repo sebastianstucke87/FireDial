@@ -697,11 +697,20 @@ function thumbBox(preview: { title: string; url: string }, src: string, thumb: T
   return box
 }
 
+// In Edit, sparks FireDial can't open have no href: Firefox starts no drag on a link to file: and
+// the like, so they couldn't be moved. A tab stop keeps them in the arrow-key walk.
 function sparkTile(spark: Spark): HTMLElement {
   const host = hostOf(spark.url)
+  const linked = !editing || !isBlocked(spark.url)
   return el(
     'a',
-    { class: `Spark${selection.has(spark.id) ? ' Spark--selected' : ''}`, href: spark.url, draggable: editing, 'data-id': spark.id },
+    {
+      class: `Spark${selection.has(spark.id) ? ' Spark--selected' : ''}`,
+      href: linked ? spark.url : undefined,
+      tabindex: linked ? undefined : 0,
+      draggable: editing,
+      'data-id': spark.id
+    },
     store.doc.prefs.showIcons ? thumbBox(spark, iconOf(spark), null) : thumbBox(spark, thumbOf(spark) || iconOf(spark), spark.thumb),
     el(
       'div',
@@ -2492,6 +2501,12 @@ document.addEventListener('keydown', (event) => {
   }
 
   const tile = focused?.closest('#sparks .Spark')
+  // Enter on a link clicks it; a spark without href (see sparkTile) gets that click here.
+  if (event.key === 'Enter' && tile instanceof HTMLAnchorElement && tile === focused && !tile.hasAttribute('href')) {
+    event.preventDefault()
+    tile.click()
+    return
+  }
   const plain = !mod && !event.altKey && !event.shiftKey
   if (plain && !narrow.matches && event.key === 'F2' && tile instanceof HTMLElement) {
     const focusedSpark = sparkById(sparkIdOf(tile))
