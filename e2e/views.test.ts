@@ -438,3 +438,28 @@ test('a spark dragged out of FireDial carries its address and title, not its chi
   assert.deepEqual(data, ['https://alpha.example/\nalpha.example', 'https://alpha.example/', 'https://alpha.example/'])
   await edit()
 })
+
+// Firefox starts no drag on a link FireDial can't open, so in Edit such a spark has no href.
+test('in Edit, a file: spark is dragged like the others and Enter still selects it', async () => {
+  await addSpark('file:///C:/x/status.html')
+  const file = async (): Promise<WebElement> => {
+    const tiles = await driver.findElements(By.css('#sparks .Spark[data-id]'))
+    for (const tile of tiles) if ((await tile.getText()).includes('status.html')) return tile
+    throw new Error('no file: spark')
+  }
+  assert.equal(await (await file()).getAttribute('href'), 'file:///C:/x/status.html', 'outside Edit it links')
+  await edit()
+  await js("window.dragStarts = 0; document.addEventListener('dragstart', () => window.dragStarts++, { once: true })")
+  const first = await driver.findElement(By.css('#sparks .Spark[data-id]'))
+  await driver
+    .actions()
+    .dragAndDrop(await file(), first)
+    .perform()
+  await until('the drag', () => js('return window.dragStarts === 1'))
+  await js("document.dispatchEvent(new DragEvent('dragend', { bubbles: true }))")
+  await js('arguments[0].focus()', await file())
+  await press(Key.ENTER)
+  await until('selected', async () => ((await (await file()).getAttribute('class')) ?? '').includes('Spark--selected'))
+  await press(Key.ESCAPE)
+  await edit()
+})
