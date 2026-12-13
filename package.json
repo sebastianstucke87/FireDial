@@ -39,6 +39,7 @@
   "overrides": {
     "typed-rest-client": {
       "qs": "6.16.2"
-    }
+    },
+    "css-what": "8.1.0"
   }
 }
