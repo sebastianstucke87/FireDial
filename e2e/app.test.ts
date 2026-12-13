@@ -201,7 +201,7 @@ test('all nine modals are built the same', async () => {
 test('the sidebar is called Settings, with an icon and a title per section', async () => {
   await home()
   await edit()
-  const labels = await js<string[]>("return [...document.querySelectorAll('.Options .Setting > label')].map((label) => label.textContent)")
+  const labels = await js<string[]>("return [...document.querySelectorAll('.Options .Setting > label')].map((label) => label.innerText)")
   assert.deepEqual(labels, ['Counts', 'All', 'Unlabeled', 'Offline', 'Previews', 'Titles', 'Layout', 'Columns', 'Spacing', 'Duplicates', 'On sparks'])
   assert.equal(await text('.Options h2'), 'Settings')
   assert.deepEqual(
@@ -573,6 +573,33 @@ test('Esc takes back what was typed in place', async () => {
   assert.equal((await stored<{ title: string }[]>('views'))[0]?.title, 'All')
 })
 
+test('the settings name a renamed built-in view as it came, and say it is renamed', async () => {
+  await home()
+  await edit()
+  const label = (): Promise<string> =>
+    js(`
+      const label = document.querySelector('[data-setting="all"]').previousElementSibling
+      const note = label.querySelector('.Renamed')
+      return [label.querySelector('use').getAttribute('href'), label.firstChild.nextSibling.textContent, note.checkVisibility() ? note.textContent.trim() : ''].join(' ').trim()`)
+  assert.equal(await label(), '#i-grid All')
+  const handles = (): Promise<string[]> => js("return [...document.querySelectorAll('.Group .Handle use')].map((use) => use.getAttribute('href'))")
+  assert.deepEqual(await handles(), ['#i-grid', '#i-tag-off', '#i-globe-off'], 'built-in views keep their icon as their handle')
+  assert.deepEqual(
+    await js("return [...document.querySelectorAll('.Group:not([data-kind=normal]) .Handle .icon')].map((icon) => icon.getBoundingClientRect().width)"),
+    [16, 16, 16],
+    'as large as outside Edit'
+  )
+  await driver.findElement(By.css('.Group .NameInput')).click()
+  await js("document.querySelector('.Group .NameInput').select()")
+  await press('Everything', Key.ENTER)
+  await until('renamed', async () => (await stored<{ title: string }[]>('views'))[0]?.title === 'Everything')
+  await until('marked', async () => (await label()) === '#i-grid All (renamed)')
+  await driver.findElement(By.css('.Group .NameInput')).click()
+  await js("document.querySelector('.Group .NameInput').select()")
+  await press('All', Key.ENTER)
+  await until('the mark gone', async () => (await label()) === '#i-grid All')
+})
+
 test('Reset settings leaves the sparks, and needs no notification: it shows', async () => {
   await home()
   await edit()
@@ -653,13 +680,13 @@ test('what the context menu does out of sight gets a notification', async () => 
   assert.equal(await sparkCount(), 2, 'its spark stays')
 })
 
-test("All and Unlabeled can't be deleted, only renamed", async () => {
+test("All and Unlabeled can't be deleted", async () => {
   await home()
   await driver
     .actions()
     .contextClick(driver.findElement(By.css('.Group')))
     .perform()
-  assert.deepEqual(await js("return [...document.querySelectorAll('.ContextMenu__item')].map((item) => item.textContent)"), ['Open all', 'Rename'])
+  assert.deepEqual(await js("return [...document.querySelectorAll('.ContextMenu__item')].map((item) => item.textContent)"), ['Open all'])
   await press(Key.ESCAPE)
   await edit()
 })

@@ -413,6 +413,12 @@ html:has(.App--options) {
   cursor: grab;
 }
 
+/* a built-in view's icon as its handle: as large as outside Edit */
+.Group:not([data-kind='normal']) .Handle .icon {
+  width: 16px;
+  height: 16px;
+}
+
 .editing .Group--active .Handle {
   color: inherit;
 }
@@ -1516,6 +1522,18 @@ body.editing .Sparks .Spark {
 .Setting > label {
   color: var(--muted);
   font-weight: 500;
+}
+
+/* A built-in view: its icon and name as it came, as in the sidebar */
+.ViewName .icon {
+  width: 16px;
+  height: 16px;
+  margin-right: 6px;
+  vertical-align: -3px;
+}
+
+.Renamed {
+  font-weight: 400;
 }
 
 .Segmented {

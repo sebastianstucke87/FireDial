@@ -214,6 +214,40 @@ test("a view's filter shows sparks by their labels, the grid follows while editi
   assert.deepEqual(await sparkTitles(), [], 'every spark has a label now')
 })
 
+test('Edit view renames the view with its filter; no name, no save', async () => {
+  const nameField = '#ruleModal [name=title]'
+  const openFilter = async (name: string): Promise<void> => {
+    await contextMenu(await row(name), 'Edit view')
+    await until('the filter', async () => (await openDialogs()).join() === 'Edit view')
+  }
+  const storedRule = async (name: string): Promise<string> => {
+    const views = await stored<{ title: string; rule: { include: string[]; exclude: string[] } }[]>('views')
+    const view = views.find((each) => each.title === name)
+    return JSON.stringify(view && [view.rule.include, view.rule.exclude])
+  }
+  assert.deepEqual(
+    await js("return [...new Set([...document.querySelectorAll('.Group[data-kind=normal] .Handle use')].map((use) => use.getAttribute('href')))]"),
+    ['#i-grip'],
+    'views of your own are dragged by the grip'
+  )
+  await openFilter('Homeoffice')
+  assert.equal(await js('return document.querySelector(arguments[0]).value', nameField), 'Homeoffice')
+  await driver.findElement(By.css(nameField)).clear()
+  await click('#ruleModal .Button--primary')
+  assert.equal(await js("return document.querySelector('#viewNameError').textContent"), 'Add a name')
+  assert.deepEqual(await openDialogs(), ['Edit view'], 'still open')
+  await driver.findElement(By.css(nameField)).sendKeys('Remote')
+  assert.ok(await js("return document.querySelector('#viewNameError').hidden"), 'typing clears the error')
+  await click('#ruleModal .Button--primary')
+  await until('renamed', async () => (await viewNames()).includes('Remote') && !(await viewNames()).includes('Homeoffice'))
+  await until('the filter kept', async () => (await storedRule('Remote')) === JSON.stringify([['web'], ['Work']]))
+  await openFilter('Remote')
+  await driver.findElement(By.css(nameField)).clear()
+  await driver.findElement(By.css(nameField)).sendKeys('Homeoffice', Key.ENTER)
+  await until('the old name back', async () => (await viewNames()).includes('Homeoffice') && !(await viewNames()).includes('Remote'))
+  await until('the filter still kept', async () => (await storedRule('Homeoffice')) === JSON.stringify([['web'], ['Work']]))
+})
+
 test('a view sorts by name, and a drag there switches it to its own order from what was shown', async () => {
   await showView('All')
   await click('#viewSort .Dropdown__button')
