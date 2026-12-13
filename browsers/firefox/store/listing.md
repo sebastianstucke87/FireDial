@@ -76,7 +76,7 @@ The same as in the README and on the Chrome Web Store: `browsers/shared/screensh
 | ----------- | -------------------------------------------- |
 | `light.png` | Your bookmarks as a speed dial, in views     |
 | `dark.png`  | Light or dark, tiles or wide, your own color |
-| `edit.png`  | Edit: layout, columns, colors and backups    |
+| `edit.png`  | Edit: colors and views                       |
 | `list.png`  | Views pick sparks by their labels            |
 
 ## Permissions, if a reviewer asks
