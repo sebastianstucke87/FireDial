@@ -217,9 +217,15 @@ test('an Offline that an older FireDial made a normal view turns back into Offli
   const own = toLabelName('offline')
   assert.ok(word && own)
   for (const change of [
-    (each: Doc) => void (each.views[2] && (each.views[2].rule.all = true)),
-    (each: Doc) => void (each.views[2] && (each.views[2].rule.include = [word])),
-    (each: Doc) => void (each.views[2] && (each.views[2].rule.exclude = [word])),
+    (each: Doc) => {
+      if (each.views[2]) each.views[2].rule.all = true
+    },
+    (each: Doc) => {
+      if (each.views[2]) each.views[2].rule.include = [word]
+    },
+    (each: Doc) => {
+      if (each.views[2]) each.views[2].rule.exclude = [word]
+    },
     (each: Doc) => void allocSpark(each, { title: toLabel('a'), url: SparkUrl.parse('https://a.example'), thumb: null, labels: [own] })
   ]) {
     const kept = fresh()
