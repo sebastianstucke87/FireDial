@@ -128,15 +128,15 @@
             <div class="Segmented" data-setting="counts"><button type="button" data-value="on">Show</button><button type="button" data-value="off">Hide</button></div>
           </div>
           <div class="Setting">
-            <label>All</label>
+            <label class="ViewName"><svg class="icon"><use href="#i-grid"/></svg>All<span class="Renamed" data-renamed="all" hidden> (renamed)</span></label>
             <div class="Segmented" data-setting="all"><button type="button" data-value="on">Show</button><button type="button" data-value="off">Hide</button></div>
           </div>
           <div class="Setting">
-            <label>Unlabeled</label>
+            <label class="ViewName"><svg class="icon"><use href="#i-tag-off"/></svg>Unlabeled<span class="Renamed" data-renamed="unlabeled" hidden> (renamed)</span></label>
             <div class="Segmented" data-setting="unlabeled"><button type="button" data-value="on">Show</button><button type="button" data-value="off">Hide</button></div>
           </div>
           <div class="Setting">
-            <label>Offline</label>
+            <label class="ViewName"><svg class="icon"><use href="#i-globe-off"/></svg>Offline<span class="Renamed" data-renamed="offline" hidden> (renamed)</span></label>
             <div class="Segmented" data-setting="offline"><button type="button" data-value="on">Show</button><button type="button" data-value="off">Hide</button></div>
             <button type="button" class="Button" data-action="check-offline" id="checkOffline">Check</button>
           </div>
@@ -326,6 +326,13 @@
   <dialog class="Modal Modal--steady" id="ruleModal">
     <form method="dialog" novalidate>
       <div class="Sections">
+        <section class="Section">
+          <h3 class="Section__head" id="viewNameHead"><svg class="icon"><use href="#i-tag"/></svg>Name</h3>
+          <div class="Setting">
+            <div class="Field"><span class="Input"><input type="text" name="title" placeholder="Add name" autocomplete="off" maxlength="400" aria-labelledby="viewNameHead" aria-describedby="viewNameError"></span></div>
+            <p class="Field__error" id="viewNameError" hidden><svg class="icon"><use href="#i-alert"/></svg><span></span></p>
+          </div>
+        </section>
         <section class="Section">
           <h3 class="Section__head"><svg class="icon"><use href="#i-grid"/></svg>Start with</h3>
           <div class="Setting">

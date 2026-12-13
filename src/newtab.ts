@@ -47,6 +47,7 @@ import {
   moveViews,
   newThumbId,
   isBlocked,
+  labelProblem,
   nextViewName,
   normalizeUrl,
   percent,
@@ -430,6 +431,16 @@ function applyPrefs(): void {
     button.disabled = isBlank(prefs, name, button.dataset['value'])
   }
   checkButton.disabled = !prefs.showOffline || checking
+  renderRenamed()
+}
+
+// The settings name the built-in views as they came: a new name shows in the sidebar only.
+const BUILT_IN_NAMES: Readonly<Record<Exclude<View['kind'], 'normal'>, string>> = { all: 'All', unlabeled: 'Unlabeled', offline: 'Offline' }
+function renderRenamed(): void {
+  for (const note of $$('[data-renamed]', HTMLElement)) {
+    const view = store.doc.views.find((each) => each.kind === note.dataset['renamed'])
+    note.hidden = !view || view.kind === 'normal' || view.title === BUILT_IN_NAMES[view.kind]
+  }
 }
 
 // The most columns the current layout and spacing fit, without the options next to the grid.
@@ -538,7 +549,8 @@ function viewItem(view: View, count: number): HTMLElement {
       'data-id': view.id,
       'data-kind': view.kind
     },
-    el('span', { class: 'Handle', draggable: true }, icon('grip')),
+    // in Edit, the built-in views keep their icon as their handle: renamed, they still show what they are
+    el('span', { class: 'Handle', draggable: true }, icon(VIEW_ICONS[view.kind] || 'grip')),
     el('span', { class: 'Group__icon', 'aria-hidden': 'true' }, ...(VIEW_ICONS[view.kind] ? [icon(VIEW_ICONS[view.kind])] : [])),
     el('button', { type: 'button', class: 'Name', ...(isActive ? { 'aria-current': 'true' } : {}) }, view.title),
     input,
@@ -921,7 +933,6 @@ async function removeFromActive(ids: ReadonlySet<SparkId>): Promise<void> {
   if (result.stillShown) notify(`${plural(result.stillShown, 'spark')} still shown: the view picks them`)
 }
 
-// Puts the sparks before or after the target spark in the open view's order; without a target, at its end.
 // The previews go, as one step to undo: the sparks show their site's icon instead.
 async function clearPreviews(sparks: readonly Spark[]): Promise<void> {
   const access = askIconAccess() // first of all: only the click itself may ask
@@ -937,6 +948,7 @@ async function clearPreviews(sparks: readonly Spark[]): Promise<void> {
   )
 }
 
+// Puts the sparks before or after the target spark in the open view's order; without a target, at its end.
 function reorderSparks(ids: ReadonlySet<SparkId>, targetId: SparkId | null, after: boolean): Promise<void> {
   const viewId = active
   return change((doc) => {
@@ -1724,15 +1736,6 @@ function viewMenu(view: View): MenuEntry[] {
       icon: 'open',
       label: 'Open all',
       run: () => void openAll(view)
-    },
-    {
-      icon: 'edit',
-      label: 'Rename',
-      run: () => {
-        if (!editing) setEditing(true)
-        setActive(view.id)
-        focusViewName(view.id)
-      }
     },
     ...own
   ]
@@ -3032,6 +3035,18 @@ async function openLabelModal(): Promise<void> {
 // result while the dialog is open, and the dialog how many that is.
 const ruleModal = new Modal($('#ruleModal', HTMLDialogElement), 'Edit view')
 const ruleAll = html('#ruleAll')
+const viewNameField = $('[name=title]', HTMLInputElement, ruleModal.form)
+const refreshViewNameClear = clearable(viewNameField)
+const viewNameError = html('#viewNameError')
+const viewNameProblem = (text: string): string | null => (text.trim() ? labelProblem(text) : 'Add a name')
+
+// A name that can't be saved: the field marked, and why in words under it.
+function markViewName(problem: string | null): void {
+  fieldOf(viewNameField).classList.toggle('Field--invalid', problem !== null)
+  viewNameField.toggleAttribute('aria-invalid', problem !== null)
+  viewNameError.hidden = problem === null
+  html('span', viewNameError).textContent = problem ?? ''
+}
 // From all sparks the labels narrow the view down (Require), from its own they add to it (Include).
 const INCLUDE_WORDS = {
   all: ['Require all of', '#i-funnel'],
@@ -3081,6 +3096,9 @@ async function openRuleModal(view: View): Promise<void> {
   if (view.kind !== 'normal') return
   setActive(view.id)
   ruleView = null // no preview while the fields are filled
+  viewNameField.value = view.title
+  markViewName(null)
+  refreshViewNameClear()
   renderRuleAll(view.rule.all)
   ruleInclude.set(view.rule.include)
   ruleExclude.set(view.rule.exclude)
@@ -3097,12 +3115,27 @@ async function openRuleModal(view: View): Promise<void> {
     void render()
     return
   }
+  const title = viewNameField.value
   await change((doc) => {
     const target = doc.views.find((each) => each.id === view.id)
-    if (target) target.rule = rule
-    return undefined
+    if (!target) return undefined
+    target.rule = rule
+    return title.trim() === target.title ? undefined : renameView(doc, target, title).id
   })
 }
+
+// No usable name, no save: mark the field instead of a browser tooltip. Registered before the modal's listener.
+ruleModal.form.addEventListener('submit', (event) => {
+  const problem = viewNameProblem(viewNameField.value)
+  if (!problem) return
+  event.preventDefault()
+  event.stopImmediatePropagation()
+  markViewName(problem)
+  viewNameField.focus()
+})
+viewNameField.addEventListener('input', () => {
+  markViewName(null)
+})
 
 ruleAll.addEventListener('click', (event) => {
   const button = closest(event, 'button')

@@ -20,7 +20,7 @@ Minimal speed dial for your bookmarks in Firefox and Chrome! Completely free and
 ## Usage
 
 - Right-click a page or link: **Add to FireDial**.
-- **Edit**: settings. **More**: hotkeys, bookmark import, examples, resets.
+- **Edit**: settings, bookmark import, examples, backups, resets. **About** in Edit: keys and clicks.
 - Views show sparks by label, e.g. _Work or News_, _all but Private_.
 - **Offline** lists sparks whose page is gone: found when you open one, or all at once with **Check** in Edit.
 - **Sync** keeps all browsers the same, through your own Google Drive or OneDrive.
