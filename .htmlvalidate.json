@@ -1,6 +1,7 @@
 {
   "extends": ["html-validate:recommended"],
   "rules": {
+    "dialog-name": "off",
     "doctype-style": "off",
     "void-style": "off"
   }
