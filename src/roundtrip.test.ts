@@ -8,7 +8,21 @@ import * as z from 'zod/mini'
 
 import { exportParts, parseBackup } from './backup.ts'
 import { originOf } from './icons.ts'
-import { allocSpark, allocView, arrange, arrangeViews, canonicalize, defaultPrefs, emptyDoc, LabelName, newThumbId, SparkUrl, toLabel } from './model.ts'
+import {
+  allocSpark,
+  allocView,
+  arrange,
+  arrangeViews,
+  canonicalize,
+  defaultPrefs,
+  emptyDoc,
+  knownLabels,
+  LabelName,
+  newThumbId,
+  similarGroups,
+  SparkUrl,
+  toLabel
+} from './model.ts'
 import type { Doc, Prefs, Sort, Spark, ThumbId, ViewSort } from './model.ts'
 import type { Check } from './offline.ts'
 import { docItems, parseDoc, Store } from './store.ts'
@@ -40,8 +54,7 @@ const PREFS: { readonly [Name in keyof Prefs]: readonly Prefs[Name][] } = {
   layout: ['wide', 'tiles', 'square', 'list'],
   showLabels: BOTH,
   showAll: BOTH,
-  showUnlabeled: BOTH,
-  showOffline: BOTH,
+  showOrganize: BOTH,
   viewSort: VIEW_SORTS,
   labelColor: ['monochrome', 'solid', 'colorful'],
   mergeDuplicates: BOTH
@@ -100,6 +113,7 @@ function sample(seed: number, merge: boolean): Sample {
     allocSpark(doc, { title: toLabel(random.pick(TITLES)), url, thumb, labels: random.some(LABELS, 3) })
     doc.nextSparkId += random.below(3)
   }
+  doc.labels = random.some(LABELS, LABELS.length)
   doc.sparks = random.shuffled(doc.sparks)
   doc.views = random.shuffled(doc.views)
   for (const view of doc.views) {
@@ -121,20 +135,18 @@ function sample(seed: number, merge: boolean): Sample {
 
 type Seen = Record<string, unknown>
 
-// All that shows, by what it is: the settings, the sidebar in every sort, and every view in every
-// sort with its sparks. Ids are left out: they may change.
-function seen(doc: Doc, images: ReadonlyMap<ThumbId, string>, checks: ReadonlyMap<string, Check>): Seen {
-  const offline = new Set([...checks].filter(([, check]) => check.offline).map(([url]) => url))
+// All that shows, by what it is: the settings, the sidebar in every sort, every view in every sort
+// with its sparks, and what Organize lists. Ids are left out: they may change.
+function seen(doc: Doc, images: ReadonlyMap<ThumbId, string>): Seen {
   const shown = ({ title, url, labels, thumb }: Spark): unknown[] => [title, url, labels, thumb ? images.get(thumb) : null]
   const sidebar = (sort: ViewSort): unknown[] => arrangeViews(doc.views, sort).map((view) => [view.kind, view.title, view.sort, view.rule])
   return {
     ...Object.fromEntries(Object.entries(doc.prefs).map(([name, value]) => [`setting ${name}`, value])),
     ...Object.fromEntries(VIEW_SORTS.map((sort) => [`views by ${sort}`, sidebar(sort)])),
-    ...Object.fromEntries(
-      doc.views.flatMap((view) =>
-        SORTS.map((sort) => [`${view.title} by ${sort}`, arrange({ views: doc.views, sparks: doc.sparks, offline }, { ...view, sort }).map(shown)])
-      )
-    )
+    ...Object.fromEntries(doc.views.flatMap((view) => SORTS.map((sort) => [`${view.title} by ${sort}`, arrange(doc, { ...view, sort }).map(shown)]))),
+    labels: knownLabels(doc),
+    'labels without a spark': doc.labels,
+    'similar sparks': similarGroups(doc.sparks).map((group) => group.map(shown))
   }
 }
 
@@ -176,7 +188,7 @@ for (const merge of STATES) {
       await store.load()
       await store.replaceAll(backup)
       const stored = await store.thumbs(store.doc.sparks.flatMap((spark) => spark.thumb ?? []))
-      assertSame(seen(store.doc, stored, backup.checks), seen(doc, images, checks), `doc ${seed}`)
+      assertSame(seen(store.doc, stored), seen(doc, images), `doc ${seed}`)
       assert.deepEqual(backup.icons, icons, `doc ${seed}: icons`)
       assert.deepEqual(backup.checks, checks, `doc ${seed}: checks`)
     }
@@ -184,9 +196,9 @@ for (const merge of STATES) {
 
   test(`a doc as stored and synced reads back with all that shows, in every sort (${state})`, () => {
     for (let seed = 1; seed <= DOCS; seed++) {
-      const { doc, images, checks } = sample(seed, merge)
+      const { doc, images } = sample(seed, merge)
       const read = parseDoc(Stored.parse(JSON.parse(JSON.stringify(docItems(doc)))))
-      assertSame(seen(read, images, checks), seen(doc, images, checks), `doc ${seed}`)
+      assertSame(seen(read, images), seen(doc, images), `doc ${seed}`)
     }
   })
 
@@ -213,7 +225,7 @@ for (const merge of STATES) {
           sparks: doc.sparks.filter((spark) => spark.title.startsWith('mine')),
           views: doc.views.filter((view) => view.title.startsWith('mine') || view.kind === 'all')
         }
-        return seen(own, none, none)
+        return seen(own, none)
       }
       assertSame(mine(rebase(base, local, remote)), mine(local), `doc ${seed}`)
     }

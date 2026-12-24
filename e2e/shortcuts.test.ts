@@ -9,6 +9,7 @@ import { after, before, test } from 'node:test'
 import { Button, By, Key } from 'selenium-webdriver'
 import type { WebElement } from 'selenium-webdriver'
 import firefox from 'selenium-webdriver/firefox.js'
+import { addSparkByUrl, DRAWN } from './checks.ts'
 import { installFireDial, NEWTAB, startFirefox, until as untilIn } from './firefox.ts'
 
 const SPARKS = 7
@@ -139,7 +140,7 @@ const shortcuts: Record<string, () => Promise<void>> = {
     const [current, ...others] = await driver.getAllWindowHandles()
     assert.ok(current)
     assert.equal(others.length, 0)
-    const view = await driver.findElement(By.css('.Group'))
+    const view = await driver.findElement(By.css('#groups .Group'))
     await driver.actions().move({ origin: view }).press(Button.MIDDLE).release(Button.MIDDLE).perform()
     await until('a tab per spark', async () => (await driver.getAllWindowHandles()).length === SPARKS + 1)
     for (const handle of (await driver.getAllWindowHandles()).filter((handle) => handle !== current)) {
@@ -187,11 +188,9 @@ before(async () => {
   await installFireDial(driver)
   await driver.manage().window().setRect({ width: 1400, height: 900 })
   await driver.get(NEWTAB)
-  await until('the page', () => js("return document.querySelector('#sparks .AddSpark') !== null"))
+  await until('the page', () => js('return document.querySelector(arguments[0]) !== null', DRAWN))
   for (let index = 0; index < SPARKS; index++) {
-    await (await driver.findElement(By.css('#sparks .AddSpark'))).click()
-    await press(`${base}/${index}`, Key.ENTER)
-    await sparksAre(index + 1)
+    await addSparkByUrl(driver, until, `${base}/${index}`)
   }
 })
 

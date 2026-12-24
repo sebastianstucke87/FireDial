@@ -7,6 +7,7 @@ import type { AddressInfo } from 'node:net'
 import { after, before, test } from 'node:test'
 import { By } from 'selenium-webdriver'
 import type firefox from 'selenium-webdriver/firefox.js'
+import { DRAWN } from './checks.ts'
 import { installFireDial, NEWTAB, startFirefox, until as untilIn } from './firefox.ts'
 
 // 2×2 orange pixels.
@@ -30,7 +31,7 @@ let base = ''
 const js = <T>(code: string, ...args: unknown[]): Promise<T> => driver.executeScript<T>(code, ...args)
 const until = (what: string, check: () => Promise<boolean>): Promise<void> => untilIn(driver, what, check)
 const openDialogs = (): Promise<string[]> => js("return [...document.querySelectorAll('dialog[open]')].map((dialog) => dialog.getAttribute('aria-label'))")
-const viewNames = (): Promise<string[]> => js("return [...document.querySelectorAll('.Group .Name')].map((name) => name.textContent)")
+const viewNames = (): Promise<string[]> => js("return [...document.querySelectorAll('#groups .Group .Name')].map((name) => name.textContent)")
 
 async function notifications(): Promise<string[]> {
   const hosts = await driver.findElements(By.css('#firedial-toasts > *'))
@@ -50,7 +51,7 @@ before(async () => {
   await installFireDial(driver)
   await driver.manage().window().setRect({ width: 1400, height: 900 })
   await driver.get(NEWTAB)
-  await until('the page', () => js("return document.querySelector('#sparks .AddSpark') !== null"))
+  await until('the page', () => js('return document.querySelector(arguments[0]) !== null', DRAWN))
   await driver.executeAsyncScript(
     `
     const [base, done] = arguments
@@ -80,7 +81,7 @@ test('an import asks with numbers, makes labels and views, then loads the icons 
   await until('the question', async () => (await openDialogs()).join() === 'Import bookmarks')
   assert.match(await js<string>("return document.querySelector('dialog[open] .Confirm').textContent"), /^Import 3 bookmarks from 3 folders\./)
   await driver.findElement(By.css('dialog[open] .Button--primary')).click()
-  await until('the views', async () => (await viewNames()).join() === 'All,Unlabeled,Offline,Work')
+  await until('the views', async () => (await viewNames()).join() === 'All,Organize,Work')
   await until('the site icon', () =>
     js(
       "return browser.storage.local.get(null).then((data) => Object.entries(data).some(([key, value]) => key.startsWith('icon:') && value.src.startsWith('data:image/')))"
@@ -109,14 +110,14 @@ test('a second import adds nothing, and undo takes the import back: icons are no
   assert.deepEqual(await openDialogs(), [], 'no question, and no access asked for')
   await js("document.querySelector('#editToggle').click()")
   await js("document.querySelector('#undo').click()")
-  await until('only All, Unlabeled and Offline', async () => (await viewNames()).join() === 'All,Unlabeled,Offline')
+  await until('only All and Organize', async () => (await viewNames()).join() === 'All,Organize')
 })
 
 test('a bookmark added in Firefox after an import is new to the next one', async () => {
   await startImport()
   await until('the question', async () => (await openDialogs()).join() === 'Import bookmarks')
   await driver.findElement(By.css('dialog[open] .Button--primary')).click()
-  await until('the views', async () => (await viewNames()).join() === 'All,Unlabeled,Offline,Work')
+  await until('the views', async () => (await viewNames()).join() === 'All,Organize,Work')
   await driver.executeAsyncScript(
     `
     const [base, done] = arguments

@@ -59,14 +59,20 @@ const PREFS: Required<Prefs> = {
   layout: 'list',
   showLabels: false,
   showAll: false,
-  showUnlabeled: false,
-  showOffline: false,
+  showOrganize: false,
   viewSort: 'date',
   labelColor: 'solid',
   mergeDuplicates: false
 }
 // The doc's own fields. null: covered above, or a next id, which never goes back.
-const DOC: Readonly<Record<keyof Doc, unknown>> = { views: null, sparks: null, prefs: null, nextViewId: null, nextSparkId: null }
+const DOC: Readonly<Record<keyof Doc, unknown>> = {
+  views: null,
+  sparks: null,
+  labels: [LabelName.parse('Kept')],
+  prefs: null,
+  nextViewId: null,
+  nextSparkId: null
+}
 
 // Fields that can't change on their own.
 const FIXED = { view: ['id', 'kind'], spark: ['id'] }
@@ -83,6 +89,7 @@ type Place = 'backup' | 'cloud' | 'bookmarks'
 const CARRIED: Readonly<Record<string, readonly Place[]>> = {
   views: ['backup', 'cloud', 'bookmarks'],
   sparks: ['backup', 'cloud', 'bookmarks'],
+  labels: ['backup', 'cloud', 'bookmarks'],
   prefs: ['backup', 'cloud'],
   nextIds: ['cloud'],
   'thumb:*': ['backup', 'cloud'],

@@ -7,7 +7,7 @@ import { after, before, test } from 'node:test'
 import { By, Key } from 'selenium-webdriver'
 import type { WebElement } from 'selenium-webdriver'
 import type firefox from 'selenium-webdriver/firefox.js'
-import { checkViewSort } from './checks.ts'
+import { addSparkByUrl, checkViewChips, checkViewSort, DRAWN } from './checks.ts'
 import { installFireDial, NEWTAB, startFirefox, until as untilIn } from './firefox.ts'
 
 let driver: firefox.Driver
@@ -27,7 +27,7 @@ const edit = (): Promise<void> => click('#editToggle')
 const editing = (): Promise<boolean> => js("return document.querySelector('#app').classList.contains('App--options')")
 const tileLabels = (): Promise<string[][]> =>
   js("return [...document.querySelectorAll('#sparks .Spark[data-id]')].map((tile) => [...tile.querySelectorAll('.Chip')].map((chip) => chip.dataset.label))")
-const viewNames = (): Promise<string[]> => js("return [...document.querySelectorAll('.Group .Name')].map((name) => name.textContent)")
+const viewNames = (): Promise<string[]> => js("return [...document.querySelectorAll('#groups .Group .Name')].map((name) => name.textContent)")
 const stored = <T>(key: string): Promise<T> =>
   driver.executeAsyncScript<T>('const [key, done] = arguments; browser.storage.local.get(key).then((found) => done(found[key]))', key)
 
@@ -53,24 +53,19 @@ const noNotification = (): Promise<boolean> => js("return document.querySelector
 const suggestions = (root: string): Promise<string[]> =>
   js("return [...document.querySelectorAll(arguments[0] + ' .SuggestItem')].filter((item) => item.checkVisibility()).map((item) => item.dataset.label)", root)
 
-async function addSpark(url: string): Promise<void> {
-  const before = await sparkCount()
-  await driver.findElement(By.css('#sparks .AddSpark')).click()
-  await press(url, Key.ENTER)
-  await until('the spark', async () => (await sparkCount()) === before + 1)
-}
+const addSpark = (url: string): Promise<void> => addSparkByUrl(driver, until, url)
 
 async function addView(name: string): Promise<void> {
   await click('#newGroup')
   await press(name, Key.ENTER)
-  await until('the view', () => js("return document.querySelector('.Group--active .Name').textContent === arguments[0]", name))
+  await until('the view', () => js("return document.querySelector('#groups .Group--active .Name').textContent === arguments[0]", name))
 }
 
 const showView = async (name: string): Promise<void> => {
   const index = (await viewNames()).indexOf(name)
   assert.ok(index >= 0, name)
-  await js('document.querySelectorAll(".Group")[arguments[0]].click()', index)
-  await until(name, () => js("return document.querySelector('.Group--active .Name').textContent === arguments[0]", name))
+  await js('document.querySelectorAll("#groups .Group")[arguments[0]].click()', index)
+  await until(name, () => js("return document.querySelector('#groups .Group--active .Name').textContent === arguments[0]", name))
 }
 
 async function contextMenu(selector: string, entry: string): Promise<void> {
@@ -79,16 +74,23 @@ async function contextMenu(selector: string, entry: string): Promise<void> {
   await js("[...document.querySelectorAll('.ContextMenu__item')].find((item) => item.textContent === arguments[0]).click()", entry)
 }
 
+// Organize's Unlabeled: the titles it lists.
+async function unlabeled(): Promise<string[]> {
+  await showView('Organize')
+  await js("[...document.querySelectorAll('.Board__special')].find((entry) => entry.querySelector('span').textContent === 'Unlabeled').click()")
+  return js("return [...document.querySelectorAll('.Board .Line b')].map((title) => title.textContent)")
+}
+
 // A spot on the view row with this name, for the context menu.
-const row = async (name: string): Promise<string> => `.Group:nth-child(${(await viewNames()).indexOf(name) + 1}) small` // not the name: in Edit it is a text field
+const row = async (name: string): Promise<string> => `#groups .Group:nth-child(${(await viewNames()).indexOf(name) + 1}) small` // not the name: in Edit it is a text field
 
 before(async () => {
   driver = startFirefox()
   await installFireDial(driver)
   await driver.manage().window().setRect({ width: 1400, height: 900 })
   await driver.get(NEWTAB)
-  await until('the page', () => js("return document.querySelector('#sparks .AddSpark') !== null"))
-  assert.deepEqual(await viewNames(), ['All', 'Unlabeled', 'Offline'], 'a fresh FireDial has its three views')
+  await until('the page', () => js('return document.querySelector(arguments[0]) !== null', DRAWN))
+  assert.deepEqual(await viewNames(), ['All', 'Organize'], 'a fresh FireDial has its two views')
   await addSpark('https://alpha.example/')
   await addSpark('https://beta.example/')
   await edit()
@@ -106,10 +108,9 @@ after(async () => {
   await driver.quit()
 })
 
-test('a spark added in a view carries its label, and Unlabeled has the others', async () => {
+test('a spark added in a view carries its label, and Organize lists the others as Unlabeled', async () => {
   assert.deepEqual(await tileLabels(), [[], [], ['Work']])
-  await showView('Unlabeled')
-  assert.deepEqual(await sparkTitles(), ['alpha.example', 'beta.example'])
+  assert.deepEqual(await unlabeled(), ['alpha.example', 'beta.example'])
   await showView('All')
 })
 
@@ -211,8 +212,7 @@ test("a view's filter shows sparks by their labels, the grid follows while editi
     const homeoffice = views.find((view) => view.title === 'Homeoffice')
     return JSON.stringify([homeoffice?.rule.include, homeoffice?.rule.exclude]) === JSON.stringify([['web'], ['Work']])
   })
-  await showView('Unlabeled')
-  assert.deepEqual(await sparkTitles(), [], 'every spark has a label now')
+  assert.deepEqual(await unlabeled(), [], 'every spark has a label now')
 })
 
 test('Edit view renames the view with its filter; no name, no save', async () => {
@@ -227,7 +227,7 @@ test('Edit view renames the view with its filter; no name, no save', async () =>
     return JSON.stringify(view && [view.rule.include, view.rule.exclude])
   }
   assert.deepEqual(
-    await js("return [...new Set([...document.querySelectorAll('.Group[data-kind=normal] .Handle use')].map((use) => use.getAttribute('href')))]"),
+    await js("return [...new Set([...document.querySelectorAll('#groups .Group[data-kind=normal] .Handle use')].map((use) => use.getAttribute('href')))]"),
     ['#i-grip'],
     'views of your own are dragged by the grip'
   )
@@ -273,6 +273,12 @@ test('a view sorts by name, and a drag there switches it to its own order from w
 test('the sort button sorts the views too, on their own; a drag goes back to their own order', async () => {
   await edit()
   await checkViewSort(driver, until)
+  await edit()
+})
+
+test('the spark dialog marks the labels that put the spark into views, and removes them like any other', async () => {
+  await edit()
+  await checkViewChips(driver, until)
   await edit()
 })
 
@@ -368,7 +374,7 @@ test('a click on a chip opens the view of that name, or shows its sparks in the 
   assert.equal(await js("return getComputedStyle(document.querySelector('#viewSort')).visibility"), 'hidden', 'the sort is for Edit')
   await showView('All')
   await js("[...document.querySelectorAll('#sparks .Chip')].find((chip) => chip.dataset.label === 'Work').click()")
-  await until('Work', async () => (await js<string>("return document.querySelector('.Group--active .Name').textContent")) === 'Work')
+  await until('Work', async () => (await js<string>("return document.querySelector('#groups .Group--active .Name').textContent")) === 'Work')
   await js("[...document.querySelectorAll('#sparks .Chip')].find((chip) => chip.dataset.label === 'web').click()")
   await until("the sparks with web, in All's order", async () => (await sparkTitles()).join() === 'gamma.example,beta.example')
   assert.equal(await js("return document.querySelector('#search').value"), 'web')
@@ -393,28 +399,20 @@ test('the search finds sparks by their labels, and a label picked shows exactly 
   await showView('All')
 })
 
-for (const offline of [false, true]) {
-  test(`All and Unlabeled can each be hidden from the sidebar (Offline ${offline ? 'shown' : 'hidden'})`, async () => {
-    await click(`[data-setting="offline"] [data-value="${offline ? 'on' : 'off'}"]`)
-    const names = (...list: string[]): string => list.filter((name) => offline || name !== 'Offline').join()
-    await until('Offline as set', async () => (await viewNames()).join() === names('All', 'Unlabeled', 'Offline', 'Work', 'Homeoffice'))
-    await click('[data-setting="unlabeled"] [data-value="off"]')
-    await until('All without Unlabeled', async () => (await viewNames()).join() === names('All', 'Offline', 'Work', 'Homeoffice'))
-    await click('[data-setting="all"] [data-value="off"]')
-    await until('only the own views', async () => (await viewNames()).join() === names('Offline', 'Work', 'Homeoffice'))
-    assert.equal(
-      await js<string>("return document.querySelector('.Group--active .Name').textContent"),
-      names('Offline', 'Work').split(',')[0],
-      'the first one listed instead'
-    )
-    await click('[data-setting="unlabeled"] [data-value="on"]')
-    await until('Unlabeled without All', async () => (await viewNames()).join() === names('Unlabeled', 'Offline', 'Work', 'Homeoffice'))
-    await click('[data-setting="all"] [data-value="on"]')
-    await until('All back', async () => (await viewNames()).join() === names('All', 'Unlabeled', 'Offline', 'Work', 'Homeoffice'))
-    await click('[data-setting="offline"] [data-value="on"]')
-    await showView('All')
-  })
-}
+test('All and Organize can each be hidden from the sidebar', async () => {
+  const shows = (what: string, ...names: string[]): Promise<void> => until(what, async () => (await viewNames()).join() === names.join())
+  await shows('all views', 'All', 'Organize', 'Work', 'Homeoffice')
+  await click('[data-setting="organize"] [data-value="off"]')
+  await shows('All without Organize', 'All', 'Work', 'Homeoffice')
+  await click('[data-setting="all"] [data-value="off"]')
+  await shows('only the own views', 'Work', 'Homeoffice')
+  assert.equal(await js("return document.querySelector('#groups .Group--active .Name').textContent"), 'Work', 'the first one listed instead')
+  await click('[data-setting="organize"] [data-value="on"]')
+  await shows('Organize without All', 'Organize', 'Work', 'Homeoffice')
+  await click('[data-setting="all"] [data-value="on"]')
+  await shows('All back', 'All', 'Organize', 'Work', 'Homeoffice')
+  await showView('All')
+})
 
 test('deleting a view asks, and the view only leaves its sparks and their label', async () => {
   const before = await viewNames()

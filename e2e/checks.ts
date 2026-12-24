@@ -1,7 +1,10 @@
 // Checks that run the same in every browser, on FireDial's page.
 
 import assert from 'node:assert/strict'
-import { By, Key } from 'selenium-webdriver'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Button, By, Key, Origin } from 'selenium-webdriver'
 import type { WebDriver } from 'selenium-webdriver'
 
 type Until = (what: string, check: () => Promise<boolean>) => Promise<void>
@@ -57,11 +60,11 @@ export async function checkHighlightOutlivesRedraw(driver: WebDriver, until: Unt
 export async function checkViewSort(driver: WebDriver, until: Until): Promise<void> {
   const js = <T>(code: string, ...args: unknown[]): Promise<T> => driver.executeScript<T>(code, ...args)
   const click = (selector: string): Promise<void> => js('document.querySelector(arguments[0]).click()', selector)
-  const names = (kind = ''): Promise<string[]> => js(`return [...document.querySelectorAll(".Group${kind} .Name")].map((name) => name.textContent)`)
+  const names = (kind = ''): Promise<string[]> => js(`return [...document.querySelectorAll("#groups .Group${kind} .Name")].map((name) => name.textContent)`)
   const shows = (what: string, order: string[]): Promise<void> => until(what, async () => (await names()).join() === order.join())
   const places = (): Promise<number[]> =>
     js(
-      "return ['.RailHead .Logo', '.Group', '#newGroup'].flatMap((each) => { const { x, y, width } = document.querySelector(each).getBoundingClientRect(); return [x, y, width] })"
+      "return ['.RailHead .Logo', '#groups .Group', '#newGroup'].flatMap((each) => { const { x, y, width } = document.querySelector(each).getBoundingClientRect(); return [x, y, width] })"
     )
   const button = (): Promise<string> => js("return document.querySelector('#viewSort .Dropdown__button').textContent")
   // The menu's parts, each as its head, its options and the chosen one.
@@ -113,7 +116,7 @@ export async function checkViewSort(driver: WebDriver, until: Until): Promise<vo
 
   await js(`
     const dataTransfer = new DataTransfer()
-    const rows = [...document.querySelectorAll('.Group')]
+    const rows = [...document.querySelectorAll('#groups .Group')]
     const handle = rows[0].querySelector('.Handle')
     const target = rows.at(-1)
     const fire = (node, type, more = {}) => node.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer, ...more }))
@@ -139,4 +142,233 @@ export async function checkViewSort(driver: WebDriver, until: Until): Promise<vo
   }
   assert.deepEqual(await names(), start)
   await click('#editToggle')
+}
+
+// FireDial is open on All, outside Edit. In the spark dialog, a label that puts the spark into views
+// has their icon and names them; it follows the labels in the field and is removed like any other.
+// Everything is undone at the end.
+export async function checkViewChips(driver: WebDriver, until: Until): Promise<void> {
+  const js = <T>(code: string, ...args: unknown[]): Promise<T> => driver.executeScript<T>(code, ...args)
+  const click = (selector: string): Promise<void> => js('document.querySelector(arguments[0]).click()', selector)
+  const press = (...keys: string[]): Promise<void> =>
+    driver
+      .actions()
+      .sendKeys(...keys)
+      .perform()
+  const open = (dialog: string): Promise<boolean> => js('return document.querySelector(arguments[0]).open', dialog)
+  const views = (): Promise<string[]> => js("return [...document.querySelectorAll('#groups .Group .Name')].map((name) => name.textContent)")
+  // Each chip: its label, its tooltip, what the icon says.
+  const chips = (): Promise<string[]> =>
+    js(`return [...document.querySelectorAll('#sparkLabels .Chip')].map((chip) =>
+      [chip.dataset.label, chip.title, chip.querySelector(':scope > .icon[role=img]')?.getAttribute('aria-label') ?? ''].join(' | '))`)
+  const heights = (): Promise<number[]> =>
+    js("return [...new Set([...document.querySelectorAll('#sparkLabels .Chip')].map((chip) => chip.getBoundingClientRect().height))]")
+  const type = async (field: string, ...labels: string[]): Promise<void> => {
+    await driver.findElement(By.css(`${field} input`)).click()
+    for (const label of labels) await press(label, Key.ENTER)
+  }
+  const editFirst = async (): Promise<void> => {
+    await click('#sparks .Spark[data-id] .EditSpark')
+    await until('the spark dialog', () => open('#sparkModal'))
+  }
+  const save = async (): Promise<void> => {
+    await click('#sparkSave')
+    await until('the dialog to close', () => js("return document.querySelector('dialog[open]') === null"))
+  }
+
+  await click('#editToggle')
+  await click('#groups .Group[data-kind=all]')
+  const start = await views()
+  for (const name of ['Bar chips', 'Foo chips']) {
+    await click('#newGroup')
+    await press(name, Key.ENTER)
+    await until(name, () => js("return document.querySelector('#groups .Group--active .Name').textContent === arguments[0]", name))
+  }
+  await click('#viewFilter')
+  await until('the view dialog', () => open('#ruleModal'))
+  await type('#ruleInclude', 'bus', 'Bar chips')
+  assert.equal(await js("return document.querySelector('#ruleModal .Chip > .icon') === null"), true, 'only the spark dialog marks them')
+  await click('#ruleModal [type=submit]')
+  await until('the view saved', async () => !(await open('#ruleModal')))
+  await click('#groups .Group[data-kind=all]')
+
+  await editFirst()
+  const before = await chips()
+  const more = async (): Promise<string[]> => (await chips()).filter((chip) => !before.includes(chip))
+  await type('#sparkLabels', 'bus', 'plain chip')
+  assert.deepEqual(await more(), ['bus | View: Foo chips | View: Foo chips', 'plain chip | plain chip | '])
+  assert.equal((await heights()).length, 1, 'all chips as high')
+  await type('#sparkLabels', 'bar chips')
+  assert.deepEqual(await more(), [
+    'Bar chips | Views: Bar chips, Foo chips | Views: Bar chips, Foo chips',
+    'bus | View: Foo chips | View: Foo chips',
+    'plain chip | plain chip | '
+  ])
+  await save()
+  // The dialog closes before the change is kept: opened again only once the tile shows it.
+  await until('the labels kept', () => js('return document.querySelector(\'#sparks .Spark[data-id] .Chip[data-label="plain chip"]\') !== null'))
+  assert.equal(await js("return document.querySelector('#sparks .Spark[data-id] .Chip > .icon') === null"), true, 'not on the tiles')
+
+  await editFirst()
+  await driver.findElement(By.css('#sparkLabels [data-remove="Bar chips"]')).click()
+  assert.deepEqual(await more(), ['bus | View: Foo chips | View: Foo chips', 'plain chip | plain chip | '])
+  await save()
+  const labels = (): Promise<string[]> =>
+    js("return [...document.querySelector('#sparks .Spark[data-id]').querySelectorAll('.Chip')].map((chip) => chip.dataset.label)")
+  await until('removed, nothing asked', async () => !(await labels()).includes('Bar chips'))
+
+  for (let step = 0; step < 8 && (await views()).length > start.length; step++) {
+    const was = await js<string>("return document.querySelector('.App').textContent")
+    await click('#undo')
+    await until('a step back', async () => (await js("return document.querySelector('.App').textContent")) !== was)
+  }
+  assert.deepEqual(await views(), start)
+  await click('#editToggle')
+}
+
+// The page is drawn: with the add tile, or empty with its link.
+export const DRAWN = '#sparks .AddSpark, .Empty__action'
+
+// Adds a spark as a user does: typed into the add tile, which an empty page has only in Edit.
+// Returns once it shows, in Edit or not as before.
+export async function addSparkByUrl(driver: WebDriver, until: Until, url: string): Promise<void> {
+  const count = (): Promise<number> => driver.executeScript("return document.querySelectorAll('#sparks .Spark[data-id]').length")
+  const toggleEdit = (): Promise<void> => driver.executeScript("document.querySelector('#editToggle').click()")
+  const before = await count()
+  const empty = (await driver.findElements(By.css('#sparks .AddSpark'))).length === 0
+  if (empty) await toggleEdit()
+  await until('the add tile', async () => (await driver.findElements(By.css('#sparks .AddSpark'))).length === 1)
+  await driver.findElement(By.css('#sparks .AddSpark')).click()
+  await driver.actions().sendKeys(url, Key.ENTER).perform()
+  await until('the spark', async () => (await count()) === before + 1)
+  if (empty) await toggleEdit()
+}
+
+// A thing on the page: the first of a selector, or the one with this name (what it shows as its
+// name); part: something in it.
+export type Target = string | [selector: string, name: string | null, part?: string]
+
+// The mouse, used for real: what's pressed, dragged and dropped is what's at that point.
+export function mouseOf(driver: WebDriver) {
+  // Near its start, or its end: a sidebar row's name is a field in Edit.
+  const spot = (target: Target, end = false): Promise<{ x: number; y: number }> => {
+    const [selector, name, part] = typeof target === 'string' ? [target, null] : target
+    return driver.executeScript(
+      `const [selector, name, part, end] = arguments
+      let node = [...document.querySelectorAll(selector)].find(
+        (each) => name === null || (each.querySelector('b') ?? each.querySelector('.Name') ?? each.querySelector('span'))?.textContent === name)
+      if (part) node = node.querySelector(part)
+      node.scrollIntoView({ block: 'nearest' })
+      const box = node.getBoundingClientRect()
+      return { x: Math.round(end ? box.right - 12 : box.left + Math.min(40, box.width / 2)), y: Math.round(box.top + box.height / 2) }`,
+      selector,
+      name,
+      part ?? null,
+      end
+    )
+  }
+  const at = (point: { x: number; y: number }) => ({ ...point, duration: 40, origin: Origin.VIEWPORT })
+  const click = async (target: Target, { key, end = false }: { key?: string; end?: boolean } = {}): Promise<void> => {
+    const point = at(await spot(target, end))
+    if (key) await driver.actions().keyDown(key).perform()
+    await driver.actions().move(point).click().perform()
+    if (key) await driver.actions().keyUp(key).perform()
+  }
+  // Pressed on a thing and moved off it, still held. What takes a drop may show only now.
+  const hold = async (from: Target, to: Target): Promise<void> => {
+    const start = await spot(from)
+    await driver
+      .actions()
+      .move(at(start))
+      .press()
+      .move(at({ x: start.x + 12, y: start.y + 10 }))
+      .perform()
+    await driver
+      .actions()
+      .move(at(await spot(to)))
+      .perform()
+  }
+  const release = (): Promise<void> => driver.actions().release().perform()
+  const pull = async (from: Target, to: Target): Promise<void> => {
+    await hold(from, to)
+    await release()
+  }
+  const wheelClick = async (target: Target): Promise<void> => {
+    const point = at(await spot(target))
+    await driver.actions().move(point).press(Button.MIDDLE).release(Button.MIDDLE).perform()
+  }
+  return { spot, click, hold, release, pull, wheelClick }
+}
+
+// Restores a backup with this in it, in the page as it is, and loads the page anew.
+export async function restore(driver: WebDriver, until: Until, backup: object): Promise<void> {
+  const folder = mkdtempSync(join(tmpdir(), 'firedial-backup-'))
+  try {
+    const file = join(folder, 'backup.json')
+    writeFileSync(file, JSON.stringify({ format: 'firedial', ...backup }))
+    await driver.findElement(By.id('importFile')).sendKeys(file)
+    await until('the restore', () => driver.executeScript("return !document.querySelector('#importDone').hidden"))
+    assert.equal(await driver.executeScript("return document.querySelector('#importModal').getAttribute('aria-label')"), 'Backup restored')
+    await driver.executeScript("document.querySelector('#importDone').click(); history.replaceState(null, '')")
+    await driver.navigate().refresh()
+    await until('the page', () => driver.executeScript("return document.querySelector('#groups .Group--active') !== null"))
+  } finally {
+    rmSync(folder, { recursive: true, force: true })
+  }
+}
+
+// FireDial is open, with site access. The most important parts of Organize, with the mouse: it
+// opens, one label is dragged onto another, two duplicates become one, Check finds the gone page,
+// Back returns, and an entry without sparks says so. base: a local site whose page /gone is gone.
+export async function checkOrganize(driver: WebDriver, until: Until, base: string): Promise<void> {
+  const js = <T>(code: string, ...args: unknown[]): Promise<T> => driver.executeScript<T>(code, ...args)
+  const mouse = mouseOf(driver)
+  await restore(driver, until, {
+    prefs: { mergeDuplicates: false },
+    views: [],
+    sparks: [
+      { id: 0, title: 'Docs', url: `${base}/docs`, labels: ['wiki'] },
+      { id: 1, title: 'Docs', url: `${base}/docs?from=mail`, labels: ['wikis'] },
+      { id: 2, title: 'Gone', url: `${base}/gone`, labels: [] }
+    ]
+  })
+  const labels = (): Promise<string[]> => js("return [...document.querySelectorAll('.Board .Group[data-label]')].map((row) => row.dataset.label)")
+  const lines = (): Promise<string[]> => js("return [...document.querySelectorAll('.Board .Line b')].map((title) => title.textContent)")
+  const open = (): Promise<string> => js("return document.querySelector('#groups .Group--active .Name').textContent")
+  const picked = (): Promise<string> => js("return document.querySelector('.Board .Group--active span, .Board .Group--active .Name').textContent")
+  const stored = (): Promise<number> =>
+    driver.executeAsyncScript("const done = arguments[0]; browser.storage.local.get('sparks').then(({ sparks }) => done(sparks.length))")
+  const entry = (name: string): Promise<void> => mouse.click(['.Board__special', name])
+
+  await mouse.click(['#groups .Group', 'All'], { end: true })
+  await js("document.querySelector('#editToggle').click()")
+  await mouse.click(['#groups .Group', 'Organize'], { end: true })
+  await until('Organize', () => js("return document.querySelector('.Board')?.checkVisibility() === true"))
+  assert.deepEqual(await js("return [...document.querySelectorAll('.Board__special span')].map((name) => name.textContent)"), [
+    'Duplicates',
+    'Offline',
+    'Unlabeled'
+  ])
+  assert.deepEqual(await labels(), ['wiki', 'wikis'])
+
+  await mouse.pull(['.Board .Group[data-label="wikis"] .Name', null], '.Board .Group[data-label="wiki"]')
+  await until('the labels as one', async () => (await labels()).join() === 'wiki')
+
+  await entry('Duplicates')
+  await until('the duplicates', async () => (await lines()).join() === 'Docs,Docs')
+  await mouse.pull('.Board__twins .Line:nth-child(2)', '.Board__twins .Line:nth-child(1)')
+  await until('one spark of them', async () => (await stored()) === 2)
+
+  await entry('Offline')
+  await driver.findElement(By.id('checkOffline')).click() // a real click: it may ask for site access
+  await until('the gone page', async () => (await lines()).join() === 'Gone')
+
+  await mouse.click(['#groups .Group', 'All'], { end: true })
+  await until('All', async () => (await open()) === 'All')
+  await driver.navigate().back()
+  await until('back in Organize, at Offline', async () => (await open()) === 'Organize' && (await picked()) === 'Offline')
+
+  await entry('Duplicates')
+  await until('the placeholder', () => js("return document.querySelector('.Empty')?.textContent === 'No duplicates'"))
+  await js("document.querySelector('#editToggle').click()")
 }

@@ -413,12 +413,12 @@ test('edits in Firefox reach FireDial', async () => {
   assert.equal(store.doc.sparks[1]?.url, 'https://moved.example/')
 })
 
-test('a new bookmark in Firefox becomes a spark in Unlabeled', async () => {
+test('a new bookmark in Firefox becomes a spark without a label', async () => {
   const { store, api, settle } = await seeded()
   await api.create({ parentId: api.folder().id, title: 'new', url: 'https://new.example/' })
   await settle()
   assert.deepEqual(titles(store), ['a', 'b', 'c', 'new'])
-  assert.deepEqual(shownIn(store, 'Unlabeled'), ['new'])
+  assert.deepEqual(labelsOf(store).at(-1), [])
   assert.equal(store.doc.sparks[3]?.thumb, null)
 })
 
@@ -507,7 +507,7 @@ test('views changed on one device reach the other, keeping their ids where they 
   await second.settle()
   assert.deepEqual(
     second.store.doc.views.map((view) => view.title),
-    ['All', 'Unlabeled', 'Offline', 'Linux', 'Fresh']
+    ['All', 'Organize', 'Linux', 'Fresh']
   )
   assert.equal(viewOf(second.store.doc, 'Linux').id, linux)
   assert.equal(viewOf(second.store.doc, 'Linux').sort, 'date')
@@ -945,7 +945,7 @@ test('broken data bookmarks leave labels and views alone', async () => {
   assert.deepEqual(labelsOf(store), [['Home'], ['Home'], ['Linux'], []])
   assert.deepEqual(
     store.doc.views.map((view) => view.title),
-    ['All', 'Unlabeled', 'Offline', 'Home', 'Linux']
+    ['All', 'Organize', 'Home', 'Linux']
   )
 })
 
@@ -1112,4 +1112,181 @@ test('All renamed on one device is still All on the other', async () => {
   await first.settle()
   await second.settle()
   assert.equal(viewOf(second.store.doc, 'Everything').id, all)
+})
+
+const keepLabels = async (device: Setup, ...labels: string[]): Promise<void> => {
+  await device.store.commit((doc) => {
+    doc.labels = labels.map((text) => LabelName.parse(text))
+    return undefined
+  })
+  await device.settle()
+}
+
+// No more writes and no more changes, however often both devices look.
+async function settled(...devices: Setup[]): Promise<void> {
+  const look = (): unknown[] => devices.map(({ api, store }) => [api.writes, store.revision])
+  const before = look()
+  for (const device of [...devices, ...devices]) await device.settle()
+  assert.deepEqual(look(), before, 'settled')
+}
+
+// The label data as another browser might have left it.
+function rewriteLabels(api: FakeBookmarks, change: (labels: Record<string, unknown>) => Record<string, unknown>): void {
+  const node = api.child('FireDial labels')
+  const [head, text] = (node.url ?? '').split('#')
+  const labels = z.record(z.string(), z.unknown()).parse(JSON.parse(decodeURIComponent(text ?? '')))
+  node.url = `${head}#${encodeURIComponent(JSON.stringify(change(labels)))}`
+}
+
+test('labels kept without a spark reach the other device, more than a spark holds, and the last one gone is gone there too', async () => {
+  const first = await seeded()
+  const second = await secondDevice(first.api)
+  const many = Array.from({ length: LIMITS.labelsPerSpark + 5 }, (_, index) => `l${index}`)
+  await keepLabels(first, ...many)
+  await second.settle()
+  assert.deepEqual(second.store.doc.labels, many)
+  await settled(first, second)
+  await keepLabels(second, 'one')
+  await first.settle()
+  assert.deepEqual(first.store.doc.labels, ['one'])
+  await keepLabels(first)
+  await second.settle()
+  assert.deepEqual(second.store.doc.labels, [])
+  assert.deepEqual(labelsOf(second.store), [['Home'], ['Home'], ['Linux']], 'the labels on sparks stay')
+  await settled(first, second)
+})
+
+test('kept labels are in the data under no bookmark, only All has the sparks by age, and a spark gets what it can hold', async () => {
+  const context = await seeded()
+  await keepLabels(context, 'kept')
+  const seen: unknown[] = []
+  rewriteLabels(context.api, (labels) => {
+    seen.push(labels[''])
+    return labels
+  })
+  assert.deepEqual(seen, [['kept']])
+  assert.deepEqual(
+    readViewData([context.api.child('FireDial views')])?.map((view) => view.sparksByAge?.length),
+    [3, undefined, undefined, undefined]
+  )
+  const many = Array.from({ length: LIMITS.labelsPerSpark + 5 }, (_, index) => LabelName.parse(`l${index}`))
+  const nodes = labelDataUrls({ '': many, b1: many }).map((url, index) => ({ id: `n${index}`, title: '', type: 'bookmark', url }))
+  const read = readLabelData(nodes)
+  assert.deepEqual([read?.get('')?.length, read?.get('b1')?.length], [many.length, LIMITS.labelsPerSpark])
+})
+
+test('Organize moved on one device is moved on the other', async () => {
+  const first = await seeded()
+  const second = await secondDevice(first.api)
+  await first.store.commit((doc) => {
+    doc.views.reverse()
+    return undefined
+  })
+  await first.settle()
+  await second.settle()
+  const kinds = (store: Store): string[] => store.doc.views.map((view) => view.kind)
+  assert.deepEqual(kinds(second.store), ['normal', 'normal', 'organize', 'all'])
+  await first.store.commit((doc) => {
+    const [linux, home, organize, all] = doc.views
+    assert.ok(linux && home && organize && all)
+    doc.views = [all, linux, home, organize]
+    return undefined
+  })
+  await first.settle()
+  await second.settle()
+  assert.deepEqual(kinds(second.store), ['all', 'normal', 'normal', 'organize'])
+  await settled(first, second)
+})
+
+test('labels kept without a spark travel without any on a spark, and without any spark', async () => {
+  const context = await setup()
+  await keepLabels(context, 'kept')
+  assert.deepEqual(context.api.shape(), ['FireDial labels', 'FireDial views'])
+  const second = await secondDevice(context.api)
+  assert.deepEqual(second.store.doc.labels, ['kept'])
+  await keepLabels(second)
+  await context.settle()
+  assert.deepEqual(context.store.doc.labels, [])
+  await settled(context, second)
+})
+
+test('a device that starts syncing adds its kept labels to those it finds', async () => {
+  const first = await seeded()
+  await keepLabels(first, 'theirs', 'Both')
+  const second = await setup(first.api)
+  await keepLabels(second, 'both', 'mine')
+  assert.deepEqual(second.store.doc.labels, ['theirs', 'Both', 'mine'])
+  await first.settle()
+  assert.deepEqual(first.store.doc.labels, ['theirs', 'Both', 'mine'])
+  await settled(first, second)
+})
+
+test('kept labels a device has while the bookmarks say none are left alone, until it changes them', async () => {
+  const first = await seeded()
+  const second = await secondDevice(first.api)
+  await keepLabels(first, 'kept')
+  await second.settle()
+  // An older FireDial writes the label data: it drops what it doesn't know.
+  rewriteLabels(first.api, ({ '': _kept, ...labels }) => labels)
+  await settled(first, second)
+  for (const { store } of [first, second]) assert.deepEqual(store.doc.labels, ['kept'])
+  await keepLabels(first, 'kept', 'more')
+  await second.settle()
+  assert.deepEqual(second.store.doc.labels, ['kept', 'more'])
+  await settled(first, second)
+})
+
+// The view data as a FireDial from before Organize writes it, and what it makes of Organize.
+const OLD_VIEWS = ['unlabeled', 'offline', 'unsorted'].map((kind) => ({ kind, title: kind, sort: 'name', order: [], rule: {}, age: 0 }))
+function olderViews(api: FakeBookmarks, change: (view: Record<string, unknown>) => Record<string, unknown>[]): void {
+  const node = api.child('FireDial views')
+  const [head, text] = (node.url ?? '').split('#')
+  const views = z.array(z.record(z.string(), z.unknown())).parse(JSON.parse(decodeURIComponent(text ?? '')))
+  node.url = `${head}#${encodeURIComponent(JSON.stringify([...OLD_VIEWS, ...views.flatMap(change)]))}`
+}
+
+test('view data from an older FireDial: the views gone stay out, Organize keeps its id, and nothing is written back', async () => {
+  for (const [what, change] of [
+    ['without Organize', (view) => (view['kind'] === 'organize' ? [] : [view])],
+    ['with Organize as a normal view', (view) => [view['kind'] === 'organize' ? { ...view, kind: 'normal' } : view]]
+  ] as const satisfies [string, (view: Record<string, unknown>) => Record<string, unknown>[]][]) {
+    const first = await seeded()
+    const second = await secondDevice(first.api)
+    const views = structuredClone(first.store.doc.views)
+    olderViews(first.api, change)
+    await settled(first, second)
+    assert.deepEqual(first.store.doc.views, views, what)
+    // Its next change writes the data anew, once.
+    const { writes } = first.api
+    await first.store.commit((doc) => {
+      viewOf(doc, 'Home').sort = 'date'
+      return undefined
+    })
+    await first.settle()
+    assert.equal(first.api.writes, writes + 1, what)
+    await second.settle()
+    assert.equal(viewOf(second.store.doc, 'Home').sort, 'date')
+    await settled(first, second)
+    const listed = readViewData([first.api.child('FireDial views')])?.map((view) => view.kind)
+    assert.deepEqual(listed, ['all', 'organize', 'normal', 'normal'], what)
+  }
+})
+
+test('without Organize in the data it comes after All, wherever that is; a view of the user called so stays theirs', async () => {
+  const first = await seeded()
+  await first.store.commit((doc) => {
+    doc.views.reverse()
+    return undefined
+  })
+  await first.settle()
+  const order = (store: Store): string[] => store.doc.views.map((view) => `${view.kind} ${view.title}`)
+  assert.deepEqual(order(first.store), ['normal Linux', 'normal Home', 'organize Organize', 'all All'])
+  olderViews(first.api, (view) => (view['kind'] === 'organize' ? [] : [view]))
+  await first.settle()
+  assert.deepEqual(order(first.store), ['normal Linux', 'normal Home', 'all All', 'organize Organize'])
+
+  olderViews(first.api, (view) => (view['title'] === 'Home' ? [{ ...view, title: 'Organize' }] : view['kind'] === 'organize' ? [] : [view]))
+  rewriteLabels(first.api, (labels) => Object.fromEntries(Object.keys(labels).map((id) => [id, ['Organize']])))
+  await first.settle()
+  assert.deepEqual(order(first.store), ['normal Linux', 'normal Organize', 'all All', 'organize Organize'])
 })

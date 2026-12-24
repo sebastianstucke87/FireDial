@@ -1,11 +1,12 @@
 // Undo steps: only what a change touched, so thousands of them stay small. A step holds both
 // sides of the change: the views and sparks it touched, and the order of views or sparks if it
-// changed. A view's own order is part of the view.
+// changed. A view's own order is part of the view. The labels kept without a spark are few: each
+// side has all of them.
 
 import * as z from 'zod/mini'
 
-import { canonicalize, listOf, prefsReader, SparkId, sparkSchema, ViewId, viewSchema } from './model.ts'
-import type { Doc, Prefs, Spark, ThumbId, View } from './model.ts'
+import { canonicalize, labelListSchema, listOf, prefsReader, SparkId, sparkSchema, ViewId, viewSchema } from './model.ts'
+import type { Doc, LabelName, Prefs, Spark, ThumbId, View } from './model.ts'
 
 interface SparkChange {
   id: SparkId
@@ -22,6 +23,7 @@ interface Side {
   views: ViewChange[]
   sparkOrder: SparkId[] | null
   viewOrder: ViewId[] | null
+  labels: LabelName[] | null
   prefs: Prefs | null
   active: ViewId | null // the view to show after going to this side
 }
@@ -57,14 +59,16 @@ export function diff(before: Doc, after: Doc, activeBefore: ViewId | null, activ
   const views = changes(before.views, after.views)
   const sparkOrderChanged = !same(ids(before.sparks), ids(after.sparks))
   const viewOrderChanged = !same(ids(before.views), ids(after.views))
+  const labelsChanged = !same(before.labels, after.labels)
   const prefsChanged = !same(before.prefs, after.prefs)
-  if (!sparks.length && !views.length && !sparkOrderChanged && !viewOrderChanged && !prefsChanged) return null
+  if (!sparks.length && !views.length && !sparkOrderChanged && !viewOrderChanged && !labelsChanged && !prefsChanged) return null
   return {
     before: {
       sparks: sparks.map(({ id, before: value }) => ({ id, value })),
       views: views.map(({ id, before: value }) => ({ id, value })),
       sparkOrder: sparkOrderChanged ? before.sparks.map((spark) => spark.id) : null,
       viewOrder: viewOrderChanged ? before.views.map((view) => view.id) : null,
+      labels: labelsChanged ? before.labels : null,
       prefs: prefsChanged ? before.prefs : null,
       active: activeBefore
     },
@@ -73,6 +77,7 @@ export function diff(before: Doc, after: Doc, activeBefore: ViewId | null, activ
       views: views.map(({ id, after: value }) => ({ id, value })),
       sparkOrder: sparkOrderChanged ? after.sparks.map((spark) => spark.id) : null,
       viewOrder: viewOrderChanged ? after.views.map((view) => view.id) : null,
+      labels: labelsChanged ? after.labels : null,
       prefs: prefsChanged ? after.prefs : null,
       active: activeAfter
     }
@@ -94,12 +99,21 @@ function sortBy(items: { id: number }[], order: readonly number[]): void {
   items.sort((a, b) => (rank.get(a.id) ?? order.length) - (rank.get(b.id) ?? order.length))
 }
 
+// A step from before Organize doesn't know its place: right after All, or first without All.
+function withOrganize(order: readonly ViewId[], views: readonly View[]): readonly ViewId[] {
+  const idOf = (kind: View['kind']): ViewId | undefined => views.find((view) => view.kind === kind)?.id
+  const [all, organize] = [idOf('all'), idOf('organize')]
+  if (organize === undefined || order.includes(organize)) return order
+  return order.toSpliced(order.findIndex((id) => id === all) + 1, 0, organize)
+}
+
 // Sets the doc to this side of a step. Things changed by others since then stay as they are.
 export function applySide(doc: Doc, side: Side): void {
   doc.sparks = applyChanges(doc.sparks, side.sparks)
   doc.views = applyChanges(doc.views, side.views)
+  if (side.labels) doc.labels = side.labels
   if (side.prefs) doc.prefs = side.prefs
-  if (side.viewOrder) sortBy(doc.views, side.viewOrder)
+  if (side.viewOrder) sortBy(doc.views, withOrganize(side.viewOrder, doc.views))
   if (side.sparkOrder) sortBy(doc.sparks, side.sparkOrder)
   canonicalize(doc)
 }
@@ -114,6 +128,7 @@ function sideSchema(prefsOf: (raw: unknown) => Prefs) {
     views: listOf(z.object({ id: ViewId, value: z.catch(z.nullable(viewSchema()), null) })),
     sparkOrder: z.catch(z.nullable(listOf(SparkId)), null),
     viewOrder: z.catch(z.nullable(listOf(ViewId)), null),
+    labels: z.catch(z.nullable(labelListSchema()), null), // none in steps from before they were kept
     prefs: z.pipe(
       z.optional(z.unknown()),
       z.transform((prefs: unknown) => (prefs ? prefsOf(prefs) : null))

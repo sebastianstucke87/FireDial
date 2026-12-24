@@ -1,22 +1,7 @@
 import assert from 'node:assert/strict'
 import { afterEach, test, vi } from 'vitest'
 
-import {
-  addChecks,
-  answered,
-  CHECK_AGAIN,
-  checkAll,
-  checkKey,
-  checkOpened,
-  Checks,
-  checksFrom,
-  checkTwice,
-  checkUrl,
-  isCheckable,
-  readChecks,
-  urlOfKey,
-  verdict
-} from './offline.ts'
+import { addChecks, answered, checkAll, checkKey, Checks, checksFrom, checkUrl, isCheckable, readChecks, urlOfKey, verdict } from './offline.ts'
 import type { Result } from './offline.ts'
 import type { KeyValue } from './store.ts'
 
@@ -41,7 +26,6 @@ function memory(): KeyValue & { data: Map<string, unknown> } {
 
 afterEach(() => {
   vi.unstubAllGlobals()
-  vi.useRealTimers()
 })
 
 const answer =
@@ -107,34 +91,6 @@ test('a check stops with the run', async () => {
   assert.ok(signal?.aborted)
 })
 
-test('a failure is tried once more; the second answer counts', async () => {
-  for (const [first, second, expected, tries] of [
-    ['online', 'missing', 'online', 1],
-    ['unknown', 'missing', 'unknown', 1],
-    ['missing', 'online', 'online', 2],
-    ['unreachable', 'unreachable', 'unreachable', 2],
-    ['missing', 'missing', 'missing', 2]
-  ] as const) {
-    const answers: Result[] = [first, second]
-    let waits = 0
-    let calls = 0
-    const result = await checkTwice(
-      'https://a.example/',
-      () => {
-        waits += 1
-        return Promise.resolve()
-      },
-      () => {
-        calls += 1
-        return Promise.resolve(answers.shift() ?? 'unknown')
-      }
-    )
-    assert.equal(result, expected, `${first} then ${second}`)
-    assert.equal(calls, tries)
-    assert.equal(waits, tries - 1)
-  }
-})
-
 test('an unreachable site counts as offline only while the connection works', () => {
   assert.equal(verdict('online', false), false)
   assert.equal(verdict('missing', false), true)
@@ -158,10 +114,9 @@ test('keys are per URL', () => {
 
 test('checks are kept per URL, for this browser and the next tab', async () => {
   const kv = memory()
-  let now = 1000
-  const checks = new Checks(kv, () => now)
+  const checks = new Checks(kv, () => 1000)
   await checks.load(['https://a.example/', 'https://b.example/'])
-  assert.ok(checks.due('https://a.example/'))
+  assert.equal(checks.checked(['https://a.example/', 'https://b.example/']), false)
   await checks.save(
     new Map([
       ['https://a.example/', false],
@@ -171,13 +126,9 @@ test('checks are kept per URL, for this browser and the next tab', async () => {
   assert.deepEqual(checks.get('https://a.example/'), { at: 1000, offline: false })
   assert.deepEqual([...checks.offline(['https://a.example/', 'https://b.example/', 'https://c.example/'])], ['https://b.example/'])
   assert.deepEqual(kv.data.get('check:https://b.example/'), { at: 1000, offline: true })
-  // What answered waits a day; offline is looked at again each time.
-  now += CHECK_AGAIN - 1
-  assert.ok(!checks.due('https://a.example/'))
-  assert.ok(checks.due('https://b.example/'))
-  now += 1
-  assert.ok(checks.due('https://a.example/'))
-  assert.ok(!checks.due('about:blank'))
+  assert.equal(checks.checked(['https://c.example/', 'https://a.example/']), true, 'one that answered counts too')
+  assert.equal(checks.checked(new Set(['https://c.example/'])), false)
+  assert.equal(checks.checked([]), false)
   const next = new Checks(kv)
   await next.load(['https://a.example/', 'https://b.example/'])
   assert.deepEqual(next.get('https://b.example/'), { at: 1000, offline: true })
@@ -216,32 +167,6 @@ test('broken entries read as never checked', async () => {
   assert.equal(checks.get('https://b.example/'), undefined)
   assert.equal((await readChecks(kv, ['https://a.example/', 'https://b.example/'])).size, 0)
   assert.deepEqual(await readChecks(kv, []), new Map())
-})
-
-test('the control is the URL on another site that answered last', async () => {
-  const kv = memory()
-  let now = 1
-  const checks = new Checks(kv, () => now)
-  const urls = ['https://a.example/1', 'https://a.example/2', 'https://b.example/', 'https://c.example/', 'https://d.example/']
-  await checks.load(urls)
-  assert.equal(checks.control(urls, 'https://a.example/1'), null)
-  await checks.save(new Map([['https://b.example/', false]]))
-  now = 3
-  await checks.save(
-    new Map([
-      ['https://a.example/2', false],
-      ['https://d.example/', true]
-    ])
-  )
-  now = 2
-  await checks.save(new Map([['https://c.example/', false]]))
-  assert.equal(checks.control(urls, 'https://a.example/1'), 'https://c.example/')
-  assert.equal(checks.control(urls, 'https://c.example/'), 'https://a.example/2')
-  // A tie: the first one.
-  now = 3
-  await checks.save(new Map([['https://c.example/', false]]))
-  assert.equal(checks.control(urls, 'https://a.example/1'), 'https://c.example/')
-  assert.equal(checks.control(['not a URL'], 'nor this'), null)
 })
 
 test('backups and Drive bring checks for the sparks only; the newer one wins', async () => {
@@ -329,61 +254,4 @@ test('Check works without listeners, and looks with fetch', async () => {
       ['https://gone.example/', true]
     ])
   )
-})
-
-test('a spark opened is looked at with fetch, the retry after a pause', async () => {
-  vi.useFakeTimers()
-  const asked: string[] = []
-  vi.stubGlobal('fetch', (url: string) => Promise.resolve(void asked.push(url)).then(() => new Response(null, { status: 404 })))
-  const kv = memory()
-  const done = checkOpened('https://a.example/', new Checks(kv), ['https://a.example/'])
-  await vi.advanceTimersByTimeAsync(9_999)
-  assert.equal(asked.length, 1)
-  await vi.advanceTimersByTimeAsync(1)
-  await done
-  assert.equal(asked.length, 2)
-  assert.equal((await readChecks(kv, ['https://a.example/'])).get('https://a.example/')?.offline, true)
-})
-
-test('a spark opened is checked when due; unreachable counts only if the control answers', async () => {
-  const urls = ['https://a.example/', 'https://b.example/']
-  for (const [results, control, expected] of [
-    [['online'], null, false],
-    [['missing', 'missing'], null, true],
-    [['missing', 'online'], null, false],
-    [['unknown'], null, undefined],
-    [['unreachable', 'unreachable'], 'online', true],
-    [['unreachable', 'unreachable'], 'unreachable', undefined],
-    [['unreachable', 'unreachable'], 'none', undefined]
-  ] as const) {
-    const kv = memory()
-    const checks = new Checks(kv, () => 100)
-    if (control !== 'none') await kv.set({ 'check:https://b.example/': { at: 1, offline: false } })
-    const answers: Result[] = [...results, ...(control && control !== 'none' ? [control] : [])]
-    const asked: string[] = []
-    let waits = 0
-    await checkOpened('https://a.example/', checks, urls, {
-      check: (url) => {
-        asked.push(url)
-        return Promise.resolve(answers.shift() ?? 'unknown')
-      },
-      wait: () => Promise.resolve(void (waits += 1))
-    })
-    assert.deepEqual((await readChecks(kv, ['https://a.example/'])).get('https://a.example/')?.offline, expected, `${results.join(', ')} / ${control}`)
-    assert.equal(waits, results.length - 1)
-    assert.equal(kv.data.has('check:https://a.example/'), expected !== undefined)
-    // The control only after a site that didn't answer, and only if there is one.
-    assert.equal(asked.length, results.length + (control && control !== 'none' ? 1 : 0))
-    if (control && control !== 'none') assert.equal(asked.at(-1), 'https://b.example/')
-  }
-})
-
-test('a spark checked lately is not checked again on opening', async () => {
-  const kv = memory()
-  await kv.set({ 'check:https://a.example/': { at: 50, offline: false } })
-  let asked = 0
-  await checkOpened('https://a.example/', new Checks(kv, () => 60), ['https://a.example/'], {
-    check: () => Promise.resolve(void (asked += 1)).then(() => 'online' as const)
-  })
-  assert.equal(asked, 0)
 })

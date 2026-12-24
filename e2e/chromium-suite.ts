@@ -12,7 +12,7 @@ import { By, Key } from 'selenium-webdriver'
 import type chromium from 'selenium-webdriver/chromium.js'
 import * as z from 'zod/mini'
 
-import { checkHighlightOutlivesRedraw, checkNoticeAboveWelcome, checkViewSort } from './checks.ts'
+import { addSparkByUrl, checkHighlightOutlivesRedraw, checkNoticeAboveWelcome, checkOrganize, checkViewChips, checkViewSort, DRAWN } from './checks.ts'
 import { startChromium, until as untilIn } from './chromium.ts'
 import type { Chromium } from './chromium.ts'
 
@@ -26,6 +26,7 @@ export function chromiumTests(browser: Chromium, name: string): void {
       response.end(ICON)
       return
     }
+    if (request.url === '/gone') response.statusCode = 404
     response.setHeader('content-type', 'text/html')
     response.end(`<!doctype html><title>Page ${request.url ?? ''}</title><link rel="icon" href="/favicon.ico"><p id="text">hello</p>`)
   }).listen(0, '127.0.0.1')
@@ -59,15 +60,10 @@ export function chromiumTests(browser: Chromium, name: string): void {
 
   const home = async (): Promise<void> => {
     await driver.get(newtab)
-    await until('the page', () => js("return document.querySelector('#sparks .AddSpark') !== null"))
+    await until('the page', () => js('return document.querySelector(arguments[0]) !== null', DRAWN))
   }
 
-  async function addSpark(path: string): Promise<void> {
-    const before = await sparkCount()
-    await driver.findElement(By.css('#sparks .AddSpark')).click()
-    await press(`${base}/${path}`, Key.ENTER)
-    await until('the spark', async () => (await sparkCount()) === before + 1)
-  }
+  const addSpark = (path: string): Promise<void> => addSparkByUrl(driver, until, `${base}/${path}`)
 
   before(async () => {
     await new Promise((resolve) => server.once('listening', resolve))
@@ -144,6 +140,24 @@ export function chromiumTests(browser: Chromium, name: string): void {
   test('the sort button sorts the views too, on their own; a drag goes back to their own order', async () => {
     await home()
     await checkViewSort(driver, until)
+  })
+
+  test('the spark dialog marks the labels that put the spark into views, and removes them like any other', async () => {
+    await home()
+    await checkViewChips(driver, until)
+  })
+
+  test(`Organize merges a label and duplicates, checks for gone pages and goes Back in ${name}`, async () => {
+    const own = await startChromium(browser, { access: true })
+    try {
+      await own.driver.manage().window().setRect({ width: 1400, height: 900 })
+      await own.driver.get(own.newtab)
+      const shown = (what: string, check: () => Promise<boolean>): Promise<void> => untilIn(own.driver, what, check)
+      await shown('the page', () => own.driver.executeScript('return document.querySelector(arguments[0]) !== null', DRAWN))
+      await checkOrganize(own.driver, shown, base)
+    } finally {
+      await own.quit()
+    }
   })
 
   test(`${name}'s context menu has Add to FireDial with New View and Remove`, async () => {

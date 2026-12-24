@@ -21,6 +21,7 @@ import {
   findByAddress,
   LabelName,
   mergeDuplicates,
+  mergeSparks,
   sameAddress,
   ThumbId,
   emptyDoc,
@@ -28,12 +29,14 @@ import {
   labelProblem,
   LimitError,
   LIMITS,
+  listOf,
   makeView,
   nextViewName,
   normalizePrefs,
   normalizeUrl,
   removeLabels,
   searchUrl,
+  similarGroups,
   sparkSchema,
   SparkId,
   SparkUrl,
@@ -42,13 +45,14 @@ import {
   toLabel,
   toLabelName,
   toSparkUrl,
+  validItems,
   viewSchema,
   ViewId
 } from './model.ts'
 import type { Doc, Spark } from './model.ts'
 
 // Small limits: the limit tests then build 1,000 sparks, not 100,000, which matters for mutation testing.
-Object.assign(LIMITS, { views: 20, sparks: 1000 })
+Object.assign(LIMITS, { views: 20, sparks: 1000, labels: 100 })
 
 test('the search box opens what looks like an address', () => {
   assert.equal(searchUrl('https://a.example/x?y=1'), 'https://a.example/x?y=1')
@@ -108,6 +112,9 @@ test('FireDial is vanilla until something in it changed', () => {
     (doc: ReturnType<typeof emptyDoc>) => {
       const url = toSparkUrl('https://a.example/')
       if (url) allocSpark(doc, { title: toLabel('a'), url, thumb: null })
+    },
+    (doc: ReturnType<typeof emptyDoc>) => {
+      doc.labels.push(LabelName.parse('kept'))
     }
   ]
   for (const change of changes) {
@@ -172,8 +179,7 @@ test('the default settings, and the accent of each color', () => {
     layout: 'wide',
     showLabels: true,
     showAll: true,
-    showUnlabeled: true,
-    showOffline: true,
+    showOrganize: true,
     viewSort: 'manual',
     labelColor: 'monochrome',
     mergeDuplicates: true
@@ -195,63 +201,81 @@ test('views keep their own order unless a sort that views have is set', () => {
   for (const raw of [{ columns: 5 }, { viewSort: 'address' }, { viewSort: 1 }]) assert.equal(normalizePrefs(raw).viewSort, 'manual')
 })
 
-test('settings from before Offline came leave it hidden', () => {
-  assert.equal(normalizePrefs({ columns: 5 }).showOffline, false)
-  assert.equal(normalizePrefs({ showOffline: 'x' }).showOffline, false)
-  assert.equal(normalizePrefs({ showOffline: true }).showOffline, true)
+test('Organize shows unless it was hidden, also for settings from before it; the views gone leave no setting', () => {
+  assert.equal(normalizePrefs({ columns: 5 }).showOrganize, true)
+  assert.equal(normalizePrefs({ showOrganize: 'x' }).showOrganize, true)
+  assert.equal(normalizePrefs({ showOrganize: false }).showOrganize, false)
+  const old = normalizePrefs({ showUnlabeled: false, showOffline: false })
+  assert.deepEqual(old, normalizePrefs({}))
+  assert.equal(Object.keys(old).filter((key) => /unlabeled|offline/i.test(key)).length, 0)
 })
 
-test('an Offline that an older FireDial made a normal view turns back into Offline', () => {
-  const offline = (doc: Doc): [number, string, string][] => doc.views.map((view) => [view.id, view.kind, view.title])
+test('an Organize that an older FireDial made a normal view turns back into Organize', () => {
+  const shape = (doc: Doc): [number, string, string][] => doc.views.map((view) => [view.id, view.kind, view.title])
   const fresh = (): Doc => {
     const doc = emptyDoc()
-    const old = doc.views[2]
+    const old = doc.views[1]
     assert.ok(old)
     old.kind = 'normal'
+    old.title = name('ORGANIZE')
     return doc
   }
   const doc = fresh()
   canonicalize(doc)
-  assert.deepEqual(offline(doc), [
+  assert.deepEqual(shape(doc), [
     [0, 'all', 'All'],
-    [1, 'unlabeled', 'Unlabeled'],
-    [2, 'offline', 'Offline']
+    [1, 'organize', 'ORGANIZE']
   ])
-  assert.equal(doc.nextViewId, 3)
+  assert.equal(doc.nextViewId, 2)
   // One the user made stays: it has a rule, or sparks of its own.
-  const word = toLabelName('x')
-  const own = toLabelName('offline')
-  assert.ok(word && own)
   for (const change of [
     (each: Doc) => {
-      if (each.views[2]) each.views[2].rule.all = true
+      if (each.views[1]) each.views[1].rule.all = true
     },
     (each: Doc) => {
-      if (each.views[2]) each.views[2].rule.include = [word]
+      if (each.views[1]) each.views[1].rule.include = [name('x')]
     },
     (each: Doc) => {
-      if (each.views[2]) each.views[2].rule.exclude = [word]
+      if (each.views[1]) each.views[1].rule.exclude = [name('x')]
     },
-    (each: Doc) => void allocSpark(each, { title: toLabel('a'), url: SparkUrl.parse('https://a.example'), thumb: null, labels: [own] })
+    (each: Doc) => void allocSpark(each, { title: toLabel('a'), url: SparkUrl.parse('https://a.example'), thumb: null, labels: [name('organize')] })
   ]) {
     const kept = fresh()
     change(kept)
     canonicalize(kept)
-    assert.deepEqual(
-      kept.views.map((view) => view.kind),
-      ['all', 'unlabeled', 'offline', 'normal']
-    )
-    assert.equal(kept.views[3]?.id, 2)
+    assert.deepEqual(shape(kept), [
+      [0, 'all', 'All'],
+      [2, 'organize', 'Organize'],
+      [1, 'normal', 'ORGANIZE']
+    ])
   }
+  // All stays All, whatever it's called and whatever its rule says.
+  const everything = emptyDoc()
+  const [all] = everything.views
+  assert.ok(all)
+  all.title = name('Organize')
+  all.rule.all = false
+  everything.views = [all]
+  canonicalize(everything)
+  assert.deepEqual(shape(everything), [
+    [0, 'all', 'Organize'],
+    [2, 'organize', 'Organize']
+  ])
   // Another title is another view.
   const other = fresh()
-  const renamed = toLabelName('Gone')
-  assert.ok(renamed)
-  if (other.views[2]) other.views[2].title = renamed
+  if (other.views[1]) other.views[1].title = name('Gone')
   canonicalize(other)
   assert.deepEqual(
     other.views.map((view) => view.kind),
-    ['all', 'unlabeled', 'offline', 'normal']
+    ['all', 'organize', 'normal']
+  )
+  // Where Organize is, a normal view called so is another one.
+  const both = emptyDoc()
+  both.views.push(makeView(ViewId.parse(7), 'normal', name('Organize')))
+  canonicalize(both)
+  assert.deepEqual(
+    both.views.map((view) => view.kind),
+    ['all', 'organize', 'normal']
   )
 })
 
@@ -365,9 +389,186 @@ test('merging duplicates: no preview never wins, labels stop at the limit', () =
   assert.ok(merged.labels.includes(LabelName.parse('extra')), 'the kept one comes first')
 })
 
+// The groups of similar sparks, given as [title, URL], by their places in the list.
+function similar(...sparks: (readonly [string, string])[]): number[][] {
+  const items = sparks.map(([title, url], id) => ({ id: SparkId.parse(id), title, url, labels: [] }))
+  return similarGroups(items).map((group) => group.map((spark) => spark.id))
+}
+const pair = (a: string, b: string): boolean => similar(['a', a], ['b', b]).length === 1
+
+test('similar: the same title, whatever the case and spaces; sparks without one are not', () => {
+  assert.deepEqual(similar(['Foo  Bar', 'https://a.example/'], ['foo bar ', 'https://b.example/'], ['Foo', 'https://c.example/']), [[0, 1]])
+  assert.deepEqual(similar(['', 'https://a.example/'], ['', 'https://b.example/'], ['  ', 'https://c.example/'], [' ', 'https://d.example/']), [])
+  assert.deepEqual(similar(), [])
+})
+
+test('similar: the same page, whatever the scheme, www or a slash at the end', () => {
+  assert.ok(pair('https://a.example/x', 'http://a.example/x'))
+  assert.ok(pair('https://www.a.example/x', 'https://a.example/x/'))
+  assert.ok(pair('https://a.example', 'https://A.example/'))
+  assert.ok(pair('https://a.example/x', 'https://a.example/x'))
+  assert.ok(!pair('https://a.example/x', 'https://a.example/y'))
+  assert.ok(!pair('https://a.example/x', 'https://a.example/x/y'))
+  assert.ok(!pair('https://a.example/x/y', 'https://a.example/xy'))
+  assert.ok(!pair('https://a.example/', 'https://b.example/'))
+  assert.ok(!pair('https://sub.a.example/', 'https://a.example/'))
+  assert.ok(!pair('https://a.www.example/', 'https://a.example/'), 'www only in front')
+  assert.ok(!pair('https://a.example:8080/', 'https://a.example/'))
+  assert.ok(!pair('ftp://a.example/', 'https://a.example/'), 'another scheme is another page')
+  assert.ok(!pair('ftp://www.a.example/', 'ftp://a.example/'))
+  assert.ok(!pair('web+https://a.example/', 'https://a.example/'))
+  assert.ok(!pair('httpsx://a.example/', 'https://a.example/'))
+})
+
+test('similar: one URL has all the parameters of the other, in any order, and the part after # counts as one', () => {
+  assert.ok(pair('https://a.example/x', 'https://a.example/x?utm=1'))
+  assert.ok(pair('https://a.example/x?b=2&a=1', 'https://a.example/x?a=1&b=2&c=3'))
+  assert.ok(pair('https://a.example/x?b=2&a=1&c=3', 'https://a.example/x?a=1&b=2'))
+  assert.ok(!pair('https://a.example/x?a=1', 'https://a.example/x?a=2'))
+  assert.ok(!pair('https://a.example/x?a=1&c=1', 'https://a.example/x?a=1&b=1'))
+  assert.ok(!pair('https://a.example/x?a=b', 'https://a.example/x?ab'))
+  assert.ok(pair('https://a.example/x#top', 'https://a.example/x'))
+  assert.ok(pair('https://a.example/x?a=1#', 'https://a.example/x?a=1'))
+  assert.ok(pair('https://a.example/x?a=1#', 'https://a.example/x?a=1#y'), 'an empty one is none')
+  assert.ok(!pair('https://a.example/x#one', 'https://a.example/x#two'))
+  assert.ok(!pair('https://a.example/x?a=1', 'https://a.example/x#a=1'))
+  assert.ok(!pair('https://a.example/x?a=1', 'https://a.example/x#two'))
+})
+
+test('similar: of many URLs of one page, only those that have all the parameters of another', () => {
+  const video = 'https://a.example/watch'
+  // They share a parameter, and each has one of its own.
+  const apart = [`${video}?list=1&v=1`, `${video}?list=1&v=2`, `${video}?v=3&list=1`, `${video}?list=2&v=4`]
+  const named = (urls: string[]): (readonly [string, string])[] => urls.map((url, index) => [`Video ${index}`, url])
+  assert.deepEqual(similar(...named(apart)), [])
+  // Each parameter is shared, but never all of them.
+  assert.deepEqual(similar(...named([`${video}?a=1&b=1`, `${video}?a=1&b=2`, `${video}?a=2&b=1`])), [])
+  // All in another one, whose rarest parameter isn't the first, whichever of the two comes first.
+  assert.deepEqual(similar(...named([...apart, `${video}?list=1&v=2&t=5`])), [[1, 4]])
+  assert.deepEqual(similar(...named([`${video}?t=5&list=1&v=2`, ...apart])), [[0, 2]])
+  // Only the shared one: all that have it.
+  assert.deepEqual(similar(...named([...apart, `${video}?list=1`])), [[0, 1, 2, 4]])
+  // None: every one of that page, and no other page.
+  assert.deepEqual(similar(...named([...apart, video, 'https://a.example/other?list=1&v=1'])), [[0, 1, 2, 3, 4]])
+  assert.deepEqual(similar(...named([video, ...apart])), [[0, 1, 2, 3, 4]])
+})
+
+test('similar: an address that is none only matches itself', () => {
+  assert.ok(pair('not a url', 'not a url'))
+  assert.ok(!pair('not a url', 'not a url/'))
+  assert.ok(!pair('not a url', 'https://a.example/'))
+})
+
+test('similar: what is linked by others is one group, however long the chain', () => {
+  // 0–1 by page, 1–2 by title, 2–3 by page; 4 and 5 by title; 6 by nothing.
+  assert.deepEqual(
+    similar(
+      ['a', 'https://a.example/'],
+      ['b', 'http://www.a.example'],
+      ['B', 'https://b.example/?x=1'],
+      ['c', 'https://b.example/'],
+      ['d', 'https://c.example/'],
+      ['d', 'https://d.example/'],
+      ['e', 'https://e.example/']
+    ),
+    [
+      [0, 1, 2, 3],
+      [4, 5]
+    ]
+  )
+  // Two pages that differ meet through the plain one, first and last in the list.
+  assert.deepEqual(similar(['a', 'https://a.example/#1'], ['b', 'https://a.example/#2'], ['c', 'https://a.example/']), [[0, 1, 2]])
+  assert.deepEqual(similar(['c', 'https://a.example/'], ['a', 'https://a.example/#1'], ['b', 'https://a.example/#2']), [[1, 2, 0]])
+})
+
+test('similar: groups and their sparks go by name, by the address without one, then by age', () => {
+  assert.deepEqual(
+    similar(
+      ['zoo', 'https://a.example/'],
+      ['Yak', 'https://a.example/?a'],
+      ['b', 'https://1.example/'],
+      ['', 'https://www.ant.example/?a'],
+      ['', 'https://ant.example/'],
+      ['B', 'https://2.example/'],
+      ['b', 'https://3.example/']
+    ),
+    [
+      [4, 3],
+      [2, 5, 6],
+      [1, 0]
+    ]
+  )
+  const same = (id: number): { id: SparkId; title: string; url: string; labels: never[] } => ({
+    id: SparkId.parse(id),
+    title: 'x',
+    url: 'https://x.example/',
+    labels: []
+  })
+  assert.deepEqual(
+    similarGroups([same(3), same(1), same(2)]).map((group) => group.map((spark) => spark.id)),
+    [[1, 2, 3]]
+  )
+})
+
+test('sparks that become one: the first of them stays, with the labels of all, in the first place one of them had', () => {
+  const doc = emptyDoc()
+  const work = allocView(doc, 'Work')
+  const make = (title: string, image: string | null, ...labels: string[]): Spark =>
+    allocSpark(doc, { title: toLabel(title), url: at(`https://${title}.example/`), thumb: image === null ? null : thumb(image), labels: labels.map(name) })
+  const [a, b, c, d] = [make('a', 'one', 'Work', 'x'), make('b', null, 'Work'), make('c', null, 'work', 'y'), make('d', 'two', 'z')]
+  canonicalize(doc)
+  work.sort = 'manual'
+  work.order = [b.id, a.id, c.id]
+  mergeSparks(doc, [c.id, d.id, a.id])
+  canonicalize(doc)
+  assert.deepEqual(
+    doc.sparks.map((spark) => [spark.id, spark.title, spark.url, spark.thumb, spark.labels]),
+    [
+      [c.id, 'c', 'https://c.example/', 'two', ['work', 'y', 'z', 'x']],
+      [b.id, 'b', 'https://b.example/', null, ['Work']]
+    ],
+    'without a preview it takes the first one there is'
+  )
+  assert.deepEqual(doc.views[0]?.order, [c.id, b.id])
+  assert.deepEqual(work.order, [b.id, c.id])
+})
+
+test('a spark that has a preview keeps it when others become part of it; without any there is none', () => {
+  for (const [images, left] of [
+    [['mine', 'other'], 'mine'],
+    [[null, null], null]
+  ] as const) {
+    const doc = emptyDoc()
+    for (const image of images) allocSpark(doc, { title: toLabel('s'), url: at('https://s.example/'), thumb: image && thumb(image) })
+    mergeSparks(
+      doc,
+      doc.sparks.map((spark) => spark.id)
+    )
+    assert.deepEqual(
+      doc.sparks.map((spark) => spark.thumb),
+      [left]
+    )
+  }
+})
+
+test('fewer than two sparks to become one change nothing, nor do more labels than fit', () => {
+  const doc = emptyDoc()
+  const url = at('https://a.example/')
+  const many = Array.from({ length: LIMITS.labelsPerSpark }, (_, index) => name(`l${index}`))
+  const [a, b] = [
+    allocSpark(doc, { title: toLabel('a'), url, thumb: null, labels: many }),
+    allocSpark(doc, { title: toLabel('b'), url, thumb: thumb('b'), labels: [name('x')] })
+  ]
+  const before = structuredClone(doc)
+  for (const ids of [[], [a.id], [a.id, a.id], [a.id, SparkId.parse(99)], [SparkId.parse(98), SparkId.parse(99)]]) mergeSparks(doc, ids)
+  assert.deepEqual(doc, before)
+  assert.throws(() => mergeSparks(doc, [a.id, b.id]), LimitError)
+  assert.deepEqual(doc, before)
+})
+
 test('new views and sparks get the next ids', () => {
   const doc = emptyDoc()
-  assert.deepEqual([allocView(doc, 'a').id, allocView(doc, 'b').id, doc.nextViewId], [3, 4, 5])
+  assert.deepEqual([allocView(doc, 'a').id, allocView(doc, 'b').id, doc.nextViewId], [2, 3, 4])
 })
 
 test('a new view is numbered one above the highest "New View #n"', () => {
@@ -379,25 +580,44 @@ test('a new view is numbered one above the highest "New View #n"', () => {
   assert.equal(nextViewName(views), 'New View #13')
 })
 
-test('a doc always has All, Unlabeled and Offline once, and each normal title once', () => {
-  const doc: Doc = { ...emptyDoc(), views: [], nextViewId: 5 }
+test('a doc always has All and Organize once, and each normal title and kept label once', () => {
+  const doc: Doc = { ...emptyDoc(), views: [], labels: [name('a'), name('b'), name('A')], nextViewId: 5 }
   canonicalize(doc)
   assert.deepEqual(
     doc.views.map((view) => [view.id, view.kind, view.title]),
     [
-      [6, 'all', 'All'],
-      [5, 'unlabeled', 'Unlabeled'],
-      [7, 'offline', 'Offline']
+      [5, 'all', 'All'],
+      [6, 'organize', 'Organize']
     ]
   )
-  const work = toLabelName('Work')
-  assert.ok(work)
-  doc.views.push(makeView(ViewId.parse(9), 'normal', work), makeView(ViewId.parse(10), 'normal', work), makeView(ViewId.parse(11), 'all', work))
+  assert.equal(doc.nextViewId, 7)
+  assert.deepEqual(doc.labels, ['a', 'b'])
+  const work = name('Work')
+  doc.views.push(
+    makeView(ViewId.parse(9), 'normal', work),
+    makeView(ViewId.parse(10), 'normal', name('work')),
+    makeView(ViewId.parse(11), 'all', work),
+    makeView(ViewId.parse(12), 'organize', work)
+  )
   canonicalize(doc)
   assert.deepEqual(
     doc.views.map((view) => view.id),
-    [6, 5, 7, 9]
+    [5, 6, 9]
   )
+})
+
+test('a missing Organize comes right after All, wherever that is; a missing All comes first', () => {
+  const kinds = (doc: Doc): string[] => doc.views.map((view) => view.kind)
+  const moved = emptyDoc()
+  const work = allocView(moved, 'Work')
+  const [all, organize] = moved.views
+  assert.ok(all && organize)
+  moved.views = [work, all]
+  canonicalize(moved)
+  assert.deepEqual(kinds(moved), ['normal', 'all', 'organize'])
+  moved.views = [work, organize]
+  canonicalize(moved)
+  assert.deepEqual(kinds(moved), ['all', 'normal', 'organize'])
 })
 
 test('the limits themselves are allowed, one more is not', () => {
@@ -415,6 +635,9 @@ test('the limits themselves are allowed, one more is not', () => {
   checkLimits(doc)
   fill(1, LIMITS.sparks + 1)
   assert.throws(() => checkLimits(doc), new LimitError(`FireDial holds at most ${LIMITS.sparks} sparks`))
+  const labels = (count: number): Doc => ({ ...emptyDoc(), labels: Array.from({ length: count }, (_, index) => name(`l${index}`)) })
+  checkLimits(labels(LIMITS.labels))
+  assert.throws(() => checkLimits(labels(LIMITS.labels + 1)), new LimitError(`FireDial keeps at most ${LIMITS.labels} labels without a spark`))
 })
 
 function name(text: string): LabelName {
@@ -469,42 +692,55 @@ test('adding to a full spark changes no spark at all', () => {
 test('label settings fall back to their defaults', () => {
   assert.equal(normalizePrefs({}).showLabels, true)
   assert.equal(normalizePrefs({}).showAll, true)
-  assert.equal(normalizePrefs({}).showUnlabeled, true)
   assert.equal(normalizePrefs({ showAll: false }).showAll, false)
-  assert.equal(normalizePrefs({ showAll: false }).showUnlabeled, true, 'each on its own')
-  assert.equal(normalizePrefs({ showUnlabeled: false }).showUnlabeled, false)
+  assert.equal(normalizePrefs({ showAll: false }).showOrganize, true, 'each on its own')
   assert.equal(normalizePrefs({ showAll: 'no' }).showAll, true)
   assert.equal(normalizePrefs({ labelColor: 'colorful' }).labelColor, 'colorful')
   assert.equal(normalizePrefs({ labelColor: 'rainbow' }).labelColor, defaultPrefs().labelColor)
 })
 
-test('the one setting for All and Unlabeled from an older FireDial carries over to each', () => {
+test('the one setting for the built-in views from an older FireDial carries over to All, not to Organize', () => {
   const old = normalizePrefs({ showBuiltIn: false })
   assert.equal(old.showAll, false)
-  assert.equal(old.showUnlabeled, false)
+  assert.equal(old.showOrganize, true)
   assert.equal('showBuiltIn' in old, false, 'and goes')
   assert.equal(normalizePrefs({ showBuiltIn: true }).showAll, true)
   assert.equal(normalizePrefs({ showBuiltIn: false, showAll: true }).showAll, true, 'a newer one wins')
   assert.deepEqual(normalizePrefs(null), defaultPrefs())
 })
 
-test('All, Unlabeled and Offline get back their own rules; Unsorted from an older FireDial is Unlabeled', () => {
+test('All and Organize get back their own rules', () => {
   const doc = emptyDoc()
-  const word = toLabelName('x')
-  assert.ok(word)
-  for (const view of doc.views) view.rule = { all: false, include: [word], exclude: [word] }
+  const word = name('x')
+  for (const view of doc.views) view.rule = { all: view.kind === 'organize', include: [word], exclude: [word] }
   canonicalize(doc)
   assert.deepEqual(
     doc.views.map((view) => view.rule),
     [
       { all: true, include: [], exclude: [] },
-      { all: false, include: [], exclude: [] },
       { all: false, include: [], exclude: [] }
     ]
   )
-  assert.equal(viewSchema().parse({ id: 3, kind: 'offline', title: 'Offline' }).kind, 'offline')
-  assert.equal(viewSchema().parse({ id: 3, kind: 'unsorted', title: 'Unsorted' }).kind, 'unlabeled')
-  assert.equal(viewSchema().parse({ id: 3, kind: 'odd', title: 'Odd' }).kind, 'normal')
+})
+
+test('a list leaves out views of a kind that is gone; one without a kind, or an unknown one, is normal', () => {
+  const read = (view: object): string[] => validItems(viewSchema(), [{ id: 3, title: 'x', ...view }]).map((each) => each.kind)
+  for (const kind of ['unsorted', 'unlabeled', 'offline']) assert.deepEqual(read({ kind }), [], kind)
+  for (const kind of ['all', 'organize', 'normal']) assert.deepEqual(read({ kind }), [kind], kind)
+  for (const view of [{}, { kind: undefined }, { kind: null }, { kind: 'odd' }, { kind: 5 }]) assert.deepEqual(read(view), ['normal'], JSON.stringify(view))
+  assert.deepEqual(
+    listOf(viewSchema())
+      .parse([{ id: 1, kind: 'offline' }, { id: 2 }])
+      .map((view) => view.id),
+    [2]
+  )
+})
+
+test('a rule names as many labels as it likes', () => {
+  const many = Array.from({ length: LIMITS.labelsPerSpark + 5 }, (_, index) => `l${index}`)
+  const { rule } = viewSchema().parse({ id: 0, title: 'x', rule: { all: true, include: [...many, 'L0', 5], exclude: many } })
+  assert.deepEqual(rule, { all: true, include: many, exclude: many })
+  assert.deepEqual(viewSchema().parse({ id: 0, title: 'x', rule: { include: 'a' } }).rule, { all: false, include: [], exclude: [] })
 })
 
 test('local addresses get http, with the whole IP address', () => {

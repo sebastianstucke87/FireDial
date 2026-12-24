@@ -1,0 +1,282 @@
+// What Organize does to labels: views, rules, sparks and the labels kept without a spark follow.
+
+import assert from 'node:assert/strict'
+import { test } from 'vitest'
+
+import {
+  arrange,
+  deleteLabels,
+  deleteView,
+  includeLabels,
+  joinLabels,
+  keepLabels,
+  knownLabels,
+  LabelName,
+  LimitError,
+  LIMITS,
+  makeView,
+  membersOf,
+  normalizeOrders,
+  removeLabels,
+  renameLabel,
+  renameView,
+  SparkId,
+  ViewId
+} from './model.ts'
+import type { Item, Rule, Shelf, View } from './model.ts'
+
+const name = (text: string): LabelName => LabelName.parse(text)
+
+// A shelf from its views' rules and its sparks' labels, each spark titled by its labels.
+function shelf(views: Record<string, Partial<Record<keyof Rule, string[] | boolean>>>, sparks: string[], labels: string[] = []): Shelf<Item> {
+  const list = (value: string[] | boolean | undefined): LabelName[] => (Array.isArray(value) ? value.map(name) : [])
+  return {
+    views: [
+      makeView(ViewId.parse(100), 'all', name('All')),
+      makeView(ViewId.parse(101), 'organize', name('Organize')),
+      ...Object.entries(views).map(([title, { all, include, exclude }], id) => ({
+        ...makeView(ViewId.parse(id), 'normal', name(title)),
+        rule: { all: all === true, include: list(include), exclude: list(exclude) }
+      }))
+    ],
+    sparks: sparks.map((text, id) => ({
+      id: SparkId.parse(id),
+      title: text,
+      url: `https://s${id}.example/`,
+      labels: text.split(' ').filter(Boolean).map(name)
+    })),
+    labels: labels.map(name)
+  }
+}
+
+const viewIn = (of: Shelf<Item>, title: string): View => of.views.find((view) => view.title === title) ?? assert.fail(`no view ${title}`)
+const viewTitles = (of: Shelf<Item>): string[] => of.views.filter((view) => view.kind === 'normal').map((view) => view.title)
+const shown = (of: Shelf<Item>, title: string): string[] => membersOf(of, viewIn(of, title)).map((spark) => spark.title)
+const labels = (of: Shelf<Item>): string[] => of.sparks.map((spark) => spark.labels.join(' '))
+const fifty = Array.from({ length: LIMITS.labelsPerSpark }, (_, index) => `l${index}`)
+
+test('a label is known on a spark, as a title, in a rule or kept: each once, as a view spells it, alphabetically', () => {
+  const of = shelf({ Work: { include: ['bus'] }, Fun: { all: true, exclude: ['Zoo'] } }, ['work car', 'Car'], ['BUS', 'kept'])
+  assert.deepEqual(knownLabels(of), ['bus', 'car', 'Fun', 'kept', 'Work', 'Zoo'])
+  assert.deepEqual(knownLabels({ views: of.views, sparks: [] }), ['bus', 'Fun', 'Work', 'Zoo'], 'a shelf that brings no kept ones')
+})
+
+test('labels become one, whatever their case: on sparks, in rules and among the kept ones', () => {
+  const of = shelf({ Trip: { include: ['bus', 'Train', 'walk'], exclude: ['TRAM', 'car'] } }, ['Bus tram', 'train', 'walk'], ['bus', 'Boat'])
+  assert.equal(joinLabels(of, ['BUS', 'train', 'tram'], name('Transit')), undefined, 'none of them has a view')
+  assert.deepEqual(labels(of), ['Transit', 'Transit', 'walk'])
+  assert.deepEqual(viewIn(of, 'Trip').rule, { all: false, include: ['Transit', 'walk'], exclude: ['car'] })
+  assert.deepEqual(of.labels, ['Transit', 'Boat'])
+})
+
+test('a shelf without kept labels gets none by a change', () => {
+  const { views, sparks } = shelf({}, ['a'])
+  const of: Shelf<Item> = { views, sparks }
+  joinLabels(of, ['a'], name('b'))
+  keepLabels(of, [name('a')])
+  deleteLabels(of, ['b'])
+  assert.equal(of.labels, undefined)
+})
+
+test('view and view: the one called so stays, and includes what the other one does', () => {
+  const of = shelf({ Bus: { include: ['bike', 'Line'] }, Transit: { include: ['tram', 'BIKE'], exclude: ['old'] } }, [
+    'Bus',
+    'bike',
+    'Line old',
+    'tram',
+    'Transit',
+    'x'
+  ])
+  const transit = viewIn(of, 'Transit')
+  assert.equal(joinLabels(of, ['bus'], name('Transit')), transit)
+  assert.deepEqual(viewTitles(of), ['Transit'])
+  assert.deepEqual(transit.rule, { all: false, include: ['bike', 'Line', 'tram'], exclude: ['old'] }, 'in the order of the views')
+  assert.deepEqual(labels(of), ['Transit', 'bike', 'Line old Transit', 'tram', 'Transit', 'x'], 'one its rule leaves out gets the label')
+  assert.deepEqual(shown(of, 'Transit'), ['Bus', 'bike', 'Line old', 'tram', 'Transit'])
+})
+
+test('view and view with a new name: the first one stays, and its own label is not in its rule', () => {
+  const of = shelf({ A: { include: ['b'] }, B: { include: ['a', 'c'] }, Other: { include: ['A'] } }, ['A', 'b', 'c'])
+  const first = viewIn(of, 'A')
+  assert.equal(joinLabels(of, ['a', 'b'], name('Both')), first)
+  assert.deepEqual(viewTitles(of), ['Both', 'Other'])
+  assert.deepEqual(first.rule, { all: false, include: ['c'], exclude: [] })
+  assert.deepEqual(shown(of, 'Both'), ['A', 'b', 'c'])
+  assert.deepEqual(shown(of, 'Other'), ['A', 'b'], 'the rules of other views follow')
+})
+
+test('view and plain label: the view stays with its rule and takes the new name', () => {
+  for (const [from, to] of [
+    [['bus'], 'Trip'],
+    [['trip'], 'Bus'],
+    [['trip', 'bus'], 'New']
+  ] as const) {
+    const of = shelf({ Trip: { include: ['bus', 'car'], exclude: ['old'] } }, ['bus old', 'Trip', 'car', 'car old'])
+    const trip = viewIn(of, 'Trip')
+    assert.equal(joinLabels(of, from, name(to)), trip)
+    assert.equal(trip.title, to)
+    assert.deepEqual(trip.rule, { all: false, include: ['car'], exclude: ['old'] })
+    assert.deepEqual(labels(of), [`${to} old`, to, 'car', 'car old'])
+  }
+})
+
+test('a view of all sparks keeps its rule when it takes in another one, and no spark drops out', () => {
+  for (const [from, to] of [
+    ['Rest', 'Trip'],
+    ['Trip', 'Rest']
+  ] as const) {
+    const of = shelf({ Rest: { all: true, include: ['a'], exclude: ['b'] }, Trip: { include: ['c', 'b'] } }, ['a', 'a b', 'c', 'x', 'Trip', 'Rest b'])
+    const left = joinLabels(of, [from], name(to))
+    assert.deepEqual(viewTitles(of), [to])
+    assert.deepEqual(left?.rule, to === 'Rest' ? { all: true, include: ['a'], exclude: ['b'] } : { all: false, include: ['c', 'b'], exclude: [] })
+    assert.deepEqual(shown(of, to), ['a', 'a b', 'c', 'Trip', 'Rest b'], to)
+    assert.equal(of.sparks.find((spark) => spark.title === 'x')?.labels.join(), 'x')
+  }
+})
+
+test('a view of all sparks that needs its label keeps needing it after a join', () => {
+  const of = shelf({ Rest: { all: true, include: ['bus'] } }, ['bus', 'car'])
+  joinLabels(of, ['bus'], name('Rest'))
+  assert.deepEqual(viewIn(of, 'Rest').rule.include, ['Rest'])
+  assert.deepEqual(shown(of, 'Rest'), ['bus'], 'not all of them')
+})
+
+test('joined views: the one that stays keeps its order, the sparks that came go to its end', () => {
+  const of = shelf({ A: {}, B: {} }, ['A', 'B', 'A x', 'B x'])
+  for (const view of of.views) view.sort = 'manual'
+  viewIn(of, 'B').order = [SparkId.parse(3), SparkId.parse(1)]
+  joinLabels(of, ['A'], name('B'))
+  normalizeOrders(of)
+  assert.deepEqual(
+    arrange(of, viewIn(of, 'B')).map((spark) => spark.id),
+    [3, 1, 0, 2]
+  )
+})
+
+test('the built-in views are no part of a join, even when labels are called like them', () => {
+  const of = shelf({ Work: {} }, ['All', 'Work'])
+  joinLabels(of, ['all', 'organize'], name('Work'))
+  assert.deepEqual(
+    of.views.map((view) => [view.kind, view.title]),
+    [
+      ['all', 'All'],
+      ['organize', 'Organize'],
+      ['normal', 'Work']
+    ]
+  )
+  assert.deepEqual(labels(of), ['Work', 'Work'])
+})
+
+test('labels becoming one make room; a label a full spark has no room for is refused', () => {
+  const full = shelf({}, [fifty.join(' ')])
+  joinLabels(full, ['l0', 'l1'], name('one'))
+  assert.equal(full.sparks[0]?.labels.length, LIMITS.labelsPerSpark - 1)
+  assert.equal(full.sparks[0].labels[0], 'one')
+  // The spark shows in B only by its rule, and A leaves it out: it would need the label.
+  const of = shelf({ A: { exclude: ['l1'] }, B: { include: ['l0'] } }, [fifty.join(' ')])
+  assert.throws(() => joinLabels(of, ['B'], name('A')), new LimitError(`A spark has at most ${LIMITS.labelsPerSpark} labels`))
+})
+
+test('labels become one: a rule that includes one of them no longer excludes the other', () => {
+  for (const all of [false, true]) {
+    const rule = { all, include: ['a', 'x'], exclude: ['b', 'c'] }
+    const of = shelf({ V: rule, Rest: { exclude: ['b', 'c'] } }, ['a x', 'b', 'c'])
+    const before = shown(of, 'V')
+    joinLabels(of, ['b'], name('a'))
+    assert.deepEqual(viewIn(of, 'V').rule, { all, include: ['a', 'x'], exclude: ['c'] })
+    assert.deepEqual(viewIn(of, 'Rest').rule.exclude, ['a', 'c'], 'one that includes neither still excludes both')
+    for (const title of before) assert.ok(shown(of, 'V').includes(title))
+  }
+})
+
+test('labels become one: the view left excludes neither its own label nor what came with the other views', () => {
+  const of = shelf({ A: { include: ['x'], exclude: ['b', 'y', 'z'] }, B: { include: ['y'] } }, ['y', 'z', 'B'])
+  const left = joinLabels(of, ['B'], name('A'))
+  assert.deepEqual(left?.rule, { all: false, include: ['x', 'y'], exclude: ['z'] })
+  const plain = shelf({ Rest: { all: true, exclude: ['bus', 'car'] } }, ['bus', 'car'])
+  assert.deepEqual(joinLabels(plain, ['bus'], name('Rest'))?.rule, { all: true, include: [], exclude: ['car'] })
+})
+
+test('a renamed label is spelled as typed, and as the other one where that name is in use', () => {
+  const of = shelf({ Trip: {} }, ['bus', 'Car'], ['Kept'])
+  assert.equal(renameLabel(of, 'bus', '  BUS  line '), 'BUS line')
+  assert.deepEqual(labels(of), ['BUS line', 'Car'])
+  assert.equal(renameLabel(of, 'bus line', 'Bus Line'), 'Bus Line', 'its own name, another case')
+  assert.equal(renameLabel(of, 'Bus Line', 'car'), 'Car')
+  assert.deepEqual(labels(of), ['Car', 'Car'])
+  assert.equal(renameLabel(of, 'car', 'TRIP'), 'Trip')
+  assert.deepEqual(shown(of, 'Trip'), ['bus', 'Car'])
+  assert.equal(renameLabel(of, 'kept', 'Still kept'), 'Still kept')
+  assert.deepEqual(of.labels, ['Still kept'])
+  assert.throws(() => renameLabel(of, 'trip', '  '), new LimitError('A label needs a name'))
+  assert.throws(() => renameLabel(of, 'trip', 'a,b'), new LimitError('A label has no comma'))
+  assert.deepEqual(viewTitles(of), ['Trip'])
+})
+
+test('a renamed view takes in another one of that name with all its sparks', () => {
+  const of = shelf({ Bus: { include: ['tram'] }, Trip: { include: ['car'], exclude: ['old'] } }, ['tram old', 'car', 'Bus'])
+  const trip = viewIn(of, 'Trip')
+  assert.equal(renameView(of, viewIn(of, 'Bus'), 'trip'), trip)
+  assert.equal(trip.title, 'Trip', 'spelled as it is')
+  assert.deepEqual(trip.rule, { all: false, include: ['tram', 'car'], exclude: ['old'] })
+  assert.deepEqual(shown(of, 'Trip'), ['tram old', 'car', 'Bus'])
+})
+
+test('deleted labels go from sparks, rules, views and the kept ones; the sparks stay', () => {
+  const of = shelf({ Trip: {}, Work: { include: ['bus', 'x'], exclude: ['Trip', 'y'] } }, ['Trip bus', 'Work', 'BUS'], ['bus', 'kept'])
+  deleteLabels(of, ['trip', 'Bus'])
+  assert.deepEqual(viewTitles(of), ['Work'])
+  assert.deepEqual(viewIn(of, 'Work').rule, { all: false, include: ['x'], exclude: ['y'] })
+  assert.deepEqual(labels(of), ['', 'Work', ''])
+  assert.deepEqual(of.labels, ['kept'])
+  deleteLabels(of, ['all', 'organize'])
+  assert.deepEqual(
+    of.views.map((view) => view.kind),
+    ['all', 'organize', 'normal'],
+    'the built-in views have no label'
+  )
+})
+
+test('a view that needed only deleted labels keeps its own sparks, not all of them', () => {
+  const of = shelf({ Docs: { all: true, include: ['web', 'x'], exclude: ['old'] } }, ['web x', 'Docs', 'other'])
+  deleteLabels(of, ['web'])
+  assert.deepEqual(viewIn(of, 'Docs').rule, { all: true, include: ['x'], exclude: ['old'] }, 'it still needs another one')
+  deleteLabels(of, ['X'])
+  assert.deepEqual(viewIn(of, 'Docs').rule, { all: false, include: [], exclude: ['old'] })
+  assert.deepEqual(shown(of, 'Docs'), ['Docs'])
+  const rest = shelf({ Rest: { all: true, exclude: ['old', 'web'] } }, ['web', 'old'])
+  deleteLabels(rest, ['old'])
+  assert.deepEqual(viewIn(rest, 'Rest').rule, { all: true, include: [], exclude: ['web'] }, 'one that needed none stays as it was')
+})
+
+test('labels a change left without a spark are kept, each once, and those still known are not', () => {
+  const of = shelf({ Work: { include: ['ruled'] } }, ['a b', 'B'], ['kept'])
+  const before = knownLabels(of)
+  removeLabels(of.sparks.slice(0, 1), ['a', 'b'])
+  keepLabels(of, [...before, name('A')])
+  assert.deepEqual(of.labels, ['kept', 'a'])
+  keepLabels(of, before)
+  assert.deepEqual(of.labels, ['kept', 'a'], 'nothing new')
+})
+
+test('a view includes more labels, each once and never its own, and no longer excludes them', () => {
+  const work = viewIn(shelf({ Work: { include: ['a'], exclude: ['B', 'c'] } }, []), 'Work')
+  includeLabels(work, ['A', 'b', 'work', 'd', 'D'].map(name))
+  assert.deepEqual(work.rule, { all: false, include: ['a', 'b', 'd'], exclude: ['c'] })
+})
+
+test('a view of all sparks only stops excluding a label: another included one would take sparks out', () => {
+  const of = shelf({ Rest: { all: true, include: ['a'], exclude: ['b', 'c'] } }, ['a', 'a b', 'a c'])
+  includeLabels(viewIn(of, 'Rest'), ['b', 'd'].map(name))
+  assert.deepEqual(viewIn(of, 'Rest').rule, { all: true, include: ['a'], exclude: ['c'] })
+  assert.deepEqual(shown(of, 'Rest'), ['a', 'a b'])
+})
+
+test('a deleted view takes its kept label along, whatever the case', () => {
+  for (const withSparks of [false, true]) {
+    const of = shelf({ Work: {} }, ['a'], ['WORK', 'other'])
+    deleteView(of, viewIn(of, 'Work'), withSparks)
+    assert.deepEqual(of.labels, ['other'])
+    assert.deepEqual(knownLabels(of), ['a', 'other'])
+  }
+})

@@ -2,16 +2,31 @@ import assert from 'node:assert/strict'
 import { test } from 'vitest'
 
 import { applySide, diff, parseStep, stepKey, stepThumbs } from './history.ts'
-import { addLabels, addTo, allocSpark, allocView, canonicalize, emptyDoc, LabelName, moveInView, newThumbId, SparkUrl, toLabel, ViewId } from './model.ts'
+import {
+  addLabels,
+  addTo,
+  allocSpark,
+  allocView,
+  canonicalize,
+  emptyDoc,
+  LabelName,
+  LIMITS,
+  moveInView,
+  newThumbId,
+  SparkUrl,
+  toLabel,
+  ViewId
+} from './model.ts'
 import type { Doc, Spark, ThumbId, View } from './model.ts'
 
 const ALL = ViewId.parse(0)
 
-// All, Unlabeled, Home (a, b) and Work (c, d).
+// All, Organize, Home (a, b) and Work (c, d), and a label kept without a spark.
 function doc(): Doc {
   const value = emptyDoc()
   const home = allocView(value, 'Home')
   const work = allocView(value, 'Work')
+  value.labels = [LabelName.parse('kept')]
   for (const [view, title] of [
     [home, 'a'],
     [home, 'b'],
@@ -97,6 +112,80 @@ test('a step undoes and redoes added views and settings', () => {
   })
 })
 
+test('a step undoes and redoes the labels kept without a spark, the last one gone too', () => {
+  roundTrip((value) => {
+    value.labels.push(LabelName.parse('more'))
+  })
+  const { before, after } = roundTrip((value) => {
+    value.labels = []
+  })
+  const step = diff(before, after, ALL, ALL)
+  assert.ok(step)
+  assert.deepEqual([step.before.labels, step.after.labels], [['kept'], []])
+  assert.deepEqual([step.before.sparks, step.before.views, step.before.sparkOrder, step.before.viewOrder, step.before.prefs], [[], [], null, null, null])
+  assert.deepEqual(parseStep(JSON.parse(JSON.stringify(step))), step, 'as stored')
+})
+
+test('a step from before labels were kept, or with broken ones, leaves them alone', () => {
+  const before = doc()
+  const after = structuredClone(before)
+  after.prefs.columns = 7
+  const step = diff(before, after, ALL, ALL)
+  assert.ok(step)
+  const { labels: _, ...old } = step.before
+  for (const side of [old, { ...old, labels: 'x' }]) {
+    const read = parseStep({ before: side, after: step.after })
+    assert.ok(read)
+    assert.equal(read.before.labels, null)
+    applySide(after, read.before)
+    assert.deepEqual(after.labels, ['kept'])
+  }
+  const many = Array.from({ length: LIMITS.labelsPerSpark + 5 }, (_, index) => `l${index}`)
+  assert.deepEqual(
+    parseStep({ before: { ...old, labels: [...many, 'L1', 5] }, after: old })?.before.labels,
+    many,
+    'each valid one once, more than a spark holds'
+  )
+})
+
+test('an old step with views of a kind that is gone brings none of them back', () => {
+  const value = doc()
+  const view = (id: number, kind: string, title: string): object => ({ id, value: { id, kind, title, sort: 'name', order: [], rule: {} } })
+  const side = (...views: object[]): object => ({ sparks: [], views, sparkOrder: null, viewOrder: [21, 0, 20, 2, 3, 22], active: 21 })
+  const step = parseStep({
+    before: side(view(20, 'unlabeled', 'Unlabeled'), view(21, 'offline', 'Offline'), view(22, 'normal', 'Old')),
+    after: side()
+  })
+  assert.ok(step)
+  applySide(value, step.before)
+  assert.deepEqual(viewTitles(value), ['All', 'Organize', 'Home', 'Work', 'Old'])
+  assert.equal(new Set(value.views.map((each) => each.kind)).size, 3)
+})
+
+test('a step with an order from before Organize leaves it right after All, first without All', () => {
+  for (const [order, expected] of [
+    [
+      [3, 0, 2],
+      ['Work', 'All', 'Organize', 'Home']
+    ],
+    [
+      [3, 2],
+      ['Organize', 'Work', 'Home', 'All']
+    ],
+    [
+      [3, 0, 2, 1],
+      ['Work', 'All', 'Home', 'Organize']
+    ]
+  ] as const) {
+    const value = doc()
+    const side = { sparks: [], views: [], sparkOrder: null, viewOrder: order, active: null }
+    const step = parseStep({ before: side, after: side })
+    assert.ok(step)
+    applySide(value, step.before)
+    assert.deepEqual(viewTitles(value), expected)
+  }
+})
+
 test('a step tells what each side looked like, and only what changed', () => {
   const before = doc()
   const after = structuredClone(before)
@@ -111,13 +200,14 @@ test('a step tells what each side looked like, and only what changed', () => {
   assert.equal(step.after.sparks[0]?.value?.title, 'e')
   assert.deepEqual(
     step.after.views.map(({ value }) => value?.title),
-    ['All', 'Unlabeled'],
-    'the views whose order took the new spark'
+    ['All'],
+    'the view whose order took the new spark'
   )
   assert.deepEqual(step.before.sparkOrder, [0, 1, 2, 3])
   assert.deepEqual(step.after.sparkOrder, [0, 1, 2, 3, 4])
   assert.equal(step.before.viewOrder, null)
   assert.equal(step.before.prefs, null)
+  assert.deepEqual([step.before.labels, step.after.labels], [null, null])
   assert.deepEqual([step.before.active, step.after.active], [0, 2])
 })
 
@@ -131,11 +221,13 @@ test('undo leaves what others changed since then', () => {
   const theirs = allocView(now, 'Theirs')
   allocSpark(now, { title: toLabel('x'), url: SparkUrl.parse('https://x.example'), thumb: null })
   now.prefs.columns = 6
+  now.labels.push(LabelName.parse('theirs'))
   canonicalize(now)
   applySide(now, step.before)
-  assert.deepEqual(viewTitles(now), ['All', 'Unlabeled', 'Offline', 'Home', 'Work', 'Theirs'])
+  assert.deepEqual(viewTitles(now), ['All', 'Organize', 'Home', 'Work', 'Theirs'])
   assert.deepEqual(titles(now), ['Home:a', 'Home:b', 'Work:c', 'Work:d', ':x'])
   assert.equal(now.prefs.columns, 6)
+  assert.deepEqual(now.labels, ['kept', 'theirs'])
   assert.ok(now.views.some((view) => view.id === theirs.id))
 })
 

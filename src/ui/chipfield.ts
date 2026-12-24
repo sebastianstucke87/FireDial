@@ -6,15 +6,9 @@
 import { labelOrder, sameLabel, splitLabels } from '../model.ts'
 import type { LabelName } from '../model.ts'
 import { $$, closest, el, icon } from './dom.ts'
+import { clickDone } from './press.ts'
 
-let pressing = false
 let fields = 0 // for ids: the field names its list, and the list's options
-document.addEventListener('pointerdown', () => {
-  pressing = true
-})
-document.addEventListener('pointerup', () => {
-  pressing = false
-})
 
 interface Options {
   known: () => readonly LabelName[]
@@ -51,12 +45,13 @@ export class ChipField {
     this.box = el('div', { class: 'Input ChipField__box' })
     root.classList.add('ChipField')
     root.append(this.box, this.list)
-    // Clicks on the chips or the box keep the focus where it is: in the field.
+    // Clicks on the chips or the box keep the focus where it is: in the field. Removing a chip doesn't
+    // take it there: the list would open and the dialog scroll, and the click would miss the button.
     for (const area of [this.box, this.list])
       area.addEventListener('mousedown', (event) => {
         if (event.target === this.input) return
         event.preventDefault()
-        this.input.focus()
+        if (!closest(event, '[data-remove]')) this.input.focus()
       })
     this.box.addEventListener('click', (event) => {
       const remove = closest(event, '[data-remove]')?.dataset['remove']
@@ -82,19 +77,9 @@ export class ChipField {
     // A press elsewhere closes the list only once it's over: closed at once, it would move what's
     // below it, and the click would miss the button pressed (Remove, say).
     this.input.addEventListener('blur', () => {
-      if (!pressing) {
-        this.list.hidden = true
-        return
-      }
-      document.addEventListener(
-        'pointerup',
-        () => {
-          setTimeout(() => {
-            if (document.activeElement !== this.input) this.list.hidden = true
-          })
-        },
-        { once: true }
-      )
+      void clickDone().then(() => {
+        if (document.activeElement !== this.input || !document.hasFocus()) this.list.hidden = true
+      })
     })
     this.list.addEventListener('mousemove', (event) => {
       const item = closest(event, '.SuggestItem')

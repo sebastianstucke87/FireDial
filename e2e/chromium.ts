@@ -23,7 +23,8 @@ const PAGE_LOAD = 60_000 // ms
 
 // The extension's id comes from its key, so a key of its own gives the tests a known id: the
 // SHA-256 of the key, its first 32 hex digits written with a to p.
-function keyed(dist: string): { dir: string; id: string } {
+// access: site access is granted from the start, as no test can answer the browser's question.
+function keyed(dist: string, access: boolean): { dir: string; id: string } {
   const { publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
   const der = publicKey.export({ type: 'spki', format: 'der' })
   const id = createHash('sha256')
@@ -34,7 +35,8 @@ function keyed(dist: string): { dir: string; id: string } {
   const dir = mkdtempSync(join(tmpdir(), 'firedial-chromium-'))
   cpSync(dist, dir, { recursive: true })
   const manifest = z.record(z.string(), z.unknown()).parse(JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8')))
-  writeFileSync(join(dir, 'manifest.json'), JSON.stringify({ ...manifest, key: der.toString('base64') }))
+  const granted = access ? { host_permissions: ['<all_urls>'], optional_host_permissions: [] } : {}
+  writeFileSync(join(dir, 'manifest.json'), JSON.stringify({ ...manifest, ...granted, key: der.toString('base64') }))
   return { dir, id }
 }
 
@@ -85,8 +87,8 @@ export interface Session {
 // hosts: where every address goes instead, e.g. a search engine's; the tests stay offline.
 // The first Edge on a fresh CI runner sometimes never finishes loading its first page: that
 // browser is closed and a new one started, once.
-export async function startChromium(browser: Chromium, { defaults = false, hosts = '' } = {}, tries = 2): Promise<Session> {
-  const { dir, id } = keyed(resolve(`dist/${browser}`))
+export async function startChromium(browser: Chromium, { defaults = false, hosts = '', access = false } = {}, tries = 2): Promise<Session> {
+  const { dir, id } = keyed(resolve(`dist/${browser}`), access)
   const profile = mkdtempSync(join(tmpdir(), 'firedial-profile-'))
   const downloads = join(profile, 'downloads')
   if (!defaults) withFireDialFolder(profile)
@@ -118,7 +120,7 @@ export async function startChromium(browser: Chromium, { defaults = false, hosts
       await quit()
       if (!(problem instanceof error.TimeoutError) || tries <= 1) throw problem
       console.warn(`${browser} hung on its first page, started again: ${problem.message}`)
-      return startChromium(browser, { defaults, hosts }, tries - 1)
+      return startChromium(browser, { defaults, hosts, access }, tries - 1)
     }
   }
   return { driver, newtab, downloads, quit }

@@ -1,6 +1,6 @@
 // "Add to FireDial ▸ <view>" in the browser's context menu everywhere: one item for all contexts,
 // no URL restriction. Links add the link, everything else the page. A view gives the spark its
-// label; Unlabeled adds it without one.
+// label; All adds it without one.
 // "New view" adds to a new view, named automatically; rename it in FireDial.
 // "Remove from FireDial" deletes sparks with the same link or page. Extensions learn the
 // page only with the click, so it's always enabled and the click finds out.
@@ -15,12 +15,11 @@ import { BookmarkSync, samePage } from './bookmarks.ts'
 import { cloudFor, currentDrive, deviceName } from './cloud.ts'
 import { cloudSchema } from './drive.ts'
 import type { CloudId } from './drive.ts'
-import { originOf, SiteIcons } from './icons.ts'
+import { SiteIcons } from './icons.ts'
 import { isStoredImage } from './images.ts'
 import { addTo, allocSpark, allocView, arrangeViews, findByAddress, newThumbId, nextViewName, SparkId, toLabel, toSparkUrl, ViewId } from './model.ts'
 import type { Doc } from './model.ts'
 import { forgetToken } from './oauth.ts'
-import { checkOpened, Checks, isCheckable } from './offline.ts'
 import { browserKeyValue, Store, webLock } from './store.ts'
 import { Sync, syncCommandSchema } from './sync.ts'
 import type { SyncCommand } from './sync.ts'
@@ -44,7 +43,7 @@ async function buildMenu(): Promise<void> {
   await store.load().catch((error: unknown) => {
     console.error('FireDial menu:', error)
   })
-  const views = arrangeViews(store.doc.views, store.doc.prefs.viewSort).filter((view) => view.kind !== 'all' && view.kind !== 'offline')
+  const views = arrangeViews(store.doc.views, store.doc.prefs.viewSort).filter((view) => view.kind !== 'organize')
   browser.menus.create({ contexts, id: 'add-root', title: 'Add to FireDial' }) // Browsers allow an extension one entry here, with the manifest's icon
   browser.menus.create({ contexts, id: NEW_VIEW, parentId: 'add-root', title: 'New view' })
   browser.menus.create({ contexts, id: REMOVE, parentId: 'add-root', title: 'Remove from FireDial' })
@@ -208,29 +207,10 @@ async function syncCommand(command: SyncCommand, cloud: CloudId): Promise<void> 
 const fromFireDial = (sender: browser.runtime.MessageSender): boolean =>
   sender.id === browser.runtime.id && Boolean(sender.url?.startsWith(browser.runtime.getURL('')))
 
-// A spark just opened: is it offline? Only while Offline is shown and sites may be asked; the tab
-// doesn't wait for it, and the page loads as it would without.
-const OpenedMessage = z.object({ opened: z.string() })
-
-async function checkSpark(url: string): Promise<void> {
-  const origin = originOf(url)
-  if (!isCheckable(url) || !origin || thisBrowser.closedSites.has(origin)) return
-  await store.load()
-  const isSpark = store.doc.sparks.some((spark) => spark.url === url) // not a URL typed in the search
-  if (!isSpark || !store.doc.prefs.showOffline || !(await browser.permissions.contains(allSites()).catch(() => false))) return
-  await checkOpened(
-    url,
-    new Checks(browserKeyValue),
-    store.doc.sparks.map((spark) => spark.url)
-  )
-}
-
 browser.runtime.onMessage.addListener((message: unknown, sender) => {
   if (!fromFireDial(sender)) return
   const command = SyncMessage.safeParse(message)
   if (command.success) void syncCommand(command.data.sync, command.data.cloud)
-  const opened = OpenedMessage.safeParse(message)
-  if (opened.success) void checkSpark(opened.data.opened).catch((error: unknown) => console.warn('FireDial check:', error))
 })
 
 browserKeyValue.onChanged((keys) => {

@@ -11,7 +11,21 @@
 
 import * as z from 'zod/mini'
 
-import { allocSpark, labelKey, listOf, makeView, sameAddress, SparkId, toLabel, toLabelNames, toSparkUrl, ViewId, viewSchema } from './model.ts'
+import {
+  allocSpark,
+  labelKey,
+  listOf,
+  makeView,
+  restoreOrganize,
+  sameAddress,
+  SparkId,
+  toLabel,
+  toLabelNames,
+  toSparkUrl,
+  validLabels,
+  ViewId,
+  viewSchema
+} from './model.ts'
 import type { Doc, LabelName, Spark, View } from './model.ts'
 import type { BookmarkTree } from './browser/index.ts'
 import type { KeyValue, Store } from './store.ts'
@@ -82,6 +96,9 @@ function viewData(): string {
   return `${dataUrl()}views/`
 }
 const DATA_CHUNK = 60_000 // characters of JSON in one address
+// Where the label data has the labels kept without a spark: no bookmark has this id, so a FireDial
+// from before them passes over it. It drops them when it writes, so data without them says nothing.
+const KEPT = ''
 
 const urlOf = (node: TreeNode): string => node.url ?? ''
 const childrenOf = (node: TreeNode | undefined): TreeNode[] => node?.children ?? []
@@ -132,11 +149,11 @@ export function labelDataUrls(labels: Readonly<Record<string, readonly LabelName
   return dataUrls(labelData(), labels)
 }
 
-// The labels by bookmark id; null without label bookmarks, or with broken ones, for then they say
-// nothing about which labels a spark has.
+// The labels by bookmark id, and those without a spark; null without label bookmarks, or with
+// broken ones, for then they say nothing about which labels a spark has.
 export function readLabelData(nodes: readonly TreeNode[]): Map<string, LabelName[]> | null {
   const data = z.record(z.string(), z.catch(z.array(z.unknown()), [])).safeParse(readData(labelData(), nodes))
-  return data.success ? new Map(Object.entries(data.data).map(([id, labels]) => [id, toLabelNames(labels)])) : null
+  return data.success ? new Map(Object.entries(data.data).map(([id, labels]) => [id, id === KEPT ? validLabels(labels) : toLabelNames(labels)])) : null
 }
 
 // A view as synced: its order by bookmark id. Ids differ from browser to browser, so what Date
@@ -233,9 +250,12 @@ function sparksByAge(synced: readonly SyncedView[]): string[] {
 }
 
 // The views as the bookmarks have them: views keep their ids where kind, or title for a normal
-// view, match. An order names sparks by bookmark id; sparks it doesn't know go to the end.
+// view, match. An order names sparks by bookmark id; sparks it doesn't know go to the end. Data from
+// before Organize has none, or a normal view called so: this browser's stays.
 function applyViews(doc: Doc, synced: readonly SyncedView[], sparkIds: ReadonlyMap<string, SparkId>): void {
+  restoreOrganize(synced, doc.sparks)
   const views = new Map(doc.views.map((view) => [viewKey(view), view]))
+  const organize = synced.some((view) => view.kind === 'organize') ? undefined : views.get('organize')
   for (const item of inOrder(synced, viewsByAge(synced), viewKey)) {
     if (!views.has(viewKey(item))) views.set(viewKey(item), makeView(ViewId.parse(doc.nextViewId++), item.kind, item.title))
   }
@@ -243,6 +263,7 @@ function applyViews(doc: Doc, synced: readonly SyncedView[], sparkIds: ReadonlyM
     const view = views.get(viewKey(item))
     return view ? { ...view, title: item.title, sort: item.sort, rule: item.rule, order: item.order.flatMap((id) => sparkIds.get(id) ?? []) } : []
   })
+  if (organize) doc.views.splice(doc.views.findIndex((view) => view.kind === 'all') + 1, 0, organize)
 }
 
 // Pull: the doc takes over the folder. New bookmarks become sparks, what's gone from the folder
@@ -289,6 +310,7 @@ function applyTree(doc: Doc, root: TreeNode, map: BookmarkMap, tree: BookmarkTre
     doc.sparks.filter((spark) => seen.has(spark.id) || !mapped.has(spark.id)),
     position
   )
+  doc.labels = labels?.get(KEPT) ?? doc.labels
   if (views) applyViews(doc, views, reversed(map.sparks))
 }
 
@@ -417,16 +439,20 @@ class Pusher {
     for (const node of nodes.slice(urls.length)) await this.attempt(() => this.api.remove(node.id))
   }
 
-  // None at all while no spark ever had a label. A push speaks only for its own sparks: labels of
-  // bookmarks it hasn't pulled yet, say on a device that just started syncing, stay as they are.
-  private async pushLabels(doc: Doc, root: TreeNode): Promise<void> {
+  // None at all while there never was a label. A push speaks only for its own sparks: labels of
+  // bookmarks it hasn't pulled yet, say on a device that just started syncing, stay as they are, and
+  // so do those kept without a spark there. Once some were kept, an empty list says they went.
+  private async pushLabels(doc: Doc, root: TreeNode, fresh: boolean): Promise<void> {
     const nodes = dataOf(this.tree, root, labelData())
     const present = new Set(childBookmarks(this.tree, root).map((node) => node.id))
     const own = new Set(this.map.sparks.values())
     const labels: Record<string, LabelName[]> = {}
-    for (const [id, kept] of readLabelData(nodes) ?? new Map<string, LabelName[]>()) {
-      if (present.has(id) && !own.has(id) && kept.length) labels[id] = kept
+    const synced = readLabelData(nodes) ?? new Map<string, LabelName[]>()
+    for (const [id, theirs] of synced) {
+      if (present.has(id) && !own.has(id) && theirs.length) labels[id] = theirs
     }
+    const kept = synced.get(KEPT)
+    if (kept || doc.labels.length) labels[KEPT] = fresh ? validLabels([...(kept ?? []), ...doc.labels]) : doc.labels
     for (const spark of doc.sparks) {
       const id = this.map.sparks.get(spark.id)
       if (id !== undefined && spark.labels.length) labels[id] = spark.labels
@@ -475,7 +501,7 @@ class Pusher {
     await this.arrange(doc, root.id)
     const now = await fetchRoot(this.api, root.id)
     if (!now) return
-    await this.pushLabels(doc, now)
+    await this.pushLabels(doc, now, fresh)
     await this.pushViews(doc, now, fresh)
   }
 }

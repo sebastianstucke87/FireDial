@@ -112,6 +112,12 @@ export class Dropdown {
     )
   }
 
+  // Off, it stays in its place and still says its choice.
+  set disabled(off: boolean) {
+    this.button.disabled = off
+    if (off) this.close()
+  }
+
   close(): void {
     this.setOpen(false)
   }
