@@ -188,10 +188,14 @@ html:has(.App--options) {
   --firedial-toast-bottom: calc(var(--bars) + 12px);
 }
 
-/* --logo: FireDial's size; --slot: the flame's width, and the views' icon column */
+/* The logo fills the sidebar, less its border. Of 235 parts, 14 each are left of the flame, between
+   flame and name, and right of the name, so the space is the same everywhere. It grows up to a
+   84px flame, with 28px above and below it; in a wider sidebar it stays in the middle.
+   --slot: the views' icon column, which puts their names under FireDial's (part 76; theirs start
+   36px after the column's width), up to the default width. */
 .Rail {
-  --logo: min(30px, calc(var(--rail) * 0.13));
-  --slot: calc(var(--logo) * 1.33);
+  --part: min(calc(84px / 63), calc((var(--rail) - 1px) / 235));
+  --slot: min(40px, calc(var(--part) * 76 - 36px));
 
   display: flex;
   flex-direction: column;
@@ -247,23 +251,28 @@ html:has(.App--options) {
   flex-shrink: 0;
   align-items: center;
   height: calc(var(--first-row) - 14px - 12px - 2px);
-  padding: 0 12px; /* as the views': the flame over their icons, the name in line with theirs */
 }
 
-/* as large as the narrowest group sidebar holds it */
+/* one drawing, which only grows or shrinks as a whole: it always looks the same */
 .Logo {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-weight: 700;
-  font-size: var(--logo);
-  letter-spacing: -0.02em;
+  display: block;
+  flex-shrink: 0;
+  width: 207px;
+  aspect-ratio: 207 / 63;
+  overflow: visible; /* its round edges touch the box: cut off, they look flat */
 }
 
-.Logo svg {
-  width: var(--slot);
-  height: var(--slot);
-  color: var(--accent-mark);
+.RailHead .Logo {
+  width: calc(var(--part) * 207);
+  margin-left: calc((var(--rail) - 1px - var(--part) * 207) / 2 - 16px); /* less the sidebar's padding */
+}
+
+.Logo__flame {
+  fill: none;
+  stroke: var(--accent-mark);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 /* ---------- groups ---------- */
@@ -1897,6 +1906,7 @@ body.editing .Sparks .Spark {
 
 .Modal__head {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: space-between;
   min-height: 32px;
@@ -1919,21 +1929,11 @@ body.editing .Sparks .Spark {
   color: var(--accent-mark);
 }
 
-/* About: the name as big as the logo in the group sidebar, centered, the close button aside */
+/* About: the logo as its title, as big as in the group sidebar, centered, the close button aside */
 .Modal--hero .Modal__head {
   position: relative;
   justify-content: center;
   margin-bottom: 16px;
-}
-
-.Modal--hero .Modal__title {
-  gap: 0.33em;
-  font-size: 30px;
-}
-
-.Modal--hero .Modal__title .icon {
-  width: 1.33em;
-  height: 1.33em;
 }
 
 .Modal--hero .Modal__close {

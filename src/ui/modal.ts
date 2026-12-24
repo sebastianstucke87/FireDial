@@ -5,6 +5,17 @@
 import { $, closest, el, icon } from './dom.ts'
 import { scrollHints } from './scrollhint.ts'
 
+const opened: HTMLDialogElement[] = [] // the topmost last
+
+// Keeps the notifications above every dialog and its blurred backdrop, whichever came first: what
+// is shown last lies on top. An open dialog blocks clicks on all that's outside it, so they go inside.
+export function raiseToasts(): void {
+  const stack = document.getElementById('firedial-toasts')
+  if (!stack) return
+  ;(opened.at(-1) ?? document.documentElement).append(stack) // hides it as well
+  stack.showPopover()
+}
+
 export class Modal {
   readonly dialog: HTMLDialogElement
   readonly form: HTMLFormElement
@@ -32,6 +43,11 @@ export class Modal {
     })
     dialog.addEventListener('cancel', (event) => {
       if (!this.canDismiss) event.preventDefault()
+    })
+    dialog.addEventListener('close', () => {
+      if (dialog.open) return // from closing it before, come only now
+      opened.splice(0, opened.length, ...opened.filter((each) => each !== dialog))
+      raiseToasts()
     })
   }
 
@@ -62,12 +78,15 @@ export class Modal {
         done('save')
       }
       const onClose = (): void => {
+        if (dialog.open) return // from closing it before, come only now
         done(dialog.returnValue)
       }
       form.addEventListener('submit', onSubmit)
       dialog.addEventListener('close', onClose)
       dialog.returnValue = ''
       dialog.showModal()
+      opened.push(dialog)
+      raiseToasts()
     })
   }
 

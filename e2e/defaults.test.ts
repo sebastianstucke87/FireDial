@@ -7,6 +7,7 @@ import { after, before, test } from 'node:test'
 import type firefox from 'selenium-webdriver/firefox.js'
 import * as z from 'zod/mini'
 
+import { checkNoticeAboveWelcome } from './checks.ts'
 import { installFireDial, NEWTAB, startFirefox, until } from './firefox.ts'
 
 const defaults = z
@@ -41,6 +42,14 @@ test('a fresh install starts empty with a welcome, in every new tab while there 
   )
   await driver.findElement({ css: 'dialog[open] .Modal__actions [data-close]' }).click()
   await until(driver, 'the welcome back after Cancel', () => js<boolean>("return document.querySelector('#welcomeModal').open"))
+  // Without the bookmarks Firefox starts with, there is nothing to import.
+  await driver.executeAsyncScript(`
+    const done = arguments[0]
+    browser.bookmarks.getTree().then(async ([root]) => {
+      for (const top of root.children) for (const node of top.children) await browser.bookmarks.removeTree(node.id)
+      done()
+    })`)
+  await checkNoticeAboveWelcome(driver, (what, check) => until(driver, what, check))
   await driver.navigate().refresh()
   await until(driver, 'the welcome after an import that brought nothing', () => js<boolean>("return document.querySelector('#welcomeModal').open"))
   await driver.findElement({ css: '#welcomeModal [value=examples]' }).click()

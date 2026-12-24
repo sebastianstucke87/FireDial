@@ -12,6 +12,7 @@ import { By, Key } from 'selenium-webdriver'
 import type { WebElement } from 'selenium-webdriver'
 import firefox from 'selenium-webdriver/firefox.js'
 import * as z from 'zod/mini'
+import { checkHighlightOutlivesRedraw } from './checks.ts'
 import { installFireDial, NEWTAB, startFirefox, until as untilIn } from './firefox.ts'
 
 const OCEAN = 'rgb(29, 78, 216)'
@@ -183,7 +184,7 @@ test('all nine modals are built the same', async () => {
     })`)
   assert.deepEqual(heads, [
     'Modal Modal--steady,#i-flame,1',
-    'Modal Modal--hero,#i-flame,1',
+    'Modal Modal--hero,#i-logo,1',
     'Modal Modal--steady,#i-flame,1',
     'Modal Modal--steady,#i-flame,1',
     ...Array.from({ length: 5 }, () => 'Modal,#i-flame,1')
@@ -247,11 +248,11 @@ test('the first group, sparks and setting start on one line, the logo sits level
   )
   assert.deepEqual(tops, [140, 140, 140])
   const middles = await js<number[]>(`
-    return ['.Logo', '.Logo svg', '.Search'].map((selector) => {
+    return ['.Logo', '.Search'].map((selector) => {
       const { top, bottom } = document.querySelector(selector).getBoundingClientRect()
       return Math.round((top + bottom) / 2)
     })`)
-  assert.deepEqual(middles, [70, 70, 70])
+  assert.deepEqual(middles, [70, 70])
   const room = await js<number[]>(`
     const [search, sparks] = ['.Search', '#sparks'].map((selector) => document.querySelector(selector).getBoundingClientRect())
     return [search.top, sparks.top - search.bottom].map(Math.round)`)
@@ -349,6 +350,27 @@ test('the spark modal has sections like the sidebar, and says Add for a new spar
   await edit()
 })
 
+// The logo is one drawing, with the same space left of the flame, between flame and name (14 of its
+// 207 parts), and right of the name, up to the sidebar's border. In a wide sidebar it stops growing, in the middle.
+const logoGaps = (): Promise<number[]> =>
+  js(`
+    const [logo, rail] = ['.Rail .Logo', '.Rail'].map((selector) => document.querySelector(selector).getBoundingClientRect())
+    return [logo.left - rail.left, (logo.width * 14) / 207, rail.right - 1 - logo.right, (logo.width * 63) / 207 - logo.height]`)
+async function assertEvenLogo(grown = false): Promise<void> {
+  const [left = 0, middle = 0, right = 0, stretched = 0] = await logoGaps()
+  assert.ok(Math.abs(left - right) < 0.2 && (grown ? left > middle : Math.abs(left - middle) < 0.2), `even: ${left}, ${middle}, ${right}`)
+  assert.ok(Math.abs(stretched) < 0.2, 'in proportion')
+}
+
+// The views' names start under FireDial, up to the default width.
+const logoOverNames = (): Promise<boolean> =>
+  js(`
+    const logo = document.querySelector('.Rail .Logo').getBoundingClientRect()
+    const range = document.createRange()
+    range.selectNodeContents(document.querySelector('.Group .Name'))
+    const name = document.querySelector('.Group .Name').checkVisibility() ? range.getBoundingClientRect().left : document.querySelector('.Group .NameInput').getBoundingClientRect().left + 9
+    return Math.abs(logo.left + (logo.width * 62) / 207 - name) < 1.5`)
+
 test('in Edit, the group sidebar is resized by dragging its edge or with the arrow keys', async () => {
   await home()
   const width = (): Promise<number> => js("return document.querySelector('.Rail').getBoundingClientRect().width")
@@ -368,11 +390,19 @@ test('in Edit, the group sidebar is resized by dragging its edge or with the arr
       .perform()
   }
   assert.equal(await width(), 236)
+  assert.ok(await logoOverNames(), 'the names under FireDial')
+  await assertEvenLogo()
   assert.equal((await handle())[2], 0, 'no handle outside Edit')
   assert.equal(await js("return document.querySelector('#groupWidth')"), null, 'no Width slider')
   await edit()
   await drag(60)
   await until('the wider rail', async () => (await width()) === 296)
+  await assertEvenLogo()
+  assert.equal(await js("return Math.round(document.querySelector('.Rail .Logo').getBoundingClientRect().height)"), 79, 'grown with it')
+  await js("document.documentElement.style.setProperty('--rail', '400px')")
+  await assertEvenLogo(true)
+  assert.equal(await js("return Math.round(document.querySelector('.Rail .Logo').getBoundingClientRect().height)"), 84, 'as large as it gets')
+  await js("document.documentElement.style.setProperty('--rail', '296px')")
   await until('the setting', async () => (await stored<{ groupWidth: number }>('prefs')).groupWidth === 296)
   await drag(-200)
   await until('the narrowest rail', async () => (await width()) === 180)
@@ -387,12 +417,8 @@ test('in Edit, the group sidebar is resized by dragging its edge or with the arr
     .release()
     .perform()
   assert.equal(await marked(), 0, 'dragging the edge selects no groups')
-  assert.ok(
-    await js(
-      "const [logo, head] = ['.Logo', '.RailHead'].map((selector) => document.querySelector(selector).getBoundingClientRect()); return logo.right <= head.right - 8"
-    ),
-    'the logo fits'
-  )
+  await assertEvenLogo()
+  assert.ok(await logoOverNames(), 'the names under FireDial in the narrowest rail too')
   await js("document.querySelector('#railResize').focus()")
   await driver.actions().keyDown(Key.SHIFT).sendKeys(Key.ARROW_RIGHT).keyUp(Key.SHIFT).perform()
   await until('50px more', async () => (await width()) === 230)
@@ -1250,7 +1276,7 @@ test('text reads on every color, in light and dark, with nothing and something m
       await click('[data-action="about"]')
       await looked('About')
       await press(Key.ESCAPE)
-      const logo = await js<string>("return getComputedStyle(document.querySelector('.Logo svg')).color")
+      const logo = await js<string>("return getComputedStyle(document.querySelector('.Logo__flame')).stroke")
       assert.notEqual(logo, await js<string>("return getComputedStyle(document.querySelector('.Options')).backgroundColor"), `${theme} ${color}`)
     }
   }
@@ -1294,20 +1320,24 @@ test("Firefox's menu lists New View, Remove, a line, then the views, and adds a 
   const opened = (await driver.getAllWindowHandles()).find((handle) => !before.includes(handle))
   assert.ok(opened)
   await driver.switchTo().window(opened)
-  await until('the spark', () => js("return document.querySelector('.Spark--reveal') !== null"))
+  await checkHighlightOutlivesRedraw(driver, until)
 })
 
-test('About shows FireDial as big as the logo, centered, and Undo and Redo stand apart', async () => {
+test('About shows the logo as big as the sidebar does, centered, and Undo and Redo stand apart', async () => {
   await home()
   await edit()
   await about()
-  const [title, logo, centered] = await js<[string, string, boolean]>(`
-    const title = document.querySelector('#aboutModal .Modal__title')
-    const head = title.parentElement.getBoundingClientRect()
+  const [title, logo, centered] = await js<[number, number, boolean]>(`
+    const title = document.querySelector('#aboutModal .Logo')
+    const head = title.closest('.Modal__head').getBoundingClientRect()
     const box = title.getBoundingClientRect()
-    return [getComputedStyle(title).fontSize, getComputedStyle(document.querySelector('.Logo')).fontSize, Math.abs(box.left + box.width / 2 - (head.left + head.width / 2)) < 1]`)
+    return [box.width, document.querySelector('.Rail .Logo').getBoundingClientRect().width, Math.abs(box.left + box.width / 2 - (head.left + head.width / 2)) < 1]`)
   assert.equal(title, logo)
   assert.ok(centered, 'centered')
+  const above = await js<number>(
+    "const [logo, dialog] = ['#aboutModal .Logo', '#aboutModal'].map((selector) => document.querySelector(selector).getBoundingClientRect()); return Math.round(logo.top - dialog.top)"
+  )
+  assert.ok(above >= 24, `room above the logo: ${above}px`)
   await press(Key.ESCAPE)
   await edit()
   assert.equal(await js("return getComputedStyle(document.querySelector('#history')).columnGap"), '3px')

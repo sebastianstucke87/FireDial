@@ -12,6 +12,7 @@ import { By, Key } from 'selenium-webdriver'
 import type chromium from 'selenium-webdriver/chromium.js'
 import * as z from 'zod/mini'
 
+import { checkHighlightOutlivesRedraw, checkNoticeAboveWelcome } from './checks.ts'
 import { startChromium, until as untilIn } from './chromium.ts'
 import type { Chromium } from './chromium.ts'
 
@@ -93,6 +94,7 @@ export function chromiumTests(browser: Chromium, name: string): void {
       // The welcome may come after the tab opened: the tab follows the stored flag.
       await fresh.driver.get(fresh.newtab)
       await untilIn(fresh.driver, 'the welcome', () => fresh.driver.executeScript<boolean>("return document.querySelector('#welcomeModal').open"), 30_000)
+      await checkNoticeAboveWelcome(fresh.driver, (what, check) => untilIn(fresh.driver, what, check))
       await fresh.driver.findElement({ css: '#welcomeModal [value=examples]' }).click()
       const shown = (): Promise<number> => fresh.driver.executeScript("return document.querySelectorAll('#sparks .Spark[data-id]').length")
       await untilIn(fresh.driver, 'the defaults', async () => (await shown()) === titles.length)
@@ -120,6 +122,23 @@ export function chromiumTests(browser: Chromium, name: string): void {
       done()
     })`)
     await until('the rename', async () => (await sparkTitles()).includes(`Renamed in ${name}`))
+  })
+
+  test('a click on the notification of an added spark highlights it in a new tab, also when the sparks are redrawn', async () => {
+    const fireDial = await driver.getWindowHandle()
+    const before = await driver.getAllWindowHandles()
+    // What the notification sends when clicked.
+    await js(`
+      const viewId = Number(document.querySelector('.Group--active').dataset.id)
+      const sparkId = Number(document.querySelector('#sparks .Spark[data-id]').dataset.id)
+      void browser.runtime.sendMessage({ viewId, sparkId })`)
+    await until('the new tab', async () => (await driver.getAllWindowHandles()).length === before.length + 1)
+    const opened = (await driver.getAllWindowHandles()).find((handle) => !before.includes(handle))
+    assert.ok(opened)
+    await driver.switchTo().window(opened)
+    await checkHighlightOutlivesRedraw(driver, until)
+    await driver.close()
+    await driver.switchTo().window(fireDial)
   })
 
   test(`${name}'s context menu has Add to FireDial with New View and Remove`, async () => {

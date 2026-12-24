@@ -76,7 +76,7 @@ import { $, $$, closest, el, html, icon, targetOf } from './ui/dom.ts'
 import { Dropdown } from './ui/dropdown.ts'
 import type { Choice } from './ui/dropdown.ts'
 import { editable } from './ui/editable.ts'
-import { Modal } from './ui/modal.ts'
+import { Modal, raiseToasts } from './ui/modal.ts'
 import { rememberNudges, scrollHints } from './ui/scrollhint.ts'
 import { acrossBrowsers, cloudName, initSync, isSyncing, saveToDrive } from './ui/sync.ts'
 import { showToast, toastArgs } from './ui/toast.ts'
@@ -97,6 +97,7 @@ const THUMB_MAX_WIDTH = 640
 const SMALL_IMAGE = 128 // px wide: an icon rather than a screenshot
 const COLOR_SAMPLE = 32 // px: the size an image is read at for its main color
 const COLOR_SAVE_DELAY = 1000 // ms
+const REVEAL_TIME = 3000 // ms, as long as .Spark--reveal's animation
 const MAIN_PADDING = 48 // px, both sides, as in newtab.css
 const DENSITIES: readonly (readonly [string, number])[] = [
   ['Tight', 6],
@@ -137,6 +138,7 @@ let lastSelected = -1
 let renderToken = 0
 let stale = false
 let revealing: SparkId | null = null
+let revealed: { id: SparkId; since: number; found: boolean } | null = null // the spark highlighted right now
 const checks = new Checks(browserKeyValue)
 let offlineUrls: ReadonlySet<string> = new Set() // the sparks' URLs found offline
 let checking = false // Check is running
@@ -244,6 +246,7 @@ async function shrinkImage(src: string): Promise<string> {
 
 const notify = (text: string): void => {
   showToast(...toastArgs(text, store.doc.prefs))
+  raiseToasts()
 }
 
 // Opening sparks
@@ -584,6 +587,7 @@ async function renderSparks(): Promise<void> {
   if (token !== renderToken) return
   void findIcons(sparks)
   grid.replaceChildren(...sparks.map(sparkTile), ...(query || narrow.matches ? [] : [addTile()]))
+  highlightRevealed()
   alignBars()
 }
 
@@ -2566,6 +2570,7 @@ browser.permissions.onAdded.addListener(() => void showSiteAccess())
 browser.permissions.onRemoved.addListener(() => void showSiteAccess())
 
 const aboutModal = new Modal($('#aboutModal', HTMLDialogElement), 'About FireDial')
+html('.Modal__title', aboutModal.dialog).replaceChildren($('.Logo', SVGElement).cloneNode(true))
 const confirm = new Confirm()
 
 // The browser's bookmarks, once: read only, into labels and views; then each site's icon, which is
@@ -3345,9 +3350,27 @@ async function start(): Promise<void> {
 // Opened from the toast of a spark just added: shows it, without entering edit mode.
 function revealSpark(id: SparkId): void {
   void browserKeyValue.remove('reveal')
-  const tile = document.querySelector(`#sparks .Spark[data-id="${id}"]`)
-  tile?.scrollIntoView({ block: 'center' })
-  tile?.classList.add('Spark--reveal')
+  const reveal = { id, since: performance.now(), found: false }
+  revealed = reveal
+  highlightRevealed()
+  setTimeout(() => {
+    if (revealed !== reveal) return // another spark by now
+    revealed = null
+    for (const tile of $$('#sparks .Spark--reveal', HTMLElement)) tile.classList.remove('Spark--reveal')
+  }, REVEAL_TIME)
+}
+
+// Every redraw makes new tiles, e.g. for an icon that comes late: the new one is highlighted too,
+// its animation going on where the old one's was.
+function highlightRevealed(): void {
+  if (!revealed) return
+  const { id, since, found } = revealed
+  const tile = tiles().find((each) => each.dataset['id'] === String(id))
+  if (!tile) return
+  if (!found) tile.scrollIntoView({ block: 'center' })
+  revealed.found = true
+  tile.style.animationDelay = `${since - performance.now()}ms`
+  tile.classList.add('Spark--reveal')
 }
 
 // Shows the stored data once it's read, however long that takes. No timeout, no automatic
