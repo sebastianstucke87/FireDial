@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
 
+import { parseBackup } from './backup.ts'
 import {
   addTo,
   allocSpark,
@@ -274,7 +275,7 @@ test('import replaces everything and clears history', async () => {
   await add(store, 'old')
   const before = store.doc.nextSparkId
   await store.replaceAll({
-    views: [{ kind: 'normal', title: LabelName.parse('Imported'), sort: 'manual', rule: { all: false, include: [], exclude: [] }, order: [40] }],
+    views: [{ key: 7, kind: 'normal', title: LabelName.parse('Imported'), sort: 'manual', rule: { all: false, include: [], exclude: [] }, order: [40] }],
     sparks: [{ key: 40, title: toLabel('new'), url: url('https://new.example/'), src: 'data:new', labels: [LabelName.parse('Imported')] }],
     prefs: store.doc.prefs
   })
@@ -283,6 +284,66 @@ test('import replaces everything and clears history', async () => {
   assert.ok(SparkId.parse(store.doc.sparks[0]?.id) >= before)
   assert.equal([...kv.data.keys()].filter((key) => key.startsWith('step:')).length, 0)
 })
+
+for (const merge of STATES) {
+  test(`import: sparks and views keep their order and, by date, their age (${state(merge)})`, async () => {
+    const kv = memory()
+    const [store] = await tabs(1, kv)
+    assert.ok(store)
+    await merging(kv, store, merge)
+    const rule = { all: false, include: [], exclude: [] }
+    const view = (key: number, title: string) => ({ key, kind: 'normal' as const, title: LabelName.parse(title), sort: 'manual' as const, rule, order: [] })
+    const spark = (key: number) => ({ key, title: toLabel(`s${key}`), url: url(`https://s${key}.example/`), src: '', labels: [] })
+    await store.replaceAll({
+      views: [view(8, 'C'), view(4, 'A'), view(6, 'B')],
+      sparks: [spark(5), spark(1), spark(3)],
+      prefs: { ...store.doc.prefs, viewSort: 'date' }
+    })
+    assert.deepEqual(titles(store), ['s5', 's1', 's3'])
+    const byAge = (items: readonly { id: number; title: string }[]): string[] => items.toSorted((a, b) => a.id - b.id).map((item) => item.title)
+    assert.deepEqual(byAge(store.doc.sparks), ['s1', 's3', 's5'])
+    const views = store.doc.views.filter((each) => each.kind === 'normal')
+    assert.deepEqual(
+      views.map((each) => each.title),
+      ['C', 'A', 'B']
+    )
+    assert.deepEqual(byAge(views), ['A', 'B', 'C'])
+    assert.equal(new Set(store.doc.views.map((each) => each.id)).size, store.doc.views.length)
+    assert.equal(store.doc.prefs.viewSort, 'date', 'the sort comes along')
+  })
+}
+
+for (const merge of STATES) {
+  test(`import: sparks and views without an id count as the newest, the others keep their age (${state(merge)})`, async () => {
+    const kv = memory()
+    const [store] = await tabs(1, kv)
+    assert.ok(store)
+    await merging(kv, store, merge)
+    const ids = [5, null, 1, undefined, 3, 'x', 2]
+    const names = ['five', 'none A', 'one', 'none B', 'three', 'none C', 'two']
+    const data = parseBackup({
+      format: 'firedial',
+      views: ids.map((id, index) => ({ id, kind: 'normal', title: names[index], sort: 'manual', order: [2, 5, 3, 1], rule: { all: true } })),
+      sparks: ids.map((id, index) => ({ id, title: names[index], url: `https://s${index}.example/` })),
+      prefs: { mergeDuplicates: merge }
+    })
+    await store.replaceAll(data)
+    const byAge = (items: readonly { id: number; title: string }[]): string[] => items.toSorted((a, b) => a.id - b.id).map((item) => item.title)
+    const oldestFirst = ['one', 'two', 'three', 'five', 'none A', 'none B', 'none C']
+    const views = store.doc.views.filter((each) => each.kind === 'normal')
+    assert.deepEqual(titles(store), names, 'in the order of the file')
+    assert.deepEqual(byAge(store.doc.sparks), oldestFirst)
+    assert.deepEqual(
+      views.map((each) => each.title),
+      names
+    )
+    assert.deepEqual(byAge(views), oldestFirst)
+    for (const { order } of views) {
+      const shown: (string | undefined)[] = order.map((id) => store.doc.sparks.find((spark) => spark.id === id)?.title)
+      assert.deepEqual(shown, ['two', 'five', 'three', 'one', 'none A', 'none B', 'none C'], 'its own order, then the others')
+    }
+  })
+}
 
 test('collectGarbage keeps images the history can reach and drops the rest', async () => {
   const kv = memory()
@@ -583,9 +644,9 @@ for (const merge of STATES) {
     const one = LabelName.parse('One')
     const first = await store.replaceAll({
       views: [
-        { kind: 'normal', title: one, sort: 'manual', rule, order: [9, 2, 1] },
-        { kind: 'all', title: LabelName.parse('Everything'), sort: 'name', rule, order: [] },
-        { kind: 'normal', title: LabelName.parse('one'), sort: 'manual', rule, order: [] }
+        { key: 0, kind: 'normal', title: one, sort: 'manual', rule, order: [9, 2, 1] },
+        { key: 1, kind: 'all', title: LabelName.parse('Everything'), sort: 'name', rule, order: [] },
+        { key: 2, kind: 'normal', title: LabelName.parse('one'), sort: 'manual', rule, order: [] }
       ],
       sparks: [
         { key: 1, title: toLabel('p'), url: url('https://p.example/'), src: '', labels: [one] },
@@ -650,7 +711,7 @@ for (const merge of STATES) {
     const rule = { all: false, include: [], exclude: [] }
     const spark = (key: number, src: string) => ({ key, title: toLabel(`s${key}`), url: url('https://s.example/'), src, labels: [] })
     await store.replaceAll({
-      views: [{ kind: 'all', title: LabelName.parse('All'), sort: 'name', rule, order: [] }],
+      views: [{ key: 0, kind: 'all', title: LabelName.parse('All'), sort: 'name', rule, order: [] }],
       sparks: [spark(1, 'data:same'), spark(2, 'data:same'), spark(3, 'data:same'), spark(4, 'data:new')],
       prefs: store.doc.prefs
     })

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { onTestFinished, test, vi } from 'vitest'
+import * as z from 'zod/mini'
 
 import { BookmarkSync, hasBookmarkFolder, labelDataUrls, parseMap, readLabelData, readViewData, samePage, viewDataUrls } from './bookmarks.ts'
 import type { BookmarkApi, TreeNode } from './bookmarks.ts'
@@ -517,6 +518,165 @@ test('views changed on one device reach the other, keeping their ids where they 
     'a new view takes a new id'
   )
   assert.deepEqual(labelsOf(second.store), [['Home'], ['Home'], ['Linux']], 'labels stay with a deleted view')
+})
+
+// Date added, the oldest first: a view shows the newest first.
+const sparksByAge = (store: Store): string[] => store.doc.sparks.toSorted((a, b) => a.id - b.id).map((item) => item.title)
+const viewsByAge = (store: Store): string[] =>
+  store.doc.views
+    .filter((view) => view.kind === 'normal')
+    .sort((a, b) => a.id - b.id)
+    .map((view) => view.title)
+
+// The view data as another browser might have left it.
+function rewriteViews(api: FakeBookmarks, change: (view: Record<string, unknown>) => Record<string, unknown>): void {
+  const node = api.child('FireDial views')
+  const [head, text] = (node.url ?? '').split('#')
+  const views = z.array(z.record(z.string(), z.unknown())).parse(JSON.parse(decodeURIComponent(text ?? '')))
+  node.url = `${head}#${encodeURIComponent(JSON.stringify(views.map(change)))}`
+}
+
+// a, b, c and Home, Linux, then the views' and All's order turned around.
+async function dragged(merge?: boolean): Promise<Setup> {
+  const context = await seeded(merge)
+  await context.store.commit((doc) => {
+    doc.views.reverse()
+    moveInView(doc, viewOf(doc, 'All'), [SparkId.parse(2)], SparkId.parse(0), false)
+    moveInView(doc, viewOf(doc, 'All'), [SparkId.parse(1)], SparkId.parse(0), false)
+    return undefined
+  })
+  await context.settle()
+  return context
+}
+
+for (const merge of STATES) {
+  test(`another device has the sparks and views in the same order by date, though they were dragged (${state(merge)})`, async () => {
+    const first = await dragged(merge)
+    const second = await secondDevice(first.api)
+    assert.deepEqual(titles(second.store), ['c', 'b', 'a'], 'All as dragged')
+    assert.deepEqual(sparksByAge(second.store), ['a', 'b', 'c'])
+    assert.deepEqual(second.store.doc.views.map((view) => view.title).slice(0, 2), ['Linux', 'Home'])
+    assert.deepEqual(viewsByAge(second.store), ['Home', 'Linux'])
+
+    // What comes later is newer, wherever it's put.
+    await first.store.commit((doc) => {
+      for (const title of ['d', 'e']) spark(doc, title)
+      for (const title of ['Fresh', 'New']) allocView(doc, title)
+      doc.sparks.reverse()
+      doc.views.reverse()
+      return undefined
+    })
+    await first.settle()
+    await second.settle()
+    assert.deepEqual(titles(second.store), ['e', 'd', 'a', 'b', 'c'])
+    assert.deepEqual(sparksByAge(second.store), ['a', 'b', 'c', 'd', 'e'])
+    assert.deepEqual(viewsByAge(second.store), ['Home', 'Linux', 'Fresh', 'New'])
+  })
+}
+
+test('view data without the age, or with a broken one, brings new sparks and views in their shown order', async () => {
+  for (const [what, change] of [
+    ['none', ({ age: _age, sparksByAge: _sparks, ...view }) => view],
+    ['broken', (view) => ({ ...view, age: 'old', sparksByAge: 7 })],
+    ['naming nothing here', (view) => ({ ...view, sparksByAge: ['gone', 3, null] })]
+  ] as const satisfies [string, (view: Record<string, unknown>) => Record<string, unknown>][]) {
+    const first = await dragged()
+    rewriteViews(first.api, change)
+    const second = await secondDevice(first.api)
+    assert.deepEqual(sparksByAge(second.store), ['c', 'b', 'a'], what)
+    assert.deepEqual(viewsByAge(second.store), what === 'naming nothing here' ? ['Home', 'Linux'] : ['Linux', 'Home'], what)
+    assert.deepEqual(shownIn(second.store, 'Home'), ['a', 'b'], `${what}: the rest of the data counts`)
+  }
+})
+
+test('sparks the age data leaves out are the newest', async () => {
+  const first = await dragged()
+  const gone = first.api.child('a').id
+  rewriteViews(first.api, (view) => (Array.isArray(view['sparksByAge']) ? { ...view, sparksByAge: view['sparksByAge'].filter((id) => id !== gone) } : view))
+  const second = await secondDevice(first.api)
+  assert.deepEqual(sparksByAge(second.store), ['b', 'c', 'a'])
+})
+
+test('devices that disagree about the age leave the data as the first one wrote it, and add to it', async () => {
+  const first = await dragged()
+  const data = first.api.child('FireDial views').url ?? ''
+  rewriteViews(first.api, ({ age: _age, sparksByAge: _sparks, ...view }) => view)
+  const second = await secondDevice(first.api)
+  assert.deepEqual(sparksByAge(second.store), ['c', 'b', 'a'], 'they disagree')
+  first.api.child('FireDial views').url = data
+
+  const rename = async (device: Setup, title: string): Promise<number> => {
+    const { writes } = first.api
+    await device.store.commit((doc) => {
+      const [top] = doc.sparks
+      if (top) top.title = toLabel(title)
+      return undefined
+    })
+    await device.settle()
+    return first.api.writes - writes
+  }
+  for (const [device, title] of [
+    [second, 'one'],
+    [first, 'two'],
+    [second, 'three']
+  ] as const) {
+    assert.equal(await rename(device, title), 1, 'only the title')
+    assert.equal(first.api.child('FireDial views').url, data)
+    await first.settle()
+    await second.settle()
+  }
+  const { writes } = first.api
+  for (const device of [first, second, first, second]) await device.settle()
+  assert.equal(first.api.writes, writes)
+
+  await second.store.commit((doc) => {
+    spark(doc, 'd')
+    allocView(doc, 'Fresh')
+    return undefined
+  })
+  await second.settle()
+  const third = await secondDevice(first.api)
+  assert.deepEqual(sparksByAge(third.store), ['a', 'b', 'three', 'd'])
+  assert.deepEqual(viewsByAge(third.store), ['Home', 'Linux', 'Fresh'])
+})
+
+test('a spark or view brought back by undo has its old place by date again', async () => {
+  const first = await dragged()
+  await first.store.commit((doc) => {
+    doc.sparks = doc.sparks.filter((item) => item.title !== 'b')
+    doc.views = doc.views.filter((view) => view.title !== 'Home')
+    return undefined
+  })
+  await first.settle()
+  assert.ok(!decodeURIComponent(first.api.child('FireDial views').url ?? '').includes('Home'), 'a view that went leaves no age')
+  await first.store.undo()
+  await first.settle()
+  const second = await secondDevice(first.api)
+  assert.deepEqual(sparksByAge(second.store), ['a', 'b', 'c'])
+  assert.deepEqual(viewsByAge(second.store), ['Home', 'Linux'])
+})
+
+test('the age data drops bookmarks that went, and keeps those a push has not pulled yet', async () => {
+  const first = await dragged()
+  const { data } = first.kv
+  const old = structuredClone([data.get('bookmarkMap'), data.get('syncedRev')])
+  const second = await secondDevice(first.api)
+  await second.store.commit((doc) => {
+    spark(doc, 'late')
+    return undefined
+  })
+  await second.settle()
+  assert.deepEqual([data.get('bookmarkMap'), data.get('syncedRev')], old, 'the first device has not pulled')
+  const late = first.api.child('late').id
+  const gone = first.api.child('b').id
+  await first.store.commit((doc) => {
+    doc.sparks = doc.sparks.filter((item) => item.title !== 'b')
+    return undefined
+  })
+  await first.sync.requestPush()
+  const listed = readViewData([first.api.child('FireDial views')])?.find((view) => view.kind === 'all')?.sparksByAge
+  assert.deepEqual(listed, [first.api.child('a').id, first.api.child('c').id, late])
+  assert.ok(!listed.includes(gone))
 })
 
 test('folders and other items in the FireDial folder are left alone', async () => {

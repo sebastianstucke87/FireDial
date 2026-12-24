@@ -17,7 +17,7 @@ import { cloudSchema } from './drive.ts'
 import type { CloudId } from './drive.ts'
 import { originOf, SiteIcons } from './icons.ts'
 import { isStoredImage } from './images.ts'
-import { addTo, allocSpark, allocView, findByAddress, newThumbId, nextViewName, SparkId, toLabel, toSparkUrl, ViewId } from './model.ts'
+import { addTo, allocSpark, allocView, arrangeViews, findByAddress, newThumbId, nextViewName, SparkId, toLabel, toSparkUrl, ViewId } from './model.ts'
 import type { Doc } from './model.ts'
 import { forgetToken } from './oauth.ts'
 import { checkOpened, Checks, isCheckable } from './offline.ts'
@@ -44,7 +44,7 @@ async function buildMenu(): Promise<void> {
   await store.load().catch((error: unknown) => {
     console.error('FireDial menu:', error)
   })
-  const views = store.doc.views.filter((view) => view.kind !== 'all' && view.kind !== 'offline')
+  const views = arrangeViews(store.doc.views, store.doc.prefs.viewSort).filter((view) => view.kind !== 'all' && view.kind !== 'offline')
   browser.menus.create({ contexts, id: 'add-root', title: 'Add to FireDial' }) // Browsers allow an extension one entry here, with the manifest's icon
   browser.menus.create({ contexts, id: NEW_VIEW, parentId: 'add-root', title: 'New view' })
   browser.menus.create({ contexts, id: REMOVE, parentId: 'add-root', title: 'Remove from FireDial' })
@@ -234,7 +234,7 @@ browser.runtime.onMessage.addListener((message: unknown, sender) => {
 })
 
 browserKeyValue.onChanged((keys) => {
-  if (keys.has('views')) rebuildMenu()
+  if (keys.has('views') || keys.has('prefs')) rebuildMenu() // prefs: how the views are sorted
   if (keys.has('rev')) {
     void sync.requestPush()
     clearTimeout(pushTimer)

@@ -95,8 +95,10 @@ interface State {
   history: HistoryMeta
 }
 
-// A view from outside: its order by the sparks' keys.
+// A view from outside: its order by the sparks' keys. Keys are the old ids,
+// Infinity where there's none.
 export interface ImportedView {
+  key: number
   kind: View['kind']
   title: LabelName
   sort: Sort
@@ -200,6 +202,18 @@ function stepKeys(from: number, to: number): string[] {
 }
 function parseThumbIndex(raw: unknown): ThumbId[] {
   return validItems(ThumbId, listSchema().parse(raw))
+}
+
+// Makes each item, the oldest first: new ids then follow the old ones, and Date added stays as it
+// was. Those of the same age, or of none (Infinity), follow each other as they come. What's made is
+// in the items' own order.
+function makeByAge<Item extends { key: number }, Made>(items: readonly Item[], make: (item: Item) => Made): Made[] {
+  return items
+    .map((item, place) => ({ item, place }))
+    .sort((a, b) => a.item.key - b.item.key || a.place - b.place)
+    .map(({ item, place }) => ({ made: make(item), place }))
+    .sort((a, b) => a.place - b.place)
+    .map(({ made }) => made)
 }
 
 export class Store {
@@ -346,16 +360,18 @@ export class Store {
       const kept = new Set([...known.values()].flat())
       const thumbs = new Map<ThumbId, string>()
       const sparkIds = new Map<number, SparkId>()
-      for (const spark of data.sparks) {
+      doc.sparks = makeByAge(data.sparks, (spark) => {
         const thumb = spark.src ? (known.get(spark.src)?.shift() ?? newThumbId()) : null
         if (thumb) thumbs.set(thumb, spark.src)
-        sparkIds.set(spark.key, allocSpark(doc, { title: spark.title, url: spark.url, thumb, labels: spark.labels }).id)
-      }
-      for (const { kind, title, sort, rule, order } of data.views) {
+        const made = allocSpark(doc, { title: spark.title, url: spark.url, thumb, labels: spark.labels })
+        sparkIds.set(spark.key, made.id)
+        return made
+      })
+      doc.views = makeByAge(data.views, ({ kind, title, sort, rule, order }) => {
         const view = makeView(ViewId.parse(doc.nextViewId), kind, title)
         doc.nextViewId += 1
-        doc.views.push({ ...view, sort, rule, order: order.flatMap((key) => sparkIds.get(key) ?? []) })
-      }
+        return { ...view, sort, rule, order: order.flatMap((key) => sparkIds.get(key) ?? []) }
+      })
       await this.merge(doc, Object.fromEntries(thumbs))
       canonicalize(doc) // a title twice: the first one stays; All and Unlabeled get their own rules
       const used = new Set(doc.sparks.map((spark) => spark.thumb))

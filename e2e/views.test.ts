@@ -7,6 +7,7 @@ import { after, before, test } from 'node:test'
 import { By, Key } from 'selenium-webdriver'
 import type { WebElement } from 'selenium-webdriver'
 import type firefox from 'selenium-webdriver/firefox.js'
+import { checkViewSort } from './checks.ts'
 import { installFireDial, NEWTAB, startFirefox, until as untilIn } from './firefox.ts'
 
 let driver: firefox.Driver
@@ -267,6 +268,12 @@ test('a view sorts by name, and a drag there switches it to its own order from w
     moving.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer }))`)
   await until('its own order', async () => (await sparkTitles()).join() === 'alpha.example,gamma.example,beta.example')
   assert.equal(await js("return document.querySelector('#viewSort .Dropdown__button').textContent"), 'Custom')
+})
+
+test('the sort button sorts the views too, on their own; a drag goes back to their own order', async () => {
+  await edit()
+  await checkViewSort(driver, until)
+  await edit()
 })
 
 test('Remove from a view takes its label, and says what its filter still shows', async () => {

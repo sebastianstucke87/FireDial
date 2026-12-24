@@ -383,6 +383,28 @@ test('rebase gives new ids to sparks made on both sides', () => {
   assert.equal(doc.nextSparkId, 2)
 })
 
+test('rebase: what was made here and dragged keeps its age, with new ids after the remote doc made some too', () => {
+  const base = emptyDoc()
+  const [local, remote] = [structuredClone(base), structuredClone(base)]
+  const add = (doc: Doc, name: string): void => {
+    allocSpark(doc, { title: toLabel(name), url: SparkUrl.parse(`https://${name}.example/`), thumb: null })
+    allocView(doc, name)
+  }
+  for (const name of ['first', 'second', 'third']) add(local, name)
+  local.sparks.reverse()
+  local.views.reverse()
+  add(remote, 'theirs')
+  const doc = rebase(base, local, remote)
+  const byAge = (items: readonly { id: number; title: string }[]): string[] => items.toSorted((a, b) => a.id - b.id).map((item) => item.title)
+  assert.deepEqual(byAge(doc.sparks), ['theirs', 'first', 'second', 'third'])
+  assert.deepEqual(byAge(doc.views.filter((view) => view.kind === 'normal')), ['theirs', 'first', 'second', 'third'])
+  assert.deepEqual(
+    doc.sparks.map((spark) => spark.title).filter((title) => title !== 'theirs'),
+    ['third', 'second', 'first'],
+    'dragged as here'
+  )
+})
+
 test('many previews: how far it is, while they move', async () => {
   const drive = new FakeDrive()
   const a = await browserWith(drive)

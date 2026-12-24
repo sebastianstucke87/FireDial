@@ -5,6 +5,7 @@ import { allocView, emptyDoc, LimitError, LIMITS, moveViews, SparkId } from './m
 import {
   addTo,
   arrange,
+  arrangeViews,
   carries,
   deleteView,
   knownLabels,
@@ -20,7 +21,7 @@ import {
   splitLabels,
   ViewId
 } from './model.ts'
-import type { Item, Rule, Shelf, View } from './model.ts'
+import type { Item, Rule, Shelf, View, ViewSort } from './model.ts'
 
 const name = (text: string): LabelName => LabelName.parse(text)
 
@@ -289,8 +290,9 @@ test('a new view sorts by name, by the address where a spark has no title, whate
   assert.deepEqual(titles(arrange(of, fresh)), ['', 'beta', 'Gamma'])
 })
 
-test('views move before or after another in the sidebar; unknown ids change nothing', () => {
+test.for(['manual', 'name'] as const)('views move before or after another in the sidebar; unknown ids change nothing (%s)', (sort) => {
   const doc = { ...emptyDoc(), sparks: [] }
+  doc.prefs.viewSort = sort
   const [a, b, c] = ['A', 'B', 'C'].map((title) => allocView(doc, title))
   assert.ok(a && b && c)
   const order = (): string[] => doc.views.map((each) => each.title)
@@ -309,8 +311,9 @@ test('views move before or after another in the sidebar; unknown ids change noth
   assert.deepEqual(order(), ['A', 'All', 'Unlabeled', 'Offline', 'B', 'C'])
 })
 
-test('marked views move together, in their order, wherever they were', () => {
+test.for(['manual', 'name'] as const)('marked views move together, in their order, wherever they were (%s)', (sort) => {
   const doc = { ...emptyDoc(), sparks: [] }
+  doc.prefs.viewSort = sort
   const [a, b, c, d] = ['A', 'B', 'C', 'D'].map((title) => allocView(doc, title))
   assert.ok(a && b && c && d)
   const order = (): string[] => doc.views.map((each) => each.title)
@@ -320,6 +323,34 @@ test('marked views move together, in their order, wherever they were', () => {
   assert.deepEqual(order(), ['All', 'Unlabeled', 'Offline', 'A', 'C', 'B', 'D'])
   moveViews(doc, [a.id, c.id], c.id, true)
   assert.deepEqual(order(), ['All', 'Unlabeled', 'Offline', 'A', 'C', 'B', 'D'], 'onto a moving one: nothing')
+})
+
+test('views sort by name or with the newest first, after All, Unlabeled and Offline', () => {
+  const doc = emptyDoc()
+  const made = ['View 10', 'beta', 'view 9', 'Alpha'].map((title) => allocView(doc, title))
+  const [ten] = made
+  const all = doc.views.find((each) => each.kind === 'all')
+  assert.ok(ten && all)
+  moveViews(doc, [all.id], ten.id, true)
+  const own = ['Unlabeled', 'Offline', 'View 10', 'All', 'beta', 'view 9', 'Alpha']
+  const shown = (sort: ViewSort): string[] => arrangeViews(doc.views, sort).map((each) => each.title)
+  assert.deepEqual(shown('manual'), own)
+  assert.deepEqual(shown('name'), ['Unlabeled', 'Offline', 'All', 'Alpha', 'beta', 'view 9', 'View 10'])
+  assert.deepEqual(shown('date'), ['Unlabeled', 'Offline', 'All', 'Alpha', 'view 9', 'beta', 'View 10'])
+  assert.deepEqual(shown('manual'), own, 'the own order is kept')
+})
+
+test('a move in a sorted sidebar starts from what is shown, and the views keep their own order from then on', () => {
+  const doc = emptyDoc()
+  const [c, , a] = ['C', 'B', 'A'].map((title) => allocView(doc, title))
+  assert.ok(a && c)
+  doc.prefs.viewSort = 'name'
+  moveViews(doc, [c.id], a.id, false)
+  assert.equal(doc.prefs.viewSort, 'manual')
+  assert.deepEqual(
+    doc.views.map((each) => each.title),
+    ['All', 'Unlabeled', 'Offline', 'C', 'A', 'B']
+  )
 })
 
 test('a move onto one of the moving sparks, or before the first one, changes nothing', () => {

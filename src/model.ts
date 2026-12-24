@@ -119,6 +119,8 @@ export function toLabelNames(items: readonly unknown[]): LabelName[] {
 const SORTS = ['manual', 'name', 'address', 'date'] as const
 const KINDS = ['all', 'unlabeled', 'offline', 'normal'] as const
 export type Sort = (typeof SORTS)[number]
+const VIEW_SORTS = ['manual', 'name', 'date'] as const // as the sparks' sorts: a view has no URL
+export type ViewSort = (typeof VIEW_SORTS)[number]
 type Kind = (typeof KINDS)[number]
 
 function labelsSchema() {
@@ -194,11 +196,12 @@ export interface Prefs {
   showAll: boolean // All in the sidebar
   showUnlabeled: boolean // Unlabeled in the sidebar
   showOffline: boolean // Offline in the sidebar, and sparks checked when opened
+  viewSort: ViewSort // of the views in the sidebar
   labelColor: LabelColor
   mergeDuplicates: boolean // sparks with the same address become one
 }
 
-// views in sidebar order; sparks in All's own order.
+// views in the sidebar's own order; sparks in All's own order.
 export interface Doc {
   views: View[]
   sparks: Spark[]
@@ -224,6 +227,7 @@ export function defaultPrefs(): Prefs {
     showAll: true,
     showUnlabeled: true,
     showOffline: true,
+    viewSort: 'manual',
     labelColor: 'monochrome',
     mergeDuplicates: true
   }
@@ -380,6 +384,7 @@ function prefsSchema() {
       showAll: z.catch(z.boolean(), fallback.showAll),
       showUnlabeled: z.catch(z.boolean(), fallback.showUnlabeled),
       showOffline: z.catch(z.boolean(), false), // on for new installs; those from before it came stay as they were
+      viewSort: z.catch(z.enum(VIEW_SORTS), fallback.viewSort),
       labelColor: z.catch(z.enum(LABEL_COLORS), fallback.labelColor),
       mergeDuplicates: z.catch(z.boolean(), false) // on for new installs; those from before it came stay as they were
     })
@@ -627,8 +632,20 @@ export function deleteView<S extends Item>(shelf: Shelf<S>, view: View, withSpar
   return gone
 }
 
-// Moves views before or after another one in the sidebar, together and in their order.
+// The views as the sidebar lists them: in their own order, or sorted as sparks are, with the newest
+// first by date. Sorted, All, Unlabeled and Offline come first, in their own order.
+export function arrangeViews(views: readonly View[], sort: ViewSort): View[] {
+  if (sort === 'manual') return [...views]
+  const order = labelOrder()
+  const sorted = normalViews(views).toSorted((a, b) => (sort === 'name' ? order(a.title, b.title) : b.id - a.id))
+  return [...views.filter((view) => view.kind !== 'normal'), ...sorted]
+}
+
+// Moves views before or after another one in the sidebar, together and in their order. In a sorted
+// sidebar, as in a sorted view: the own order starts from what's shown.
 export function moveViews(doc: Doc, ids: readonly ViewId[], target: ViewId, after: boolean): void {
+  doc.views = arrangeViews(doc.views, doc.prefs.viewSort)
+  doc.prefs.viewSort = 'manual'
   const moving = new Set(ids)
   if (moving.has(target)) return
   const rest = doc.views.filter((each) => !moving.has(each.id))

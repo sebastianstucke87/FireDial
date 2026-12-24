@@ -28,11 +28,11 @@ const PAGE = `<!doctype html>
 const COMPONENTS = `
   import { clearable } from './clearable.ts'
   import { Confirm } from './confirm.ts'
-  import { Dropdown } from './dropdown.ts'
+  import { Dropdown, part } from './dropdown.ts'
   import { editable } from './editable.ts'
   import { Modal } from './modal.ts'
   import { showToast, toastArgs } from './toast.ts'
-  Object.assign(window, { clearable, Confirm, Dropdown, editable, Modal, showToast, toastArgs })
+  Object.assign(window, { clearable, Confirm, Dropdown, editable, Modal, part, showToast, toastArgs })
   window.log = []
   window.ready = true
 `
@@ -192,8 +192,7 @@ const opened = (root: string): Promise<boolean> => js(`return !document.querySel
 
 test('dropdown: shows the value, the list hangs on the button, a pick reports back', async () => {
   await page(`
-    window.pick = new Dropdown(document.querySelector('#pick'), 'Numbers', (value) => log.push(value))
-    pick.setChoices(${CHOICES}, 2)
+    new Dropdown(document.querySelector('#pick'), 'Numbers').setParts([part('Numbers', ${CHOICES}, 2, (value) => log.push(value))])
   `)
   assert.equal(await (await find('#pick .Dropdown__button')).getText(), 'Two')
   assert.equal(await opened('#pick'), false)
@@ -208,12 +207,13 @@ test('dropdown: shows the value, the list hangs on the button, a pick reports ba
   await click('#pick .Dropdown__option:nth-child(3)')
   assert.equal(await opened('#pick'), false)
   assert.equal(await (await find('#pick .Dropdown__button')).getText(), 'Three')
-  assert.equal(await js('return pick.value'), 3)
+  assert.equal(await js('return document.querySelector(\'[aria-selected="true"]\').textContent'), 'Three')
+  assert.equal(await js("return document.querySelector('.Dropdown__head')"), null, 'a single part needs no head')
   assert.deepEqual(await logged(), [3])
 })
 
 test('dropdown: works by keyboard, and a click elsewhere closes it', async () => {
-  await page(`new Dropdown(document.querySelector('#pick'), 'Numbers', (value) => log.push(value)).setChoices(${CHOICES}, 1)`)
+  await page(`new Dropdown(document.querySelector('#pick'), 'Numbers').setParts([part('Numbers', ${CHOICES}, 1, (value) => log.push(value))])`)
   await (await find('#pick .Dropdown__button')).sendKeys(Key.ARROW_DOWN)
   assert.equal(await opened('#pick'), true)
   await press(Key.ARROW_DOWN)
@@ -231,10 +231,35 @@ test('dropdown: works by keyboard, and a click elsewhere closes it', async () =>
   assert.equal(await opened('#pick'), false)
 })
 
+test('dropdown: several parts, each with its head and a choice of its own; the button shows the first one', async () => {
+  await page(`
+    const numbers = part('Numbers', ${CHOICES}, 1, (value) => log.push(value))
+    const letters = part('Letters', [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }], 'a', (value) => log.push(value))
+    new Dropdown(document.querySelector('#pick'), 'Things').setParts([numbers, letters])
+  `)
+  const selected = (): Promise<string[]> => js('return [...document.querySelectorAll(\'#pick [aria-selected="true"]\')].map((option) => option.textContent)')
+  const button = await find('#pick .Dropdown__button')
+  await button.click()
+  assert.deepEqual(await js("return [...document.querySelectorAll('.Dropdown__head')].map((head) => head.textContent)"), ['Numbers', 'Letters'])
+  assert.deepEqual(await selected(), ['One', 'A'])
+  await press(Key.ARROW_UP)
+  assert.equal(await js('return document.activeElement.textContent'), 'B', 'the keys go through all parts')
+  await press(Key.ENTER)
+  assert.deepEqual(await selected(), ['One', 'B'])
+  assert.equal(await button.getText(), 'One')
+  await button.click()
+  await click('#pick .Dropdown__head')
+  assert.equal(await opened('#pick'), true, 'a head is no choice')
+  await click('#pick .Dropdown__option:last-child')
+  assert.deepEqual(await selected(), ['Three', 'B'])
+  assert.equal(await button.getText(), 'Three')
+  assert.deepEqual(await logged(), ['b', 3])
+})
+
 test("dropdown: in a modal it isn't cut off, and Esc closes only the list", async () => {
   await page(`
     window.modal = new Modal(document.querySelector('#dialog'), 'A title')
-    new Dropdown(document.querySelector('#pickInDialog'), 'Numbers').setChoices(${CHOICES}, 1)
+    new Dropdown(document.querySelector('#pickInDialog'), 'Numbers').setParts([part('Numbers', ${CHOICES}, 1, () => undefined)])
     modal.open()
   `)
   await click('#pickInDialog .Dropdown__button')
@@ -254,7 +279,7 @@ test('dropdown: at the bottom of the window it opens upward', async () => {
   await page(`
     const pick = document.querySelector('#pick')
     pick.style.cssText = 'position: fixed; left: 40px; bottom: 20px; width: 200px; margin: 0'
-    new Dropdown(pick, 'Numbers').setChoices(${CHOICES}, 1)
+    new Dropdown(pick, 'Numbers').setParts([part('Numbers', ${CHOICES}, 1, () => undefined)])
   `)
   await click('#pick .Dropdown__button')
   const box = await js<number[]>(`

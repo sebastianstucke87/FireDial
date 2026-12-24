@@ -1,5 +1,6 @@
 // A select whose open list is one shape with its button: <select> can't do that. The list is fixed
-// to the window, so a dialog doesn't cut it off, and opens upward when only there is room.
+// to the window, so a dialog doesn't cut it off, and opens upward when only there is room. The list
+// may have several parts, each with a head and a choice of its own; the button shows the first's.
 
 import { $$, closest, el, icon, targetOf } from './dom.ts'
 
@@ -17,20 +18,41 @@ export interface Choice<T> {
   label: string
 }
 
-export class Dropdown<T> {
+interface Option {
+  label: string
+  selected: boolean
+  pick: () => void
+}
+
+export interface Part {
+  label: string // its head, when there are several
+  options: Option[]
+}
+
+export function part<T>(label: string, choices: readonly Choice<T>[], value: T, onPick: (value: T) => void): Part {
+  return {
+    label,
+    options: choices.map((choice) => ({
+      label: choice.label,
+      selected: choice.value === value,
+      pick: () => {
+        onPick(choice.value)
+      }
+    }))
+  }
+}
+
+export class Dropdown {
   private readonly root: HTMLElement
   private readonly button: HTMLButtonElement
   private readonly list = el('div', { class: 'Dropdown__list', role: 'listbox', hidden: true })
   private readonly text = el('span')
-  private readonly onPick: (value: T) => void
   private readonly label: string
-  private choices: readonly Choice<T>[] = []
-  private current: T | null = null
+  private parts: readonly Part[] = []
 
   // lead: an icon before the choice, saying what the choice is about (the sort's arrows)
-  constructor(root: HTMLElement, label: string, onPick: (value: T) => void = () => undefined, lead?: string) {
+  constructor(root: HTMLElement, label: string, lead?: string) {
     this.root = root
-    this.onPick = onPick
     this.label = label
     const chevron = icon('chevron')
     chevron.classList.add('Dropdown__chevron')
@@ -47,9 +69,8 @@ export class Dropdown<T> {
       this.setOpen(!this.isOpen)
     })
     this.list.addEventListener('click', (event) => {
-      const option = closest(event, '.Dropdown__option')
-      const choice = this.choices[Number(option?.dataset['index'])]
-      if (choice) this.pick(choice.value)
+      const at = this.options().findIndex((option) => option === closest(event, '.Dropdown__option'))
+      if (at >= 0) this.pick(at)
     })
     root.addEventListener('keydown', (event) => {
       this.onKey(event)
@@ -70,20 +91,24 @@ export class Dropdown<T> {
     })
   }
 
-  get value(): T | null {
-    return this.current
-  }
-
-  setChoices(choices: readonly Choice<T>[], value: T): void {
-    this.choices = choices
-    this.current = value
-    this.text.textContent = choices.find((choice) => choice.value === value)?.label ?? ''
+  setParts(parts: readonly Part[]): void {
+    this.parts = parts
+    this.text.textContent = parts[0]?.options.find((option) => option.selected)?.label ?? ''
     // The name says the choice too, as the button shows it: "Sort: Name".
     this.button.setAttribute('aria-label', this.text.textContent ? `${this.label}: ${this.text.textContent}` : this.label)
+    const optionsOf = (each: Part): HTMLElement[] =>
+      each.options.map(({ label, selected }) => el('button', { type: 'button', class: 'Dropdown__option', role: 'option', 'aria-selected': selected }, label))
     this.list.replaceChildren(
-      ...choices.map((choice, index) =>
-        el('button', { type: 'button', class: 'Dropdown__option', role: 'option', 'aria-selected': choice.value === value, 'data-index': index }, choice.label)
-      )
+      ...(parts.length > 1
+        ? parts.map((each) =>
+            el(
+              'div',
+              { class: 'Dropdown__part', role: 'group', 'aria-label': each.label },
+              el('div', { class: 'Dropdown__head', 'aria-hidden': 'true' }, each.label),
+              ...optionsOf(each)
+            )
+          )
+        : parts.flatMap(optionsOf))
     )
   }
 
@@ -95,11 +120,17 @@ export class Dropdown<T> {
     return this.root.classList.contains('Dropdown--open')
   }
 
-  private pick(value: T): void {
-    this.setChoices(this.choices, value)
+  private pick(at: number): void {
+    const picked = this.parts.flatMap((each) => each.options)[at]
+    if (!picked) return
+    this.setParts(
+      this.parts.map((each) =>
+        each.options.includes(picked) ? { ...each, options: each.options.map((option) => ({ ...option, selected: option === picked })) } : each
+      )
+    )
     this.close()
     this.button.focus()
-    this.onPick(value)
+    picked.pick()
   }
 
   private setOpen(open: boolean): void {

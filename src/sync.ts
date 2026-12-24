@@ -119,7 +119,8 @@ function thumbsOf(doc: Doc): Set<ThumbId> {
 type Side = Step['after']
 
 // The change from base to local, made again on the newer remote doc. Sparks and views made here
-// may have got ids the remote doc gave to others meanwhile: those get new ones.
+// may have got ids the remote doc gave to others meanwhile: those get new ones, in the order they
+// were made, so Date added stays as it was.
 export function rebase(base: Doc, local: Doc, remote: Doc): Doc {
   const doc = structuredClone(remote)
   doc.nextSparkId = Math.max(remote.nextSparkId, local.nextSparkId)
@@ -130,11 +131,11 @@ export function rebase(base: Doc, local: Doc, remote: Doc): Doc {
   const viewIds = new Map<ViewId, ViewId>()
   if (remote.nextSparkId > base.nextSparkId) {
     const known = new Set(base.sparks.map((spark) => spark.id))
-    for (const { id } of local.sparks) if (!known.has(id)) sparkIds.set(id, SparkId.parse(doc.nextSparkId++))
+    for (const id of oldestFirst(local.sparks)) if (!known.has(id)) sparkIds.set(id, SparkId.parse(doc.nextSparkId++))
   }
   if (remote.nextViewId > base.nextViewId) {
     const known = new Set(base.views.map((view) => view.id))
-    for (const { id } of local.views) if (!known.has(id)) viewIds.set(id, ViewId.parse(doc.nextViewId++))
+    for (const id of oldestFirst(local.views)) if (!known.has(id)) viewIds.set(id, ViewId.parse(doc.nextViewId++))
   }
   const side = renumber(step.after, sparkIds, viewIds)
   // Only additions: they go after the remote doc's own, which keeps its order.
@@ -142,6 +143,11 @@ export function rebase(base: Doc, local: Doc, remote: Doc): Doc {
   if (keptOrder(base.views, local.views)) side.viewOrder = null
   applySide(doc, side)
   return doc
+}
+
+// Ids are given out in turn: the lowest is the oldest.
+function oldestFirst<Id extends number>(items: readonly { id: Id }[]): Id[] {
+  return items.map((item) => item.id).sort((a, b) => a - b)
 }
 
 // Whether the items both have are in the same order in both.

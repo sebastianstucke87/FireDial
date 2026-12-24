@@ -2322,6 +2322,26 @@ kbd {
   color: var(--on-accent);
 }
 
+/* a list of several parts, each with its head */
+.Dropdown__part {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: 2px;
+}
+
+.Dropdown__part + .Dropdown__part {
+  margin-top: 6px;
+  border-top: 1px solid var(--border);
+}
+
+.Dropdown__head {
+  padding: 8px 12px 2px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
 .Dropdown--open.Dropdown--up .Dropdown__button {
   border-top-color: transparent;
   border-bottom-color: var(--accent-mark);

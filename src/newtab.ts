@@ -22,6 +22,7 @@ import {
   findByAddress,
   allocView,
   arrange,
+  arrangeViews,
   carries,
   clamp,
   defaultPrefs,
@@ -63,7 +64,7 @@ import {
   ViewId,
   viewTitled
 } from './model.ts'
-import type { LabelName, Prefs, Rule, Sort, Spark, SparkId, ThumbId, View } from './model.ts'
+import type { LabelName, Prefs, Rule, Sort, Spark, SparkId, ThumbId, View, ViewSort } from './model.ts'
 import { browserKeyValue, Store, webLock } from './store.ts'
 import { FRAME_KEY, THEME_KEY } from './theme-key.ts'
 import type { CommitOptions, ImportedData, Mutate } from './store.ts'
@@ -73,7 +74,7 @@ import { ChipField } from './ui/chipfield.ts'
 import { Confirm } from './ui/confirm.ts'
 import type { Question } from './ui/confirm.ts'
 import { $, $$, closest, el, html, icon, targetOf } from './ui/dom.ts'
-import { Dropdown } from './ui/dropdown.ts'
+import { Dropdown, part } from './ui/dropdown.ts'
 import type { Choice } from './ui/dropdown.ts'
 import { editable } from './ui/editable.ts'
 import { Modal, raiseToasts } from './ui/modal.ts'
@@ -185,10 +186,11 @@ function errorText(error: unknown): string {
 // The views the sidebar lists: All, Unlabeled and Offline only when shown; All and Unlabeled also
 // when there's no other view.
 function listedViews(views: readonly View[]): View[] {
-  const { showAll, showUnlabeled, showOffline } = store.doc.prefs
+  const { showAll, showUnlabeled, showOffline, viewSort } = store.doc.prefs
+  const arranged = arrangeViews(views, viewSort)
   const shown: Readonly<Record<View['kind'], boolean>> = { normal: true, all: showAll, unlabeled: showUnlabeled, offline: showOffline }
-  const listed = views.filter((view) => shown[view.kind])
-  const fallback = views.filter((view) => view.kind !== 'offline' || showOffline)
+  const listed = arranged.filter((view) => shown[view.kind])
+  const fallback = arranged.filter((view) => view.kind !== 'offline' || showOffline)
   return listed.some((view) => view.kind === 'normal') || (showAll && showUnlabeled) ? listed : fallback
 }
 const isListed = (id: ViewId): boolean => listedViews(store.doc.views).some((view) => view.id === id)
@@ -490,9 +492,14 @@ function renderHistory(): void {
 
 const SORT_CHOICES: Choice<Sort>[] = [
   { value: 'manual', label: 'Custom' },
+  { value: 'date', label: 'Date added' },
   { value: 'name', label: 'Name' },
-  { value: 'address', label: 'URL' },
-  { value: 'date', label: 'Date added' }
+  { value: 'address', label: 'URL' }
+]
+const VIEW_SORT_CHOICES: Choice<ViewSort>[] = [
+  { value: 'manual', label: 'Custom' },
+  { value: 'date', label: 'Date added' },
+  { value: 'name', label: 'Name' }
 ]
 
 // The doc as shown: with the rule being edited in place of the stored one.
@@ -506,8 +513,11 @@ function shownDoc(): { views: View[]; sparks: Spark[]; offline: ReadonlySet<stri
 function renderViews(): void {
   const shelf = shownDoc()
   groupsNav.replaceChildren(...listedViews(shelf.views).map((view) => viewItem(view, membersOf(shelf, view).length)))
-  viewPick.setChoices(viewChoices(), active)
-  viewSort.setChoices(SORT_CHOICES, activeView()?.sort ?? 'manual')
+  viewPick.setParts([part('Views', viewChoices(), active, setActive)])
+  sortPick.setParts([
+    part('Sparks', SORT_CHOICES, activeView()?.sort ?? 'manual', setSort),
+    part('Views', VIEW_SORT_CHOICES, store.doc.prefs.viewSort, setViewSort)
+  ])
 }
 
 function chipStyle(label: LabelName): string {
@@ -1008,6 +1018,12 @@ function setSort(sort: Sort): void {
   })
 }
 
+function setViewSort(sort: ViewSort): void {
+  void changePrefs((prefs) => {
+    prefs.viewSort = sort
+  })
+}
+
 function setActive(id: ViewId): void {
   lastSelected = -1
   active = id
@@ -1028,8 +1044,8 @@ function focusViewName(id: ViewId): void {
 const groupsNav = html('#groups')
 const grid = html('#sparks')
 
-const viewPick = new Dropdown<ViewId>(html('#groupPick'), 'View', setActive)
-const viewSort = new Dropdown<Sort>(html('#viewSort'), 'Sort', setSort, 'sort')
+const viewPick = new Dropdown(html('#groupPick'), 'View')
+const sortPick = new Dropdown(html('#viewSort'), 'Sort', 'sort')
 
 function startNewGroup(): void {
   const button = html('#newGroup')
@@ -1446,7 +1462,7 @@ customInput.addEventListener('keydown', (event) => {
 function applyNarrow(): void {
   searchInput.placeholder = narrow.matches ? 'Search' : 'Search or enter URL'
   viewPick.close()
-  viewSort.close()
+  sortPick.close()
   if (narrow.matches && editing) setEditing(false)
   else void renderSparks()
 }

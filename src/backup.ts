@@ -49,7 +49,7 @@ export function exportParts(
   return [head, ...sparks, ']}']
 }
 
-const Key = z.catch(z.coerce.number(), Number.NaN)
+const Key = z.catch(z.number(), Infinity) // without an id: the newest
 
 // Views come as they were saved: order by the sparks' ids in the file. A file without views is
 // from a version with groups, which isn't read any more.
@@ -60,7 +60,7 @@ function backupFileSchema() {
     sparks: listOf(
       z.object({ id: Key, title: labelTextSchema(), url: textSchema(), thumb: z.catch(z.string(), ''), labels: z.catch(z.array(z.unknown()), []) })
     ),
-    prefs: z.optional(z.unknown()),
+    prefs: z.catch(z.record(z.string(), z.unknown()), {}), // none: as in a file from before each setting came
     icons: z.optional(z.unknown()),
     checks: z.optional(z.unknown())
   })
@@ -92,10 +92,11 @@ export function parseBackup(data: unknown, merge?: boolean): Parsed {
   const viewOf = viewSchema()
   for (const item of raw.views) {
     if (typeof item !== 'object' || item === null) continue
+    const key = Key.parse('id' in item ? item.id : undefined)
     const view = viewOf.safeParse({ ...item, id: 0 })
     if (!view.success) continue
     const { kind, title, sort, rule, order } = view.data
-    views.push({ kind, title, sort, rule, order })
+    views.push({ key, kind, title, sort, rule, order })
   }
   if (views.length > LIMITS.views) throw new LimitError(`The file has ${views.length} views, FireDial holds at most ${LIMITS.views}`)
   if (sparks.length > LIMITS.sparks) throw new LimitError(`The file has ${sparks.length} sparks, FireDial holds at most ${LIMITS.sparks}`)
@@ -103,6 +104,6 @@ export function parseBackup(data: unknown, merge?: boolean): Parsed {
   const icons = iconsFrom(raw.icons, sitesOf(sparks.map((spark) => spark.url)))
   const checks = checksFrom(raw.checks, new Set(sparks.map((spark) => spark.url)))
   const prefs = normalizePrefs(raw.prefs)
-  if (merge !== undefined && !(typeof raw.prefs === 'object' && raw.prefs !== null && 'mergeDuplicates' in raw.prefs)) prefs.mergeDuplicates = merge
+  if (merge !== undefined && !('mergeDuplicates' in raw.prefs)) prefs.mergeDuplicates = merge
   return { views, sparks, prefs, skipped: raw.sparks.length - sparks.length, icons, checks }
 }

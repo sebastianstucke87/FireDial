@@ -139,9 +139,17 @@ export function readLabelData(nodes: readonly TreeNode[]): Map<string, LabelName
   return data.success ? new Map(Object.entries(data.data).map(([id, labels]) => [id, toLabelNames(labels)])) : null
 }
 
-// A view as synced: its order by bookmark id.
+// A view as synced: its order by bookmark id. Ids differ from browser to browser, so what Date
+// added goes by comes along: age, its place among the views, the oldest first, and with All
+// sparksByAge, the sparks' bookmark ids, the oldest first. Data from before that has neither.
 function syncedViewSchema() {
-  return z.object({ ...viewSchema().shape, id: z.optional(z.unknown()), order: z.catch(listOf(z.string()), []) })
+  return z.object({
+    ...viewSchema().shape,
+    id: z.optional(z.unknown()),
+    order: z.catch(listOf(z.string()), []),
+    age: z.catch(z.optional(z.number()), undefined),
+    sparksByAge: z.catch(z.optional(listOf(z.string())), undefined)
+  })
 }
 type SyncedView = z.infer<ReturnType<typeof syncedViewSchema>>
 
@@ -184,14 +192,56 @@ function sortRanked<Item extends { id: number }>(items: readonly Item[], rank: R
   return items.map((item) => (rank.has(item.id) ? (ranked[next++] ?? item) : item))
 }
 
+// The items in the order of the keys, the others after them, as they were.
+function inOrder<Item>(items: readonly Item[], keys: readonly string[], keyOf: (item: Item) => string): Item[] {
+  const rank = new Map(keys.map((key, index) => [key, index]))
+  const rankOf = (item: Item): number => rank.get(keyOf(item)) ?? keys.length
+  return items.toSorted((a, b) => rankOf(a) - rankOf(b))
+}
+
+// What's known about the age stays, so browsers that disagree don't rewrite each other's. What's
+// missing goes before the next newer one here, or to the end.
+function mergeByAge(known: readonly string[], own: readonly string[]): string[] {
+  const kept = new Set(known)
+  const before = new Map<string, string[]>()
+  let missing: string[] = []
+  for (const key of own) {
+    if (kept.has(key)) {
+      before.set(key, missing)
+      missing = []
+    } else missing.push(key)
+  }
+  return [...[...kept].flatMap((key) => [...(before.get(key) ?? []), key]), ...missing]
+}
+
+const byId = (a: { id: number }, b: { id: number }): number => a.id - b.id
+
+// What makes a view the same one in every browser.
+function viewKey(view: { kind: View['kind']; title: string }): string {
+  return view.kind === 'normal' ? `normal:${labelKey(view.title)}` : view.kind
+}
+
+function viewsByAge(synced: readonly SyncedView[]): string[] {
+  return synced
+    .flatMap((view) => (view.age === undefined ? [] : { id: view.age, key: viewKey(view) }))
+    .sort(byId)
+    .map(({ key }) => key)
+}
+
+function sparksByAge(synced: readonly SyncedView[]): string[] {
+  return synced.find((view) => view.kind === 'all')?.sparksByAge ?? []
+}
+
 // The views as the bookmarks have them: views keep their ids where kind, or title for a normal
 // view, match. An order names sparks by bookmark id; sparks it doesn't know go to the end.
 function applyViews(doc: Doc, synced: readonly SyncedView[], sparkIds: ReadonlyMap<string, SparkId>): void {
-  const keyOf = (view: { kind: View['kind']; title: string }): string => (view.kind === 'normal' ? `normal:${labelKey(view.title)}` : view.kind)
-  const existing = new Map(doc.views.map((view) => [keyOf(view), view]))
-  doc.views = synced.map((item) => {
-    const view = existing.get(keyOf(item)) ?? makeView(ViewId.parse(doc.nextViewId++), item.kind, item.title)
-    return { ...view, title: item.title, sort: item.sort, rule: item.rule, order: item.order.flatMap((id) => sparkIds.get(id) ?? []) }
+  const views = new Map(doc.views.map((view) => [viewKey(view), view]))
+  for (const item of inOrder(synced, viewsByAge(synced), viewKey)) {
+    if (!views.has(viewKey(item))) views.set(viewKey(item), makeView(ViewId.parse(doc.nextViewId++), item.kind, item.title))
+  }
+  doc.views = synced.flatMap((item) => {
+    const view = views.get(viewKey(item))
+    return view ? { ...view, title: item.title, sort: item.sort, rule: item.rule, order: item.order.flatMap((id) => sparkIds.get(id) ?? []) } : []
   })
 }
 
@@ -202,14 +252,27 @@ function applyTree(doc: Doc, root: TreeNode, map: BookmarkMap, tree: BookmarkTre
   const seen = new Set<SparkId>()
   const position = new Map<number, number>()
   const labels = readLabelData(dataOf(tree, root, labelData()))
-
-  for (const node of childBookmarks(tree, root)) {
+  const views = readViewData(dataOf(tree, root, viewData()))
+  const nodes = childBookmarks(tree, root)
+  const sparks = new Map(doc.sparks.map((spark) => [spark.id, spark]))
+  const sparkOf = (node: TreeNode): Spark | undefined => {
     const known = sparkIds.get(node.id)
-    const spark = doc.sparks.find((item) => item.id === known)
+    return known === undefined ? undefined : sparks.get(known)
+  }
+
+  // New ones the oldest first, for the ids to follow the age.
+  const made = new Map<string, Spark>()
+  for (const node of inOrder(nodes, sparksByAge(views ?? []), (each) => each.id)) {
+    const url = toSparkUrl(urlOf(node))
+    if (url && !sparkOf(node)) made.set(node.id, allocSpark(doc, { title: toLabel(node.title), url, thumb: null }))
+  }
+
+  for (const node of nodes) {
+    const spark = sparkOf(node)
     const url = toSparkUrl(urlOf(node))
     if (spark) seen.add(spark.id)
-    if (!url) continue
-    const target: Spark = spark ?? allocSpark(doc, { title: toLabel(node.title), url, thumb: null })
+    const target = spark ?? made.get(node.id)
+    if (!url || !target) continue
     map.sparks.set(target.id, node.id)
     seen.add(target.id)
     target.title = toLabel(node.title)
@@ -226,7 +289,6 @@ function applyTree(doc: Doc, root: TreeNode, map: BookmarkMap, tree: BookmarkTre
     doc.sparks.filter((spark) => seen.has(spark.id) || !mapped.has(spark.id)),
     position
   )
-  const views = readViewData(dataOf(tree, root, viewData()))
   if (views) applyViews(doc, views, reversed(map.sparks))
 }
 
@@ -377,15 +439,32 @@ class Pusher {
 
   // A device that hasn't synced yet leaves views it finds alone: the pull after this push takes them.
   private async pushViews(doc: Doc, root: TreeNode, fresh: boolean): Promise<void> {
-    if (fresh && readViewData(dataOf(this.tree, root, viewData()))) return
-    const views = doc.views.map(({ kind, title, sort, rule, order }) => ({
-      kind,
-      title,
-      sort,
-      rule,
-      order: order.flatMap((id) => this.map.sparks.get(id) ?? [])
+    const nodes = dataOf(this.tree, root, viewData())
+    const synced = readViewData(nodes)
+    if (fresh && synced) return
+    const present = new Set(childBookmarks(this.tree, root).map((node) => node.id))
+    const bookmarksOf = (ids: readonly SparkId[]): string[] => ids.flatMap((id) => this.map.sparks.get(id) ?? [])
+    const sparks = mergeByAge(
+      sparksByAge(synced ?? []).filter((id) => present.has(id)),
+      bookmarksOf(doc.sparks.toSorted(byId).map((spark) => spark.id))
+    )
+    const own = doc.views.toSorted(byId).map(viewKey)
+    const ages = new Map(
+      mergeByAge(
+        viewsByAge(synced ?? []).filter((key) => own.includes(key)),
+        own
+      ).map((key, age) => [key, age])
+    )
+    const views = doc.views.map((view) => ({
+      kind: view.kind,
+      title: view.title,
+      sort: view.sort,
+      rule: view.rule,
+      order: bookmarksOf(view.order),
+      age: ages.get(viewKey(view)),
+      ...(view.kind === 'all' ? { sparksByAge: sparks } : {})
     }))
-    await this.writeData(root, dataOf(this.tree, root, viewData()), viewDataUrls(views), 'FireDial views')
+    await this.writeData(root, nodes, viewDataUrls(views), 'FireDial views')
   }
 
   async push(doc: Doc): Promise<void> {

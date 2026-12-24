@@ -174,6 +174,7 @@ test('the default settings, and the accent of each color', () => {
     showAll: true,
     showUnlabeled: true,
     showOffline: true,
+    viewSort: 'manual',
     labelColor: 'monochrome',
     mergeDuplicates: true
   })
@@ -187,6 +188,11 @@ test('settings from before merging duplicates came keep duplicates', () => {
   assert.equal(normalizePrefs({ columns: 5 }).mergeDuplicates, false)
   assert.equal(normalizePrefs({ mergeDuplicates: 'x' }).mergeDuplicates, false)
   assert.equal(normalizePrefs({ mergeDuplicates: true }).mergeDuplicates, true)
+})
+
+test('views keep their own order unless a sort that views have is set', () => {
+  for (const sort of ['manual', 'name', 'date']) assert.equal(normalizePrefs({ viewSort: sort }).viewSort, sort)
+  for (const raw of [{ columns: 5 }, { viewSort: 'address' }, { viewSort: 1 }]) assert.equal(normalizePrefs(raw).viewSort, 'manual')
 })
 
 test('settings from before Offline came leave it hidden', () => {

@@ -12,7 +12,7 @@ import { By, Key } from 'selenium-webdriver'
 import type chromium from 'selenium-webdriver/chromium.js'
 import * as z from 'zod/mini'
 
-import { checkHighlightOutlivesRedraw, checkNoticeAboveWelcome } from './checks.ts'
+import { checkHighlightOutlivesRedraw, checkNoticeAboveWelcome, checkViewSort } from './checks.ts'
 import { startChromium, until as untilIn } from './chromium.ts'
 import type { Chromium } from './chromium.ts'
 
@@ -139,6 +139,11 @@ export function chromiumTests(browser: Chromium, name: string): void {
     await checkHighlightOutlivesRedraw(driver, until)
     await driver.close()
     await driver.switchTo().window(fireDial)
+  })
+
+  test('the sort button sorts the views too, on their own; a drag goes back to their own order', async () => {
+    await home()
+    await checkViewSort(driver, until)
   })
 
   test(`${name}'s context menu has Add to FireDial with New View and Remove`, async () => {
