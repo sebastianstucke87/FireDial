@@ -20,7 +20,6 @@ interface LabelPickOptions {
   minus: readonly [action: string, done: string]
   canExclude?: () => boolean // else there's only +
   labels: (picked: Search) => readonly LabelName[]
-  icon: (label: LabelName) => SVGSVGElement
   count: (label: LabelName) => string
   // a .SearchChip, a button where a click changes it over. isPartial: only some of the sparks have it
   chip: (chip: Chip, picked: Search, isPartial: boolean) => HTMLElement
@@ -250,7 +249,7 @@ export class LabelPick {
       {
         name: label,
         count: this.options.count(label),
-        icon: this.options.icon(label),
+        icon: icon('tag'),
         data: { 'data-label': label },
         done: isIn ? plus[1] : isOut ? minus[1] : ''
       },

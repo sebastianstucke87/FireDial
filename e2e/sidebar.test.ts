@@ -109,6 +109,44 @@ test('views marked in the sidebar become one with Merge', async () => {
   await is('undone', rows, ['news', 'web'])
 })
 
+test('Previews refreshes or clears those of the marked sparks, from the same menu as a right click', async () => {
+  const entries = (): Promise<string[]> =>
+    js("return [...document.querySelectorAll('.ContextMenu:not([hidden]) button')].map((entry) => entry.textContent + (entry.disabled ? ' off' : ''))")
+  const expanded = (): Promise<string | null> => js("return document.querySelector('#previewBulk').getAttribute('aria-expanded')")
+  const previews = async (): Promise<number> => (await stored<{ thumb: string | null }[]>('sparks')).filter((spark) => spark.thumb).length
+  await seed({ previews: true })
+  await edit()
+  const all = await previews()
+  assert.ok(all > 1)
+  await mark('Alpha')
+  await mouse.click('#previewBulk')
+  await is('for one', entries, ['Refresh preview', 'Clear preview'])
+  assert.equal(await expanded(), 'true')
+  assert.ok(
+    await js(
+      "const [menu, button] = ['.ContextMenu', '#previewBulk'].map((each) => document.querySelector(each).getBoundingClientRect()); return menu.bottom <= button.top && menu.left === button.left"
+    ),
+    'above the button'
+  )
+  await mouse.click('#previewBulk')
+  await is('a second click closes it', entries, [])
+  assert.equal(await expanded(), 'false')
+  await mark('Beta')
+  await js("document.querySelector('#previewBulk').focus()")
+  await press(Key.ENTER)
+  await is('for several, by key', entries, ['Refresh previews', 'Clear previews'])
+  assert.equal(await js('return document.activeElement.textContent'), 'Refresh previews', 'the first is lit')
+  await press(Key.ESCAPE)
+  assert.equal(await js('return document.activeElement.id'), 'previewBulk')
+  await press(Key.ENTER, Key.ARROW_DOWN, Key.ENTER)
+  await until('cleared', async () => (await previews()) === all - 2)
+  await mouse.click('#previewBulk')
+  await is('nothing left to clear', entries, ['Refresh previews', 'Clear previews off'])
+  await press(Key.ESCAPE)
+  await undo()
+  await until('undone', async () => (await previews()) === all)
+})
+
 test('a name being typed is kept when something else is clicked, and the click counts too', async () => {
   await seed({ views: ['Work'] })
   await switchTo('Labels')
@@ -139,7 +177,7 @@ test('the bottom row keeps every button in place, armed only when a click acts',
   await switchTo('Views')
   await edit()
   const bar = await barRow(driver)
-  assert.deepEqual(barIds(bar), ['trash', 'merge', 'labelBulk', 'refreshBulk', 'clearBulk'])
+  assert.deepEqual(barIds(bar), ['trash', 'merge', 'labelBulk', 'previewBulk'])
   const armed = async (what: string, wanted: string[]): Promise<void> => {
     await is(`${what}: armed`, () => armedButtons(driver), wanted)
     assert.deepEqual(
@@ -156,7 +194,7 @@ test('the bottom row keeps every button in place, armed only when a click acts',
     await until(`${id} says why`, () => js("return document.querySelector('#firedial-toasts') !== null"))
     await js("document.querySelector('#firedial-toasts').remove()")
   }
-  const forSparks = ['trash', 'labelBulk', 'refreshBulk', 'clearBulk']
+  const forSparks = ['trash', 'labelBulk', 'previewBulk']
   await armed('nothing marked', [])
   for (const id of barIds(bar)) await says(id)
   await mark('s00')

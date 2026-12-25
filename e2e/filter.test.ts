@@ -644,3 +644,23 @@ test('two views may be called the same: each is opened, renamed and deleted on i
   await openFilter()
   await is('with the filters of both', filterChips, ['+web', '+news'])
 })
+
+test('in every list a label has the icon of labels, whether a view is called so or not; its chip has a + or -', async () => {
+  const icons = (selector: string): Promise<string[]> =>
+    js("return [...new Set([...document.querySelectorAll(arguments[0])].map((node) => node.querySelector('use').getAttribute('href')))]", selector)
+  await seed({ views: ['web'] })
+  await searchFor('+we')
+  await is('suggested', () => icons('#suggest [data-label]'), ['#i-tag'])
+  await press(Key.ENTER)
+  await is('its chip', () => icons('#searchChips .SearchChip'), ['#i-plus'])
+  await clearSearch()
+  await edit()
+  await show('web')
+  await openFilter()
+  await is('in Edit view', () => icons('#ruleModal .RuleRow'), ['#i-tag'])
+  await realClick('#ruleModal [data-close]')
+  await js(`${tile('Beta')}.querySelector('.EditSpark').click()`)
+  await is('in the spark dialog', () => icons('#sparkModal .RuleRow'), ['#i-tag'])
+  await is('its chip there, too', () => icons('#sparkPick .RuleChip'), ['#i-plus'])
+  await realClick('#sparkModal [data-close]')
+})

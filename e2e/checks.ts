@@ -148,7 +148,7 @@ export async function checkViewSort(driver: WebDriver, until: Until): Promise<vo
 }
 
 // FireDial is open on All, outside Edit, with a spark or more. In the spark dialog, a label that puts
-// the spark into views has their icon and names them; it follows the labels in the field and is
+// the spark into views names them in its tooltip; it follows the labels in the field and is
 // removed like any other.
 // Everything is undone at the end.
 export async function checkViewChips(driver: WebDriver, until: Until): Promise<void> {
@@ -161,10 +161,10 @@ export async function checkViewChips(driver: WebDriver, until: Until): Promise<v
       .perform()
   const open = (dialog: string): Promise<boolean> => js('return document.querySelector(arguments[0]).open', dialog)
   const views = (): Promise<string[]> => js("return [...document.querySelectorAll('#groups .Group .Name')].map((name) => name.textContent)")
-  // Each chip: its label, its tooltip, what the icon says.
+  // Each chip: its label and its tooltip.
   const chips = (): Promise<string[]> =>
     js(`return [...document.querySelectorAll('#sparkPick .RuleChip .SearchChip')].map((chip) =>
-      [chip.dataset.label, chip.title, chip.querySelector(':scope > .icon[role=img]')?.getAttribute('aria-label') ?? ''].join(' | '))`)
+      [chip.dataset.label, chip.title].join(' | '))`)
   const heights = (): Promise<number[]> =>
     js("return [...new Set([...document.querySelectorAll('#sparkPick .RuleChip')].map((chip) => chip.getBoundingClientRect().height))]")
   const type = async (field: string, ...labels: string[]): Promise<void> => {
@@ -212,15 +212,11 @@ export async function checkViewChips(driver: WebDriver, until: Until): Promise<v
   const before = await chips()
   const more = async (): Promise<string[]> => (await chips()).filter((chip) => !before.includes(chip))
   await type('#sparkPick .LabelText', 'bus', 'plain chip')
-  assert.deepEqual(await more(), ['bus | View: Foo chips | View: Foo chips', 'plain chip | plain chip | '])
+  assert.deepEqual(await more(), ['bus | View: Foo chips', 'plain chip | plain chip'])
   assert.equal((await heights()).length, 1, 'all chips as high')
   await type('#sparkPick .LabelText', 'bar chips')
   // in the order added
-  assert.deepEqual(await more(), [
-    'bus | View: Foo chips | View: Foo chips',
-    'plain chip | plain chip | ',
-    'Bar chips | Views: Bar chips, Foo chips | Views: Bar chips, Foo chips'
-  ])
+  assert.deepEqual(await more(), ['bus | View: Foo chips', 'plain chip | plain chip', 'Bar chips | Views: Bar chips, Foo chips'])
   await save()
   // The dialog closes before the change is kept: opened again only once the tile shows it.
   const onTile = (): Promise<string[]> =>
@@ -232,7 +228,7 @@ export async function checkViewChips(driver: WebDriver, until: Until): Promise<v
 
   await editFirst()
   await driver.findElement(By.css('#sparkPick [data-remove="Bar chips"]')).click()
-  assert.deepEqual(await more(), ['bus | View: Foo chips | View: Foo chips', 'plain chip | plain chip | '])
+  assert.deepEqual(await more(), ['bus | View: Foo chips', 'plain chip | plain chip'])
   await save()
   await until('removed, nothing asked', async () => !(await onTile()).includes('Bar chips'))
 
@@ -248,7 +244,7 @@ export async function checkViewChips(driver: WebDriver, until: Until): Promise<v
 }
 
 // The bottom row's buttons in Edit, in their order; the last one is Remove from X.
-const BAR = ['trash', 'merge', 'labelBulk', 'refreshBulk', 'clearBulk', 'removeFromView']
+const BAR = ['trash', 'merge', 'labelBulk', 'previewBulk', 'removeFromView']
 
 // Those in sight, from the left, each with its place and width.
 export function barRow(driver: WebDriver): Promise<string[]> {
@@ -391,7 +387,7 @@ export async function checkSidebar(driver: WebDriver, until: Until, base: string
   await entry('All')
   await js("document.querySelector('#editToggle').click()")
   const row = await barRow(driver)
-  assert.deepEqual(barIds(row), ['trash', 'merge', 'labelBulk', 'refreshBulk', 'clearBulk'])
+  assert.deepEqual(barIds(row), ['trash', 'merge', 'labelBulk', 'previewBulk'])
   await js("document.querySelector('#sparks .Spark[data-id]').click()")
   assert.deepEqual(await barRow(driver), row, 'nothing moves with a spark marked')
   await js("document.querySelector('#sparks .Spark[data-id]').click()")
@@ -421,7 +417,7 @@ export async function checkSidebar(driver: WebDriver, until: Until, base: string
   await until('one spark of them', async () => (await stored()) === 2)
 
   await entry('wiki')
-  assert.deepEqual(barIds(await barRow(driver)), ['trash', 'merge', 'labelBulk', 'refreshBulk', 'clearBulk', 'removeFromView'])
+  assert.deepEqual(barIds(await barRow(driver)), ['trash', 'merge', 'labelBulk', 'previewBulk', 'removeFromView'])
   // a built-in view has only its own buttons, and what it's there for beside the search
   await entry('Offline')
   assert.deepEqual(barIds(await barRow(driver)), ['trash'])

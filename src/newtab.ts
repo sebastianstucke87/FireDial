@@ -886,14 +886,6 @@ function chipStyle(label: LabelName): string {
   return `--chip: ${color}; --on-chip: ${textOn(color)}`
 }
 
-// A chip in the spark dialog that puts the spark into views of the user's own shows their icon and says which.
-function viewMark(note: string): SVGSVGElement {
-  const mark = icon('sidebar')
-  mark.setAttribute('role', 'img')
-  mark.setAttribute('aria-label', note)
-  return mark
-}
-
 const labelChip = (label: LabelName): HTMLElement => el('span', { class: 'Chip', 'data-label': label, style: chipStyle(label), title: label }, label)
 
 // The icons of what's built in; views of the user's own and labels have none.
@@ -1415,7 +1407,7 @@ function renderBar(): void {
   bar['remove-from-view'].button.hidden = label === null
   const entry = searching() ? undefined : entryOf(active)
   const own: readonly BarPart[] | undefined = entry && ENTRY_BAR[entry]
-  for (const part of [bar.merge, bar['label-bulk'], bar['refresh-bulk'], bar['clear-bulk']]) part.button.hidden = own ? !own.includes(part) : false
+  for (const part of [bar.merge, bar['label-bulk'], bar['preview-bulk']]) part.button.hidden = own ? !own.includes(part) : false
   for (const { button, isArmed, takes } of Object.values<BarPart>(bar)) {
     const armed = editing && !button.hidden && isArmed()
     button.classList.toggle('BarButton--armed', armed)
@@ -2364,12 +2356,10 @@ function renderSuggest(): void {
         class: 'SuggestItem',
         role: 'option',
         'data-label': label,
-        'data-exclude': excluded ? '' : undefined,
-        title: excluded ? `Exclude ${label}` : undefined,
-        'aria-label': excluded ? `Exclude ${label}` : undefined
+        'data-exclude': excluded ? '' : undefined
       },
-      icon(excluded ? 'minus' : 'plus'),
-      el('span', {}, label),
+      icon('tag'),
+      el('span', {}, excluded ? `Exclude ${label}` : label),
       el('small', {}, plural(store.doc.sparks.filter((spark) => carries(spark, label)).length, 'spark')),
       el('kbd', {}, 'Enter')
     )
@@ -2943,6 +2933,14 @@ function removeEntry(sparks: readonly Spark[]): MenuEntry[] {
   ]
 }
 
+function previewEntries(sparks: readonly Spark[]): MenuEntry[] {
+  const previews = sparks.length === 1 ? 'preview' : 'previews'
+  return [
+    { icon: 'image', label: `Refresh ${previews}`, run: () => void refreshPreviews(sparks) },
+    { icon: 'image-off', label: `Clear ${previews}`, run: () => void clearPreviews(sparks), disabled: !sparks.some((spark) => spark.thumb) }
+  ]
+}
+
 function oneSparkMenu(spark: Spark): MenuEntry[] {
   const open = {
     icon: 'open',
@@ -2967,8 +2965,7 @@ function oneSparkMenu(spark: Spark): MenuEntry[] {
     open,
     { icon: 'edit', label: 'Edit spark', run: () => void openSparkModal(spark) },
     ...(editing ? [labels, fromThis] : []),
-    { icon: 'image', label: 'Refresh preview', run: () => void refreshPreviews([spark]) },
-    { icon: 'image-off', label: 'Clear preview', run: () => void clearPreviews([spark]), disabled: !spark.thumb },
+    ...previewEntries([spark]),
     ...(editing ? [] : [copy]),
     ...removeEntry([spark]),
     { icon: 'trash', label: 'Delete', run: () => void deleteSpark(spark) }
@@ -2985,8 +2982,7 @@ function markedMenu(sparks: readonly Spark[]): MenuEntry[] {
     open,
     { icon: 'tag', label: 'Edit labels', run: () => void openLabelModal() },
     ...(first ? [{ icon: 'plus', label: 'Add view', run: () => void newViewFrom(first) }] : []),
-    { icon: 'image', label: 'Refresh previews', run: () => void refreshPreviews(sparks) },
-    { icon: 'image-off', label: 'Clear previews', run: () => void clearPreviews(sparks), disabled: !sparks.some((spark) => spark.thumb) },
+    ...previewEntries(sparks),
     ...removeEntry(sparks),
     { icon: 'trash', label: `Delete ${count}`, run: () => void deleteItems(nothingElse({ sparks: sparks.map((spark) => spark.id) })) }
   ]
@@ -3047,8 +3043,9 @@ function menuFor(node: Element): MenuEntry[] | null {
   return narrow.matches ? null : pageMenu()
 }
 
-function openMenu(event: MouseEvent, entries: readonly MenuEntry[]): void {
-  event.preventDefault()
+// at: where its corner goes, for its size. isByKey: the first entry is lit; with the mouse, only once
+// an arrow is pressed.
+function openMenu(entries: readonly MenuEntry[], at: (size: DOMRect) => { x: number; y: number }, isByKey: boolean): void {
   menu.replaceChildren(
     ...entries.map(({ icon: iconName, label, run, disabled = false }) => {
       const entry = el('button', { type: 'button', class: 'ContextMenu__item', role: 'menuitem', tabindex: -1 }, icon(iconName), el('span', {}, label))
@@ -3062,12 +3059,26 @@ function openMenu(event: MouseEvent, entries: readonly MenuEntry[]): void {
   )
   if (menu.hidden) menuOpener = document.activeElement
   menu.hidden = false
-  const { width, height } = menu.getBoundingClientRect()
-  menu.style.left = `${Math.max(0, Math.min(event.clientX, innerWidth - width - 4))}px`
-  menu.style.top = `${Math.max(0, Math.min(event.clientY, innerHeight - height - 4))}px`
-  // by key the first entry is lit; with the mouse, only once an arrow is pressed
-  const target = event.button === 2 ? menu : (menuItems()[0] ?? menu)
+  const size = menu.getBoundingClientRect()
+  const { x, y } = at(size)
+  menu.style.left = `${Math.max(0, Math.min(x, innerWidth - size.width - 4))}px`
+  menu.style.top = `${Math.max(0, Math.min(y, innerHeight - size.height - 4))}px`
+  const target = isByKey ? (menuItems()[0] ?? menu) : menu
   target.focus({ preventScroll: true })
+}
+
+// The menu of a button in the row at the bottom, above it. A second click closes it.
+let menuButton: HTMLElement | null = null
+function toggleMenu(button: HTMLElement, entries: readonly MenuEntry[], isByKey: boolean): void {
+  if (menuButton === button) {
+    closeMenu()
+    return
+  }
+  const { left, top } = button.getBoundingClientRect()
+  openMenu(entries, ({ height }) => ({ x: left, y: top - height - 4 }), isByKey)
+  menuOpener = button
+  menuButton = button
+  button.setAttribute('aria-expanded', 'true')
 }
 
 let menuOpener: Element | null = null
@@ -3079,6 +3090,8 @@ function closeMenu(): void {
   menu.hidden = true
   if (hadFocus && menuOpener instanceof HTMLElement) menuOpener.focus({ preventScroll: true })
   menuOpener = null
+  menuButton?.setAttribute('aria-expanded', 'false')
+  menuButton = null
 }
 
 menu.addEventListener('keydown', (event) => {
@@ -3103,12 +3116,15 @@ document.addEventListener('contextmenu', (event) => {
     return
   }
   const entries = menuFor(target)
-  if (entries) openMenu(event, entries)
+  if (!entries) return
+  event.preventDefault()
+  closeMenu()
+  openMenu(entries, () => ({ x: event.clientX, y: event.clientY }), event.button !== 2)
 })
 
 document.addEventListener('mousedown', (event) => {
   const target = targetOf(event)
-  if (!target || !menu.contains(target)) closeMenu()
+  if (!target || !(menu.contains(target) || menuButton?.contains(target))) closeMenu()
   // a right click would put the cursor into the name first, and Firefox's own menu would come
   if (event.button === 2 && target?.matches('.NameInput') && target !== document.activeElement) event.preventDefault()
 })
@@ -3127,18 +3143,12 @@ const labelsToPick = {
     const known = knownLabels(store.doc)
     return [...known, ...include.filter((label) => !hasLabel(known, label))].sort(byLabel)
   },
-  icon: (label: LabelName): SVGSVGElement => labelIcon(label),
   count: (label: LabelName): string => String(labelCount(label))
 } as const
-// One that can't be excluded: a click does nothing. views: those it puts the spark into, marked on it.
+// One that can't be excluded: a click does nothing. views: those it puts the spark into, named in its tooltip.
 function plainChip(label: LabelName, views: readonly View[] = []): HTMLElement {
   const note = views.length ? `${views.length === 1 ? 'View' : 'Views'}: ${views.map((view) => view.title).join(', ')}` : ''
-  return el(
-    'span',
-    { class: 'Chip SearchChip', 'data-label': label, style: chipStyle(label), title: note || label },
-    note ? viewMark(note) : icon('plus'),
-    el('span', {}, label)
-  )
+  return el('span', { class: 'Chip SearchChip', 'data-label': label, style: chipStyle(label), title: note || label }, icon('plus'), el('span', {}, label))
 }
 
 const sparkModal = new Modal($('#sparkModal', HTMLDialogElement), 'Edit')
@@ -3615,7 +3625,7 @@ newGroup.addEventListener('drop', (event) => {
 interface BarPart {
   button: HTMLButtonElement
   isArmed: () => boolean
-  run: (held: Marks) => Promise<void> // with what's marked, or dropped on it
+  run: (held: Marks, isByKey?: boolean) => Promise<void> // with what's marked, or dropped on it
   hint: () => string
   takes?: (held: Marks) => boolean // whether it takes what's dragged
 }
@@ -3652,17 +3662,14 @@ const bar = {
     run: () => openLabelModal(),
     hint: () => 'Select sparks to edit their labels'
   },
-  'refresh-bulk': {
-    button: $('#refreshBulk', HTMLButtonElement),
+  'preview-bulk': {
+    button: $('#previewBulk', HTMLButtonElement),
     isArmed: anySpark,
-    run: () => refreshPreviews(markedSparks()),
-    hint: () => 'Select sparks to refresh their previews'
-  },
-  'clear-bulk': {
-    button: $('#clearBulk', HTMLButtonElement),
-    isArmed: () => markedSparks().some((spark) => spark.thumb),
-    run: () => clearPreviews(markedSparks()),
-    hint: () => (anySpark() ? 'The selected sparks have no preview' : 'Select sparks to clear their previews')
+    run: (_held: Marks, isByKey = false) => {
+      toggleMenu(bar['preview-bulk'].button, previewEntries(markedSparks()), isByKey)
+      return Promise.resolve()
+    },
+    hint: () => 'Select sparks to refresh or clear their previews'
   },
   'remove-from-view': {
     button: $('#removeFromView', HTMLButtonElement),
@@ -3687,9 +3694,9 @@ new ResizeObserver(() => {
   document.documentElement.style.setProperty('--bars', `${Math.max(barStart.offsetHeight, 40) + 20}px`)
 }).observe(barStart)
 
-function press({ isArmed, run, hint }: BarPart): void {
+function press({ isArmed, run, hint }: BarPart, isByKey: boolean): void {
   if (isArmed()) {
-    void run(marks())
+    void run(marks(), isByKey)
     return
   }
   const text = hint()
@@ -3789,8 +3796,8 @@ const actions: Readonly<Record<string, (event: Event) => void>> = {
   ...Object.fromEntries(
     Object.entries<BarPart>(bar).map(([action, part]) => [
       action,
-      () => {
-        press(part)
+      (event: Event) => {
+        press(part, event instanceof UIEvent && event.detail === 0) // a click by key has no count
       }
     ])
   ),
@@ -4710,8 +4717,6 @@ function markViewName(problem: string | null): void {
 let ruleView: ViewId | null = null
 let ruleBefore: Rule | null = null // what the dialog opened with
 
-// In a list of labels: one that a view of the user's own is called looks like the view.
-const labelIcon = (label: LabelName): SVGSVGElement => icon(viewTitled(store.doc.views, label) ? 'sidebar' : 'tag')
 const labelCount = (label: LabelName): number => store.doc.sparks.filter((spark) => carries(spark, label)).length
 // The same chips and the same Enter as in the search; below them every label, to include or exclude.
 const ruleMatch = html('#ruleMatch')
@@ -4724,7 +4729,6 @@ const rulePick: LabelPick = new LabelPick(html('#rulePick'), {
   minus: ['Exclude', 'excluded'],
   canExclude: () => true,
   labels: () => knownLabels(store.doc),
-  icon: labelIcon,
   count: (label) => String(labelCount(label)),
   chip: searchChip,
   texts: { count: (text) => String(store.doc.sparks.filter((spark) => mentions(spark, text)).length), chip: searchWord },

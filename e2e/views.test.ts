@@ -448,7 +448,7 @@ async function typeSearch(...keys: string[]): Promise<void> {
 // The label offers in the search list, the ones to exclude marked.
 const offered = (): Promise<string[]> =>
   js(
-    "return [...document.querySelectorAll('#suggest .SuggestItem[data-label]')].map((item) => (item.querySelector('use').getAttribute('href') === '#i-minus' ? 'not ' : '') + item.dataset.label)"
+    "return [...document.querySelectorAll('#suggest .SuggestItem[data-label]')].map((item) => (item.dataset.exclude === undefined ? '' : 'not ') + item.dataset.label)"
   )
 
 const clearSearch = async (): Promise<void> => {
@@ -465,6 +465,11 @@ test('the search takes included labels, excluded ones and text together', async 
   assert.ok(await js("return document.querySelector('#suggest').hidden"), 'no list without text')
   await press('-work')
   assert.deepEqual(await offered(), ['not Work'])
+  const look = (): Promise<string> =>
+    js(
+      "const item = document.querySelector('#suggest [data-label]'); return `${item.querySelector('span').textContent} ${item.querySelector('use').getAttribute('href')}`"
+    )
+  assert.equal(await look(), 'Exclude Work #i-tag', 'the icon says what it is')
   await titlesAre('already what Enter would do', 'beta.example')
   await press(Key.ENTER)
   await chipsAre('Work excluded', 'web', 'not Work')

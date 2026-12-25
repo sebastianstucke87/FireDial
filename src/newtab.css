@@ -1746,6 +1746,21 @@ body.editing .Sparks .AddSpark,
   display: var(--bar-text, block);
 }
 
+/* one with a menu */
+.BarButton[aria-haspopup] {
+  grid-template-columns: var(--bar-columns, 1fr auto minmax(0, auto) auto 1fr);
+}
+
+.BarButton .BarButton__chevron {
+  display: var(--bar-text, block);
+  grid-column: 4;
+  margin-left: 6px;
+}
+
+.BarButton[aria-expanded='true'] .BarButton__chevron {
+  transform: rotate(180deg);
+}
+
 .BarButton span {
   overflow: hidden;
   margin-left: 6px;
@@ -1758,7 +1773,7 @@ body.editing .Sparks .AddSpark,
 }
 
 /* where the longest row doesn't fit in one line: icons only, on every page the same */
-@container (width < 1180px) {
+@container (width < 1000px) {
   .Bars {
     --bar-wrap: wrap-reverse;
     --bar-columns: 0 auto;
