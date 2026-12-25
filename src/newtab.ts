@@ -122,7 +122,7 @@ import { ChipRuler } from './ui/chipruler.ts'
 import { closedByKey, editable } from './ui/editable.ts'
 import { emptyPage } from './ui/empty.ts'
 import { Modal, dropHints, markHint, raiseToasts } from './ui/modal.ts'
-import { LabelPick } from './ui/labelpick.ts'
+import { LabelPick, withRemove } from './ui/labelpick.ts'
 import { nameField } from './ui/namefield.ts'
 import { drawBox } from './ui/pointerdrag.ts'
 import { clickDone } from './ui/press.ts'
@@ -2199,7 +2199,7 @@ function webSearch({ engine, terms }: ParsedQuery): void {
 
 const suggestItems = (): HTMLElement[] => $$('.SuggestItem', HTMLElement, suggestBox)
 
-// Its icon says whether it includes or excludes; a click changes that. Del or Backspace removes it.
+// Its icon says whether it includes or excludes; a click changes that. ×, Del or Backspace removes it.
 function searchChip({ label, excluded }: Chip): HTMLElement {
   const action = `${excluded ? 'Include' : 'Exclude'} ${label}`
   return el(
@@ -2217,7 +2217,7 @@ function searchChip({ label, excluded }: Chip): HTMLElement {
   )
 }
 
-// A text taken over: Del or Backspace removes it.
+// A text taken over.
 const searchWord = (word: string): HTMLElement =>
   el(
     'button',
@@ -2225,7 +2225,7 @@ const searchWord = (word: string): HTMLElement =>
     icon('search'),
     el('span', {}, word)
   )
-// Only the sparks just merged or labeled: Del or Backspace removes it.
+// Only the sparks just merged or labeled.
 const searchAmong = (name: string): HTMLElement =>
   el(
     'button',
@@ -2256,7 +2256,10 @@ function renderChips(): void {
   const focused = chipButtons().findIndex((button) => button === document.activeElement)
   const items = searchItems()
   searchChips.replaceChildren(
-    ...items.map((item) => ('among' in item ? searchAmong(item.among) : 'word' in item ? searchWord(item.word) : searchChip(item.chip)))
+    ...items.map((item) => {
+      if ('among' in item) return withRemove(searchAmong(item.among), item.among)
+      return 'word' in item ? withRemove(searchWord(item.word), item.word) : withRemove(searchChip(item.chip), item.chip.label)
+    })
   )
   searchInput.placeholder = items.length ? '' : narrow.matches ? 'Search' : 'Search or enter URL'
   refreshSearchClear()
@@ -2284,29 +2287,28 @@ searchBox.addEventListener('mousedown', (event) => {
   event.preventDefault()
   if (!closest(event, 'button')) searchInput.focus()
 })
+// The search without this chip.
+function searchWithout(chip: HTMLElement): Search {
+  const { word, label } = chip.dataset
+  if (word !== undefined) return withoutWord(search, word)
+  return label === undefined ? { ...search, among: undefined } : withoutChip(search, label)
+}
 searchChips.addEventListener('click', (event) => {
+  const box = closest(event, '.Chip__remove')?.closest('.RuleChip')
+  if (box) {
+    searchFor(searchWithout(html('.SearchChip', box)))
+    searchInput.focus()
+    return
+  }
   const chip = chipOf(event)
   if (!chip) return
   searchFor(toggleChip(search, chip.label))
   chipButton(chip.label)?.focus()
 })
 searchChips.addEventListener('keydown', (event) => {
-  const word = closest(event, '.SearchChip--word')?.dataset['word']
-  if (word !== undefined && (event.key === 'Delete' || event.key === 'Backspace')) {
-    event.preventDefault()
-    event.stopPropagation()
-    searchFor(withoutWord(search, word))
-    return
-  }
-  if (closest(event, '[data-among]') && (event.key === 'Delete' || event.key === 'Backspace')) {
-    event.preventDefault()
-    event.stopPropagation()
-    searchFor({ ...search, among: undefined })
-    return
-  }
-  const chip = chipOf(event)
+  const chip = closest(event, '.SearchChip')
   if (!chip || event.ctrlKey || event.metaKey || event.altKey) return
-  if (event.key === 'Delete' || event.key === 'Backspace') searchFor(withoutChip(search, chip.label))
+  if (event.key === 'Delete' || event.key === 'Backspace') searchFor(searchWithout(chip))
   else if (event.key === 'Escape') {
     clearSearch()
     searchInput.focus()
@@ -2398,28 +2400,31 @@ function renderSuggest(): void {
     el('kbd', {}, 'Enter')
   )
   // What Enter does comes first: the text itself, or the label after a + or -. Then the labels, the
-  // sparks, and the web last. Only a text FireDial has nothing for goes to the web, and never within a
-  // search. The text can always be added.
-  const within = chipsOf(search).length + search.words.length > 0 || search.among !== undefined
-  const words = word && !text.startsWith('-') ? [wordItem] : [] // only labels can be left out
-  const isFirst = !parsed.explicit && (found > 0 || labelItems.length > 0 || within || text.startsWith('+'))
+  // sparks, and the web last, but for a search engine's keyword. A text that's a chip already isn't
+  // offered again: Enter only empties the field.
+  const isChip = search.words.some((each) => sameLabel(each, word))
+  const words = word && !isChip && !text.startsWith('-') ? [wordItem] : [] // only labels can be left out
   const own = isSigned ? [...labelItems, ...words] : [...words, ...labelItems]
-  const items = isFirst ? [...goTo, ...own, ...sparkItems, webItem] : [...goTo, webItem, ...words]
+  const items = parsed.explicit ? [webItem, ...words] : [...goTo, ...own, ...sparkItems, webItem]
   suggestBox.replaceChildren(...items)
   suggestBox.hidden = false
-  highlight(0)
+  const isKept = isChip && !parsed.explicit && !goTo.length && !(isSigned && labelItems.length)
+  highlight(isKept ? NONE : 0)
 }
 
 // The highlighted suggestion is the one a screen reader reads out, the focus staying in the field.
+const NONE = -1
 function highlight(index: number): void {
   const items = suggestItems()
-  suggestIndex = (index + items.length) % items.length
+  suggestIndex = index
   items.forEach((item, i) => {
     item.id = `suggest-${i}`
     item.classList.toggle('SuggestItem--active', i === suggestIndex)
     item.setAttribute('aria-selected', String(i === suggestIndex))
   })
-  searchInput.setAttribute('aria-activedescendant', items[suggestIndex]?.id ?? '')
+  const id = items[index]?.id
+  if (id) searchInput.setAttribute('aria-activedescendant', id)
+  else searchInput.removeAttribute('aria-activedescendant')
 }
 
 // The field says whether its list is open, however the list opens or closes.
@@ -2494,11 +2499,14 @@ searchInput.addEventListener('keydown', (event) => {
     } else highlight(suggestIndex + 1)
   } else if (event.key === 'ArrowUp') {
     event.preventDefault()
-    if (open) highlight(suggestIndex - 1)
+    if (open) highlight((suggestIndex > 0 ? suggestIndex : suggestItems().length) - 1)
   } else if (event.key === 'Enter') {
     event.preventDefault()
-    if (open) runSuggestion(suggestItems()[suggestIndex], event.altKey || event.ctrlKey || event.metaKey)
-    else focusFirstSpark()
+    if (!open) focusFirstSpark()
+    else if (suggestIndex === NONE) {
+      searchInput.value = ''
+      searchFor({ ...search, text: '' })
+    } else runSuggestion(suggestItems()[suggestIndex], event.altKey || event.ctrlKey || event.metaKey)
   } else if (event.key === 'Escape') {
     event.preventDefault()
     if (open)

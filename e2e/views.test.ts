@@ -584,7 +584,7 @@ const rows = (which = ''): Promise<string[]> =>
     which
   )
 const enterRuns = async (): Promise<string> => (await rows('.SuggestItem--active')).join()
-const wordChips = (): Promise<string[]> => js("return [...document.querySelectorAll('#searchChips .SearchChip--word')].map((chip) => chip.dataset.word)")
+const wordChips = (): Promise<string[]> => js("return [...document.querySelectorAll('#searchChips [data-word]')].map((chip) => chip.dataset.word)")
 const found = (): Promise<string> => js("return document.querySelector('.SearchCount').textContent")
 
 test('Enter keeps what is typed: the text as a chip of its own, or the label after a +', async () => {
@@ -606,15 +606,12 @@ test('Enter keeps what is typed: the text as a chip of its own, or the label aft
   await clearSearch()
 })
 
-test('the web row comes last but for the text as a filter; Enter takes it with nothing else and no chip', async () => {
+test('the web row always comes last, also with nothing found', async () => {
   await typeSearch('nothing like it')
-  assert.deepEqual(await rows(), ['web', 'word'], 'no spark has it: the filter is offered after the web')
-  assert.equal(await enterRuns(), 'web')
-  await clearSearch()
-  await typeSearch('+web', Key.ENTER)
-  await press('nothing like it')
-  assert.deepEqual(await rows(), ['word', 'web'], 'within a search the text is kept')
+  assert.deepEqual(await rows(), ['word', 'web'])
   assert.equal(await enterRuns(), 'word')
+  await press(Key.ARROW_UP)
+  assert.equal(await enterRuns(), 'web', 'one key away')
   await clearSearch()
   await typeSearch('alpha')
   assert.deepEqual(await rows(), ['word', 'spark', 'web'])
@@ -624,6 +621,41 @@ test('the web row comes last but for the text as a filter; Enter takes it with n
   assert.equal(await enterRuns(), 'url', 'an address still opens')
   assert.equal((await rows()).at(-1), 'web')
   await clearSearch()
+})
+
+test('a text that is a chip already is not offered again: Enter empties the field', async () => {
+  await typeSearch('alpha', Key.ENTER)
+  await until('the chip', async () => (await wordChips()).join() === 'alpha')
+  await press('Alpha')
+  assert.deepEqual(await rows(), ['spark', 'web'])
+  assert.equal(await enterRuns(), '', 'none is lit')
+  await press(Key.ENTER)
+  assert.equal(await searchText(), '')
+  assert.deepEqual(await wordChips(), ['alpha'])
+  await press('alpha', Key.ARROW_DOWN)
+  assert.equal(await enterRuns(), 'spark', 'the first by the arrow')
+  await press(Key.ARROW_UP)
+  assert.equal(await enterRuns(), 'web', 'and round to the last')
+  await press('b')
+  assert.equal(await enterRuns(), 'word', 'typed on, it is another text')
+  await clearSearch()
+})
+
+test('each chip of the search has a button that removes it, as in Edit view', async () => {
+  const remove = (name: string): Promise<void> => driver.findElement(By.css(`#searchChips [data-remove="${name}"]`)).click()
+  await typeSearch('+web', Key.ENTER)
+  await press('-work', Key.ENTER)
+  await press('example', Key.ENTER)
+  await chipsAre('the labels', 'web', 'not Work')
+  await remove('web')
+  await chipsAre('only this one', 'not Work')
+  assert.equal(await js('return document.activeElement.id'), 'search')
+  await remove('example')
+  await until('the text', async () => (await wordChips()).length === 0)
+  await chipsAre('the other stays', 'not Work')
+  await remove('Work')
+  await chipsAre('none')
+  await titlesAre('every spark', 'alpha.example', 'beta.example', 'gamma.example')
 })
 
 test('the field says how many sparks are found, listed by name', async () => {

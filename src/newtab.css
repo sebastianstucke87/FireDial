@@ -3235,19 +3235,6 @@ kbd {
   --chip-text: var(--bg);
 }
 
-/* a chip in the search field, with a plus or a minus: a click changes that */
-.Search .SearchChip {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 4px;
-  max-width: 160px;
-  padding: 4px 10px;
-  border: 0;
-  font-family: var(--font);
-  font-size: 12.5px;
-}
-
 .SearchChip span {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3257,12 +3244,6 @@ kbd {
   flex: none;
   width: 11px;
   height: 11px;
-}
-
-/* clicked too: Del removes it then */
-.Search .SearchChip:focus {
-  outline: 2px solid var(--accent-mark);
-  outline-offset: -2px;
 }
 
 .Chips {
@@ -3299,8 +3280,9 @@ kbd {
   margin-left: -7px; /* a chip's padding */
 }
 
-/* in a label filter each chip has a button to remove it */
-.Modal .RuleChip {
+/* in a label filter and the search each chip has a button to remove it */
+.RuleChip {
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 0;
@@ -3403,7 +3385,7 @@ kbd {
   padding: 0 6px;
 }
 
-.RulePick .RuleChip .SearchChip {
+.RuleChip .SearchChip {
   display: flex;
   flex: none;
   align-items: center;
@@ -3422,18 +3404,23 @@ kbd {
   cursor: pointer;
 }
 
-.RulePick .RuleChip .SearchChip[data-word] {
+.RuleChip .SearchChip[data-word] {
   cursor: default;
 }
 
 /* the ring is around the whole chip, its × included */
-.RulePick .RuleChip .SearchChip:focus {
+.RuleChip .SearchChip:focus {
   outline: none;
 }
 
-.RulePick .RuleChip:has(.SearchChip:focus) {
+.RuleChip:has(.SearchChip:focus) {
   outline: 2px solid var(--accent-mark);
   outline-offset: 1px;
+}
+
+/* the search's one line would cut it off */
+.SearchChips .RuleChip:has(.SearchChip:focus) {
+  outline-offset: -2px;
 }
 
 /* a label only some of the marked sparks have: on how many */

@@ -30,7 +30,7 @@ interface LabelPickOptions {
 }
 
 // A chip with a button to remove it.
-function withRemove(chip: HTMLElement, name: string): HTMLElement {
+export function withRemove(chip: HTMLElement, name: string): HTMLElement {
   const remove = el('button', { type: 'button', class: 'Chip__remove', 'data-remove': name, 'aria-label': `Remove ${name}` }, icon('x'))
   const box = el('span', { class: `${chip.className} RuleChip`, style: chip.getAttribute('style') ?? '' }, chip, remove)
   box.classList.remove('SearchChip')
