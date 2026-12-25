@@ -310,9 +310,9 @@ test('data with the views that are gone loads cleanly, from a backup and from st
 // Empty: each head and tile, the marked ones with a star.
 const empties = (): Promise<string[]> =>
   js(
-    "return [...document.querySelectorAll('.EmptyHead, .EmptyOne')].map((each) => (each.ariaLabel ?? each.textContent) + (each.matches('.Spark--selected') ? '*' : ''))"
+    "return [...document.querySelectorAll('.GroupHead, .ViewTile')].map((each) => (each.ariaLabel ?? each.textContent) + (each.matches('.Spark--selected') ? '*' : ''))"
   )
-const emptyOne = (name: string): string => `.EmptyOne[aria-label="${name}"]`
+const emptyOne = (name: string): string => `.ViewTile[aria-label="${name}"]`
 const dialog = (): Promise<string> => js("return document.querySelector('dialog[open] .Confirm, dialog[open] p')?.textContent ?? ''")
 const ALL_EMPTY = ['Views', 'Boats, view', 'Labels', 'Boats, label', 'Kites, label', 'Old job, label']
 async function seedEmpty(): Promise<void> {
@@ -383,7 +383,7 @@ test('a tile of Empty dragged onto Delete deletes it, a label onto a view joins 
   )
 })
 
-test('in Empty the arrows go from group to group, and the names show without titles', async () => {
+test('in Empty the arrows go from group to group, and the names show also with those of sparks hidden', async () => {
   await seedEmpty()
   const focused = (): Promise<string> => js('return document.activeElement.ariaLabel ?? document.activeElement.id')
   await js(`${node(emptyOne('Boats, view'))}.focus()`)
@@ -392,10 +392,10 @@ test('in Empty the arrows go from group to group, and the names show without tit
   await press(Key.ARROW_RIGHT)
   await press(Key.ARROW_UP)
   assert.equal(await focused(), 'Boats, view')
-  await opened('All')
   await click('[data-setting=titles] [data-value=off]')
-  await is('no titles', () => js('return document.documentElement.dataset.titles'), 'off')
-  await opened('Empty')
-  await is('names', () => js('return document.documentElement.dataset.titles'), 'on')
-  assert.equal(await js("return document.querySelector('[data-setting=titles] button').disabled"), true)
+  await is('off', () => js('return document.documentElement.dataset.titles'), 'off')
+  for (const layout of ['wide', 'tiles', 'rows']) {
+    await js('document.documentElement.dataset.layout = arguments[0]', layout)
+    assert.ok(await js("return document.querySelector('.ViewTile .Title').offsetWidth > 20"), layout)
+  }
 })

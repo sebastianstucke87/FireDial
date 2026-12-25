@@ -14,6 +14,7 @@ import {
   is,
   js,
   list,
+  mouse,
   open,
   openView,
   press,
@@ -22,6 +23,7 @@ import {
   seed,
   sparks,
   switchTo,
+  texts,
   tile,
   tiles,
   undo,
@@ -357,27 +359,94 @@ test('Undo after Add view from a search brings the search back with its chips', 
   assert.equal(await lit(), 0)
 })
 
-test('a view is found by its name in the search and opened, also with the labels listed; the search is over', async () => {
-  const views = (): Promise<string[]> =>
-    js(
-      "return [...document.querySelectorAll('#suggest [data-view]')].map((item) => [...item.querySelectorAll('span, small')].map((node) => node.textContent).join(' '))"
-    )
-  await seed({ views: ['news', 'web'] })
-  await switchTo('Labels')
+// What the page shows: each head and tile, the marked ones with a star.
+const found = (): Promise<string[]> =>
+  js(
+    "return [...document.querySelectorAll('#sparks > *')].map((each) => (each.matches('.GroupHead') ? `${each.textContent}:` : each.querySelector('.Title').textContent) + (each.matches('.Spark--selected') ? '*' : ''))"
+  )
+const offered = (): Promise<string[]> => texts('#suggest .SuggestItem span')
+const isListOpen = (): Promise<boolean> => js("return !document.querySelector('#suggest').hidden")
+const typed = (): Promise<string> => js("return document.querySelector('#search').value")
+const find = async (text: string): Promise<void> => {
   await driver.findElement(By.css('#search')).click()
-  await press('+help', Key.ENTER)
-  await press('new')
-  await is('with its count', views, ['news 2 sparks'])
-  await driver.findElement(By.css('#suggest [data-view]')).click()
+  await press(text)
+}
+const NEW = ['Sparks:', 'Alpha', 'Gamma', 'Views:', 'news', 'renewal', 'Labels:', 'news', 'renewal']
+
+test('typing shows the sparks, views and labels found; the list has only the web, and only while the field is used', async () => {
+  await seed({ views: ['renewal', 'news', 'web'] })
+  await find('new')
+  await is('all at once', found, NEW)
+  const counts = (): Promise<string[]> =>
+    js("return [...document.querySelectorAll('.ViewTile .Host')].filter((each) => each.checkVisibility()).map((each) => each.textContent)")
+  await is('each with its count', counts, ['2 sparks', '0 sparks', '2 sparks', '0 sparks'])
+  await js("document.documentElement.dataset.counts = 'off'")
+  assert.deepEqual(await counts(), [], 'unless counts are hidden')
+  await until('only the web', async () => (await offered()).length === 1 && (await isListOpen()))
+  await press(Key.ESCAPE)
+  await is('Esc closes the list', isListOpen, false)
+  assert.deepEqual([await typed(), await found()], ['new', NEW])
+  await driver.findElement(By.css('#search')).click()
+  await is('a click into the field opens it again', isListOpen, true)
+  await mouse.click('.GroupHead')
+  await is('a click elsewhere closes it', isListOpen, false)
+  assert.deepEqual([await typed(), await found()], ['new', NEW])
+  await driver.findElement(By.css('#search')).click()
+  await is('open again', isListOpen, true)
+  await press('zz')
+  await is('nothing', () => texts('#main > .Empty'), ['No matches'])
+  await press(Key.ESCAPE, Key.ESCAPE)
+  await is('over', typed, '')
+})
+
+test('a view found is opened, and Back leads to the search again, as does a reload', async () => {
+  await seed({ views: ['renewal', 'news', 'web'] })
+  await switchTo('Labels')
+  await find('new')
+  await is('found', found, NEW)
+  await mouse.click('.ViewTile[aria-label="news, view"]')
   await is('open', openView, 'news')
   assert.equal(await list(), 'Views')
   await is('its sparks', shown, ['Alpha', 'Gamma'])
-  await is('no chips', chips, [])
-  assert.equal(await js("return document.querySelector('#search').value"), '')
-  assert.ok(await js("return document.querySelector('#suggest').hidden"))
+  assert.equal(await typed(), '')
+  await driver.navigate().back()
+  await is('the search', typed, 'new')
+  await is('what it found', found, NEW)
+  assert.equal(await isListOpen(), false)
+  await driver.navigate().refresh()
+  await is('after a reload too', found, NEW)
+  await driver.navigate().forward()
+  await is('forward', openView, 'news')
+  assert.equal(await typed(), '')
+  await driver.navigate().back()
+  await is('the search once more', found, NEW)
   await driver.findElement(By.css('#search')).click()
-  await press('al')
-  await is('All too', views, ['All 6 sparks'])
   await press(Key.ESCAPE, Key.ESCAPE)
-  await switchTo('Views')
+  await is('over', typed, '')
+  await is('all sparks', async () => (await shown()).length, 6)
+  await driver.navigate().refresh()
+  await is('and stays so', async () => (await shown()).length, 6)
+})
+
+test('beside a label only sparks are found; what is found is marked like in Empty, and unmarked once out of sight', async () => {
+  await seed({ views: ['renewal', 'news', 'web'] })
+  await edit()
+  await find('new')
+  await is('found', found, NEW)
+  await mouse.click('.ViewTile[aria-label="news, label"]')
+  await mouse.click('.ViewTile[aria-label="renewal, view"]')
+  await mouse.click('#sparks .Spark[data-id]')
+  await is('marked', found, ['Sparks:', 'Alpha*', 'Gamma', 'Views:', 'news', 'renewal*', 'Labels:', 'news*', 'renewal'])
+  await driver.findElement(By.css('#search')).click()
+  await press(Key.END, 'a')
+  await is('fewer', found, ['Views:', 'renewal*', 'Labels:', 'renewal'])
+  await press(Key.ESCAPE, Key.ESCAPE)
+  await is('the label out of sight is unmarked, the view in the sidebar is not', () => texts('#groups .Group--marked .Name'), ['renewal'])
+  await press(Key.ESCAPE)
+  await find('+web')
+  await press(Key.ENTER)
+  await press('new')
+  await is('only sparks', found, ['Sparks:', 'Gamma'])
+  await press(Key.ESCAPE, Key.ESCAPE)
+  await edit()
 })

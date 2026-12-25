@@ -10,12 +10,12 @@ import {
   isSearching,
   keptChips,
   meant,
+  namedLike,
   nameOf,
   noSearch,
   offersFor,
   toRule,
   toggleChip,
-  viewsFor,
   withChip,
   withoutChip,
   withoutItem,
@@ -152,13 +152,17 @@ test('a label called as typed comes first, then those that start so, then the re
   assert.deepEqual(offers(search('-web'), ['a web', 'webs']), ['not webs', 'not a web'])
 })
 
-test('views are offered by name: called as typed first, then those that start so, then the rest', () => {
-  const views = ['Homework', 'Works', 'All', 'work', 'Work'].map((title, id) => ({ id, title }))
-  const offered = (text: string, max = 9): number[] => viewsFor(text, views, max).map(({ id }) => id)
-  assert.deepEqual(offered('WORK'), [3, 4, 1, 0])
-  assert.deepEqual(offered('work', 2), [3, 4])
-  assert.deepEqual(offered('l'), [2])
-  assert.deepEqual(offered('nothing'), [])
+test('views and labels are found by all the texts in their name, but not beside a label', () => {
+  const all = ['Homework', 'Works at home', 'All', 'WORK'].map((title) => ({ title }))
+  const like = (wanted: Search): string[] => namedLike(wanted, all).map(({ title }) => title)
+  assert.deepEqual(like(search('work')), ['Homework', 'Works at home', 'WORK'])
+  assert.deepEqual(like(search('Home', [], [], ['work'])), ['Homework', 'Works at home'])
+  assert.deepEqual(like(search('', [], [], ['s at', 'HOME'])), ['Works at home'])
+  assert.deepEqual(like(search('nothing', [], [], ['work'])), [])
+  assert.deepEqual(like(search('')), [])
+  assert.deepEqual(like(search('work', ['web'])), [])
+  assert.deepEqual(like(search('work', [], ['web'])), [])
+  assert.deepEqual(like({ ...search('work'), among: { name: 'Merged', ids: new Set([1]) } }), [])
 })
 
 test('a label called as typed comes first, before the list is cut', () => {

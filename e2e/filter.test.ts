@@ -214,10 +214,10 @@ test('chips stay in the order added, also saved, and ✕ and Backspace take them
 const offers = (): Promise<string[]> =>
   js(
     `return [...document.querySelectorAll('#suggest .SuggestItem')].map((item) => {
-      const { label, word, url, id, exclude } = item.dataset
+      const { label, word, url, exclude } = item.dataset
       if (word !== undefined) return 'text ' + word
       if (label !== undefined) return (exclude === undefined ? 'include ' : 'exclude ') + label
-      return url !== undefined ? 'url' : id !== undefined ? 'spark' : 'web'
+      return url !== undefined ? 'url' : 'web'
     })`
   )
 const searchFor = async (text: string): Promise<void> => {
@@ -232,7 +232,7 @@ const clearSearch = async (): Promise<void> => {
 test('typed text can always be added as a chip, also with nothing found or like a URL', async () => {
   await seed()
   for (const text of ['zzz', 'github.com', 'https://example.org/a']) {
-    await searchFor(text)
+    await searchFor(`+${text}`)
     await until(`${text}: its row`, async () => (await offers()).includes(`text ${text}`))
     assert.equal(await js("return document.querySelector('#suggest [data-word] small').textContent"), '0 sparks')
     await realClick('#suggest [data-word]')

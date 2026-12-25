@@ -1060,8 +1060,8 @@ input::placeholder {
   text-transform: uppercase;
 }
 
-/* Empty: views, then labels, each with a head as in the settings */
-.EmptyHead {
+/* a group of tiles: a head as in the settings */
+.GroupHead {
   display: flex;
   grid-column: 1 / -1;
   align-items: center;
@@ -1071,25 +1071,25 @@ input::placeholder {
   font-weight: 700;
 }
 
-.EmptyHead .icon {
+.GroupHead .icon {
   color: var(--accent-mark);
 }
 
-.EmptyOne + .EmptyHead {
+.Spark + .GroupHead {
   margin-top: 16px;
 }
 
 /* a view or label in place of a spark */
-.EmptyOne {
+.ViewTile {
   cursor: pointer;
   color: var(--text);
 }
 
-.EmptyOne .Thumb {
+.ViewTile .Thumb {
   color: var(--muted);
 }
 
-.EmptyOne .Thumb .icon {
+.ViewTile .Thumb .icon {
   width: var(--letter, 34px);
   height: var(--letter, 34px);
   max-height: 60%;
@@ -1454,21 +1454,23 @@ body.editing .Sparks .AddSpark,
   padding: 4px 10px 4px 4px;
 }
 
-/* titles off: the chips stay, if shown; with nothing left, the text box goes too */
-[data-titles='off'] .Sparks .Title,
+/* titles off: the chips stay, if shown; with nothing left, the text box goes too. A view or label
+   keeps its name: without it, it says nothing */
+[data-titles='off'] .Spark:not(.ViewTile) .Title,
 [data-titles='off'] .Sparks .Host,
-[data-titles='off'] .Sparks .Text:not(:has(.Chips)),
-[data-titles='off'][data-labels='off'] .Sparks .Text {
+[data-titles='off'] .Spark:not(.ViewTile) .Text:not(:has(.Chips)),
+[data-titles='off'][data-labels='off'] .Spark:not(.ViewTile) .Text {
   display: none;
 }
 
 [data-counts='off'] .Rail .Group::after,
-[data-counts='off'] .Group small {
+[data-counts='off'] .Group small,
+[data-counts='off'] .Sparks .Spark.ViewTile .Host {
   display: none;
 }
 
-[data-titles='off'][data-layout='wide'] .Sparks .Spark:not(:has(.Chips)) .Thumb,
-[data-titles='off'][data-labels='off'][data-layout='wide'] .Sparks .Thumb {
+[data-titles='off'][data-layout='wide'] .Sparks .Spark:not(.ViewTile, :has(.Chips)) .Thumb,
+[data-titles='off'][data-labels='off'][data-layout='wide'] .Sparks .Spark:not(.ViewTile) .Thumb {
   width: 100%;
 }
 

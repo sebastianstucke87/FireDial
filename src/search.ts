@@ -138,9 +138,13 @@ export function offersFor(search: Search, labels: readonly LabelName[], max: num
   return [...(typed.startsWith('-') ? offer(true, [rest]) : []), ...offer(false, typed.startsWith('+') ? [rest, typed] : [typed])]
 }
 
-// The views the list offers for the text.
-export const viewsFor = <T extends { title: string }>(text: string, views: readonly T[], max: number): T[] =>
-  named(views, (view) => view.title, [labelKey(text)]).slice(0, max)
+// The views and labels with all the texts in their name. Neither has labels: a search by label is
+// for sparks alone.
+export function namedLike<T extends { title: string }>({ text, include, exclude, words, among }: Search, all: readonly T[]): T[] {
+  const texts = [...words, text].filter(Boolean).map(labelKey)
+  if (!texts.length || include.length + exclude.length > 0 || among) return []
+  return all.filter(({ title }) => texts.every((each) => labelKey(title).includes(each)))
+}
 
 export const hasLabel = (labels: readonly LabelName[], label: string): boolean => labels.some((each) => sameLabel(each, label))
 

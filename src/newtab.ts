@@ -45,6 +45,7 @@ import {
   keepingLabels,
   keepLabels,
   knownLabels,
+  LabelName,
   labelOrder,
   LimitError,
   LIMITS,
@@ -83,7 +84,7 @@ import {
   viewsOfLabel,
   viewTitled
 } from './model.ts'
-import type { LabelName, LabelSort, Prefs, Rule, Sort, Spark, SparkId, ThumbId, View, ViewSort } from './model.ts'
+import type { LabelSort, Prefs, Rule, Sort, Spark, SparkId, ThumbId, View, ViewSort } from './model.ts'
 import { entryOf, isLabelId, isListedId, Lists } from './lists.ts'
 import type { EntryKind, Side } from './lists.ts'
 import { shortUrl } from './contents.ts'
@@ -96,9 +97,9 @@ import {
   keptChips,
   meant,
   nameOf,
+  namedLike,
   noSearch,
   offersFor,
-  viewsFor,
   toRule,
   toggleChip,
   withChip,
@@ -161,7 +162,6 @@ const DENSITIES: readonly (readonly [string, number])[] = [
   ['Airy', 36]
 ]
 const WIDTH_STEP = 10 // px per arrow key, for the sidebar
-const MAX_HITS = 5
 const MAX_LABEL_HITS = 3
 const byLabel = labelOrder() // made once: making a comparer is slow
 const darkScheme = matchMedia('(prefers-color-scheme: dark)')
@@ -517,24 +517,39 @@ function rememberView(): void {
 
 // Back and Forward: each view opened is an entry of the tab's history, with where it was scrolled to.
 // What changes the view by itself (undo, a view that's gone) changes the entry in place, so Back never
-// leads to where the user hasn't been.
+// leads to where the user hasn't been. A search is kept with it: Back from what it found leads to it.
 
-const Entry = z.object({ view: KeptView, scroll: z.number() })
+const KeptSearch = z.object({ include: z.array(LabelName), exclude: z.array(LabelName), words: z.array(z.string()), text: z.string() })
+const Entry = z.object({ view: KeptView, scroll: z.number(), search: z.optional(KeptSearch) })
 type Entry = z.infer<typeof Entry>
 
 let arrival: Entry | null = null // the entry opened, until its page is drawn
+let isSearchKept = false // in the tab's entry
 
 function currentEntry(): Entry {
-  return arrival ?? { view: keptView(active), scroll: searching() ? 0 : main.scrollTop }
+  if (arrival) return arrival
+  const view = keptView(active)
+  if (search.among) return { view, scroll: 0 } // what was just merged or labeled isn't kept
+  const { include, exclude, words, text } = search
+  return { view, scroll: main.scrollTop, ...(searching() ? { search: { include, exclude, words, text } } : {}) }
 }
 
 function keepEntry(): void {
-  history.replaceState(currentEntry(), '')
+  const entry = currentEntry()
+  isSearchKept = entry.search !== undefined
+  history.replaceState(entry, '')
+}
+
+function bringSearch(entry: Entry): void {
+  search = { ...noSearch(), ...entry.search }
+  isSearchKept = entry.search !== undefined
+  searchInput.value = search.text
+  renderChips()
 }
 
 // Opens a view. One that takes the place of the open one (merged, say) takes its entry too.
 function enterView(id: ViewId): void {
-  if (id === active) return
+  if (id === active && !searching()) return
   if (!activeView()) {
     swapView(id)
     return
@@ -546,6 +561,7 @@ function enterView(id: ViewId): void {
   hasChanged = false
   if (!editing) setDone('')
   arrival = { view: keptView(id), scroll: 0 }
+  isSearchKept = false
   history.pushState(arrival, '')
 }
 
@@ -580,6 +596,7 @@ window.addEventListener('popstate', (event) => {
   } else swapView(firstViewId())
   rememberView()
   clearSearch(false)
+  bringSearch(entry.data)
   void render()
 })
 // Scrolled, or on the way to a site: Back leads here again.
@@ -671,18 +688,16 @@ const isRows = (): boolean => shownLayout() === 'rows' // one spark a line, with
 // What was just merged or labeled is still shown there, as a search.
 const showsResult = (): boolean => search.among !== undefined && isListedId(active)
 const keepsRows = (): boolean => isOnEntry('duplicates') || (showsResult() && entryOf(active) === 'duplicates')
-// Without its name a view or label says nothing.
-const keepsTitles = (): boolean => keepsRows() || isOnEntry('empty')
 const shownLayout = (): Prefs['layout'] => (keepsRows() ? 'rows' : store.doc.prefs.layout)
 function applyLayout(): void {
   document.documentElement.dataset['layout'] = shownLayout()
   columnsInput.disabled = isRows()
   layoutPick.disabled = keepsRows()
   const { prefs } = store.doc
-  document.documentElement.dataset['titles'] = prefs.showTitle || keepsTitles() ? 'on' : 'off'
+  document.documentElement.dataset['titles'] = prefs.showTitle || keepsRows() ? 'on' : 'off'
   for (const name of ['titles', 'previews'])
     for (const button of $$(`[data-setting='${name}'] > button`, HTMLButtonElement))
-      button.disabled = (name === 'titles' ? keepsTitles() : keepsRows()) || isBlank(prefs, name, button.dataset['value'])
+      button.disabled = keepsRows() || isBlank(prefs, name, button.dataset['value'])
 }
 
 function applyPrefs(): void {
@@ -955,16 +970,11 @@ function listedCount(view: View): number | null {
 const sideButton = (to: Side, text: string): HTMLElement => el('button', { type: 'button', 'data-side': to }, icon(to === 'views' ? 'sidebar' : 'tag'), text)
 const sideSwitch = el('div', { class: 'Segmented Side', role: 'group', 'aria-label': 'List' }, sideButton('views', 'Views'), sideButton('labels', 'Labels'))
 
-// The other list: what's marked in the one that goes isn't marked any more.
+// The other list: what's marked in the one that goes isn't marked any more, unless the page shows it.
 function setSide(next: Side): void {
   if (side === next) return
   side = next
-  const gone = next === 'labels' ? markedViews : markedLabels
-  const kept = isOnEntry('empty') ? asMarks(emptyOnes().filter(isMarkedRow)) : nothingElse({}) // the page still shows these
-  const left = next === 'labels' ? kept.views : kept.labels
-  if (gone.size === left.length) return
-  selectionTrail.clear()
-  setMarks({ ...marks(), ...(next === 'labels' ? { views: kept.views } : { labels: kept.labels }) })
+  unmarkUnseen([...selection], tiledViews())
 }
 
 // The list goes to where the view just opened is.
@@ -1078,16 +1088,25 @@ async function renderSparks(): Promise<void> {
   await siteIcons.load(originsOf(sparks.filter(wantsIcon)))
   await clickDone()
   if (token !== renderToken) return
-  unmarkUnseen(sparks)
+  const tiled = tiledViews()
+  unmarkUnseen(
+    sparks.map((spark) => spark.id),
+    tiled
+  )
   void findIcons(sparks)
   const hasTile = !searching() && !narrow.matches && !entryOf(active)
-  const without = isOnEntry('empty') ? emptyOnes() : []
-  const empty = sparks.length || without.length ? null : emptyMain()
+  const empty = sparks.length || tiled.length ? null : emptyMain()
   applyLayout()
-  const before = [...tiles(), ...emptyTiles()]
+  const before = [...tiles(), ...viewTiles()]
   const focused = before.findIndex((tile) => tile.contains(document.activeElement))
   const focusedId = viewIdOf(before[focused] ?? grid)
-  grid.replaceChildren(...sparks.map(sparkTile), ...emptyGroup('views', without), ...emptyGroup('labels', without), ...(hasTile ? [addTile()] : []))
+  grid.replaceChildren(
+    ...(searching() && !search.among && sparks.length ? [groupHead('flame', 'Sparks')] : []),
+    ...sparks.map(sparkTile),
+    ...viewGroup('views', tiled),
+    ...viewGroup('labels', tiled),
+    ...(hasTile ? [addTile()] : [])
+  )
   grid.classList.toggle('Sparks--twins', isOnEntry('duplicates'))
   if (isOnEntry('duplicates')) showTwins(sparks)
   chipRows = tiles().flatMap((tile, index) => {
@@ -1102,11 +1121,12 @@ async function renderSparks(): Promise<void> {
   for (const old of $$('#main > .Empty', Element)) old.remove()
   if (empty) grid.after(empty)
   if (focused >= 0) {
-    const all = [...tiles(), ...emptyTiles()]
+    const all = [...tiles(), ...viewTiles()]
     ;(all.find((tile) => viewIdOf(tile) === focusedId) ?? all[Math.min(focused, all.length - 1)] ?? searchInput).focus({ preventScroll: true })
   }
   if (arrival) main.scrollTop = arrival.scroll // shown where it was left
   arrival = null
+  if (isSearchKept && !searching()) keepEntry() // over: Forward doesn't bring it back
   renderBar()
   sparkReveal.redraw()
 }
@@ -1153,7 +1173,7 @@ function fitChips(): void {
 
 // Without a spark, where the + tile isn't there to add one.
 function emptyMain(): HTMLElement | null {
-  if (searching()) return emptyPage('No matching sparks')
+  if (searching()) return emptyPage('No matches')
   if (isOnEntry('duplicates')) return emptyPage('No duplicate sparks')
   if (isOnEntry('empty')) return emptyPage('No empty views or labels')
   if (isOnEntry('unlabeled')) return emptyPage('No unlabeled sparks')
@@ -1293,24 +1313,32 @@ function sparkTile(spark: Spark): HTMLElement {
   )
 }
 
-// Empty: the views and labels without a spark, in place of sparks.
 const emptyOnes = (): View[] => lists.empty(store.doc, shownDoc().views)
-const emptyTiles = (): HTMLElement[] => $$('#sparks .EmptyOne', HTMLElement)
+// The views and labels the page shows as tiles, beside the sparks: those a search finds, or Empty's.
+function tiledViews(): View[] {
+  if (!searching()) return isOnEntry('empty') ? emptyOnes() : []
+  const { own, labels } = listing(store.doc.views)
+  return namedLike(meant(search, knownLabels(store.doc)), [...own.sort((a, b) => byLabel(a.title, b.title)), ...labels])
+}
+const viewTiles = (): HTMLElement[] => $$('#sparks .ViewTile', HTMLElement)
 
-function emptyGroup(of: Side, all: readonly View[]): HTMLElement[] {
+// What a group of tiles is, as in the settings.
+const groupHead = (iconName: string, text: string): HTMLElement => el('h2', { class: 'GroupHead' }, icon(iconName), text)
+
+function viewGroup(of: Side, all: readonly View[]): HTMLElement[] {
   const isLabels = of === 'labels'
   const own = all.filter((view) => isLabelId(view.id) === isLabels)
   if (!own.length) return []
-  return [el('h2', { class: 'EmptyHead' }, icon(isLabels ? 'tag' : 'sidebar'), isLabels ? 'Labels' : 'Views'), ...own.map(emptyTile)]
+  return [groupHead(isLabels ? 'tag' : 'sidebar', isLabels ? 'Labels' : 'Views'), ...own.map(viewTile)]
 }
 
 // A div, not a button: Firefox starts no drag on a button.
-function emptyTile(view: View): HTMLElement {
+function viewTile(view: View): HTMLElement {
   const isMarked = isMarkedRow(view)
   return el(
     'div',
     {
-      class: `Spark EmptyOne${isMarked ? ' Spark--selected' : ''}`,
+      class: `Spark ViewTile${isMarked ? ' Spark--selected' : ''}`,
       role: 'button',
       tabindex: 0,
       draggable: editing,
@@ -1320,7 +1348,7 @@ function emptyTile(view: View): HTMLElement {
       'aria-description': isMarked ? 'Selected' : ''
     },
     el('div', { class: 'Thumb' }, icon(isLabelId(view.id) ? 'tag' : 'sidebar')),
-    el('div', { class: 'Text' }, el('div', { class: 'Title' }, view.title))
+    el('div', { class: 'Text' }, el('div', { class: 'Title' }, view.title), searching() && el('div', { class: 'Host' }, plural(sparksIn(view).length, 'spark')))
   )
 }
 
@@ -1427,7 +1455,7 @@ function renderSelection(): void {
     tile.classList.toggle('Spark--selected', id !== null && selection.has(id))
     tile.setAttribute('aria-description', id !== null && selection.has(id) ? 'Selected' : '')
   }
-  for (const tile of emptyTiles()) {
+  for (const tile of viewTiles()) {
     const view = viewById(viewIdOf(tile))
     const isMarked = view !== undefined && isMarkedRow(view)
     tile.classList.toggle('Spark--selected', isMarked)
@@ -1518,7 +1546,7 @@ function renderGoing(): void {
   const sparks = new Set(held.sparks)
   const joined = viewsToMerge(held)
   const doomed = ownViews().filter((view) => held.views.includes(view.id))
-  for (const row of [...viewRows(), ...emptyTiles()]) {
+  for (const row of [...viewRows(), ...viewTiles()]) {
     const view = viewById(viewIdOf(row))
     const at = view && isLabelId(view.id) ? held.labels.findIndex((name) => sameLabel(name, view.title)) : -1
     row.classList.toggle('Goes', (view !== undefined && joined.indexOf(view) > 0) || (at > 0 && labelsToMerge(held).length > 0))
@@ -1556,13 +1584,18 @@ function unmarkAll(): void {
 }
 
 // Only what's in sight is marked: Delete never takes away what can't be seen.
-function unmarkUnseen(shown: readonly Spark[]): void {
-  if (!selection.size || draftRule) return
-  const ids = new Set(shown.map((spark) => spark.id))
-  const unseen = [...selection].filter((id) => !ids.has(id))
-  if (!unseen.length) return
+function unmarkUnseen(sparks: readonly SparkId[], tiled: readonly View[]): void {
+  if (!markCount() || draftRule) return
+  const seen = new Set(sparks)
+  const onPage = asMarks(tiled.filter(isMarkedRow))
+  const left: Marks = {
+    sparks: [...selection].filter((id) => seen.has(id)),
+    views: side === 'views' ? [...markedViews] : onPage.views,
+    labels: side === 'labels' ? [...markedLabels] : onPage.labels
+  }
+  if (left.sparks.length + left.views.length + left.labels.length === markCount()) return
   selectionTrail.clear()
-  setMarks({ ...marks(), sparks: [...selection].filter((id) => ids.has(id)) })
+  setMarks(left)
 }
 
 // The user's own changes: these can be undone. These are marked then, and nothing else.
@@ -1593,12 +1626,12 @@ function toggleTile(tile: HTMLElement, range: boolean): void {
   lastSelected = index
 }
 
-// Empty: a click marks as on a spark, Shift marks a range.
-let lastEmpty: ViewId | null = null
-function toggleEmpty(view: View, range: boolean): void {
-  const all = emptyOnes()
-  const [from, to] = [lastEmpty, view.id].map((id) => all.findIndex((each) => each.id === id))
-  lastEmpty = view.id
+// A view or label on the page: a click marks as on a spark, Shift marks a range.
+let lastViewTile: ViewId | null = null
+function toggleViewTile(view: View, range: boolean): void {
+  const all = tiledViews()
+  const [from, to] = [lastViewTile, view.id].map((id) => all.findIndex((each) => each.id === id))
+  lastViewTile = view.id
   if (!range || from === undefined || to === undefined || from < 0 || isMarkedRow(view)) {
     toggleRow(view)
     return
@@ -2205,9 +2238,9 @@ function startNewGroup(sparks: readonly SparkId[] = []): void {
   )
 }
 
-// Search: filters sparks by title, URL and labels; suggestions are the text itself, the matching labels,
-// the matching sparks, then a web search. A label picked shows exactly its sparks. "@keyword " or an
-// engine's alias picks the search engine.
+// Search: while typed, the page shows the sparks, views and labels it finds. The list below the field
+// has only what the page can't: the web, a URL to open and, after a + or -, the labels to add or leave
+// out. "@keyword " or an engine's alias picks the search engine.
 
 interface Engine {
   name: string
@@ -2401,11 +2434,8 @@ function renderSuggest(): void {
     return
   }
   const parsed = parseQuery(text)
-  const isSigned = /^[-+]/.test(text) // something to add, so no spark to open
-  const hits = parsed.explicit || isSigned ? [] : visibleSparks().slice(0, MAX_HITS)
-  const { builtIn, own } = listing(store.doc.views)
-  const viewHits = parsed.explicit || isSigned ? [] : viewsFor(text, [...own, ...builtIn], MAX_LABEL_HITS)
-  const labelHits = parsed.explicit ? [] : offersFor(search, knownLabels(store.doc), MAX_LABEL_HITS)
+  const isSigned = /^[-+]/.test(text) // something to add
+  const labelHits = isSigned && !parsed.explicit ? offersFor(search, knownLabels(store.doc), MAX_LABEL_HITS) : []
   const url = searchUrl(text)
   const goTo = !url
     ? []
@@ -2433,29 +2463,6 @@ function renderSuggest(): void {
       el('kbd', {}, 'Enter')
     )
   )
-  const viewItems = viewHits.map((view) => {
-    const count = sparkCount(view, store.doc)
-    return el(
-      'div',
-      { class: 'SuggestItem', role: 'option', 'data-view': view.id, 'aria-label': `View ${view.title}` },
-      icon(isOwn(view) ? 'sidebar' : iconOfView(view)),
-      el('span', {}, view.title),
-      count !== null && el('small', {}, plural(count, 'spark')),
-      el('kbd', {}, 'Enter')
-    )
-  })
-  const sparkItems = hits.map((spark) => {
-    const host = hostOf(spark.url)
-    const title = spark.title || host
-    return el(
-      'div',
-      { class: 'SuggestItem', role: 'option', 'data-id': spark.id },
-      icon('flame'),
-      el('span', {}, title),
-      host !== title && el('small', {}, host),
-      el('kbd', {}, 'Enter')
-    )
-  })
   const word = wordOf(text)
   const found = store.doc.sparks.filter((spark) => finds({ ...search, text: word }, spark)).length
   const wordItem = el(
@@ -2473,14 +2480,11 @@ function renderSuggest(): void {
     el('span', {}, parsed.engine?.name ? `${parsed.engine.name}: ${parsed.terms}` : parsed.terms),
     el('kbd', {}, 'Enter')
   )
-  // What Enter does comes first: a URL typed opens, all else goes to the web. Then what FireDial has:
-  // the text itself, unless it's a chip already, labels, views, sparks. After a + or - a label is
-  // asked for, or the text, and the web comes last.
+  // What Enter does comes first: a URL typed opens, all else goes to the web. After a + or - a label
+  // is asked for, or the text, unless it's a chip already; the web comes last.
   const isChip = search.words.some((each) => sameLabel(each, word))
-  const words = word && !isChip && !text.startsWith('-') ? [wordItem] : [] // only labels can be left out
-  suggestBox.replaceChildren(
-    ...(isSigned ? [...goTo, ...labelItems, ...words, webItem] : [...goTo, webItem, ...words, ...labelItems, ...viewItems, ...sparkItems])
-  )
+  const words = isSigned && word && !isChip && !text.startsWith('-') ? [wordItem] : [] // only labels can be left out
+  suggestBox.replaceChildren(...goTo, ...labelItems, ...words, webItem)
   suggestBox.hidden = false
   highlight(0)
 }
@@ -2505,7 +2509,7 @@ new MutationObserver(() => {
 
 function runSuggestion(item: HTMLElement | null | undefined, newTab: boolean): void {
   if (!item) return
-  const { id, url, label, view } = item.dataset
+  const { url, label } = item.dataset
   const known = label === undefined ? undefined : knownLabels(store.doc).find((each) => sameLabel(each, label))
   if (known) {
     addChip(known, item.dataset['exclude'] !== undefined, search)
@@ -2513,15 +2517,8 @@ function runSuggestion(item: HTMLElement | null | undefined, newTab: boolean): v
     searchInput.value = ''
     searchFor(withWord(search, item.dataset['word']))
     searchChips.scrollLeft = searchChips.scrollWidth
-  } else if (view !== undefined) {
-    const id = ViewId.parse(Number(view))
-    openView(id)
-    revealViews([id])
   } else if (url) {
     openUrl(url, newTab)
-  } else if (id) {
-    const spark = sparkById(sparkIdOf(item))
-    if (spark) openUrl(spark.url, newTab)
   } else {
     webSearch(parseQuery(search.text))
   }
@@ -2587,11 +2584,16 @@ searchInput.addEventListener('keydown', (event) => {
   }
 })
 
+// The list is there while the field is used: a click elsewhere closes it, one into the field opens it.
 searchInput.addEventListener('focus', renderSuggest)
+searchInput.addEventListener('click', () => {
+  if (suggestBox.hidden) renderSuggest()
+})
 searchInput.addEventListener('blur', () => {
-  setTimeout(() => {
-    suggestBox.hidden = document.activeElement !== searchInput || suggestBox.hidden
-  }, 150)
+  if (document.activeElement !== searchInput) suggestBox.hidden = true // not when only the window lost it
+})
+document.addEventListener('mousedown', (event) => {
+  if (!closest(event, '.SearchWrap')) suggestBox.hidden = true // not every click takes the focus away
 })
 
 // mousedown keeps the focus in the field; click runs it (search.search() needs a user action).
@@ -3104,7 +3106,7 @@ function menuFor(node: Element): MenuEntry[] | null {
     const spark = sparkById(sparkIdOf(tile))
     return spark ? sparkMenu(spark) : null
   }
-  const viewEl = node.closest('.Rail .Group, #sparks .EmptyOne')
+  const viewEl = node.closest('.Rail .Group, #sparks .ViewTile')
   if (viewEl instanceof HTMLElement) {
     const view = viewById(viewIdOf(viewEl))
     return view ? viewMenu(view) : null
@@ -3473,7 +3475,7 @@ function afterHalf(node: Element, event: MouseEvent, vertical: boolean): boolean
 }
 
 // As its row in the sidebar.
-function dragEmpty(tile: HTMLElement, id: ViewId, event: DragEvent): void {
+function dragViewTile(tile: HTMLElement, id: ViewId, event: DragEvent): void {
   startDrag({ type: isLabelId(id) ? 'label' : 'view', held: heldView(id) })
   if (event.dataTransfer) {
     const rect = tile.getBoundingClientRect()
@@ -3482,15 +3484,15 @@ function dragEmpty(tile: HTMLElement, id: ViewId, event: DragEvent): void {
     event.dataTransfer.setDragImage(tile, event.clientX - rect.left, event.clientY - rect.top)
   }
   requestAnimationFrame(() => {
-    if (drag) for (const node of tile.matches('.Spark--selected') ? $$('.EmptyOne.Spark--selected', Element) : [tile]) node.classList.add('Spark--dragging')
+    if (drag) for (const node of tile.matches('.Spark--selected') ? $$('.ViewTile.Spark--selected', Element) : [tile]) node.classList.add('Spark--dragging')
   })
 }
 
 grid.addEventListener('dragstart', (event) => {
-  const without = closest(event, '.EmptyOne')
+  const without = closest(event, '.ViewTile')
   const withoutId = without && editing ? viewIdOf(without) : null
   if (without && withoutId !== null) {
-    dragEmpty(without, withoutId, event)
+    dragViewTile(without, withoutId, event)
     return
   }
   const tile = closest(event, '.Spark[data-id]')
@@ -3990,10 +3992,10 @@ document.addEventListener('click', (event) => {
     return // the link opens the spark
   }
 
-  const without = closest(event, '#sparks .EmptyOne')
+  const without = closest(event, '#sparks .ViewTile')
   const emptyView = without ? viewById(viewIdOf(without)) : undefined
   if (emptyView) {
-    if (editing) toggleEmpty(emptyView, event.shiftKey)
+    if (editing) toggleViewTile(emptyView, event.shiftKey)
     else openView(emptyView.id)
     return
   }
@@ -4065,10 +4067,12 @@ document.addEventListener('keydown', (event) => {
   }
   if (mod && key === 'a' && editing) {
     event.preventDefault()
-    if (isOnEntry('empty')) {
-      const all = asMarks(emptyOnes())
-      markAlso({ views: [...markedViews, ...all.views], labels: [...markedLabels, ...all.labels] })
-    } else markAlso({ sparks: [...selection, ...visibleSparks().map((spark) => spark.id)] })
+    const { views, labels } = asMarks(tiledViews())
+    markAlso({
+      sparks: [...selection, ...visibleSparks().map((spark) => spark.id)],
+      views: [...markedViews, ...views],
+      labels: [...markedLabels, ...labels]
+    })
     return
   }
 
@@ -4101,7 +4105,7 @@ document.addEventListener('keydown', (event) => {
   const tile = focused?.closest('#sparks .Spark')
   // Enter on a link clicks it; a spark without href (see sparkTile) gets that click here. In Edit
   // Space marks too, as in the sidebar. On a view or label in Empty it's a button's key.
-  const isSpace = event.key === ' ' && !mod && (editing || tile?.matches('.EmptyOne'))
+  const isSpace = event.key === ' ' && !mod && (editing || tile?.matches('.ViewTile'))
   if ((isSpace || (event.key === 'Enter' && !tile?.hasAttribute('href'))) && tile instanceof HTMLElement && tile === focused) {
     event.preventDefault()
     tile.click()
@@ -5135,6 +5139,7 @@ async function start(): Promise<void> {
   const listed = [here?.view, lastOpen].map((kept) => kept && findView(kept)?.id).map((id) => (id !== undefined && isListed(id) ? id : undefined))
   active = listed.find((id) => id !== undefined) ?? firstViewId()
   arrival = here && listed[0] === active ? here : { view: keptView(active), scroll: 0 }
+  bringSearch(arrival)
   if (lastSide === 'labels') side = 'labels'
   listScroll = ListScroll.parse(lastScroll)
   savedScroll = JSON.stringify(listScroll)

@@ -413,12 +413,14 @@ test('the search finds sparks by their labels, and a label picked shows exactly 
   await press('rome')
   await until('the spark with Trip to Rome', async () => (await sparkTitles()).join() === 'alpha.example')
   await press(Key.BACK_SPACE, Key.BACK_SPACE, Key.BACK_SPACE, Key.BACK_SPACE, 'we')
-  await until('the label after the web and the text', () =>
+  await until('every spark with it, by name or label', async () => (await sparkTitles()).length > 0)
+  await press(Key.BACK_SPACE, Key.BACK_SPACE, '+we')
+  await until('the label first, then the text', () =>
     js(
-      "const [, , item] = document.querySelectorAll('#suggest .SuggestItem'); return item?.dataset.label === 'web' && item.querySelector('small').textContent === '2 sparks'"
+      "const [item] = document.querySelectorAll('#suggest .SuggestItem'); return item?.dataset.label === 'web' && item.querySelector('small').textContent === '2 sparks'"
     )
   )
-  await press(Key.ARROW_DOWN, Key.ARROW_DOWN, Key.ENTER)
+  await press(Key.ENTER)
   await until('the sparks with web', async () => (await sparkTitles()).join() === 'beta.example,gamma.example')
   await press(Key.ESCAPE)
   await until('the search cleared', async () => (await searchText()) === '' && (await searchChips()).length === 0)
@@ -583,8 +585,8 @@ test('Add view takes over the search, labels and text, and Edit view shows both'
 const rows = (which = ''): Promise<string[]> =>
   js(
     `return [...document.querySelectorAll('#suggest .SuggestItem' + arguments[0])].map((item) => {
-      const { label, word, url, id, view } = item.dataset
-      return view !== undefined ? 'view' : label !== undefined ? 'label' : word !== undefined ? 'word' : url !== undefined ? 'url' : id !== undefined ? 'spark' : 'web'
+      const { label, word, url } = item.dataset
+      return label !== undefined ? 'label' : word !== undefined ? 'word' : url !== undefined ? 'url' : 'web'
     })`,
     which
   )
@@ -592,13 +594,13 @@ const enterRuns = async (): Promise<string> => (await rows('.SuggestItem--active
 const wordChips = (): Promise<string[]> => js("return [...document.querySelectorAll('#searchChips [data-word]')].map((chip) => chip.dataset.word)")
 const found = (): Promise<string> => js("return document.querySelector('.SearchCount').textContent")
 
-test('Enter searches the web; below it are the text as a filter, labels, views and sparks', async () => {
+test('Enter searches the web, the only thing listed; a URL opens', async () => {
   await typeSearch('nothing like it')
-  assert.deepEqual(await rows(), ['web', 'word'])
+  assert.deepEqual(await rows(), ['web'])
   assert.equal(await enterRuns(), 'web')
   await clearSearch()
   await typeSearch('wo')
-  assert.deepEqual([...new Set(await rows())], ['web', 'word', 'label', 'view', 'spark'])
+  assert.deepEqual(await rows(), ['web'])
   assert.equal(await enterRuns(), 'web', 'also with something found')
   await clearSearch()
   await typeSearch('+web', Key.ENTER)
@@ -606,7 +608,7 @@ test('Enter searches the web; below it are the text as a filter, labels, views a
   assert.equal(await enterRuns(), 'web', 'and within a search')
   await clearSearch()
   await typeSearch('alpha.example')
-  assert.deepEqual((await rows()).slice(0, 2), ['url', 'web'], 'a URL still opens')
+  assert.deepEqual(await rows(), ['url', 'web'])
   assert.equal(await enterRuns(), 'url')
   await clearSearch()
 })
@@ -629,10 +631,10 @@ test('after a + Enter takes the label that starts so, else the text', async () =
 test('a text that is a chip already is not offered again', async () => {
   await typeSearch('+alpha', Key.ENTER)
   await until('the chip', async () => (await wordChips()).join() === 'alpha')
-  await press('Alpha')
-  assert.deepEqual(await rows(), ['web', 'spark'])
+  await press('+Alpha')
+  assert.deepEqual(await rows(), ['web'])
   await press('b')
-  assert.deepEqual(await rows(), ['web', 'word'], 'typed on, it is another text')
+  assert.deepEqual(await rows(), ['word', 'web'], 'typed on, it is another text')
   await clearSearch()
 })
 
@@ -658,7 +660,8 @@ test('the field says how many sparks are found, listed by name', async () => {
   await typeSearch('example')
   await until('all by name', async () => (await sparkTitles()).join() === 'alpha.example,beta.example,gamma.example')
   assert.equal(await found(), '3 sparks')
-  await press(Key.ARROW_DOWN, Key.ENTER)
+  await clearSearch()
+  await typeSearch('+example', Key.ENTER)
   await press('-we')
   await until('one left', async () => (await found()) === '1 spark')
   await clearSearch()
@@ -712,7 +715,6 @@ test('a view from a search never takes a name in use; one label alone gives the 
   assert.equal((await viewNames()).length, count, 'no second one')
   // the same as text: a name of its own
   await typeSearch('work')
-  await click('#suggest .SuggestItem[data-word]')
   await click('#viewFilter')
   await until('a view has that name', async () => (await activeName()) === 'work 2')
   assert.deepEqual(await nameReady(), ['work 2', true])
