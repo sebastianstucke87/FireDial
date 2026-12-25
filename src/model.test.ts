@@ -31,6 +31,7 @@ import {
   isVanilla,
   includeLabels,
   joinLabels,
+  joinViews,
   keepExtra,
   knowsExtra,
   labelProblem,
@@ -527,7 +528,7 @@ test('a new view is numbered one above the highest "New View #n"', () => {
   assert.equal(nextViewName(views), 'New View #13')
 })
 
-test('a doc always has All once, and each normal title and kept label once', () => {
+test('a doc always has All once, each other view once by its id, and each kept label once', () => {
   const doc: Doc = { ...emptyDoc(), views: [], labels: [name('a'), name('b'), name('A')], nextViewId: 5 }
   canonicalize(doc)
   assert.deepEqual(
@@ -538,13 +539,16 @@ test('a doc always has All once, and each normal title and kept label once', () 
   assert.deepEqual(doc.labels, ['a', 'b'])
   const work = name('Work')
   doc.views.push(makeView(ViewId.parse(20), 'normal', work), makeView(ViewId.parse(21), 'normal', name('work')), makeView(ViewId.parse(22), 'all', work))
+  doc.views.push(makeView(ViewId.parse(20), 'normal', name('Again')))
   canonicalize(doc)
   assert.deepEqual(
     doc.views.map((view) => [view.id, view.title]),
     [
       [7, 'All'],
-      [20, 'Work']
-    ]
+      [20, 'Work'],
+      [21, 'work']
+    ],
+    'two may be called the same'
   )
 })
 
@@ -843,25 +847,12 @@ test('views that become one have the chips of the first, then those of the next'
       ],
       sparks: []
     }
-    return orderIn(joinLabels(shelf, ['B'], name('A')))
+    joinViews(shelf, shelf.views)
+    return orderIn(shelf.views[0])
   }
-  assert.deepEqual(join(['text x', 'label b', 'label no', 'label a1'], []), ['text x', 'label a', 'label no', 'label a1', 'label b1', 'label b2', 'text y'])
-  assert.deepEqual(join([], ['text y', 'label b2']), ['label a1', 'label a', 'label no', 'text x', 'text y', 'label b2', 'label b1'])
+  assert.deepEqual(join(['text x', 'label b', 'label no', 'label a1'], []), ['text x', 'label b', 'label no', 'label a1', 'label b1', 'label b2', 'text y'])
+  assert.deepEqual(join([], ['text y', 'label b2']), ['label a1', 'label b', 'label no', 'text x', 'text y', 'label b2', 'label b1'])
   assert.deepEqual(join([], []), [], 'none had an order of its own')
-})
-
-test('a view that needs all keeps its filter and the order of its chips when it takes in another one it has no room for', () => {
-  const rest = viewWith(1, 'Rest', { all: true, include: ['a', 'b'], words: ['x'], order: ['text x', 'label b', 'label a'] })
-  rest.rule.strict = true
-  const shelf = { views: [rest, viewWith(2, 'Other', { include: ['c'], words: ['y'], order: ['text y', 'label c'] })], sparks: [] }
-  assert.deepEqual(joinLabels(shelf, ['Other'], name('Rest'))?.rule, {
-    all: true,
-    include: ['a', 'b'],
-    exclude: [],
-    words: ['x'],
-    order: ['text x', 'label b', 'label a'],
-    strict: true
-  })
 })
 
 test('deleted labels leave the order of the other chips', () => {

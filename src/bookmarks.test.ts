@@ -14,6 +14,7 @@ import {
   allocView,
   arrange,
   defaultPrefs,
+  knownLabels,
   LabelName,
   LIMITS,
   moveInView,
@@ -1445,4 +1446,151 @@ test('a view the data gives no age counts as the newest', async () => {
   olderViews(first.api, ({ age, ...each }) => [each['title'] === 'Home' ? each : { ...each, age }])
   const second = await secondDevice(first.api)
   assert.ok(viewOf(second.store.doc, 'Linux').id < viewOf(second.store.doc, 'Home').id)
+})
+
+// The views' names with what they include, in their order.
+const viewsIn = ({ store }: Setup): string[] =>
+  store.doc.views.filter((view) => view.kind === 'normal').map(({ title, rule }) => `${title}: ${[...rule.include, ...rule.words].join(' ')}`)
+const idsOf = ({ store }: Setup): number[] => store.doc.views.filter((view) => view.kind === 'normal').map((view) => view.id)
+
+// Two views called Home, the second one with a text.
+async function twins(): Promise<Setup> {
+  const first = await seeded()
+  await first.store.commit((doc) => {
+    allocView(doc, 'Home').rule.words = ['rome']
+    return undefined
+  })
+  await first.settle()
+  return first
+}
+
+test('two views of the same name are two on every device, whichever changes, moves or goes', async () => {
+  const first = await twins()
+  const second = await secondDevice(first.api)
+  assert.deepEqual(viewsIn(second), ['Home: Home', 'Linux: Linux', 'Home: Home rome'])
+  const [plain, linux, rome] = idsOf(second)
+  await settled(first, second)
+
+  await first.store.commit((doc) => {
+    doc.views.reverse()
+    return undefined
+  })
+  await first.settle()
+  await second.settle()
+  assert.deepEqual(viewsIn(second), ['Home: Home rome', 'Linux: Linux', 'Home: Home'])
+  assert.deepEqual(idsOf(second), [rome, linux, plain], 'each is still the one it was')
+
+  await second.store.commit((doc) => {
+    const view = doc.views.find((each) => each.id === rome) ?? assert.fail()
+    view.title = LabelName.parse('Trip')
+    doc.views = doc.views.filter((each) => each.id !== linux)
+    return undefined
+  })
+  await second.settle()
+  const before = idsOf(first)
+  await first.settle()
+  assert.deepEqual(viewsIn(first), ['Trip: Home rome', 'Home: Home'])
+  assert.deepEqual(idsOf(first), [before[0], before[2]], 'renamed, it is the same one')
+  await settled(first, second)
+
+  await first.store.commit((doc) => {
+    doc.views = doc.views.filter((view) => view.title !== 'Home')
+    return undefined
+  })
+  await first.settle()
+  await second.settle()
+  assert.deepEqual([viewsIn(second), idsOf(second)], [['Trip: Home rome'], [rome]])
+  await settled(first, second)
+})
+
+test('view data without keys, from an older FireDial: known by name, one after the other, and nothing is written back', async () => {
+  const first = await twins()
+  const second = await secondDevice(first.api)
+  const ids = idsOf(second)
+  rewriteViews(first.api, (view) => ({ ...view, key: undefined, sort: view['title'] === 'Linux' ? 'date' : view['sort'] }))
+  const { writes } = first.api
+  await second.settle()
+  await first.settle()
+  assert.deepEqual(viewsIn(second), ['Home: Home', 'Linux: Linux', 'Home: Home rome'])
+  assert.deepEqual(idsOf(second), ids)
+  assert.equal(viewOf(first.store.doc, 'Linux').sort, 'date')
+  await settled(first, second)
+  assert.equal(first.api.writes, writes)
+  const keys = (): unknown[] => readViewData([first.api.child('FireDial views')])?.map((view) => typeof view.key) ?? []
+  assert.deepEqual(keys(), ['undefined', 'undefined', 'undefined', 'undefined'])
+  await editCount(first, (doc) => {
+    viewOf(doc, 'Linux').sort = 'name'
+  })
+  assert.deepEqual(keys(), ['undefined', 'string', 'string', 'string'], 'the next change writes them')
+  await second.settle()
+  assert.deepEqual(idsOf(second), ids)
+  await settled(first, second)
+})
+
+test('an older FireDial changes the filter of a view and writes no key: still the same view', async () => {
+  const context = await seeded()
+  const ids = idsOf(context)
+  rewriteViews(context.api, (view) => {
+    const rule = z.record(z.string(), z.unknown()).parse(view['rule'])
+    return { ...view, key: undefined, ...(view['title'] === 'Linux' ? { rule: { ...rule, include: ['Linux', 'rome'] } } : {}) }
+  })
+  await context.settle()
+  assert.deepEqual(viewsIn(context), ['Home: Home', 'Linux: Linux rome'])
+  assert.deepEqual(idsOf(context), ids)
+})
+
+test('a device with views of its own that starts syncing keeps them, and the others get them', async () => {
+  const first = await seeded()
+  const second = await setup(first.api)
+  await second.store.commit((doc) => {
+    for (const title of ['Mine', 'Linux']) allocView(doc, title)
+    allocView(doc, 'Home').rule.words = ['mine']
+    return undefined
+  })
+  await second.settle()
+  const all = ['Home: Home', 'Linux: Linux', 'Mine: Mine', 'Home: Home mine']
+  assert.deepEqual(viewsIn(second), all, 'Linux is the one there')
+  await first.settle()
+  assert.deepEqual(viewsIn(first), all)
+  await settled(first, second)
+})
+
+test('a map from before the keys: views deleted on another device go, those here keep their ids', async () => {
+  const first = await seeded()
+  const second = await secondDevice(first.api)
+  const [home, linux] = idsOf(second)
+  const { data } = second.kv
+  data.set('bookmarkMap', z.object({ root: z.string(), sparks: z.unknown() }).parse(data.get('bookmarkMap')))
+  assert.equal(parseMap(data.get('bookmarkMap')).views, null)
+  assert.equal(parseMap({ root: null, sparks: [] }).views?.size, 0, 'nothing synced yet')
+  await first.store.commit((doc) => {
+    doc.views = doc.views.filter((view) => view.title !== 'Home')
+    return undefined
+  })
+  await first.settle()
+  await second.settle()
+  assert.deepEqual(idsOf(second), [linux])
+  assert.notEqual(home, linux)
+  assert.deepEqual([...(parseMap(data.get('bookmarkMap')).views?.keys() ?? [])], [linux])
+  await settled(first, second)
+})
+
+test('a bookmark deleted in the browser takes its spark, not its label', async () => {
+  const first = await seeded()
+  const second = await secondDevice(first.api)
+  await first.store.commit((doc) => {
+    doc.views = doc.views.filter((view) => view.kind === 'all')
+    return undefined
+  })
+  await first.settle()
+  await second.settle()
+  await first.api.remove(first.api.child('c').id)
+  await first.settle()
+  await second.settle()
+  for (const { store } of [first, second]) {
+    assert.deepEqual(titles(store), ['a', 'b'])
+    assert.deepEqual(knownLabels(store.doc), ['Home', 'Linux'])
+    assert.deepEqual(store.doc.labels, ['Linux'])
+  }
+  await settled(first, second)
 })

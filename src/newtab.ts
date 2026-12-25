@@ -32,7 +32,6 @@ import {
   defaultPrefs,
   deleteLabels,
   deleteView,
-  droppedFilters,
   includeLabels,
   isColor,
   isLabelColor,
@@ -42,6 +41,8 @@ import {
   isVanilla,
   isViewId,
   joinLabels,
+  joinViews,
+  keepingLabels,
   keepLabels,
   knownLabels,
   labelOrder,
@@ -82,7 +83,7 @@ import {
   viewsOfLabel,
   viewTitled
 } from './model.ts'
-import type { Doc, LabelName, LabelSort, Prefs, Rule, Sort, Spark, SparkId, ThumbId, View, ViewSort } from './model.ts'
+import type { LabelName, LabelSort, Prefs, Rule, Sort, Spark, SparkId, ThumbId, View, ViewSort } from './model.ts'
 import { entryOf, isLabelId, isListedId, Lists } from './lists.ts'
 import type { EntryKind, Side } from './lists.ts'
 import { shortUrl } from './contents.ts'
@@ -377,7 +378,8 @@ const keepSearch = (kept: KeptSearch = { search, order: searchOrder }): void => 
 }
 
 // Whether it was saved: beyond a limit it isn't, and a notification says so.
-async function change(mutate: Mutate, options: Omit<CommitOptions, 'active'> = {}): Promise<boolean> {
+// gone: the labels it's to take away; any other stays, also without a spark.
+async function change(mutate: Mutate, { gone = [], ...options }: Omit<CommitOptions, 'active'> & { gone?: readonly LabelName[] } = {}): Promise<boolean> {
   const before = opened
   const { revision } = store
   let isSaved = true
@@ -388,7 +390,7 @@ async function change(mutate: Mutate, options: Omit<CommitOptions, 'active'> = {
   try {
     await store.commit(
       (doc) => {
-        shown = mutate(doc)
+        shown = keepingLabels(doc, gone, () => mutate(doc))
         opening = shown
         return shown
       },
@@ -481,11 +483,15 @@ function keptView(id: ViewId): KeptView {
   return { id, kind: isLabelId(id) ? 'label' : isListedId(id) ? 'entry' : kind, title }
 }
 
-function findView({ id, kind, title }: KeptView, views = store.doc.views): View | undefined {
+// before: the views until now. One called the same among them is another one.
+function findView({ id, kind, title }: KeptView, views = store.doc.views, before: readonly View[] = []): View | undefined {
   if (kind === 'label') return lists.label(store.doc, title) ?? viewById(id)
   if (kind === 'entry') return lists.of(store.doc).entries.find((view) => view.title === title)
   if (kind !== 'normal') return views.find((view) => view.kind === kind)
-  return viewTitled(views, title) ?? views.find((view) => view.kind === 'normal' && view.id === id)
+  const same = normalViews(views).find((view) => view.id === id)
+  if (same && sameLabel(same.title, title)) return same
+  const others = views.filter((view) => !before.some((each) => each.id === view.id && sameLabel(each.title, view.title)))
+  return viewTitled(others, title) ?? same
 }
 
 let seenViews: readonly View[] = [] // those the open view and the marked ones are among
@@ -494,7 +500,7 @@ function followViews(): void {
   const before = seenViews
   seenViews = store.doc.views
   if (before === seenViews) return
-  const now = (id: ViewId): View | undefined => findView(before.find((view) => view.id === id) ?? keptView(id))
+  const now = (id: ViewId): View | undefined => findView(before.find((view) => view.id === id) ?? keptView(id), store.doc.views, before)
   const marked = [...markedViews].flatMap((id) => now(id)?.id ?? [])
   markedViews.clear()
   for (const id of marked) markedViews.add(id)
@@ -1356,9 +1362,13 @@ async function addSparkFromUrl(text: string, label: LabelName | null): Promise<v
   await change(
     (doc) => {
       known = doc.prefs.mergeDuplicates ? findByAddress(doc.sparks, url)?.id : undefined
-      const now = (open && findView(open, doc.views)?.title) ?? knownLabels(doc).find((each) => label !== null && sameLabel(each, label))
-      gone = now === undefined ? (label ?? undefined) : undefined
-      added = allocSpark(doc, { title: toLabel(titleFromUrl(url)), url, thumb: null, labels: now === undefined ? [] : [now] }).id
+      const spark = allocSpark(doc, { title: toLabel(titleFromUrl(url)), url, thumb: null })
+      const view = open && findView(open, doc.views)
+      const now = knownLabels(doc).find((each) => label !== null && sameLabel(each, label))
+      if (view) addTo([spark], view)
+      else if (now !== undefined) addLabels([spark], [now])
+      gone = spark.labels.length ? undefined : (label ?? undefined)
+      added = spark.id
       return undefined
     },
     { keep: () => known }
@@ -1459,12 +1469,12 @@ function setText(button: HTMLElement, text: string): void {
 function renderGoing(): void {
   const held = editing ? (drag?.held ?? marks()) : nothingElse({})
   const sparks = new Set(held.sparks)
-  const joined = viewsTitled(mergeNames(held))
-  const doomed = [...ownViews().filter((view) => held.views.includes(view.id)), ...viewsTitled(held.labels)]
+  const joined = viewsToMerge(held)
+  const doomed = ownViews().filter((view) => held.views.includes(view.id))
   for (const row of viewRows()) {
     const view = viewById(viewIdOf(row))
     const at = view && isLabelId(view.id) ? held.labels.findIndex((name) => sameLabel(name, view.title)) : -1
-    row.classList.toggle('Goes', (view !== undefined && joined.indexOf(view) > 0) || (at > 0 && mergeNames(held).length > 1))
+    row.classList.toggle('Goes', (view !== undefined && joined.indexOf(view) > 0) || (at > 0 && labelsToMerge(held).length > 0))
     row.classList.toggle('Doomed', at >= 0 || (view !== undefined && doomed.includes(view)))
   }
   for (const tile of tiles()) {
@@ -1606,11 +1616,10 @@ function setEditing(on: boolean): void {
 // Changes to sparks and views
 
 // All deleting ends here: what's marked, or the one item from a menu or the trash. Views ask
-// whether their sparks go too; the built-in ones stay. Labels take their views along.
+// whether their sparks go too; the built-in ones stay. Neither takes the other along.
 async function deleteItems(held: Marks): Promise<void> {
   const doomed = ownViews().filter((view) => held.views.includes(view.id))
   let withSparks = false
-  if (!(await askDeleteLabels(held.labels))) return
   if (doomed.length) {
     const answer = await askDeleteViews(doomed)
     if (!answer) return
@@ -1618,64 +1627,36 @@ async function deleteItems(held: Marks): Promise<void> {
   }
   const sparks = new Set(held.sparks)
   const count = { sparks: 0, views: 0 }
-  const isSaved = await change((doc) => {
-    const before = { sparks: doc.sparks.length, views: doc.views.length }
-    keepingLabels(doc, [...held.labels, ...doomed.map((view) => view.title)], () => {
+  const isSaved = await change(
+    (doc) => {
+      const before = { sparks: doc.sparks.length, views: doc.views.length }
+      // a sync may have given the views other ids while the dialog was open
+      for (const view of doomed.flatMap((each) => findView(each, doc.views) ?? [])) deleteView(doc, view, withSparks)
       doc.sparks = doc.sparks.filter((spark) => !sparks.has(spark.id))
-      // by name: a sync may have given the views other ids while the dialog was open
-      for (const { title } of doomed) {
-        const view = viewTitled(doc.views, title)
-        if (view) deleteView(doc, view, withSparks)
-      }
       count.sparks = before.sparks - doc.sparks.length
       count.views = before.views - doc.views.length
       if (held.labels.length) deleteLabels(doc, held.labels)
-    })
-    return undefined
-  })
+      return undefined
+    },
+    { gone: held.labels }
+  )
   if (!isSaved) return
-  const all = count.sparks + count.views + held.labels.length // a label and its view are one
+  const all = count.sparks + count.views + held.labels.length
   // views and the sparks that went along: each by its own number
   if (count.views && count.sparks) tell(`${plural(count.views, 'view')}, ${plural(count.sparks, 'spark')} deleted`)
   else if (all) tell(`${all} deleted`)
-}
-
-// A label takes its view along: that's asked, as when the view itself goes.
-async function askDeleteLabels(labels: readonly LabelName[]): Promise<boolean> {
-  const views = viewsTitled(labels)
-  if (!views.length) return true
-  const text = labels.length === 1 ? `Delete ${labels[0] ?? ''} and its view?` : `Delete ${labels.length} labels and ${plural(views.length, 'view')}?`
-  const what = labels.length === 1 ? 'Delete label' : 'Delete labels'
-  return confirm.ask({ title: what, text, button: what, plain: true })
-}
-
-// While the labels are listed, one stays when its last spark goes, or loses it: it goes only by itself
-// (gone).
-function keepingLabels(doc: Doc, gone: readonly LabelName[], edit: () => void): void {
-  const before = side === 'labels' ? knownLabels(doc).filter((label) => !gone.some((each) => sameLabel(each, label))) : []
-  edit()
-  if (before.length) keepLabels(doc, before)
 }
 
 const deleteSpark = (spark: Spark): Promise<void> => deleteItems(nothingElse({ sparks: [spark.id] }))
 
 const ownViews = (): View[] => store.doc.views.filter((view) => view.kind === 'normal')
 
-// The views of these labels, the one of the first label first: it's the one that stays in a merge.
-function viewsTitled(names: readonly LabelName[]): View[] {
-  const [first] = names
-  const views = names.length ? ownViews().filter((view) => names.some((name) => sameLabel(name, view.title))) : []
-  const stays = views.find((view) => first !== undefined && sameLabel(view.title, first))
-  return stays ? [stays, ...views.filter((view) => view !== stays)] : views
+// Merge takes one kind at a time.
+function viewsToMerge(held: Marks): View[] {
+  const views = isMixed(held) ? [] : held.views.flatMap((id) => ownViews().find((view) => view.id === id) ?? [])
+  return views.length > 1 ? views : []
 }
-
-// The names Merge makes one, the first of them: those of several views, or several labels. It takes
-// one kind at a time.
-function mergeNames(held: Marks): LabelName[] {
-  if (isMixed(held)) return []
-  const titles = held.views.flatMap((id) => ownViews().find((view) => view.id === id)?.title ?? [])
-  return [titles, held.labels].find((names) => names.length > 1) ?? []
-}
+const labelsToMerge = (held: Marks): LabelName[] => (isMixed(held) || held.labels.length < 2 ? [] : held.labels)
 const mergeGroups = (held: Marks): SparkId[][] =>
   isOnEntry('duplicates') && !isMixed(held)
     ? lists
@@ -1683,27 +1664,50 @@ const mergeGroups = (held: Marks): SparkId[][] =>
         .similar.map((group) => held.sparks.filter((id) => group.some((spark) => spark.id === id)))
         .filter((group) => group.length > 1)
     : []
-const canMerge = (held: Marks): boolean => mergeNames(held).length > 0 || mergeGroups(held).length > 0
+const canMerge = (held: Marks): boolean => [viewsToMerge(held), labelsToMerge(held), mergeGroups(held)].some((each) => each.length > 0)
 
-// The first of what's held stays, with what the others have; it lights up. Undo brings them back.
+// The first of what's held stays, with what the others have; it lights up. Undo brings them back. Views
+// that become one leave the labels alone, labels that become one the views.
 async function merge(held: Marks): Promise<void> {
-  const names = mergeNames(held)
-  const [first, ...others] = names
-  if (first === undefined) {
-    await mergeHeldSparks(mergeGroups(held))
-    return
-  }
-  const views = viewsTitled(names)
+  if (viewsToMerge(held).length) await mergeViews(viewsToMerge(held))
+  else if (labelsToMerge(held).length) await mergeLabels(labelsToMerge(held))
+  else await mergeHeldSparks(mergeGroups(held))
+}
+
+async function mergeViews(views: readonly View[]): Promise<void> {
+  const [first] = views
+  if (!first) return
   const wasOpen = views.some((view) => view.id === active)
-  const dropped = droppedFilters(store.doc, others, first)
-  let left: View | undefined
+  let dropped = 0
   const isSaved = await change((doc) => {
-    left = joinLabels(doc, others, first)
-    return wasOpen ? left?.id : undefined
+    dropped = joinViews(
+      doc,
+      views.flatMap(({ id }) => doc.views.find((view) => view.id === id) ?? [])
+    )
+    return wasOpen ? first.id : undefined
   })
+  if (!isSaved) return
   clearMarks()
-  if (left) revealViews([first])
-  if (isSaved) tellMerged(names.length, dropped)
+  revealViews([first.id])
+  if (dropped) notify(`${views.length} merged, ${plural(dropped, 'excluded label')} dropped`)
+  else tell(`${views.length} merged`)
+}
+
+async function mergeLabels(labels: readonly LabelName[]): Promise<void> {
+  const [first, ...others] = labels
+  if (first === undefined) return
+  const wasOpen = labels.some((label) => lists.idOf(label) === active)
+  const isSaved = await change(
+    (doc) => {
+      joinLabels(doc, others, first)
+      return wasOpen ? lists.idOf(first) : undefined
+    },
+    { gone: others }
+  )
+  if (!isSaved) return
+  clearMarks()
+  revealViews([lists.idOf(first)])
+  tell(`${labels.length} merged`)
 }
 
 // Undo takes it back. Sparks of the same name can be different pages though: that's said first.
@@ -1789,11 +1793,10 @@ async function addSparksTo(sparks: readonly SparkId[], viewId: ViewId): Promise<
   let count = 0
   const isSaved = await change((doc) => {
     const target = isLabelId(viewId) ? view : doc.views.find((each) => each.id === viewId)
-    if (target)
-      count = addTo(
-        doc.sparks.filter((spark) => ids.has(spark.id)),
-        target
-      )
+    if (!target) return undefined
+    const dropped = doc.sparks.filter((spark) => ids.has(spark.id))
+    count = dropped.filter((spark) => !carries(spark, target.title) || !shows(target, spark)).length
+    addTo(dropped, target)
     return undefined
   })
   if (!isSaved) return
@@ -1812,19 +1815,17 @@ async function addSparksTo(sparks: readonly SparkId[], viewId: ViewId): Promise<
 
 // Labels dropped on a view: it shows what has them too.
 async function includeIn(viewId: ViewId, labels: readonly LabelName[]): Promise<void> {
-  let title: LabelName | undefined
-  let added: readonly LabelName[] = []
+  let added: readonly LabelName[] | undefined
   await change((doc) => {
     const view = doc.views.find((each) => each.id === viewId && each.kind === 'normal')
     if (!view) return undefined
     added = newIn(view, labels)
     includeLabels(view, labels)
-    title = view.title
     return undefined
   })
   clearMarks()
-  if (title !== undefined) {
-    revealViews([title])
+  if (added) {
+    revealViews([viewId])
     tell(`${added.length} added`)
   }
 }
@@ -1838,10 +1839,8 @@ async function removeFromPage(sparks: readonly SparkId[]): Promise<void> {
   const isSaved = await change((doc) => {
     const marked = doc.sparks.filter((spark) => ids.has(spark.id))
     const view = doc.views.find((each) => each.id === viewId)
-    keepingLabels(doc, [], () => {
-      if (view?.kind === 'normal') ({ changed, stillShown } = removeFrom(view, marked))
-      else changed = removeLabels(marked, [label])
-    })
+    if (view?.kind === 'normal') ({ changed, stillShown } = removeFrom(view, marked))
+    else changed = removeLabels(marked, [label])
     return undefined
   })
   clearMarks()
@@ -1878,77 +1877,68 @@ async function reorderSparks(ids: readonly SparkId[], targetId: SparkId | null, 
   })
 }
 
-// A view called this gets the sparks: the one there is, or a new one. It lights up; a new one opens
-// only if opens says so. Its id. rule: what a new one shows besides.
+// A new view called this gets the sparks. It lights up, and opens if opens says so. Its id. rule: what it
+// shows besides.
 async function nameView(text: string, sparks: readonly SparkId[], opens: boolean, rule?: Rule): Promise<ViewId | undefined> {
   const ids = new Set(sparks)
-  let named: View | undefined
-  await change((doc) => {
-    const there = viewTitled(doc.views, text)
-    const view = there ?? allocView(doc, knownLabels(doc).find((label) => sameLabel(label, text)) ?? text)
-    if (rule && !there) view.rule = ruleFor(view.title, rule)
+  let id: ViewId | undefined
+  const isSaved = await change((doc) => {
+    const view = allocView(doc, text)
+    if (rule) view.rule = ruleFor(view.title, rule)
     addTo(
       doc.sparks.filter((spark) => ids.has(spark.id)),
       view
     )
-    named = view
-    return opens && !there ? view.id : undefined
+    id = view.id
+    return opens ? view.id : undefined
   })
-  if (!named) return undefined
+  if (!isSaved || id === undefined) return undefined
   if (ids.size) clearMarks()
-  revealViews([named.title])
-  return named.id
+  revealViews([id])
+  return id
 }
 
-// What a merge has to say: also when a filter is lost, which only shows with sparks to come.
-function tellMerged(count: number, dropped: number): void {
-  if (dropped) notify(`${count} merged, ${plural(dropped, 'filter')} dropped`)
-  else tell(`${count} merged`)
+// A label that gets the name of another becomes one with it: only Undo tells the two apart again.
+function tellLabelsMerged(before: readonly LabelName[], from: LabelName, to: string): void {
+  if (sameLabel(from, to) || !hasLabel(before, from) || !hasLabel(before, to)) return
+  if (!hasLabel(knownLabels(store.doc), from)) tell('Labels merged')
 }
 
-// A name that another view or label has makes the two one. How many filters are lost then; null when
-// the name is free.
-function joinedBy(from: LabelName, text: string): number | null {
-  const to = knownLabels(store.doc).find((label) => sameLabel(label, text.trim()))
-  if (to === undefined || sameLabel(to, from)) return null
-  return droppedFilters(store.doc, [from], to)
-}
-
-// The view that's left.
 async function renameViewTo(id: ViewId, text: string): Promise<ViewId> {
   if (isLabelId(id)) return renameLabelTo(id, text)
-  let leftId = id
-  let title: LabelName | undefined
   const from = viewById(id)?.title
-  const joined = from === undefined ? null : joinedBy(from, text)
-  await change((doc) => {
-    const view = doc.views.find((item) => item.id === id)
-    if (!view) return undefined
-    const left = renameView(doc, view, text)
-    title = left.title
-    leftId = left.id
-    return id === active ? left.id : undefined
-  })
-  if (title !== undefined) {
-    revealViews([title])
-    if (joined !== null) tellMerged(2, joined)
-  }
-  return leftId
+  if (from === undefined) return id
+  const before = knownLabels(store.doc)
+  const isSaved = await change(
+    (doc) => {
+      const view = doc.views.find((item) => item.id === id)
+      if (view) renameView(doc, view, text)
+      return undefined
+    },
+    { gone: [from] }
+  )
+  if (!isSaved) return id
+  revealViews([id])
+  tellLabelsMerged(before, from, text)
+  return id
 }
 
 async function renameLabelTo(id: ViewId, text: string): Promise<ViewId> {
   const from = viewById(id)?.title
   if (from === undefined) return id
+  const before = knownLabels(store.doc)
   let to: LabelName | undefined
-  const joined = joinedBy(from, text)
-  await change((doc) => {
-    const name = renameLabel(doc, from, text)
-    to = name
-    return id === active ? lists.idOf(name) : undefined
-  })
+  await change(
+    (doc) => {
+      const name = renameLabel(doc, from, text)
+      to = name
+      return id === active ? lists.idOf(name) : undefined
+    },
+    { gone: [from] }
+  )
   if (to === undefined) return id
-  revealViews([to])
-  if (joined !== null) tellMerged(2, joined)
+  revealViews([lists.idOf(to)])
+  tellLabelsMerged(before, from, to)
   return lists.idOf(to)
 }
 
@@ -1971,7 +1961,7 @@ async function nameLabel(text: string, sparks: readonly SparkId[]): Promise<void
   if (named === undefined) return
   if (ids.size) clearMarks()
   else openView(lists.idOf(named))
-  revealViews([named])
+  revealViews([lists.idOf(named)])
 }
 
 async function reorderViews(ids: readonly ViewId[], targetId: ViewId, after: boolean): Promise<void> {
@@ -2022,9 +2012,8 @@ const revealSpark = (id: SparkId): void => {
   revealSparks([id])
 }
 
-function revealViews(names: readonly LabelName[]): void {
-  const isNamed = (view: View | undefined): boolean => view !== undefined && names.some((name) => sameLabel(name, view.title))
-  viewReveal.show(() => [{ list: groupsNav, rows: viewRows().filter((row) => isNamed(viewById(viewIdOf(row)))) }])
+function revealViews(ids: readonly ViewId[]): void {
+  viewReveal.show(() => [{ list: groupsNav, rows: viewRows().filter((row) => ids.some((id) => id === viewIdOf(row))) }])
 }
 
 // Views in the rail: rename inline (edit mode), new view
@@ -2062,7 +2051,7 @@ async function viewFromSearch(): Promise<void> {
   const there = !from.among && only !== undefined && sameLabel(only, wanted) ? viewTitled(store.doc.views, wanted) : undefined
   if (there) {
     openView(there.id)
-    revealViews([there.title])
+    revealViews([there.id])
     return
   }
   const isLabelOnly = !from.among && only !== undefined && sameLabel(only, wanted) && !viewTitled(store.doc.views, wanted)
@@ -2095,7 +2084,7 @@ async function viewFromLabels(labels: readonly LabelName[], sparks: readonly Spa
     const there = viewTitled(store.doc.views, only)
     if (there) {
       openView(there.id)
-      revealViews([only])
+      revealViews([there.id])
     } else await nameView(only, [], true)
     clearMarks()
     return
@@ -2153,8 +2142,8 @@ function startNewGroup(sparks: readonly SparkId[] = []): void {
   )
 }
 
-// Search: filters sparks by title, URL and labels; suggestions are the matching labels, then the
-// matching sparks, plus a web search. A label picked shows exactly its sparks. "@keyword " or an
+// Search: filters sparks by title, URL and labels; suggestions are the text itself, the matching labels,
+// the matching sparks, then a web search. A label picked shows exactly its sparks. "@keyword " or an
 // engine's alias picks the search engine.
 
 interface Engine {
@@ -2408,17 +2397,14 @@ function renderSuggest(): void {
     el('span', {}, parsed.engine?.name ? `${parsed.engine.name}: ${parsed.terms}` : parsed.terms),
     el('kbd', {}, 'Enter')
   )
-  // What Enter does comes first: a label that starts as typed, else the text itself. Only a text
-  // FireDial has nothing for goes to the web, and never within a search. The text can always be added.
+  // What Enter does comes first: the text itself, or the label after a + or -. Then the labels, the
+  // sparks, and the web last. Only a text FireDial has nothing for goes to the web, and never within a
+  // search. The text can always be added.
   const within = chipsOf(search).length + search.words.length > 0 || search.among !== undefined
-  const typed = text.toLocaleLowerCase() // with its sign too: a label's name can begin with one
-  const isStart = (label = ''): boolean => [typed, typed.replace(/^[-+]/, '')].some((start) => label.toLocaleLowerCase().startsWith(start))
-  const starts = labelItems.filter((_, at) => isStart(labelHits[at]?.label))
-  const others = labelItems.filter((item) => !starts.includes(item))
   const words = word && !text.startsWith('-') ? [wordItem] : [] // only labels can be left out
-  const isFirst = !parsed.explicit && (found > 0 || within || text.startsWith('+'))
-  const labelsFirst = isSigned ? [...starts, ...others, ...words] : [...starts, ...words, ...others]
-  const items = isFirst ? [...goTo, ...labelsFirst, ...sparkItems, webItem] : [...goTo, ...labelItems, webItem, ...words]
+  const isFirst = !parsed.explicit && (found > 0 || labelItems.length > 0 || within || text.startsWith('+'))
+  const own = isSigned ? [...labelItems, ...words] : [...words, ...labelItems]
+  const items = isFirst ? [...goTo, ...own, ...sparkItems, webItem] : [...goTo, webItem, ...words]
   suggestBox.replaceChildren(...items)
   suggestBox.hidden = false
   highlight(0)
@@ -3122,7 +3108,7 @@ const labelsToPick = {
     return [...known, ...include.filter((label) => !hasLabel(known, label))].sort(byLabel)
   },
   icon: (label: LabelName): SVGSVGElement => labelIcon(label),
-  count: (label: LabelName): string => String(viewCount(label) ?? labelCount(label))
+  count: (label: LabelName): string => String(labelCount(label))
 } as const
 // One that can't be excluded: a click does nothing. views: those it puts the spark into, marked on it.
 function plainChip(label: LabelName, views: readonly View[] = []): HTMLElement {
@@ -3279,11 +3265,9 @@ async function openSparkModal(spark?: Spark): Promise<void> {
   let edited: SparkId | undefined // merging duplicates: this one keeps the name just given
   await change(
     (doc) => {
-      keepingLabels(doc, [], () => {
-        const target = doc.sparks.find((item) => item.id === spark?.id)
-        if (target) Object.assign(target, { title, url, thumb, labels })
-        edited = (target ?? allocSpark(doc, { title, url, thumb, labels })).id
-      })
+      const target = doc.sparks.find((item) => item.id === spark?.id)
+      if (target) Object.assign(target, { title, url, thumb, labels })
+      edited = (target ?? allocSpark(doc, { title, url, thumb, labels })).id
       return undefined
     },
     { ...(newThumb ? { thumbs: { [newThumb]: src } } : {}), keep: () => edited }
@@ -4576,10 +4560,8 @@ async function openLabelModal(): Promise<void> {
   const isSaved = await change((doc) => {
     const marked = doc.sparks.filter((spark) => ids.has(spark.id))
     const before = marked.map((spark) => spark.labels)
-    keepingLabels(doc, [], () => {
-      removeLabels(marked, removed) // first: a spark has room for only so many
-      addLabels(marked, added)
-    })
+    removeLabels(marked, removed) // first: a spark has room for only so many
+    addLabels(marked, added)
     count = marked.filter((spark, index) => spark.labels !== before[index]).length
     return undefined
   })
@@ -4644,10 +4626,8 @@ async function saveLabels(): Promise<boolean> {
   const { done } = labeling
   const isSaved = await change((doc) => {
     const these = doc.sparks.filter((each) => each.id === spark.id)
-    keepingLabels(doc, [], () => {
-      addLabels(these, added)
-      removeLabels(these, removed)
-    })
+    addLabels(these, added)
+    removeLabels(these, removed)
     return undefined
   })
   if (isSaved && include.length) done.add(spark.id)
@@ -4711,8 +4691,7 @@ let ruleView: ViewId | null = null
 let ruleBefore: Rule | null = null // what the dialog opened with
 
 // In a list of labels: one that a view of the user's own is called looks like the view.
-const labelIcon = (label: LabelName): SVGSVGElement => icon(viewsTitled([label]).length ? 'sidebar' : 'tag')
-const viewCount = (label: LabelName): number | undefined => viewsTitled([label]).map((view) => membersOf(store.doc, view).length)[0]
+const labelIcon = (label: LabelName): SVGSVGElement => icon(viewTitled(store.doc.views, label) ? 'sidebar' : 'tag')
 const labelCount = (label: LabelName): number => store.doc.sparks.filter((spark) => carries(spark, label)).length
 // The same chips and the same Enter as in the search; below them every label, to include or exclude.
 const ruleMatch = html('#ruleMatch')
@@ -4784,20 +4763,27 @@ async function openRuleModal(view: View): Promise<void> {
     void render()
     return
   }
-  const text = viewNameField.value
-  let left: View | undefined
-  const joined = joinedBy(view.title, text)
-  await change((doc) => {
-    const target = findView(view, doc.views) // a sync may have given it another id meanwhile
-    if (!target) return undefined
-    keepingLabels(doc, [], () => {
-      target.rule = rule
-    })
-    left = text.trim() === target.title ? target : renameView(doc, target, text)
-    return target.id === active ? left.id : undefined
-  })
-  if (left && left.title !== view.title) revealViews([left.title])
-  if (left && joined !== null) tellMerged(2, joined)
+  const text = viewNameField.value.trim()
+  const isRenamed = text !== view.title
+  const before = knownLabels(store.doc)
+  let id: ViewId | undefined
+  const isSaved = await change(
+    (doc) => {
+      const target = findView(view, doc.views) // a sync may have given it another id meanwhile
+      if (!target) return undefined
+      // the label stays when it's only taken out of the filter
+      keepingLabels(doc, [], () => {
+        target.rule = rule
+      })
+      if (isRenamed) renameView(doc, target, text)
+      id = target.id
+      return undefined
+    },
+    { gone: isRenamed ? [view.title] : [] }
+  )
+  if (!isSaved || !isRenamed || id === undefined) return
+  revealViews([id])
+  tellLabelsMerged(before, view.title, text)
 }
 
 // No usable name, no save: mark the field instead of a browser tooltip. Registered before the modal's listener.
@@ -4823,7 +4809,7 @@ deleteViewModal.form.addEventListener('submit', (event) => {
 async function askDeleteViews(views: readonly View[]): Promise<'view' | 'sparks' | null> {
   const isOne = views.length === 1
   const names = isOne ? (views[0]?.title ?? '') : plural(views.length, 'view')
-  const own = store.doc.sparks.filter((spark) => views.some((view) => spark.labels.some((label) => sameLabel(label, view.title)))).length
+  const own = store.doc.sparks.filter((spark) => views.some((view) => shows(view, spark))).length
   const what = isOne ? 'Delete view' : 'Delete views'
   const whose = isOne ? 'its' : 'their'
   deleteViewModal.title = what

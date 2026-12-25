@@ -221,7 +221,7 @@ const shortcuts: Record<string, () => Promise<void>> = {
       await (await driver.findElement(By.css(`.Side [data-side=${side}]`))).click()
       await (await driver.findElement(By.id('newGroup'))).click()
       await press(name, Key.ENTER)
-      const row = '#groups .Group:not(.Group--fixed)'
+      const row = '#groups .Group--active'
       await until(name, () => js('return document.querySelector(arguments[0])?.querySelector(".Name").textContent === arguments[1]', row, name))
       await clickWith(Key.CONTROL, await driver.findElement(By.css(`${row} small`)))
       assert.equal(await marked(), 1, `${name} by click`)

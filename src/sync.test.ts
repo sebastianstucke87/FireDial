@@ -642,6 +642,46 @@ test('rebase: labels kept without a spark come and go on both sides; without a c
   assert.deepEqual(rebase(base, doc('STAYS', 'gone here', 'gone there'), base).labels, ['gone here', 'gone there', 'STAYS'], 'spelled anew')
 })
 
+test('rebase: the same new view on both sides is one; one with another filter, or a second one of its own, is not', () => {
+  const base = emptyDoc()
+  allocView(base, 'Old')
+  const [local, remote] = [structuredClone(base), structuredClone(base)]
+  const theirs = ['Work', 'Trip', 'Old'].map((title) => allocView(remote, title))
+  const [trip, , , , second] = ['Trip', 'Work', 'work', 'Mine', 'Old'].map((title) => allocView(local, title))
+  assert.ok(trip && second)
+  trip.rule.words = ['rome']
+  second.sort = 'date'
+  const doc = rebase(base, local, remote)
+  assert.deepEqual(
+    doc.views.map((view) => view.title),
+    ['All', 'Old', 'Work', 'Trip', 'Old', 'Trip', 'Work', 'Mine']
+  )
+  assert.deepEqual(
+    doc.views.slice(2, 5).map((view) => view.id),
+    theirs.map((view) => view.id)
+  )
+  assert.deepEqual([doc.views[4]?.sort, doc.views[5]?.rule.words], ['date', ['rome']])
+  assert.equal(new Set(doc.views.map((view) => view.id)).size, doc.views.length)
+  assert.deepEqual(rebase(base, base, doc).views, doc.views)
+})
+
+test('rebase: a label whose last sparks went on both sides is still there; one deleted on a side is not', () => {
+  const base = emptyDoc()
+  for (const title of ['a', 'b'])
+    allocSpark(base, {
+      title: toLabel(title),
+      url: SparkUrl.parse(`https://${title}.example/`),
+      thumb: null,
+      labels: ['Trip', 'gone'].map((text) => LabelName.parse(text))
+    })
+  const [local, remote] = [structuredClone(base), structuredClone(base)]
+  local.sparks.shift()
+  remote.sparks.pop()
+  for (const spark of remote.sparks) spark.labels = spark.labels.slice(0, 1)
+  const doc = rebase(base, local, remote)
+  assert.deepEqual([doc.sparks, doc.labels], [[], ['Trip']])
+})
+
 test('taking a doc keeps the higher ids of this browser', async () => {
   const drive = new FakeDrive()
   await synced(drive, 'a')

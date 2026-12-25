@@ -1,12 +1,12 @@
 // A random walk through the page as it's used: views made, filtered, merged, renamed and deleted,
-// sparks and labels dragged, undone and done again. After each step the grid, the sidebar and Edit
+// labels merged and deleted, sparks and labels dragged, undone and done again. After each step the grid, the sidebar and Edit
 // view have to say the same as what's stored. WALK=7 takes another way, WALK_STEPS=200 a longer one.
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { isDeepStrictEqual } from 'node:util'
 import { By, Key } from 'selenium-webdriver'
-import { click, driver, drag, edit, home, js, list, press, row, rows, seed, stored, switchTo, tile, type, until, visible } from './seeded.ts'
+import { click, driver, drag, edit, home, js, list, press, row, rows, seed, stored, switchTo, tile, toasts, type, until, visible } from './seeded.ts'
 
 const WALK = Number(process.env['WALK'] ?? 1)
 const STEPS = Number(process.env['WALK_STEPS'] ?? 30)
@@ -64,7 +64,12 @@ const now = async (): Promise<State> => {
   return { views: views.filter((view) => view.kind === 'normal'), sparks, labels }
 }
 const known = ({ views, sparks, labels }: State): string[] => [
-  ...new Map([...views.map((view) => view.title), ...sparks.flatMap((spark) => spark.labels), ...labels].map((name) => [name.toLowerCase(), name])).values()
+  ...new Map(
+    [...views.flatMap(({ rule }) => [...rule.include, ...rule.exclude]), ...sparks.flatMap((spark) => spark.labels), ...labels].map((name) => [
+      name.toLowerCase(),
+      name
+    ])
+  ).values()
 ]
 
 const chips = (): Promise<string[]> =>
@@ -157,8 +162,19 @@ const SPARKS: [title: string, path: string, ...labels: string[]][] = [
   ['Zeta', 'zeta']
 ]
 const NAMES = ['Trip', 'Rome', 'Bus', 'Food', 'Sun', 'Ski', 'Tea', 'Zoo']
-const free = (of: State): string[] => NAMES.filter((name) => !low(known(of)).includes(name.toLowerCase()))
 const titles = (of: State): string[] => of.views.map((view) => view.title)
+const free = (of: State): string[] => NAMES.filter((name) => !low([...known(of), ...titles(of)]).includes(name.toLowerCase()))
+const isIn = (names: readonly string[], name: string): boolean => low(names).includes(name.toLowerCase())
+
+// Marks labels in their list, with All open.
+async function markLabels(...names: string[]): Promise<void> {
+  await switchTo('Labels')
+  await show('All')
+  for (const name of names) await tap(name, true)
+}
+
+// The labels a step takes away. All others are still there after it.
+let gone: string[] = []
 
 // What each does. False when it can't be done now.
 const STEP: Record<string, (of: State) => Promise<string | false>> = {
@@ -223,16 +239,27 @@ const STEP: Record<string, (of: State) => Promise<string | false>> = {
     await show(first.title)
     await tap(second.title, true)
     await click('#merge')
+    if ([first, second].some(({ rule }) => rule.all && rule.include.length + rule.words.length > 1)) {
+      const isRefused = await until('one view, or why not', async () => {
+        const { views } = await now()
+        return views.length === of.views.length - 1 || (await toasts()).includes("Views with Match all can't be merged")
+      }).then(async () => (await now()).views.length === of.views.length)
+      if (isRefused) {
+        assert.deepEqual(await now(), of, 'nothing changed')
+        await home() // without the marks and the notification
+        await edit()
+        return `${first.title} and ${second.title}, refused`
+      }
+    }
     await until('one view', async () => (await now()).views.length === of.views.length - 1)
     const after = await now()
-    const left = after.views.find((view) => view.title === first.title || view.title === second.title) ?? assert.fail('a view stays')
+    const left = after.views.find((view) => view.id === first.id) ?? assert.fail('the first marked stays')
     const titlesIn = after.sparks.filter((spark) => says(left.rule, spark)).map((spark) => spark.title + spark.url)
     for (const spark of members.flat()) assert.ok(titlesIn.includes(spark.title + spark.url), `${spark.title} is still there`)
     if (!first.rule.all && !second.rule.all) {
-      const gone = low([first.title, second.title].filter((title) => title !== left.title))
       for (const { rule } of [first, second]) {
-        for (const name of low(rule.include)) assert.ok(gone.includes(name) || low(left.rule.include).includes(name), `${name} is still asked for`)
-        for (const word of low(rule.words)) assert.ok(low(left.rule.words).includes(word), `${word} is still asked for`)
+        for (const name of rule.include) assert.ok(isIn(left.rule.include, name), `${name} is still asked for`)
+        for (const word of rule.words) assert.ok(isIn(left.rule.words, word), `${word} is still asked for`)
       }
     }
     return `${first.title} and ${second.title}`
@@ -240,6 +267,7 @@ const STEP: Record<string, (of: State) => Promise<string | false>> = {
   rename: async (of) => {
     if (!of.views.length || !free(of).length) return false
     const [view, to] = [one(of.views), one(free(of))]
+    gone = [view.title]
     await show(view.title)
     await js("document.querySelector('#groups .Group--active .NameInput').focus()")
     await until('the field', () => js("return document.activeElement?.matches('#groups .NameInput') === true"))
@@ -255,8 +283,12 @@ const STEP: Record<string, (of: State) => Promise<string | false>> = {
     await drag(tile(spark.title), row(view.title))
     await until('labeled', async () => {
       const there = (await now()).sparks.find((each) => each.title === spark.title)
-      return low(there?.labels ?? []).includes(view.title.toLowerCase())
+      return isIn(there?.labels ?? [], view.title)
     })
+    const after = await now()
+    const [dropped, on] = [after.sparks.find((each) => each.title === spark.title), after.views.find((each) => each.id === view.id)]
+    assert.ok(dropped && on)
+    if (!on.rule.all && !on.rule.exclude.some((name) => isIn(dropped.labels, name))) assert.ok(says(on.rule, dropped), 'it shows there')
     return `${spark.title} on ${view.title}`
   },
   'a label on a view': async (of) => {
@@ -297,6 +329,34 @@ const STEP: Record<string, (of: State) => Promise<string | false>> = {
     assert.deepEqual(low(made.rule.include).sort(), low([made.title, first, second]).sort(), 'its own label and both')
     return `${first} and ${second}`
   },
+  'merge labels': async (of) => {
+    const [first, second] = two(known(of))
+    await markLabels(first, second)
+    assert.deepEqual(low(await rows()).sort(), low(known(of)).sort(), 'every label is listed')
+    await click('#merge')
+    gone = [second]
+    await until('one label', async () => !isIn(known(await now()), second))
+    const after = await now()
+    assert.deepEqual(titles(after), titles(of), 'the views stay')
+    const had = ({ sparks }: State, ...names: string[]): string[] =>
+      sparks.filter((spark) => names.some((name) => isIn(spark.labels, name))).map(({ title }) => title)
+    assert.deepEqual(had(after, first), had(of, first, second), 'on the sparks of both')
+    await switchTo('Views')
+    return `${first} and ${second}`
+  },
+  'delete a label': async (of) => {
+    if (known(of).length < 5) return false
+    const label = one(known(of))
+    await markLabels(label)
+    await click('#trash')
+    gone = [label]
+    await until('gone', async () => !isIn(known(await now()), label))
+    const after = await now()
+    assert.deepEqual(titles(after), titles(of), 'the views stay')
+    assert.equal(after.sparks.length, of.sparks.length, 'and the sparks')
+    await switchTo('Views')
+    return label
+  },
   delete: async (of) => {
     if (of.views.length < 3) return false
     const view = one(of.views)
@@ -327,6 +387,7 @@ test('whatever is done in which order: grid, sidebar and Edit view say the same,
       const [name, act] = one(Object.entries(STEP))
       const before = await now()
       said.push(name)
+      gone = []
       const what = await act(before)
       if (what === false) {
         said.pop()
@@ -335,6 +396,9 @@ test('whatever is done in which order: grid, sidebar and Edit view say the same,
       said.push(`  ${what}`)
       await check()
       const after = await now()
+      const left = known(after)
+      const lost = known(before).filter((label) => !isIn(left, label) && !isIn(gone, label))
+      assert.deepEqual(lost, [], 'no label is lost')
       if (isDeepStrictEqual(before, after) || next() < 0.6 || name === 'view from labels') continue
       said.push('undo')
       await click('#undo')

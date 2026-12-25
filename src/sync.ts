@@ -19,7 +19,22 @@ import { addIcons, iconsFrom, readIcons, sitesOf } from './icons.ts'
 import { addChecks, checksFrom, readChecks } from './offline.ts'
 import type { Check } from './offline.ts'
 import { isStoredImage } from './images.ts'
-import { allocViewId, keepExtra, knowsExtra, LEFT_OUT, LimitError, LIMITS, normalViews, RULE_EXTRAS, SparkId } from './model.ts'
+import {
+  allocViewId,
+  isSameRule,
+  keepExtra,
+  keepLabels,
+  knownLabels,
+  knowsExtra,
+  labelKey,
+  LEFT_OUT,
+  LimitError,
+  LIMITS,
+  normalViews,
+  RULE_EXTRAS,
+  sameLabel,
+  SparkId
+} from './model.ts'
 import type { Doc, LabelName, ThumbId, ViewId } from './model.ts'
 import { docItems, parseDoc } from './store.ts'
 import type { KeyValue, Store } from './store.ts'
@@ -129,8 +144,10 @@ export function rebase(base: Doc, local: Doc, remote: Doc): Doc {
     for (const id of newIds(base.sparks, local.sparks)) sparkIds.set(id, SparkId.parse(doc.nextSparkId++))
   }
   const newViews = newIds(normalViews(base.views), normalViews(local.views))
+  const same = sameNewViews(base, local, remote)
+  for (const [id, other] of same) viewIds.set(id, other)
   if (newViews.some((id) => id < remote.nextViewId + LEFT_OUT)) {
-    for (const id of newViews) viewIds.set(id, allocViewId(doc))
+    for (const id of newViews) if (!same.has(id)) viewIds.set(id, allocViewId(doc))
   }
   const from = renumber(base, new Map(), builtInIds(base, remote))
   const to = renumber(local, sparkIds, viewIds)
@@ -142,7 +159,29 @@ export function rebase(base: Doc, local: Doc, remote: Doc): Doc {
   if (keptOrder(from.views, to.views)) side.viewOrder = null
   side.labels = rebaseLabels(base, local, remote)
   applySide(doc, side)
+  // One that lost its last spark only by what both sides did together is still there.
+  const isKnown = new Set(knownLabels(remote).map(labelKey))
+  keepLabels(
+    doc,
+    knownLabels(local).filter((label) => isKnown.has(labelKey(label)))
+  )
   return doc
+}
+
+// The views made here that the remote doc has as well, made there or brought by the bookmarks: the same
+// name and the same filter. Theirs by the id it has here.
+function sameNewViews(base: Doc, local: Doc, remote: Doc): Map<ViewId, ViewId> {
+  const isOld = new Set(base.views.map((view) => view.id))
+  const [here, there] = [local, remote].map(({ views }) => normalViews(views).filter((view) => !isOld.has(view.id)))
+  const left = new Set(there)
+  const same = new Map<ViewId, ViewId>()
+  for (const view of here ?? []) {
+    const other = [...left].find((each) => sameLabel(each.title, view.title) && isSameRule(each.rule, view.rule))
+    if (!other) continue
+    same.set(view.id, other.id)
+    left.delete(other)
+  }
+  return same
 }
 
 // The remote doc's id of All, by the one it has in this one.

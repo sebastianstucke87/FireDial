@@ -413,12 +413,12 @@ test('the search finds sparks by their labels, and a label picked shows exactly 
   await press('rome')
   await until('the spark with Trip to Rome', async () => (await sparkTitles()).join() === 'alpha.example')
   await press(Key.BACK_SPACE, Key.BACK_SPACE, Key.BACK_SPACE, Key.BACK_SPACE, 'we')
-  await until('the label first', () =>
+  await until('the label after the text', () =>
     js(
-      "const item = document.querySelector('#suggest .SuggestItem'); return item?.dataset.label === 'web' && item.querySelector('small').textContent === '2 sparks'"
+      "const [, item] = document.querySelectorAll('#suggest .SuggestItem'); return item?.dataset.label === 'web' && item.querySelector('small').textContent === '2 sparks'"
     )
   )
-  await press(Key.ENTER)
+  await press(Key.ARROW_DOWN, Key.ENTER)
   await until('the sparks with web', async () => (await sparkTitles()).join() === 'beta.example,gamma.example')
   await press(Key.ESCAPE)
   await until('the search cleared', async () => (await searchText()) === '' && (await searchChips()).length === 0)
@@ -458,7 +458,7 @@ const clearSearch = async (): Promise<void> => {
 }
 
 test('the search takes included labels, excluded ones and text together', async () => {
-  await typeSearch('web', Key.ENTER)
+  await typeSearch('+web', Key.ENTER)
   await chipsAre('web included', 'web')
   assert.equal(await searchText(), '')
   assert.equal(await js("return document.querySelector('#search').placeholder"), '', 'no placeholder beside chips')
@@ -480,7 +480,7 @@ test('the search takes included labels, excluded ones and text together', async 
 })
 
 test('a click on a search chip excludes and includes in turn, and Del or Backspace removes it', async () => {
-  await typeSearch('web', Key.ENTER)
+  await typeSearch('+web', Key.ENTER)
   const chip = '#searchChips .SearchChip'
   const look = (): Promise<string> =>
     js(
@@ -507,8 +507,8 @@ test('a click on a search chip excludes and includes in turn, and Del or Backspa
   await chipsAre('removed')
   await titlesAre('every spark', 'alpha.example', 'beta.example', 'gamma.example')
   assert.equal(await js('return document.activeElement.id'), 'search')
-  await press('web', Key.ENTER)
-  await press('work', Key.ENTER)
+  await press('+web', Key.ENTER)
+  await press('+work', Key.ENTER)
   await driver.findElement(By.css(chip)).click()
   await chipsAre('the first one excluded', 'not web', 'Work')
   await press(Key.BACK_SPACE)
@@ -525,7 +525,7 @@ test('Add view takes over the search, labels and text, and Edit view shows both'
     js("const button = document.querySelector('#viewFilter'); return [button.textContent, button.disabled, button.getBoundingClientRect().width]")
   const [words, , width] = await button()
   assert.equal(words, 'Edit view')
-  await typeSearch('web', Key.ENTER)
+  await typeSearch('+web', Key.ENTER)
   await driver.findElement(By.css('#searchChips .SearchChip')).click()
   await until('Add view', async () => (await button())[0] === 'Add view')
   assert.deepEqual(await button(), ['Add view', false, width], 'nothing beside it moves')
@@ -539,7 +539,7 @@ test('Add view takes over the search, labels and text, and Edit view shows both'
   await titlesAre('the same sparks', 'alpha.example')
   assert.ok(!(await tileLabels()).flat().includes('Offline web'), 'by its rule, not by a label')
 
-  await typeSearch('web', Key.ENTER)
+  await typeSearch('+web', Key.ENTER)
   await press('gamma')
   await titlesAre('both', 'gamma.example')
   await contextMenu('#main', 'Add view')
@@ -587,8 +587,14 @@ const enterRuns = async (): Promise<string> => (await rows('.SuggestItem--active
 const wordChips = (): Promise<string[]> => js("return [...document.querySelectorAll('#searchChips .SearchChip--word')].map((chip) => chip.dataset.word)")
 const found = (): Promise<string> => js("return document.querySelector('.SearchCount').textContent")
 
-test('Enter keeps what is typed: the label that starts so, else the text as a chip of its own', async () => {
-  await typeSearch('+we', Key.ENTER)
+test('Enter keeps what is typed: the text as a chip of its own, or the label after a +', async () => {
+  await typeSearch('we')
+  assert.deepEqual([...new Set(await rows())], ['word', 'label', 'spark', 'web'], 'the text, the labels, the sparks, the web')
+  assert.equal(await enterRuns(), 'word', 'also where a label starts so')
+  await clearSearch()
+  await typeSearch('+we')
+  assert.equal(await enterRuns(), 'label', 'the label where it is asked for')
+  await press(Key.ENTER)
   await chipsAre('the label', 'web')
   await press('amm', Key.ENTER)
   await until('the text', async () => (await wordChips()).join() === 'amm')
@@ -605,7 +611,7 @@ test('the web row comes last but for the text as a filter; Enter takes it with n
   assert.deepEqual(await rows(), ['web', 'word'], 'no spark has it: the filter is offered after the web')
   assert.equal(await enterRuns(), 'web')
   await clearSearch()
-  await typeSearch('web', Key.ENTER)
+  await typeSearch('+web', Key.ENTER)
   await press('nothing like it')
   assert.deepEqual(await rows(), ['word', 'web'], 'within a search the text is kept')
   assert.equal(await enterRuns(), 'word')
@@ -668,12 +674,12 @@ test('outside Edit too, Add view makes the view at once, named after the search,
 
 test('a view from a search never takes a name in use; one label alone gives the view its name', async () => {
   const before = await viewNames()
-  await typeSearch('web', Key.ENTER)
+  await typeSearch('+web', Key.ENTER)
   await click('#viewFilter')
   await until('called as the label', async () => (await activeName()) === 'web')
   assert.equal(await naming(), false, 'nothing to type')
   const count = (await viewNames()).length
-  await typeSearch('work', Key.ENTER)
+  await typeSearch('+work', Key.ENTER)
   await click('#viewFilter')
   await until('its view opens', async () => (await activeName()) === 'Work')
   assert.equal((await viewNames()).length, count, 'no second one')
@@ -693,8 +699,8 @@ test('a view from a search never takes a name in use; one label alone gives the 
 })
 
 test('Backspace in the empty search takes the last chip off', async () => {
-  await typeSearch('web', Key.ENTER)
-  await press('work', Key.ENTER)
+  await typeSearch('+web', Key.ENTER)
+  await press('+work', Key.ENTER)
   await chipsAre('two', 'web', 'Work')
   await press('x', Key.BACK_SPACE)
   await chipsAre('the text first', 'web', 'Work')
@@ -740,7 +746,7 @@ test('the search field keeps its size with any number of chips, at any width', a
     if (width < 700) await until('Edit left', async () => !(await editing()))
     const empty = await boxes()
     for (const [index, label] of ['a label', 'five', 'four', 'one', 'seven', 'six', 'three', 'two'].entries()) {
-      await typeSearch(label, Key.ENTER)
+      await typeSearch(`+${label}`, Key.ENTER)
       await until('the chip', async () => (await searchChips()).length === index + 1)
       if (index === 0 || index === 7) assert.deepEqual(await boxes(), empty, `${index + 1} chips at ${width}`)
       const [cursor, inside] = await room()
@@ -754,7 +760,7 @@ test('the search field keeps its size with any number of chips, at any width', a
     await driver.manage().window().setRect({ width, height: 900 })
     await until('the width', () => js('return Math.abs(innerWidth - arguments[0]) < 40', width))
     if (await editing()) await edit()
-    await typeSearch('one', Key.ENTER)
+    await typeSearch('+one', Key.ENTER)
     await until('the chip', async () => (await searchChips()).length === 1)
     const [chip = 0, strip = 0] = await js<number[]>(
       "return ['#searchChips .SearchChip', '#searchChips'].map((selector) => document.querySelector(selector).getBoundingClientRect().width)"
@@ -789,8 +795,8 @@ test('deleting a view asks, and the view only leaves its sparks and their label'
   await until('the question', async () => (await openDialogs()).join() === 'Delete view')
   const choices = (): Promise<string[]> =>
     js("return [...document.querySelectorAll('#deleteViewModal [type=submit]')].filter((button) => !button.hidden).map((button) => button.textContent)")
-  assert.equal(await js("return document.querySelector('#deleteViewText').textContent"), 'Delete Homeoffice?')
-  assert.deepEqual(await choices(), ['Delete view'], 'none of its own: nothing to choose')
+  assert.equal(await js("return document.querySelector('#deleteViewText').textContent"), 'Delete Homeoffice only, or with its spark?')
+  assert.deepEqual(await choices(), ['Delete view and sparks', 'Delete view'], 'all it shows, also without its label')
   await click('#deleteViewModal [value="view"]')
   await until('the view to go', async () => (await viewNames()).length === before.length - 1)
   await showView('All')

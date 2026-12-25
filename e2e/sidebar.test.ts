@@ -32,6 +32,7 @@ import {
   texts,
   tile,
   tiles,
+  told,
   type,
   undo,
   until,
@@ -56,16 +57,6 @@ const mark = (title: string): Promise<void> => js(`${tile(title)}.click()`)
 
 const labelsOf = async (path: string): Promise<string[] | undefined> =>
   (await stored<{ url: string; labels: string[] }[]>('sparks')).find((spark) => spark.url === `${base}/${path}`)?.labels
-
-async function toasts(): Promise<string> {
-  const found: string[] = []
-  for (const host of await driver.findElements(By.css('#firedial-toasts > *'))) {
-    const root = await host.getShadowRoot()
-    found.push(await (await root.findElement(By.css('span'))).getText())
-  }
-  return found.join()
-}
-const told = (text: string): Promise<void> => until(text, async () => (await toasts()).includes(text))
 
 // Opens the field of the + tile, types an address, and does something in another window before Enter.
 async function addMeanwhile(path: string, meanwhile: () => Promise<void>): Promise<void> {
@@ -126,7 +117,7 @@ test('a name being typed is kept when something else is clicked, and the click c
   await startRename('news')
   await retype('press')
   await mouse.click(view('web'), { end: true })
-  await is('the label renamed', rows, ['help', 'press', 'web', 'wiki'])
+  await is('the label renamed', rows, ['help', 'press', 'web', 'wiki', 'Work'])
   await is('and the other open', openView, 'web')
 
   await switchTo('Views')
@@ -251,7 +242,7 @@ test('a view renamed in another window while the URL field of its + tile is open
   await is('the new name here', openView, 'Job')
 })
 
-test('a view deleted in another window while the URL field of its + tile is open: the spark is added without its label', async () => {
+test('a view deleted in another window while the URL field of its + tile is open: the spark gets its label, which is still there', async () => {
   await seed({ views: ['Work'] })
   await switchTo('Views')
   await show('Work')
@@ -266,8 +257,7 @@ test('a view deleted in another window while the URL field of its + tile is open
     await is('deleted', rows, [])
   })
   await press(Key.ENTER)
-  await told('Added without a label')
-  await is('no label', () => labelsOf('new'), [])
+  await is('its label', () => labelsOf('new'), ['Work'])
   await is('no view', rows, [])
 })
 

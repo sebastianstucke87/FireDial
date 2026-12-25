@@ -14,16 +14,21 @@ import * as z from 'zod/mini'
 import {
   allocSpark,
   allocViewId,
+  isSameRule,
+  keepLabels,
   knowsExtra,
-  labelKey,
   listOf,
   makeView,
+  normalViews,
+  onceEach,
   sameAddress,
+  sameLabel,
   SparkId,
   toLabel,
   toLabelNames,
   toSparkUrl,
   validLabels,
+  ViewId,
   viewSchema
 } from './model.ts'
 import type { Doc, LabelName, Spark, View } from './model.ts'
@@ -61,10 +66,11 @@ export interface BookmarkApi {
 interface BookmarkMap {
   root: string | null
   sparks: Map<SparkId, string>
+  views: Map<ViewId, string> | null // what each is called by in the bookmarks; null in a map from before that
 }
 
 function emptyMap(): BookmarkMap {
-  return { root: null, sparks: new Map() }
+  return { root: null, sparks: new Map(), views: new Map() }
 }
 
 function entries<S extends z.ZodMiniType>(key: S) {
@@ -72,14 +78,14 @@ function entries<S extends z.ZodMiniType>(key: S) {
 }
 
 export function parseMap(raw: unknown): BookmarkMap {
-  const result = z.object({ root: z.catch(z.nullable(z.string()), null), sparks: entries(SparkId) }).safeParse(raw)
+  const result = z.object({ root: z.catch(z.nullable(z.string()), null), sparks: entries(SparkId), views: z.optional(entries(ViewId)) }).safeParse(raw)
   if (!result.success) return emptyMap()
-  const { root, sparks } = result.data
-  return { root, sparks: new Map(sparks) }
+  const { root, sparks, views } = result.data
+  return { root, sparks: new Map(sparks), views: views ? new Map(views) : root === null ? new Map() : null }
 }
 
 function serializeMap(map: BookmarkMap): Record<string, unknown> {
-  return { root: map.root, sparks: [...map.sparks] }
+  return { root: map.root, sparks: [...map.sparks], ...(map.views && { views: [...map.views] }) }
 }
 
 // Labels and views travel in bookmarks of their own in the FireDial folder, as JSON in the address
@@ -158,13 +164,15 @@ export function readLabelData(nodes: readonly TreeNode[]): Map<string, LabelName
 
 // A view as synced: its order by bookmark id. Ids differ from browser to browser, so what Date
 // added goes by comes along: age, its place among the views, the oldest first, and with All
-// sparksByAge, the sparks' bookmark ids, the oldest first. Data from before that has neither.
+// sparksByAge, the sparks' bookmark ids, the oldest first. key tells it from others called the same.
+// Data from before that has none of these.
 function syncedViewSchema() {
   return z.object({
     ...viewSchema().shape,
     id: z.optional(z.unknown()),
     order: z.catch(listOf(z.string()), []),
     age: z.catch(z.optional(z.number()), undefined),
+    key: z.catch(z.optional(z.string()), undefined),
     sparksByAge: z.catch(z.optional(listOf(z.string())), undefined)
   })
 }
@@ -233,39 +241,60 @@ function mergeByAge(known: readonly string[], own: readonly string[]): string[] 
 
 const byId = (a: { id: number }, b: { id: number }): number => a.id - b.id
 
-// What makes a view the same one in every browser.
-function viewKey(view: { kind: View['kind']; title: string }): string {
-  return view.kind === 'normal' ? `normal:${labelKey(view.title)}` : view.kind
+// Which view here each of the synced ones is: by the key it has in the bookmarks, else by its name, for
+// one that another browser made or that a FireDial from before the keys wrote. Each view once. One made
+// here that the bookmarks never had is only the same with the same filter.
+function matchViews(views: readonly View[], synced: readonly SyncedView[], keys: ReadonlyMap<ViewId, string> | null): Map<SyncedView, View> {
+  const left = new Set(views)
+  const found = new Map<SyncedView, View>()
+  const match = (isIt: (item: SyncedView, view: View) => boolean): void => {
+    for (const item of synced) {
+      const view = found.has(item) ? undefined : [...left].find((each) => each.kind === item.kind && isIt(item, each))
+      if (!view) continue
+      found.set(item, view)
+      left.delete(view)
+    }
+  }
+  match((item, view) => item.key !== undefined && item.key === keys?.get(view.id))
+  match((item, view) => sameLabel(item.title, view.title) && isSameRule(item.rule, view.rule))
+  match((item, view) => sameLabel(item.title, view.title) && (keys === null || keys.has(view.id)))
+  match((item) => item.kind !== 'normal')
+  return found
 }
 
-function viewsByAge(synced: readonly SyncedView[]): string[] {
-  return synced
-    .flatMap((view) => (view.age === undefined ? [] : { id: view.age, key: viewKey(view) }))
-    .sort(byId)
-    .map(({ key }) => key)
+function byAge(synced: readonly SyncedView[]): SyncedView[] {
+  const known = synced.filter((view) => view.age !== undefined).sort((a, b) => (a.age ?? 0) - (b.age ?? 0))
+  return [...known, ...synced.filter((view) => view.age === undefined)]
 }
 
 function sparksByAge(synced: readonly SyncedView[]): string[] {
   return synced.find((view) => view.kind === 'all')?.sparksByAge ?? []
 }
 
-// The views as the bookmarks have them: views keep their ids where kind, or title for a normal
-// view, match. An order names sparks by bookmark id; sparks it doesn't know go to the end.
+// The views as the bookmarks have them, each with the id it has here. One the bookmarks never had
+// stays. An order names sparks by bookmark id; sparks it doesn't know go to the end.
 // stored: the data as it is. Words of a rule, or the order of its chips, that the FireDial it's from
 // doesn't know stay as they are in this browser.
-function applyViews(doc: Doc, synced: readonly SyncedView[], sparkIds: ReadonlyMap<string, SparkId>, stored: unknown): void {
+function applyViews(doc: Doc, synced: readonly SyncedView[], map: BookmarkMap, stored: unknown): void {
   const [hasWords, hasOrder] = [knowsExtra(stored, 'words'), knowsExtra(stored, 'order')]
-  const views = new Map(doc.views.map((view) => [viewKey(view), view]))
-  for (const item of inOrder(synced, viewsByAge(synced), viewKey)) {
-    if (!views.has(viewKey(item))) views.set(viewKey(item), makeView(allocViewId(doc), item.kind, item.title))
+  const sparkIds = reversed(map.sparks)
+  const old = map.views
+  const views = matchViews(doc.views, synced, old)
+  const own = old === null ? [] : normalViews(doc.views).filter((view) => !old.has(view.id) && ![...views.values()].includes(view))
+  for (const item of byAge(synced)) {
+    if (!views.has(item)) views.set(item, makeView(allocViewId(doc), item.kind, item.title))
   }
-  doc.views = synced.flatMap((item) => {
-    const view = views.get(viewKey(item))
+  const keys = new Map<ViewId, string>()
+  const known = synced.flatMap((item) => {
+    const view = views.get(item)
     if (!view) return []
+    if (item.kind === 'normal') keys.set(view.id, item.key ?? old?.get(view.id) ?? crypto.randomUUID())
     const { words, order, strict } = view.rule
     const rule = { ...item.rule, ...(hasWords ? {} : { words }), ...(hasOrder ? {} : { order, ...(strict ? { strict } : {}) }) }
     return { ...view, title: item.title, sort: item.sort, rule, order: item.order.flatMap((id) => sparkIds.get(id) ?? []) }
   })
+  map.views = keys
+  doc.views = [...known, ...own]
 }
 
 // Pull: the doc takes over the folder. New bookmarks become sparks, what's gone from the folder
@@ -313,7 +342,9 @@ function applyTree(doc: Doc, root: TreeNode, map: BookmarkMap, tree: BookmarkTre
     position
   )
   doc.labels = labels?.get(KEPT) ?? doc.labels
-  if (views) applyViews(doc, views, reversed(map.sparks), readData(viewData(), dataOf(tree, root, viewData())))
+  // A bookmark deleted in the browser takes its spark along, not the spark's labels.
+  if (labels) keepLabels(doc, onceEach([...labels].flatMap(([id, names]) => (id === KEPT ? [] : names))))
+  if (views) applyViews(doc, views, map, readData(viewData(), dataOf(tree, root, viewData())))
 }
 
 // The folder with what's in it; undefined once it's deleted.
@@ -349,6 +380,7 @@ async function ensureRoot(api: BookmarkApi, tree: BookmarkTree, map: BookmarkMap
   const current = await mappedRoot(api, map)
   if (current) return current
   map.sparks.clear()
+  map.views = new Map()
   const parent = await otherBookmarks(api, tree)
   const id = (await findFolder(api, tree, parent))?.id ?? (await api.create({ parentId: parent, title: rootTitle() })).id
   map.root = id
@@ -476,20 +508,25 @@ class Pusher {
       sparksByAge(synced ?? []).filter((id) => present.has(id)),
       bookmarksOf(doc.sparks.toSorted(byId).map((spark) => spark.id))
     )
-    const own = doc.views.toSorted(byId).map(viewKey)
+    const there = matchViews(doc.views, synced ?? [], this.map.views)
+    const known = byAge(synced ?? []).flatMap((item) => (item.age === undefined ? [] : String(there.get(item)?.id ?? '')))
     const ages = new Map(
       mergeByAge(
-        viewsByAge(synced ?? []).filter((key) => own.includes(key)),
-        own
-      ).map((key, age) => [key, age])
+        known.filter(Boolean),
+        doc.views.toSorted(byId).map(({ id }) => String(id))
+      ).map((id, age) => [id, age])
     )
+    const theirs = new Map([...there].map(([item, view]) => [view.id, item.key]))
+    const keys = new Map(normalViews(doc.views).map(({ id }) => [id, theirs.get(id) ?? this.map.views?.get(id) ?? crypto.randomUUID()]))
+    this.map.views = keys
     const views = doc.views.map((view) => ({
       kind: view.kind,
       title: view.title,
       sort: view.sort,
       rule: view.rule,
       order: bookmarksOf(view.order),
-      age: ages.get(viewKey(view)),
+      age: ages.get(String(view.id)),
+      ...(view.kind === 'normal' ? { key: keys.get(view.id) } : {}),
       ...(view.kind === 'all' ? { sparksByAge: sparks } : {})
     }))
     await this.writeData(root, nodes, viewDataUrls(views), 'FireDial views')
@@ -605,11 +642,12 @@ export class BookmarkSync {
       this.wantPull = true
       return
     }
-    // Merged duplicates left bookmarks without a spark: a push takes them out. Otherwise it finds
-    // nothing to do.
-    const ids = new Set(this.store.doc.sparks.map((spark) => spark.id))
-    const merged = [...map.sparks.keys()].some((id) => !ids.has(id))
-    await this.kv.set({ bookmarkMap: serializeMap(map), syncedRev: merged ? 0 : this.store.revision })
+    // Merged duplicates left bookmarks without a spark: a push takes them out. It also puts in what the
+    // folder doesn't have yet. Otherwise it finds nothing to do.
+    const { sparks, views } = this.store.doc
+    const ids = new Set(sparks.map((spark) => spark.id))
+    const isBehind = [...map.sparks.keys()].some((id) => !ids.has(id)) || normalViews(views).some(({ id }) => map.views && !map.views.has(id))
+    await this.kv.set({ bookmarkMap: serializeMap(map), syncedRev: isBehind ? 0 : this.store.revision })
     this.wantPush = true
   }
 }

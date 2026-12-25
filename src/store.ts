@@ -387,7 +387,7 @@ export class Store {
         return { ...view, sort, rule, order: order.flatMap((key) => sparkIds.get(key) ?? []) }
       })
       await this.merge(doc, Object.fromEntries(thumbs))
-      canonicalize(doc) // a title twice: the first one stays; All gets its own rule
+      canonicalize(doc) // All gets its own rule
       const used = new Set(doc.sparks.map((spark) => spark.thumb))
       for (const id of [...thumbs.keys()]) if (!used.has(id)) thumbs.delete(id) // a merged copy's image isn't stored
       checkLimits(doc)

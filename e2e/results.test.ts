@@ -316,7 +316,7 @@ test('outside Edit, Undo and what was done show after a change, until another vi
 test('Undo after Add view from a search brings the search back with its chips', async () => {
   await seed()
   await driver.findElement(By.css('#search')).click()
-  await press('news', Key.ENTER)
+  await press('+news', Key.ENTER)
   await press('-web', Key.ENTER)
   await is('the search', chips, ['news', 'web'])
   await is('its sparks', shown, ['Alpha'])

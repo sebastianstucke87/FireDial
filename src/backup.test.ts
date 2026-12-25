@@ -34,7 +34,7 @@ test('an export imports back, views with their rule, sort and order', () => {
     parsed.views.map(({ kind, title, sort, rule, order }) => [kind, title, sort, rule.include, order]),
     [
       ['all', 'All', 'name', [], []],
-      ['normal', 'Work', 'name', ['Docs'], [0]]
+      ['normal', 'Work', 'name', ['Docs', 'Work'], [0]]
     ]
   )
   assert.deepEqual(

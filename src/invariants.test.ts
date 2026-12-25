@@ -16,13 +16,14 @@ import {
   canonicalize,
   deleteLabels,
   deleteView,
-  droppedFilters,
   emptyDoc,
   includeLabels,
   joinLabels,
-  keepLabels,
+  joinViews,
+  keepingLabels,
   knownLabels,
   LabelName,
+  LimitError,
   membersOf,
   moveInView,
   normalViews,
@@ -32,9 +33,9 @@ import {
   renameLabel,
   renameView,
   ruleFor,
+  sameLabel,
   SparkUrl,
-  toLabel,
-  viewTitled
+  toLabel
 } from './model.ts'
 import type { Doc, Rule, Spark, View } from './model.ts'
 import { docItems, parseDoc } from './store.ts'
@@ -76,7 +77,6 @@ function dice(seed: number): Dice {
 const low = (names: readonly string[]): string[] => names.map((name) => name.toLowerCase())
 const once = <T>(items: readonly T[]): T[] => [...new Set(items)]
 const ids = (sparks: readonly { id: number }[]): number[] => sparks.map(({ id }) => id).sort((a, b) => a - b)
-const idsIn = (doc: Doc, title: string): number[] => ids(membersOf(doc, viewTitled(doc.views, title) ?? assert.fail(`no view ${title}`)))
 
 // The chips, read as they stand there.
 function says(rule: Rule, spark: Spark): boolean {
@@ -86,8 +86,7 @@ function says(rule: Rule, spark: Spark): boolean {
 }
 
 function holds(doc: Doc): void {
-  const titles = low(normalViews(doc.views).map((view) => view.title))
-  assert.equal(once(titles).length, titles.length, 'a title once')
+  assert.equal(once(doc.views.map((view) => view.id)).length, doc.views.length, 'a view once')
   for (const view of normalViews(doc.views)) {
     const { rule, title } = view
     const isLoose = !rule.strict
@@ -121,123 +120,95 @@ const ruleIn = ({ one, some, chance }: Dice, names: readonly LabelName[]): Rule 
   return { all: one([true, false]), include, exclude, words, order }
 }
 
-// Every spark there could be: what a view will show later.
-function everySpark(names: readonly string[]): Spark[] {
-  const keys = once(low(names))
-  return Array.from({ length: 2 ** keys.length }, (_, mix) => mix).flatMap((mix) =>
-    ['', ...WORDS].map((word) => ({
-      ...allocSpark(emptyDoc(), { title: toLabel(`t ${word}`), url: SparkUrl.parse('https://x.example/'), thumb: null }),
-      labels: keys.filter((_name, bit) => mix & (1 << bit)).map((name) => LabelName.parse(name))
-    }))
-  )
-}
-
 type Step = (doc: Doc, dice: Dice) => string | undefined // what it did, undefined when there was nothing to do
 
 const pick = (doc: Doc, { one }: Dice): View | undefined => (normalViews(doc.views).length ? one(normalViews(doc.views)) : undefined)
-const free = (doc: Doc): LabelName[] => NAMES.filter((name) => !viewTitled(doc.views, name))
+const titles = (doc: Doc): string[] => normalViews(doc.views).map((view) => view.title)
+const labelsOf = (doc: Doc): string[][] => doc.sparks.map((spark) => low(spark.labels))
+const isIn = (names: readonly string[], name: string): boolean => low(names).includes(name.toLowerCase())
 
-// Labels, and with them their views, become one.
-function becomeOne(doc: Doc, from: readonly LabelName[], to: LabelName, act: () => unknown): void {
-  const isOne = (name: string): boolean => low([...from, to]).includes(name.toLowerCase())
-  const renamed = (names: readonly string[]): string[] => once(low(names).map((name) => (isOne(name) ? to.toLowerCase() : name)))
-  const joined = normalViews(doc.views)
-    .filter((view) => isOne(view.title))
-    .map((view) => structuredClone(view))
-  const others = normalViews(doc.views).filter((view) => !isOne(view.title))
-  const wereIn = new Map(others.map((view) => [view.title, idsIn(doc, view.title)]))
-  const shown = ids(doc.sparks.filter((spark) => joined.some((view) => membersOf(doc, view).includes(spark))))
-  const [count, dropped] = [doc.sparks.length, droppedFilters(doc, from, to)]
-  act()
-  assert.equal(doc.sparks.length, count, 'no spark is lost')
-  // Another view can only show more or less where its filter names one of the labels, or a text finds it.
-  for (const view of others)
-    if (!view.rule.words.length && !low([...view.rule.include, ...view.rule.exclude]).some(isOne))
-      assert.deepEqual(idsIn(doc, view.title), wereIn.get(view.title), view.title)
-  if (!joined.length) return
-  const left = viewTitled(doc.views, to) ?? assert.fail('the view stays')
-  const now = ids(membersOf(doc, left))
-  // A text that found the label by its old name finds it no more.
-  const isFound = joined.some(({ rule }) => rule.words.some((word) => low([...from, to]).some((name) => name.includes(word))))
-  if (joined.length === 1 && isFound) return
+// As the page does it. No label goes but those meant to.
+function act<Result>(doc: Doc, gone: readonly string[], edit: () => Result): Result {
+  const before = knownLabels(doc)
+  const result = keepingLabels(doc, gone, edit)
+  for (const name of before) assert.ok(isIn(gone, name) || isIn(knownLabels(doc), name), `the label ${name} is still there`)
+  return result
+}
+
+// Labels become one: that's all that changes on sparks and chips, and no view goes.
+function becomeOne(doc: Doc, from: readonly LabelName[], to: LabelName, edit: () => unknown): void {
+  const one = (names: readonly string[]): string[] => once(low(names).map((name) => (isIn(from, name) ? to.toLowerCase() : name)))
+  const labels = labelsOf(doc).map(one)
+  const before = structuredClone(normalViews(doc.views))
+  act(doc, from, edit)
+  assert.deepEqual(labelsOf(doc), labels)
+  const now = normalViews(doc.views)
   assert.deepEqual(
-    shown.filter((id) => !now.includes(id)),
-    [],
-    'no spark drops out'
+    now.map((view) => view.id),
+    before.map((view) => view.id),
+    'every view stays'
   )
-  if (joined.every(({ rule }) => !rule.all)) {
-    const isKept = (name: string): boolean => low([...left.rule.include, ...left.rule.words]).includes(name)
-    for (const { rule } of joined) for (const name of [...renamed(rule.include), ...low(rule.words)]) assert.ok(isKept(name), `${name} is still asked for`)
-  }
-  if (dropped) return
-  assert.deepEqual(
-    once(joined.flatMap(({ rule }) => renamed(rule.include))).filter((name) => !low([...left.rule.include, ...(left.rule.all ? [to] : [])]).includes(name)),
-    [],
-    'every label asked for is still there'
-  )
-  assert.deepEqual(
-    once(joined.flatMap(({ rule }) => low(rule.words))).filter((word) => !low(left.rule.words).includes(word)),
-    [],
-    'every text is still there'
-  )
-  // The whole filter of one stays where the others had none but their label.
-  if (left.rule.all || isFound || joined.some(({ rule }) => rule.exclude.length || !rule.strict)) return
-  const old = joined.map(({ rule }) => ({ ...rule, include: renamed(rule.include).map((name) => LabelName.parse(name)) }))
-  // One that had only one of the labels has the joint one now.
-  const asked = doc.sparks.filter((spark) => old.some((rule) => says(rule, spark)))
-  assert.deepEqual(now, ids(doc.sparks.filter((spark) => shown.includes(spark.id) || asked.includes(spark))), 'and no other spark comes in')
-  for (const spark of everySpark([...left.rule.include, ...old.flatMap((rule) => rule.include)]))
-    assert.equal(
-      says(left.rule, spark),
-      old.some((rule) => says(rule, spark)),
-      `later too: ${spark.labels.join('+')}`
+  now.forEach(({ title, rule }, at) => {
+    const old = before[at]?.rule ?? assert.fail()
+    assert.deepEqual([rule.all, low(rule.include), rule.words], [old.all, one(old.include), old.words], title)
+    assert.deepEqual(
+      low(rule.exclude),
+      one(old.exclude).filter((name) => !isIn(rule.include, name)),
+      title
     )
+  })
 }
 
 const STEP: Record<string, Step> = {
   'new view': (doc, { one }) => {
-    if (!free(doc).length) return undefined
-    const view = allocView(doc, one(free(doc)))
+    const [name, before] = [one(NAMES), titles(doc)]
+    const view = act(doc, [], () => allocView(doc, name))
+    assert.ok(sameLabel(view.title, name))
     assert.deepEqual([view.rule.all, view.rule.include, view.rule.words], [false, [view.title], []], 'its label is its filter')
+    assert.deepEqual(titles(doc), [...before, view.title])
     return view.title
   },
   'view with a filter': (doc, throws) => {
-    if (!free(doc).length) return undefined
-    const view = allocView(doc, throws.one(free(doc)))
     const rule = ruleIn(throws, NAMES)
-    view.rule = ruleFor(view.title, rule)
+    const view = act(doc, [], () => {
+      const made = allocView(doc, throws.one(NAMES))
+      made.rule = ruleFor(made.title, rule)
+      return made
+    })
     if (!rule.all) assert.equal(view.rule.include[0], view.title, 'its label is one of its chips')
-    for (const name of rule.include) assert.ok(low(view.rule.include).includes(name.toLowerCase()))
+    for (const name of rule.include) assert.ok(isIn(view.rule.include, name))
     return JSON.stringify(rule)
   },
   add: (doc, throws) => {
     const view = pick(doc, throws)
-    if (!view) return undefined
     const sparks = throws.some(doc.sparks, 0.3)
+    if (!view || !sparks.length) return undefined
     const before = ids(membersOf(doc, view))
-    addTo(sparks, view)
+    act(doc, [], () => addTo(sparks, view))
     const now = ids(membersOf(doc, view))
-    const isAsked = low(view.rule.include).includes(view.title.toLowerCase())
-    if (!view.rule.all && isAsked && !view.rule.exclude.length)
-      assert.deepEqual(now, ids(doc.sparks.filter(({ id }) => before.includes(id) || ids(sparks).includes(id))))
+    for (const spark of sparks) assert.ok(isIn(spark.labels, view.title))
+    assert.ok(!view.rule.strict || !isIn(view.rule.exclude, view.title))
+    const asksForAny = !view.rule.all || view.rule.include.length + view.rule.words.length === 0
+    if (asksForAny)
+      for (const { id, labels } of sparks) assert.ok(now.includes(id) || view.rule.exclude.some((name) => isIn(labels, name)), 'shown, unless left out')
+    if (!view.rule.exclude.length) for (const id of before) assert.ok(now.includes(id))
     return `${sparks.length} to ${view.title}`
   },
   'take out': (doc, throws) => {
     const view = pick(doc, throws)
     if (!view) return undefined
     const sparks = throws.some(membersOf(doc, view), 0.5)
-    const { stillShown } = removeFrom(view, sparks)
+    const { stillShown } = act(doc, [], () => removeFrom(view, sparks))
     assert.equal(stillShown, membersOf(doc, view).filter((spark) => sparks.includes(spark)).length)
     return `${sparks.length} from ${view.title}`
   },
   'edit labels': (doc, { some }) => {
     const [sparks, added, removed] = [some(doc.sparks, 0.4), some(NAMES, 0.2), some(NAMES, 0.2)]
-    const before = knownLabels(doc)
-    removeLabels(sparks, removed)
-    addLabels(sparks, added)
-    keepLabels(doc, before)
-    for (const { labels } of sparks) for (const name of added) assert.ok(low(labels).includes(name.toLowerCase()))
-    for (const name of before) assert.ok(low(knownLabels(doc)).includes(name.toLowerCase()), 'no label is lost')
+    act(doc, [], () => {
+      removeLabels(sparks, removed)
+      addLabels(sparks, added)
+    })
+    for (const { labels } of sparks) for (const name of added) assert.ok(isIn(labels, name))
     return `+${added.join()} -${removed.join()}`
   },
   'edit view': (doc, throws) => {
@@ -249,7 +220,9 @@ const STEP: Record<string, Step> = {
       ? rule
       : { ...opened, all: throws.chance(0.2) ? !opened.all : opened.all, include: throws.some(opened.include, 0.7), words: rule.words }
     const { all, include, exclude, words } = ruleFor(LabelName.parse('-'), { ...picked, all: true }) // each once
-    view.rule = savedRule(view.rule, { all: picked.all && all, include, exclude, words, order: picked.order })
+    act(doc, [], () => {
+      view.rule = savedRule(view.rule, { all: picked.all && all, include, exclude, words, order: picked.order })
+    })
     return `${view.title} ${JSON.stringify(picked)}`
   },
   include: (doc, throws) => {
@@ -257,7 +230,9 @@ const STEP: Record<string, Step> = {
     if (!view) return undefined
     const names = throws.some(NAMES, 0.3)
     const before = ids(membersOf(doc, view))
-    includeLabels(view, names)
+    act(doc, [], () => {
+      includeLabels(view, names)
+    })
     const now = ids(membersOf(doc, view))
     for (const id of before) assert.ok(now.includes(id), 'only more sparks')
     if (!view.rule.all) for (const name of names) assert.ok(low(view.rule.include).includes(name.toLowerCase()))
@@ -266,18 +241,36 @@ const STEP: Record<string, Step> = {
   'rename view': (doc, throws) => {
     const view = pick(doc, throws)
     if (!view) return undefined
-    const [from, to] = [view.title, throws.one(NAMES)]
-    becomeOne(doc, [from], to, () => renameView(doc, view, to))
+    const [from, to, before] = [view.title, throws.one(NAMES), structuredClone(view.rule)]
+    const others = normalViews(doc.views).filter((each) => each !== view)
+    const wanted = others.map((each) => each.title)
+    const rename = (): void => {
+      renameView(doc, view, to)
+    }
+    if (others.some((each) => sameLabel(each.title, from)) && !sameLabel(from, to)) {
+      const [labels, shown] = [labelsOf(doc), ids(membersOf(doc, view))]
+      act(doc, [], rename)
+      assert.deepEqual(labelsOf(doc), labels, 'the label is the other one too')
+      if (before.strict && !view.rule.exclude.length) for (const id of shown) assert.ok(ids(membersOf(doc, view)).includes(id))
+    } else becomeOne(doc, [from], to, rename)
+    assert.ok(sameLabel(view.title, to))
+    assert.deepEqual(
+      others.map((each) => each.title),
+      wanted,
+      'the others keep their names'
+    )
     return `${from} to ${to}`
   },
   'rename label': (doc, { one }) => {
     const known = knownLabels(doc)
     if (!known.length) return undefined
     const [from, to] = [one(known), one(NAMES)]
+    const wanted = low(titles(doc).map((title) => (sameLabel(title, from) ? to : title)))
     becomeOne(doc, [from], to, () => renameLabel(doc, from, to))
+    assert.deepEqual(low(titles(doc)), wanted, 'the views called so follow')
     return `${from} to ${to}`
   },
-  merge: (doc, { one, some }) => {
+  'merge labels': (doc, { one, some }) => {
     const known = knownLabels(doc)
     if (known.length < 2) return undefined
     const first = one(known)
@@ -285,28 +278,74 @@ const STEP: Record<string, Step> = {
       known.filter((name) => name !== first),
       0.4
     )
-    becomeOne(doc, others, first, () => joinLabels(doc, others, first))
+    const before = titles(doc)
+    becomeOne(doc, others, first, () => {
+      joinLabels(doc, others, first)
+    })
+    assert.deepEqual(titles(doc), before)
+    for (const name of others) assert.ok(!isIn(knownLabels(doc), name), `${name} is gone`)
     return `${others.join()} into ${first}`
+  },
+  'merge views': (doc, { one, some }) => {
+    const all = normalViews(doc.views)
+    if (all.length < 2) return undefined
+    const first = one(all)
+    const others = some(
+      all.filter((view) => view !== first),
+      0.6
+    )
+    const before = structuredClone(doc)
+    const views = [first, ...others]
+    const rules = structuredClone(views.map((view) => view.rule))
+    const shown = ids(doc.sparks.filter((spark) => views.some((view) => membersOf(doc, view).includes(spark))))
+    let dropped = 0
+    try {
+      dropped = act(doc, [], () => joinViews(doc, views))
+    } catch (error) {
+      if (!(error instanceof LimitError)) throw error
+      assert.ok(rules.some((rule) => rule.all))
+      assert.deepEqual(doc, before, 'refused, nothing has changed')
+      return 'refused'
+    }
+    assert.deepEqual([doc.sparks, first.title], [before.sparks, before.views.find((view) => view.id === first.id)?.title], 'no spark changes')
+    assert.deepEqual(
+      doc.views.map((view) => view.id),
+      before.views.map((view) => view.id).filter((id) => !others.some((view) => view.id === id))
+    )
+    const now = ids(membersOf(doc, first))
+    for (const id of shown) assert.ok(now.includes(id), 'no spark drops out')
+    if (!dropped) assert.deepEqual(now, shown, 'and none comes in')
+    if (rules.every((rule) => !rule.all))
+      for (const rule of rules) {
+        for (const name of rule.include) assert.ok(isIn(first.rule.include, name), `${name} is still asked for`)
+        for (const word of rule.words) assert.ok(isIn(first.rule.words, word), `${word} is still asked for`)
+      }
+    return views.map((view) => view.title).join(' and ')
   },
   'delete label': (doc, { one }) => {
     const known = knownLabels(doc)
     if (!known.length) return undefined
-    const [name, count] = [one(known), doc.sparks.length]
-    const isEmpty = ({ all, include, words }: Rule): boolean => !all && !include.length && !words.length
-    const empty = normalViews(doc.views).filter((view) => isEmpty(view.rule))
-    deleteLabels(doc, [name])
+    const [name, count, before] = [one(known), doc.sparks.length, titles(doc)]
+    act(doc, [name], () => {
+      deleteLabels(doc, [name])
+    })
     assert.equal(doc.sparks.length, count)
-    assert.ok(!low(knownLabels(doc)).includes(name.toLowerCase()), 'the label is gone')
-    for (const view of normalViews(doc.views)) assert.ok(!isEmpty(view.rule) || empty.includes(view), `${view.title} asks for something`)
+    assert.deepEqual(titles(doc), before, 'the views stay')
+    assert.ok(!isIn(knownLabels(doc), name), 'the label is gone')
     return name
   },
   'delete view': (doc, throws) => {
     const view = pick(doc, throws)
     if (!view) return undefined
-    const count = doc.sparks.length
-    deleteView(doc, view, false)
-    assert.equal(doc.sparks.length, count)
-    return view.title
+    const withSparks = throws.chance(0.2) && membersOf(doc, view).length < doc.sparks.length // a backup needs one
+    const left = doc.sparks.filter((spark) => !withSparks || !membersOf(doc, view).includes(spark))
+    const others = doc.views.filter((each) => each !== view)
+    act(doc, [], () => {
+      deleteView(doc, view, withSparks)
+    })
+    assert.deepEqual(ids(doc.sparks), ids(left))
+    assert.deepEqual(doc.views, others)
+    return `${view.title}${withSparks ? ' and its sparks' : ''}`
   },
   sort: (doc, throws) => {
     const view = pick(doc, throws)
@@ -338,7 +377,7 @@ function start(throws: Dice): Doc {
       const shown = ids(membersOf(doc, before))
       canonicalize(doc)
       const isLeftOut = low(rule.exclude).includes(title.toLowerCase())
-      if (!isLeftOut && !rule.exclude.length) assert.deepEqual(idsIn(doc, title), shown, 'an update changes nothing')
+      if (!isLeftOut && !rule.exclude.length) assert.deepEqual(ids(membersOf(doc, view)), shown, 'an update changes nothing')
     }
   canonicalize(doc)
   return doc

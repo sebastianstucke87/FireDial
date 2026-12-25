@@ -4,7 +4,7 @@
 
 import { contentsOf } from './contents.ts'
 import type { Contents } from './contents.ts'
-import { labelKey, LabelName, makeView, sameLabel, ViewId, viewTitled } from './model.ts'
+import { labelKey, LabelName, makeView, sameLabel, ViewId } from './model.ts'
 import type { Doc, Prefs, Spark, View } from './model.ts'
 
 // The two lists the sidebar switches between.
@@ -53,13 +53,10 @@ export class Lists {
   of(doc: Doc): Listed {
     if (this.last?.doc === doc) return this.last.listed
     const contents = contentsOf(doc)
-    // a view's name is a label too, but until a spark carries it there's nothing to list
-    const isUsed = (name: LabelName): boolean =>
-      contents.byLabel.has(labelKey(name)) || doc.labels.some((each) => sameLabel(each, name)) || !viewTitled(doc.views, name)
     const listed = {
       ...contents,
       entries: shownEntries(doc.prefs).map((entry) => makeView(ViewId.parse(FIRST_ENTRY + ENTRIES.indexOf(entry)), 'all', nameOfEntry(entry))),
-      labels: contents.names.filter(isUsed).map((name) => makeView(this.idOf(name), 'normal', name))
+      labels: contents.names.map((name) => makeView(this.idOf(name), 'normal', name))
     }
     this.last = { doc, listed }
     return listed

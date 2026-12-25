@@ -8,7 +8,7 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before } from 'node:test'
-import { Key } from 'selenium-webdriver'
+import { By, Key } from 'selenium-webdriver'
 import type firefox from 'selenium-webdriver/firefox.js'
 import { ICON, mouseOf, restore } from './checks.ts'
 import type { Target } from './checks.ts'
@@ -195,3 +195,14 @@ after(async () => {
   server.close()
   rmSync(folder, { recursive: true, force: true })
 })
+
+// What the notifications say now.
+export async function toasts(): Promise<string> {
+  const found: string[] = []
+  for (const host of await driver.findElements(By.css('#firedial-toasts > *'))) {
+    const root = await host.getShadowRoot()
+    found.push(await (await root.findElement(By.css('span'))).getText())
+  }
+  return found.join()
+}
+export const told = (text: string): Promise<void> => until(text, async () => (await toasts()).includes(text))

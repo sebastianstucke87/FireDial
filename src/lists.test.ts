@@ -79,15 +79,13 @@ test('every label has an id of its own, worked out from its name', () => {
   assert.ok(ids.every((id) => Number.isSafeInteger(id) && isLabelId(id)))
 })
 
-test('a label that is only the name of a view is not listed, until it is kept or carried', () => {
+test('every label is listed, also without a spark; the name of a view whose label is gone is none', () => {
   const doc = emptyDoc()
-  allocView(doc, label('Trip'))
-  assert.deepEqual(titles(new Lists().of(doc).labels), [])
-  assert.deepEqual(titles(new Lists().of({ ...doc, labels: [label('trip')] }).labels), ['Trip'])
-  add(doc, 'a', 'https://a.example/', 'trip')
-  assert.deepEqual(titles(new Lists().of({ ...doc }).labels), ['Trip'])
-  // one that no view is called is listed without a spark
+  const trip = allocView(doc, label('Trip'))
+  assert.deepEqual(titles(new Lists().of(doc).labels), ['Trip'])
   assert.deepEqual(titles(new Lists().of({ ...emptyDoc(), labels: [label('Kept')] }).labels), ['Kept'])
+  trip.rule = { ...trip.rule, include: [] }
+  assert.deepEqual(titles(new Lists().of({ ...doc }).labels), [])
 })
 
 test('each entry and label shows its sparks by name, the duplicates group by group', () => {

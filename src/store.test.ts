@@ -675,9 +675,10 @@ for (const merge of STATES) {
       store.doc.views.map((view) => [view.kind, view.title, view.sort]),
       [
         ['normal', 'One', 'manual'],
-        ['all', 'All', 'name']
+        ['all', 'All', 'name'],
+        ['normal', 'one', 'manual']
       ],
-      'the second "one" is the same view; All keeps its own title'
+      'two may be called the same; All keeps its own title'
     )
     assert.equal(first, store.doc.views[1]?.id, 'All shows first')
     const [view] = store.doc.views

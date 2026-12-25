@@ -27,6 +27,7 @@ import {
   texts,
   tile,
   tiles,
+  told,
   undo,
   until,
   visible
@@ -257,7 +258,7 @@ test('typed text can always be added as a chip, also with nothing found or like 
 
 test("the search's chips stay in the order added, and a click turns a label's + into - and back", async () => {
   await seed()
-  await searchFor('web')
+  await searchFor('+web')
   await press(Key.ENTER)
   await press('+lph', Key.ARROW_DOWN)
   await press(Key.ARROW_UP, Key.ENTER)
@@ -273,16 +274,16 @@ test("the search's chips stay in the order added, and a click turns a label's + 
 
 test('Add view from one label that has a view opens it; from two labels, one view', async () => {
   await seed({ views: ['web'] })
-  await searchFor('web')
+  await searchFor('+web')
   await press(Key.ENTER)
   await click('#viewFilter')
   await is('the view there is', openView, 'web')
   await is('no other', rows, ['web'])
   await is('the search is over', searchChips, [])
 
-  await searchFor('news')
+  await searchFor('+news')
   await press(Key.ENTER)
-  await press('web', Key.ENTER)
+  await press('+web', Key.ENTER)
   await click('#viewFilter')
   await is('one view of both', rows, ['web', 'news web'])
   await is('open', openView, 'news web')
@@ -472,19 +473,28 @@ test('Edit view saved with nothing changed leaves the view as it is, and nothing
   assert.equal(await js("return document.querySelector('#undo').disabled"), true)
 })
 
-test('a spark dropped on a view whose filter leaves it out: said, and labeled anyway', async () => {
+test('a spark dropped on a view gets its label, and shows there: the filter asks for the label again', async () => {
   await filteringWork()
   await sign('news', 'plus')
   await removeChip('Work')
   await saveNow()
   await show('All')
   await drag(tile('Rest'), rowOf('Work'))
-  await until('said', async () => {
-    const [last] = (await driver.findElements(By.css('#firedial-toasts > *'))).slice(-1)
-    if (!last) return false
-    const span = await (await last.getShadowRoot()).findElement(By.css('span'))
-    return (await span.getText()) === '1 spark left out by the filter'
-  })
+  await until('labeled', async () => (await sparks()).includes('Rest: Work'))
+  await show('Work')
+  await until('there', async () => (await tiles()).includes('Rest'))
+  await openFilter()
+  await is('the chip is back', filterChips, ['+news', '+Work'])
+})
+
+test('a spark dropped on a view with Match all: said when the filter leaves it out, and labeled anyway', async () => {
+  await filteringWork()
+  await sign('news', 'plus')
+  await click('#ruleMatch [data-value=on]')
+  await saveNow()
+  await show('All')
+  await drag(tile('Rest'), rowOf('Work'))
+  await told('1 spark left out by the filter')
   assert.ok((await sparks()).includes('Rest: Work'))
 })
 
@@ -558,5 +568,79 @@ test('two views merged ask for the labels and texts of both, and show the sparks
   await is('one view', rows, ['Mix'])
   await is('the sparks of both', tiles, ['Alpha', 'Delta', 'Docs', 'Gamma'])
   await openFilter()
-  await is('the chips of both', filterChips, ['+Mix', '+news', '+wiki', '?lph', '?delta'])
+  await is('the chips of both', filterChips, ['+Mix', '+news', '+Other', '+wiki', '?lph', '?delta'])
+})
+
+test('two new views merged: one is left, with both labels in its filter, and both labels are still there', async () => {
+  await seed()
+  await edit()
+  for (const name of ['a', 'b']) {
+    await click('#newGroup')
+    await press(name, Key.ENTER)
+    await is('opened', openView, name)
+  }
+  await show('a')
+  await open('b', Key.CONTROL)
+  await click('#merge')
+  await is('one view', rows, ['a'])
+  await openFilter()
+  await is('both labels', filterChips, ['+a', '+b'])
+  await realClick('#ruleModal [data-close]')
+  await switchTo('Labels')
+  await is('listed without a spark', rows, ['a', 'b', 'help', 'news', 'web', 'wiki'])
+  await switchTo('Views')
+})
+
+test('views with Match all are not merged with others, and nothing changes', async () => {
+  await seed({ views: ['Work', 'web'] })
+  await edit()
+  await show('Work')
+  await openFilter()
+  await sign('news', 'plus')
+  await click('#ruleMatch [data-value=on]')
+  await saveNow()
+  const before = await stored('views')
+  await open('web', Key.CONTROL)
+  await click('#merge')
+  await told("Views with Match all can't be merged")
+  await is('both', rows, ['Work', 'web'])
+  assert.deepEqual(await stored('views'), before)
+})
+
+test('two views may be called the same: each is opened, renamed and deleted on its own', async () => {
+  const at = (index: number): string => `document.querySelectorAll('#groups .Group:not(.Group--fixed)')[${index}]`
+  const active = (): Promise<number> =>
+    js("return [...document.querySelectorAll('#groups .Group:not(.Group--fixed)')].findIndex((row) => row.matches('.Group--active'))")
+  await seed({ views: ['web'] })
+  await edit()
+  await click('#newGroup')
+  await press('Web', Key.ENTER)
+  await is('spelled as the label is', rows, ['web', 'web'])
+  await is('the new one is open', active, 1)
+  await openFilter()
+  await sign('news', 'plus')
+  await saveNow()
+  await is('its own filter', tiles, ['Alpha', 'Beta', 'Gamma'])
+  await js(`${at(0)}.click()`)
+  await is('the first', active, 0)
+  await is('is as it was', tiles, ['Beta', 'Gamma'])
+  await js(`${at(0)}.querySelector('.NameInput').focus()`)
+  await js('document.activeElement.select()')
+  await press('First', Key.ENTER)
+  await is('only this one', rows, ['First', 'web'])
+  await is('still open', active, 0)
+  await is('the same sparks', tiles, ['Beta', 'Gamma'])
+  assert.ok((await sparks()).includes('Beta: web'), 'the label is the one of the other, too')
+  await openFilter()
+  await is('its new label is asked for as well', filterChips, ['+web', '+First'])
+  await realClick('#ruleModal [data-close]')
+  await click('#undo')
+  await is('undone', rows, ['web', 'web'])
+  await js(`${at(0)}.click()`)
+  await is('the first', active, 0)
+  await js(`${at(1)}.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }))`)
+  await click('#merge')
+  await is('one', rows, ['web'])
+  await openFilter()
+  await is('with the filters of both', filterChips, ['+web', '+news'])
 })
