@@ -117,7 +117,7 @@ import { clearable } from './ui/clearable.ts'
 import { Confirm } from './ui/confirm.ts'
 import type { Question } from './ui/confirm.ts'
 import { $, $$, closest, el, html, icon, targetOf } from './ui/dom.ts'
-import { Dropdown, part } from './ui/dropdown.ts'
+import { ButtonMenu, Dropdown, part } from './ui/dropdown.ts'
 import type { Choice } from './ui/dropdown.ts'
 import { ChipRuler } from './ui/chipruler.ts'
 import { closedByKey, editable } from './ui/editable.ts'
@@ -2936,7 +2936,7 @@ function removeEntry(sparks: readonly Spark[]): MenuEntry[] {
 function previewEntries(sparks: readonly Spark[]): MenuEntry[] {
   const previews = sparks.length === 1 ? 'preview' : 'previews'
   return [
-    { icon: 'image', label: `Refresh ${previews}`, run: () => void refreshPreviews(sparks) },
+    { icon: 'sync', label: `Refresh ${previews}`, run: () => void refreshPreviews(sparks) },
     { icon: 'image-off', label: `Clear ${previews}`, run: () => void clearPreviews(sparks), disabled: !sparks.some((spark) => spark.thumb) }
   ]
 }
@@ -3043,9 +3043,8 @@ function menuFor(node: Element): MenuEntry[] | null {
   return narrow.matches ? null : pageMenu()
 }
 
-// at: where its corner goes, for its size. isByKey: the first entry is lit; with the mouse, only once
-// an arrow is pressed.
-function openMenu(entries: readonly MenuEntry[], at: (size: DOMRect) => { x: number; y: number }, isByKey: boolean): void {
+function openMenu(event: MouseEvent, entries: readonly MenuEntry[]): void {
+  event.preventDefault()
   menu.replaceChildren(
     ...entries.map(({ icon: iconName, label, run, disabled = false }) => {
       const entry = el('button', { type: 'button', class: 'ContextMenu__item', role: 'menuitem', tabindex: -1 }, icon(iconName), el('span', {}, label))
@@ -3059,26 +3058,12 @@ function openMenu(entries: readonly MenuEntry[], at: (size: DOMRect) => { x: num
   )
   if (menu.hidden) menuOpener = document.activeElement
   menu.hidden = false
-  const size = menu.getBoundingClientRect()
-  const { x, y } = at(size)
-  menu.style.left = `${Math.max(0, Math.min(x, innerWidth - size.width - 4))}px`
-  menu.style.top = `${Math.max(0, Math.min(y, innerHeight - size.height - 4))}px`
-  const target = isByKey ? (menuItems()[0] ?? menu) : menu
+  const { width, height } = menu.getBoundingClientRect()
+  menu.style.left = `${Math.max(0, Math.min(event.clientX, innerWidth - width - 4))}px`
+  menu.style.top = `${Math.max(0, Math.min(event.clientY, innerHeight - height - 4))}px`
+  // by key the first entry is lit; with the mouse, only once an arrow is pressed
+  const target = event.button === 2 ? menu : (menuItems()[0] ?? menu)
   target.focus({ preventScroll: true })
-}
-
-// The menu of a button in the row at the bottom, above it. A second click closes it.
-let menuButton: HTMLElement | null = null
-function toggleMenu(button: HTMLElement, entries: readonly MenuEntry[], isByKey: boolean): void {
-  if (menuButton === button) {
-    closeMenu()
-    return
-  }
-  const { left, top } = button.getBoundingClientRect()
-  openMenu(entries, ({ height }) => ({ x: left, y: top - height - 4 }), isByKey)
-  menuOpener = button
-  menuButton = button
-  button.setAttribute('aria-expanded', 'true')
 }
 
 let menuOpener: Element | null = null
@@ -3090,8 +3075,6 @@ function closeMenu(): void {
   menu.hidden = true
   if (hadFocus && menuOpener instanceof HTMLElement) menuOpener.focus({ preventScroll: true })
   menuOpener = null
-  menuButton?.setAttribute('aria-expanded', 'false')
-  menuButton = null
 }
 
 menu.addEventListener('keydown', (event) => {
@@ -3116,15 +3099,12 @@ document.addEventListener('contextmenu', (event) => {
     return
   }
   const entries = menuFor(target)
-  if (!entries) return
-  event.preventDefault()
-  closeMenu()
-  openMenu(entries, () => ({ x: event.clientX, y: event.clientY }), event.button !== 2)
+  if (entries) openMenu(event, entries)
 })
 
 document.addEventListener('mousedown', (event) => {
   const target = targetOf(event)
-  if (!target || !(menu.contains(target) || menuButton?.contains(target))) closeMenu()
+  if (!target || !menu.contains(target)) closeMenu()
   // a right click would put the cursor into the name first, and Firefox's own menu would come
   if (event.button === 2 && target?.matches('.NameInput') && target !== document.activeElement) event.preventDefault()
 })
@@ -3625,7 +3605,7 @@ newGroup.addEventListener('drop', (event) => {
 interface BarPart {
   button: HTMLButtonElement
   isArmed: () => boolean
-  run: (held: Marks, isByKey?: boolean) => Promise<void> // with what's marked, or dropped on it
+  run: (held: Marks) => Promise<void> // with what's marked, or dropped on it
   hint: () => string
   takes?: (held: Marks) => boolean // whether it takes what's dragged
 }
@@ -3665,8 +3645,8 @@ const bar = {
   'preview-bulk': {
     button: $('#previewBulk', HTMLButtonElement),
     isArmed: anySpark,
-    run: (_held: Marks, isByKey = false) => {
-      toggleMenu(bar['preview-bulk'].button, previewEntries(markedSparks()), isByKey)
+    run: () => {
+      previewMenu.toggle()
       return Promise.resolve()
     },
     hint: () => 'Select sparks to refresh or clear their previews'
@@ -3682,6 +3662,10 @@ const bar = {
   }
 } satisfies Record<string, BarPart> // by data-action
 
+const previewMenu = new ButtonMenu(html('#previewMenu'), bar['preview-bulk'].button, () =>
+  previewEntries(markedSparks()).map((entry) => ({ ...entry, name: entry.label, label: entry.label.split(' ')[0] ?? '', isOff: entry.disabled ?? false }))
+)
+
 // What a built-in entry has for marked sparks, besides Delete. Every other page has all of it.
 const ENTRY_BAR: Readonly<Record<EntryKind, readonly BarPart[]>> = {
   duplicates: [bar.merge],
@@ -3694,9 +3678,9 @@ new ResizeObserver(() => {
   document.documentElement.style.setProperty('--bars', `${Math.max(barStart.offsetHeight, 40) + 20}px`)
 }).observe(barStart)
 
-function press({ isArmed, run, hint }: BarPart, isByKey: boolean): void {
+function press({ isArmed, run, hint }: BarPart): void {
   if (isArmed()) {
-    void run(marks(), isByKey)
+    void run(marks())
     return
   }
   const text = hint()
@@ -3796,8 +3780,8 @@ const actions: Readonly<Record<string, (event: Event) => void>> = {
   ...Object.fromEntries(
     Object.entries<BarPart>(bar).map(([action, part]) => [
       action,
-      (event: Event) => {
-        press(part, event instanceof UIEvent && event.detail === 0) // a click by key has no count
+      () => {
+        press(part)
       }
     ])
   ),

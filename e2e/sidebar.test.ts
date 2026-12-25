@@ -109,24 +109,29 @@ test('views marked in the sidebar become one with Merge', async () => {
   await is('undone', rows, ['news', 'web'])
 })
 
-test('Previews refreshes or clears those of the marked sparks, from the same menu as a right click', async () => {
+test('Previews refreshes or clears those of the marked sparks; open, its button and menu are one shape', async () => {
   const entries = (): Promise<string[]> =>
-    js("return [...document.querySelectorAll('.ContextMenu:not([hidden]) button')].map((entry) => entry.textContent + (entry.disabled ? ' off' : ''))")
+    js(
+      "return [...document.querySelectorAll('#previewMenu.Dropdown--open .Dropdown__option')].map((entry) => entry.ariaLabel + (entry.disabled ? ' off' : ''))"
+    )
   const expanded = (): Promise<string | null> => js("return document.querySelector('#previewBulk').getAttribute('aria-expanded')")
+  const focused = (): Promise<string> => js('return document.activeElement.id || document.activeElement.ariaLabel')
   const previews = async (): Promise<number> => (await stored<{ thumb: string | null }[]>('sparks')).filter((spark) => spark.thumb).length
   await seed({ previews: true })
   await edit()
   const all = await previews()
   assert.ok(all > 1)
+  await driver.findElement(By.css('#previewBulk')).sendKeys(Key.ARROW_DOWN)
+  await is('nothing marked: nothing opens', entries, [])
   await mark('Alpha')
   await mouse.click('#previewBulk')
   await is('for one', entries, ['Refresh preview', 'Clear preview'])
   assert.equal(await expanded(), 'true')
-  assert.ok(
-    await js(
-      "const [menu, button] = ['.ContextMenu', '#previewBulk'].map((each) => document.querySelector(each).getBoundingClientRect()); return menu.bottom <= button.top && menu.left === button.left"
-    ),
-    'above the button'
+  assert.deepEqual(
+    await js(`const [list, button] = ['.Dropdown__list', '#previewBulk'].map((each) => document.querySelector('#previewMenu ' + each).getBoundingClientRect())
+      return [list.left - button.left, list.width - button.width, Math.round(list.bottom - button.top)]`),
+    [0, 0, 1],
+    'as wide as the button, joined to it'
   )
   await mouse.click('#previewBulk')
   await is('a second click closes it', entries, [])
@@ -135,9 +140,9 @@ test('Previews refreshes or clears those of the marked sparks, from the same men
   await js("document.querySelector('#previewBulk').focus()")
   await press(Key.ENTER)
   await is('for several, by key', entries, ['Refresh previews', 'Clear previews'])
-  assert.equal(await js('return document.activeElement.textContent'), 'Refresh previews', 'the first is lit')
+  assert.equal(await focused(), 'Refresh previews')
   await press(Key.ESCAPE)
-  assert.equal(await js('return document.activeElement.id'), 'previewBulk')
+  assert.equal(await focused(), 'previewBulk')
   await press(Key.ENTER, Key.ARROW_DOWN, Key.ENTER)
   await until('cleared', async () => (await previews()) === all - 2)
   await mouse.click('#previewBulk')

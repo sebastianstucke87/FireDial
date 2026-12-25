@@ -1746,19 +1746,59 @@ body.editing .Sparks .AddSpark,
   display: var(--bar-text, block);
 }
 
-/* one with a menu */
+/* One with a menu: open, both are one shape, as every dropdown. The menu is as narrow as the button:
+   its icons alone where the button is one */
+.BarStart .Dropdown {
+  flex: none;
+}
+
+.BarStart .Dropdown:has(> [hidden]:first-child) {
+  display: none;
+}
+
 .BarButton[aria-haspopup] {
   grid-template-columns: var(--bar-columns, 1fr auto minmax(0, auto) auto 1fr);
 }
 
-.BarButton .BarButton__chevron {
+.BarButton .Dropdown__chevron {
   display: var(--bar-text, block);
   grid-column: 4;
   margin-left: 6px;
 }
 
-.BarButton[aria-expanded='true'] .BarButton__chevron {
-  transform: rotate(180deg);
+.Dropdown--open .BarButton {
+  border-color: transparent var(--accent-mark) var(--accent-mark);
+  border-radius: 0 0 12px 12px;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.BarStart .Dropdown--up .Dropdown__list {
+  padding: 4px 4px 0;
+  border-width: 1px;
+  border-bottom: 0;
+  border-radius: 12px 12px 0 0;
+}
+
+.BarStart .Dropdown__option {
+  display: flex;
+  align-items: center;
+  justify-content: var(--bar-place, flex-start);
+  gap: 6px;
+  padding: 0 var(--bar-end, 11px);
+  border-radius: 9px;
+  font-size: inherit;
+  font-weight: 600;
+}
+
+.BarStart .Dropdown__option span {
+  display: var(--bar-text, block);
+}
+
+.BarStart .Dropdown__option:disabled {
+  background: none;
+  color: var(--disabled);
+  cursor: default;
 }
 
 .BarButton span {
