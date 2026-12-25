@@ -6,7 +6,7 @@ import { test } from 'vitest'
 
 import { emptyDoc, LabelName, makeView, SparkId, SparkUrl, toLabel, ViewId } from './model.ts'
 import type { Doc, Spark } from './model.ts'
-import { chipsThatFit, contentsOf, rangeOf, shortUrl, toPlace } from './contents.ts'
+import { chipsThatFit, contentsOf, nameOf, rangeOf, shortUrl, toPlace } from './contents.ts'
 
 const name = (text: string): LabelName => LabelName.parse(text)
 
@@ -166,4 +166,11 @@ test('what is no place is none', () => {
   ]) {
     assert.equal(toPlace(value), null, JSON.stringify(value))
   }
+})
+
+test('the name a spark shows: its title, without one its URL as people read it', () => {
+  const [titled, bare] = docWith(['News', 'https://www.a.example/'], ['', 'https://www.b.example/']).sparks
+  assert.ok(titled && bare)
+  assert.equal(nameOf(titled), 'News')
+  assert.equal(nameOf(bare), 'b.example')
 })

@@ -28,6 +28,8 @@ import {
   isVanilla,
   keepOrganize,
   keepOrganizeId,
+  keepWords,
+  knowsWords,
   knownLabels,
   labelProblem,
   LimitError,
@@ -41,6 +43,7 @@ import {
   normalizeUrl,
   removeLabels,
   searchUrl,
+  shownName,
   similarGroups,
   sparkSchema,
   splitWords,
@@ -52,6 +55,7 @@ import {
   toLabelName,
   toLabelNames,
   toSparkUrl,
+  unmarked,
   validItems,
   viewSchema,
   ViewId
@@ -946,4 +950,44 @@ test('Organize gone from the cloud keeps its name and stays hidden; the name giv
     keepOrganize(doc, isThere, own, null)
     assert.deepEqual([doc.views[1]?.title, doc.views[1]?.rule.exclude], [expected, [mark]])
   }
+})
+
+test('without a title, only the scheme and a leading www. drop from the shown address', () => {
+  const shown = (url: string): string => shownName({ id: SparkId.parse(0), title: '', url, labels: [] })
+  assert.equal(shown('https://a.example/www.b'), 'a.example/www.b')
+  assert.equal(shown('a.example/re:x'), 'a.example/re:x')
+})
+
+test('a normal view compares as it is, even with the mark excluded', () => {
+  const view = makeView(ViewId.parse(1), 'normal', LabelName.parse('a'))
+  view.rule = { ...view.rule, exclude: [LabelName.parse(MARK)] }
+  assert.deepEqual(unmarked(view).rule.exclude, [MARK])
+})
+
+test('what is stored knows words if any of its views has them', () => {
+  assert.equal(knowsWords([{ rule: {} }, { rule: { words: [] } }]), true)
+  assert.equal(knowsWords([{ rule: {} }]), false)
+  assert.equal(knowsWords([]), false)
+  assert.equal(knowsWords('views'), false)
+})
+
+test('each view keeps its own words here, one that is not here keeps those it came with', () => {
+  const view = (id: number, word: string): View => {
+    const made = makeView(ViewId.parse(id), 'normal', LabelName.parse(`v${id}`))
+    made.rule = { ...made.rule, words: [word] }
+    return made
+  }
+  const doc = { ...emptyDoc(), views: [view(1, 'x'), view(2, 'y'), view(3, 'new')] }
+  keepWords(doc, { ...emptyDoc(), views: [view(1, 'a'), view(2, 'b')] })
+  assert.deepEqual(
+    doc.views.map((each) => each.rule.words),
+    [['a'], ['b'], ['new']]
+  )
+})
+
+test('a numbered title at the length limit has no space before the number', () => {
+  const long = LabelName.parse(`${'a'.repeat(LIMITS.label - 6)} bbbbb`)
+  const doc = { ...emptyDoc(), views: [makeView(ViewId.parse(1), 'normal', long), makeView(ViewId.parse(2), 'organize', long)] }
+  canonicalize(doc)
+  assert.equal(doc.views.find((view) => view.kind === 'organize')?.title, `${'a'.repeat(LIMITS.label - 6)} 2`)
 })

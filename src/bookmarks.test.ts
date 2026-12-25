@@ -1369,3 +1369,85 @@ test('Organize deleted by an older FireDial comes back with its name, also in a 
     )
   }
 })
+
+test('view data without words still brings the rest of a rule', async () => {
+  const first = await seeded()
+  const second = await secondDevice(first.api)
+  olderViews(first.api, ({ rule, ...each }) => {
+    const { words: _, ...old } = z.looseObject({}).parse(rule)
+    return [{ ...each, rule: each['title'] === 'Home' ? { ...old, include: ['theirs'] } : old }]
+  })
+  await second.settle()
+  assert.deepEqual(viewOf(second.store.doc, 'Home').rule.include, ['theirs'])
+})
+
+test('a spark the bookmark API refuses stays when the deleted folder comes back', async () => {
+  const { store, api, settle } = await seeded()
+  await store.commit((doc) => {
+    const [first] = doc.sparks
+    if (first) first.title = toLabel('refused')
+    return undefined
+  })
+  await settle()
+  await api.remove(api.folder().id)
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+  await settle()
+  await settle()
+  assert.deepEqual(titles(store), ['refused', 'b', 'c'])
+  // Only the refused creation failed: nothing tried to move a bookmark that is gone.
+  for (const [, error] of warn.mock.calls) assert.match(String(error), /Invalid bookmark/)
+  warn.mockRestore()
+})
+
+test('a new bookmark with an address FireDial takes comes in beside one it refuses', async () => {
+  const { store, api, settle } = await seeded()
+  api.child('a').url = `https://long.example/${'x'.repeat(LIMITS.url)}`
+  await api.create({ parentId: api.folder().id, title: 'new', url: 'https://new.example/' })
+  await settle()
+  assert.deepEqual(titles(store), ['a', 'b', 'c', 'new'])
+  assert.equal(store.doc.sparks[3]?.thumb, null)
+})
+
+test('a deleted view leaves no gap in the ages the data gives the views', async () => {
+  const { store, api, settle } = await seeded()
+  await store.commit((doc) => {
+    doc.views = doc.views.filter((view) => view.title !== 'Home')
+    return undefined
+  })
+  await settle()
+  const views = readViewData([api.child('FireDial views')]) ?? []
+  assert.deepEqual(
+    views.map((view) => view.age).sort((a, b) => Number(a) - Number(b)),
+    views.map((_, index) => index)
+  )
+})
+
+test('a push does not try to move a bookmark Firefox removed and will not take back', async () => {
+  const { store, api, kv } = await seeded()
+  await store.commit((doc) => {
+    const [first] = doc.sparks
+    if (first) first.title = toLabel('refused')
+    return undefined
+  })
+  await new BookmarkSync(store, kv, api, api.browserTree).requestPush()
+  await api.remove(api.child('refused').id)
+  await store.commit((doc) => {
+    const [, second] = doc.sparks
+    if (second) second.title = toLabel('edited')
+    return undefined
+  })
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+  await new BookmarkSync(store, kv, api, api.browserTree).requestPush()
+  assert.deepEqual(
+    warn.mock.calls.map(([, error]) => String(error)),
+    ['Error: Invalid bookmark']
+  )
+  warn.mockRestore()
+})
+
+test('a view the data gives no age counts as the newest', async () => {
+  const first = await seeded()
+  olderViews(first.api, ({ age, ...each }) => [each['title'] === 'Home' ? each : { ...each, age }])
+  const second = await secondDevice(first.api)
+  assert.ok(viewOf(second.store.doc, 'Linux').id < viewOf(second.store.doc, 'Home').id)
+})

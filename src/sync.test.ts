@@ -1670,3 +1670,147 @@ test('Organize takes the id it has on Drive, and a newer FireDial that renames i
   await a.sync.run(true)
   assert.deepEqual(organizeIn(a), ['Tidy hidden'])
 })
+
+test('a status no FireDial knows reads as off', () => {
+  assert.equal(parseSyncState({ status: 'bogus' }).status, 'off')
+})
+
+test('a backup of exactly the size limit is made; one byte more is refused with the reason', async () => {
+  const drive = new FakeDrive()
+  await synced(drive, 'a')
+  let size = 0
+  const bytes = LIMITS.backupBytes
+  const choose = async (limit: number): Promise<Browser> => {
+    Object.assign(LIMITS, { backupBytes: limit })
+    const b = await browserWith(drive, (_, content) => {
+      size = content.size
+      return Promise.resolve()
+    })
+    await add(b.store, 'mine')
+    await b.sync.start('Chrome on Windows')
+    await b.sync.choose('drive')
+    return b
+  }
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+  try {
+    await choose(bytes)
+    const exact = size
+    assert.deepEqual(titles((await choose(exact)).store), ['a'])
+    assert.deepEqual(titles((await choose(exact - 1)).store), ['mine'])
+    assert.match(String(warn.mock.calls.at(-1)?.[1]), /larger than 1 GB/)
+  } finally {
+    Object.assign(LIMITS, { backupBytes: bytes })
+  }
+})
+
+test('with Drive emptied meanwhile, picking this browser has nothing to keep as a backup', async () => {
+  const drive = new FakeDrive()
+  await synced(drive, 'a')
+  const backup = kept()
+  const b = await browserWith(drive, backup.keep)
+  await add(b.store, 'mine')
+  await b.sync.start('Chrome on Windows')
+  drive.files.clear()
+  await b.sync.choose('local')
+  assert.deepEqual(backup.types, [])
+  assert.equal((await b.sync.state()).status, 'ok')
+})
+
+test('a doc from before words that says whether Organize shows gets them back at once', async () => {
+  const { drive, a } = await twoWith((doc) => void (allocView(doc, 'Trip').rule.words = ['rome']))
+  const state = stateOn(drive)
+  const version = Number(state.props['version']) + 1
+  state.content = state.content.replaceAll(/,"words":\[[^\]]*\]/g, '').replace(/"version":\d+/, `"version":${version}`)
+  state.props = { ...state.props, version: String(version) }
+  await a.sync.run(true)
+  assert.match(stateOn(drive).content, /"words":\["rome"\]/)
+})
+
+test('an older FireDial that dropped Organize and the words gets both back at once', async () => {
+  const { drive, a } = await twoWith((doc) => void (allocView(doc, 'Trip').rule.words = ['rome']))
+  writeAsOlder(drive, () => [])
+  const state = stateOn(drive)
+  state.content = state.content.replaceAll(/,"words":\[[^\]]*\]/g, '')
+  await a.sync.run(true)
+  assert.match(stateOn(drive).content, /FireDial: Organize/)
+  assert.match(stateOn(drive).content, /"words":\["rome"\]/)
+})
+
+test('taking a doc while this browser keeps changing is given up after a few rounds', async () => {
+  const drive = new FakeDrive()
+  const a = await browserWith(drive)
+  await add(a.store, 'a', ICON)
+  await a.sync.start('Firefox on Windows')
+  const b = await browserWith(drive)
+  const read = drive.read.bind(drive)
+  let reads = 0
+  drive.read = async (id) => {
+    const content = await read(id)
+    if (drive.files.get(id)?.name.startsWith('thumb-') && ++reads < 20) await add(b.store, `meanwhile${reads}`)
+    return content
+  }
+  await b.sync.start('Chrome on Windows')
+  assert.equal(reads, 5)
+})
+
+test('icons.json gone from Drive is written again', async () => {
+  const drive = new FakeDrive()
+  const a = await browserWith(drive)
+  await add(a.store, 'a')
+  await a.kv.set({ 'icon:https://a.example': { src: 'data:image/png;base64,AAAA', at: 1 } })
+  await a.sync.start('Firefox on Windows')
+  for (const [id, file] of drive.files) if (file.name === 'icons.json') drive.files.delete(id)
+  await a.sync.run(true)
+  assert.ok(drive.names().includes('icons.json'))
+})
+
+test('how far previews are shows again once a quarter second has passed exactly', async () => {
+  const drive = new FakeDrive()
+  const first = await browserWith(drive)
+  for (let index = 0; index < 12; index++) await add(first.store, `s${index}`, `data:image/png;base64,${index}`)
+  let now = 0
+  const sync = new Sync(first.store, first.kv, drive, () => (now += 250))
+  const shown = written(first, 'syncProgress')
+  await sync.start('Firefox on Windows')
+  assert.equal(shown.length, 13)
+})
+
+test('a preview that is not on Drive is not asked for', async () => {
+  const drive = new FakeDrive()
+  const a = await browserWith(drive)
+  await add(a.store, 'a', ICON)
+  await a.sync.start('Firefox on Windows')
+  for (const [id, file] of drive.files) if (file.name.startsWith('thumb-')) drive.files.delete(id)
+  const read = drive.read.bind(drive)
+  const asked: unknown[] = []
+  drive.read = (id) => {
+    asked.push(id)
+    return read(id)
+  }
+  await (await browserWith(drive)).sync.start('Chrome on Windows')
+  assert.equal(asked.includes(undefined), false)
+})
+
+test('a browser that lost its base takes the newer doc on Drive', async () => {
+  const { a, b } = await twoWith(() => undefined)
+  await add(a.store, 'news')
+  await a.sync.run(false)
+  await b.kv.remove(['syncBase'])
+  await b.sync.run(true)
+  assert.deepEqual(titles(b.store), ['a', 'news'])
+  assert.equal((await b.sync.state()).status, 'ok')
+})
+
+test('a pull with news asks Drive for its files once', async () => {
+  const { drive, a, b } = await twoWith(() => undefined)
+  await add(a.store, 'news')
+  await a.sync.run(false)
+  const list = drive.list.bind(drive)
+  let lists = 0
+  drive.list = () => {
+    lists += 1
+    return list()
+  }
+  await b.sync.run(true)
+  assert.equal(lists, 1)
+})

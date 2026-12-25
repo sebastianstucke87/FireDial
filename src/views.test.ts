@@ -474,3 +474,11 @@ test('a spark over the label limit names it', () => {
   )
   assert.throws(() => addTo([full], view('More')), { message: `A spark has at most ${LIMITS.labelsPerSpark} labels` })
 })
+
+test('removing from All takes no label away, not even one called like it', () => {
+  const of = shelf(view('Work'))
+  of.sparks.push(spark(6, 'Labeled', ['All']))
+  const all = makeView(ViewId.parse(99), 'all', name('All'))
+  assert.deepEqual(removeFrom(all, of.sparks.slice(-1)), { changed: 0, stillShown: 1 })
+  assert.deepEqual(of.sparks.at(-1)?.labels, ['All'])
+})
