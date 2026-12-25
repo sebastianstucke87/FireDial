@@ -33,17 +33,46 @@ test('the built-in entries are listed A to Z, each only with its setting', () =>
     entries.map((view) => [view.id, view.kind, view.title]),
     [
       [900_000_000, 'all', 'Duplicates'],
-      [900_000_001, 'all', 'Offline'],
-      [900_000_002, 'all', 'Unlabeled']
+      [900_000_001, 'all', 'Empty'],
+      [900_000_002, 'all', 'Offline'],
+      [900_000_003, 'all', 'Unlabeled']
     ]
   )
   for (const [pref, left] of [
-    ['showDuplicates', ['Offline', 'Unlabeled']],
-    ['showOffline', ['Duplicates', 'Unlabeled']],
-    ['showUnlabeled', ['Duplicates', 'Offline']]
+    ['showDuplicates', ['Empty', 'Offline', 'Unlabeled']],
+    ['showEmpty', ['Duplicates', 'Offline', 'Unlabeled']],
+    ['showOffline', ['Duplicates', 'Empty', 'Unlabeled']],
+    ['showUnlabeled', ['Duplicates', 'Empty', 'Offline']]
   ] as const) {
     assert.deepEqual(titles(new Lists().of({ ...doc, prefs: { ...doc.prefs, [pref]: false } }).entries), left, pref)
   }
+})
+
+test('Empty lists the views that show no spark, then the labels on none, each A to Z', () => {
+  const lists = new Lists()
+  const doc = sample()
+  assert.deepEqual(lists.empty(doc), [])
+  assert.deepEqual(new Lists().empty({ ...emptyDoc(), views: doc.views }), [], 'All is none of them')
+  const full = allocView(doc, label('News')) // shows e
+  const [zoo, attic] = [allocView(doc, label('Zoo')), allocView(doc, label('attic'))]
+  doc.labels = [label('zebra'), label('Apple'), label('WEB'), label('news')]
+  const later = { ...doc }
+  assert.deepEqual(
+    lists.empty(later).map((view) => [view.title, isLabelId(view.id)]),
+    [
+      ['attic', false],
+      ['Zoo', false],
+      ...lists
+        .of(later)
+        .labels.filter((view) => !['news', 'web'].includes(view.title.toLowerCase()))
+        .map((view) => [view.title, true])
+    ]
+  )
+  assert.ok(titles(lists.empty(later)).includes('Apple') && titles(lists.empty(later)).includes('zebra'))
+  assert.deepEqual(found(lists, later, entry(lists, later, 'Empty')), [], 'no sparks')
+  // as shown now: a filter being edited
+  const draft = later.views.map((view) => (view.id === full.id ? { ...view, rule: zoo.rule } : view.id === zoo.id ? { ...view, rule: full.rule } : view))
+  assert.deepEqual(titles(lists.empty(later, draft)).slice(0, 2), [attic.title, 'News'])
 })
 
 test('the labels are listed A to Z, each with an id that stays', () => {
@@ -119,11 +148,14 @@ test('a listed view is found by its id', () => {
 })
 
 test('ids tell entries and labels from stored views', () => {
-  const ids = [0, 899_999_999, 900_000_000, 900_000_002, 900_000_099, 900_000_100, 900_000_101].map((id) => ViewId.parse(id))
+  const ids = [0, 899_999_999, 900_000_000, 900_000_003, 900_000_099, 900_000_100, 900_000_101].map((id) => ViewId.parse(id))
   assert.deepEqual(ids.map(isListedId), [false, false, true, true, true, true, true])
   assert.deepEqual(ids.map(isLabelId), [false, false, false, false, false, true, true])
   assert.deepEqual(ids.map(entryOf), [undefined, undefined, 'duplicates', 'unlabeled', undefined, undefined, undefined])
-  assert.equal(entryOf(ViewId.parse(900_000_001)), 'offline')
+  assert.deepEqual(
+    [900_000_001, 900_000_002].map((id) => entryOf(ViewId.parse(id))),
+    ['empty', 'offline']
+  )
 })
 
 test('what is listed is worked out once for each doc', () => {

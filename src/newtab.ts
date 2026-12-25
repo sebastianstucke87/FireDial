@@ -211,7 +211,7 @@ const sparkIdOf = (node: HTMLElement): SparkId | null => {
 }
 
 const viewIdOf = (node: HTMLElement): ViewId | null => {
-  const id = Number(node.dataset['id'] ?? NaN)
+  const id = Number(node.dataset['id'] ?? node.dataset['view'] ?? NaN)
   return isViewId(id) ? id : null
 }
 
@@ -629,6 +629,7 @@ function settingValue(prefs: Prefs, name: string | undefined): string {
   if (name === 'all') return prefs.showAll ? 'on' : 'off'
   if (name === 'show-duplicates') return prefs.showDuplicates ? 'on' : 'off'
   if (name === 'show-offline') return prefs.showOffline ? 'on' : 'off'
+  if (name === 'show-empty') return prefs.showEmpty ? 'on' : 'off'
   if (name === 'show-unlabeled') return prefs.showUnlabeled ? 'on' : 'off'
   if (name === 'duplicates') return prefs.mergeDuplicates ? 'merge' : 'allow'
   return prefs.layout
@@ -670,16 +671,18 @@ const isRows = (): boolean => shownLayout() === 'rows' // one spark a line, with
 // What was just merged or labeled is still shown there, as a search.
 const showsResult = (): boolean => search.among !== undefined && isListedId(active)
 const keepsRows = (): boolean => isOnEntry('duplicates') || (showsResult() && entryOf(active) === 'duplicates')
+// Without its name a view or label says nothing.
+const keepsTitles = (): boolean => keepsRows() || isOnEntry('empty')
 const shownLayout = (): Prefs['layout'] => (keepsRows() ? 'rows' : store.doc.prefs.layout)
 function applyLayout(): void {
   document.documentElement.dataset['layout'] = shownLayout()
   columnsInput.disabled = isRows()
   layoutPick.disabled = keepsRows()
   const { prefs } = store.doc
-  document.documentElement.dataset['titles'] = prefs.showTitle || keepsRows() ? 'on' : 'off'
+  document.documentElement.dataset['titles'] = prefs.showTitle || keepsTitles() ? 'on' : 'off'
   for (const name of ['titles', 'previews'])
     for (const button of $$(`[data-setting='${name}'] > button`, HTMLButtonElement))
-      button.disabled = keepsRows() || isBlank(prefs, name, button.dataset['value'])
+      button.disabled = (name === 'titles' ? keepsTitles() : keepsRows()) || isBlank(prefs, name, button.dataset['value'])
 }
 
 function applyPrefs(): void {
@@ -889,7 +892,7 @@ function chipStyle(label: LabelName): string {
 const labelChip = (label: LabelName): HTMLElement => el('span', { class: 'Chip', 'data-label': label, style: chipStyle(label), title: label }, label)
 
 // The icons of what's built in; views of the user's own and labels have none.
-const ENTRY_ICONS: Readonly<Record<EntryKind, string>> = { duplicates: 'copy', offline: 'globe-off', unlabeled: 'tag-off' }
+const ENTRY_ICONS: Readonly<Record<EntryKind, string>> = { duplicates: 'copy', empty: 'none', offline: 'globe-off', unlabeled: 'tag-off' }
 function iconOfView(view: View): string {
   const entry = entryOf(view.id)
   return entry ? ENTRY_ICONS[entry] : 'grid'
@@ -925,7 +928,7 @@ function viewItem(view: View, count: number | null): HTMLElement {
   )
 }
 
-// All, Duplicates, Offline, Unlabeled: to show or hide in the settings, nothing else to change.
+// All, Duplicates, Empty, Offline, Unlabeled: to show or hide in the settings, nothing else to change.
 function builtInItem(view: View, count: number | null): HTMLElement {
   const isActive = view.id === active && (!searching() || showsResult())
   return el(
@@ -944,6 +947,7 @@ const sparkCount = (view: View, shelf: ReturnType<typeof shownDoc>): number | nu
 function listedCount(view: View): number | null {
   const entry = entryOf(view.id)
   if (entry === 'offline' && !offline.checked) return null
+  if (entry === 'empty') return emptyOnes().length
   return entry === 'duplicates' ? lists.of(store.doc).similar.length : lists.sparks(store.doc, view, offline.urls).length
 }
 
@@ -956,8 +960,11 @@ function setSide(next: Side): void {
   if (side === next) return
   side = next
   const gone = next === 'labels' ? markedViews : markedLabels
-  if (gone.size) selectionTrail.clear()
-  gone.clear()
+  const kept = isOnEntry('empty') ? asMarks(emptyOnes().filter(isMarkedRow)) : nothingElse({}) // the page still shows these
+  const left = next === 'labels' ? kept.views : kept.labels
+  if (gone.size === left.length) return
+  selectionTrail.clear()
+  setMarks({ ...marks(), ...(next === 'labels' ? { views: kept.views } : { labels: kept.labels }) })
 }
 
 // The list goes to where the view just opened is.
@@ -1074,11 +1081,13 @@ async function renderSparks(): Promise<void> {
   unmarkUnseen(sparks)
   void findIcons(sparks)
   const hasTile = !searching() && !narrow.matches && !entryOf(active)
-  const empty = sparks.length ? null : emptyMain()
+  const without = isOnEntry('empty') ? emptyOnes() : []
+  const empty = sparks.length || without.length ? null : emptyMain()
   applyLayout()
-  const focused = tiles().findIndex((tile) => tile.contains(document.activeElement))
-  const focusedId = Number(tiles()[focused]?.dataset['id'] ?? NaN)
-  grid.replaceChildren(...sparks.map(sparkTile), ...(hasTile ? [addTile()] : []))
+  const before = [...tiles(), ...emptyTiles()]
+  const focused = before.findIndex((tile) => tile.contains(document.activeElement))
+  const focusedId = viewIdOf(before[focused] ?? grid)
+  grid.replaceChildren(...sparks.map(sparkTile), ...emptyGroup('views', without), ...emptyGroup('labels', without), ...(hasTile ? [addTile()] : []))
   grid.classList.toggle('Sparks--twins', isOnEntry('duplicates'))
   if (isOnEntry('duplicates')) showTwins(sparks)
   chipRows = tiles().flatMap((tile, index) => {
@@ -1093,8 +1102,8 @@ async function renderSparks(): Promise<void> {
   for (const old of $$('#main > .Empty', Element)) old.remove()
   if (empty) grid.after(empty)
   if (focused >= 0) {
-    const all = tiles()
-    ;(all.find((tile) => Number(tile.dataset['id']) === focusedId) ?? all[Math.min(focused, all.length - 1)] ?? searchInput).focus({ preventScroll: true })
+    const all = [...tiles(), ...emptyTiles()]
+    ;(all.find((tile) => viewIdOf(tile) === focusedId) ?? all[Math.min(focused, all.length - 1)] ?? searchInput).focus({ preventScroll: true })
   }
   if (arrival) main.scrollTop = arrival.scroll // shown where it was left
   arrival = null
@@ -1146,6 +1155,7 @@ function fitChips(): void {
 function emptyMain(): HTMLElement | null {
   if (searching()) return emptyPage('No matching sparks')
   if (isOnEntry('duplicates')) return emptyPage('No duplicate sparks')
+  if (isOnEntry('empty')) return emptyPage('No empty views or labels')
   if (isOnEntry('unlabeled')) return emptyPage('No unlabeled sparks')
   if (isOnEntry('offline')) return emptyPage(offline.checked || !store.doc.sparks.length ? 'No offline sparks' : 'Not checked yet')
   return narrow.matches ? emptyPage('No sparks') : null
@@ -1283,6 +1293,37 @@ function sparkTile(spark: Spark): HTMLElement {
   )
 }
 
+// Empty: the views and labels without a spark, in place of sparks.
+const emptyOnes = (): View[] => lists.empty(store.doc, shownDoc().views)
+const emptyTiles = (): HTMLElement[] => $$('#sparks .EmptyOne', HTMLElement)
+
+function emptyGroup(of: Side, all: readonly View[]): HTMLElement[] {
+  const isLabels = of === 'labels'
+  const own = all.filter((view) => isLabelId(view.id) === isLabels)
+  if (!own.length) return []
+  return [el('h2', { class: 'EmptyHead' }, icon(isLabels ? 'tag' : 'sidebar'), isLabels ? 'Labels' : 'Views'), ...own.map(emptyTile)]
+}
+
+// A div, not a button: Firefox starts no drag on a button.
+function emptyTile(view: View): HTMLElement {
+  const isMarked = isMarkedRow(view)
+  return el(
+    'div',
+    {
+      class: `Spark EmptyOne${isMarked ? ' Spark--selected' : ''}`,
+      role: 'button',
+      tabindex: 0,
+      draggable: editing,
+      'data-view': view.id,
+      title: view.title,
+      'aria-label': `${view.title}, ${isLabelId(view.id) ? 'label' : 'view'}`,
+      'aria-description': isMarked ? 'Selected' : ''
+    },
+    el('div', { class: 'Thumb' }, icon(isLabelId(view.id) ? 'tag' : 'sidebar')),
+    el('div', { class: 'Text' }, el('div', { class: 'Title' }, view.title))
+  )
+}
+
 // A div, not a button: Firefox doesn't let an input inside a button take clicks.
 function addTile(): HTMLElement {
   return el(
@@ -1386,6 +1427,12 @@ function renderSelection(): void {
     tile.classList.toggle('Spark--selected', id !== null && selection.has(id))
     tile.setAttribute('aria-description', id !== null && selection.has(id) ? 'Selected' : '')
   }
+  for (const tile of emptyTiles()) {
+    const view = viewById(viewIdOf(tile))
+    const isMarked = view !== undefined && isMarkedRow(view)
+    tile.classList.toggle('Spark--selected', isMarked)
+    tile.setAttribute('aria-description', isMarked ? 'Selected' : '')
+  }
   for (const row of viewRows()) {
     const view = viewById(viewIdOf(row))
     row.classList.toggle('Group--marked', view !== undefined && isMarkedRow(view))
@@ -1398,6 +1445,11 @@ function renderSelection(): void {
 const marks = (): Marks => ({ sparks: [...selection], views: [...markedViews], labels: [...markedLabels] })
 const markCount = (): number => selection.size + markedViews.size + markedLabels.size
 const nothingElse = (some: Partial<Marks>): Marks => ({ sparks: [], views: [], labels: [], ...some })
+// Views and labels, each as what it is.
+function asMarks(all: readonly View[]): Marks {
+  const labels = all.filter((view) => isLabelId(view.id)).map((view) => view.title)
+  return nothingElse({ views: all.filter((view) => !isLabelId(view.id)).map((view) => view.id), labels })
+}
 
 // The row at the bottom. Its buttons have fixed places and widths: marks and drags only change their
 // look, Check turns into Cancel while it runs. Which ones there are depends on the page alone.
@@ -1442,7 +1494,8 @@ const viewAction = (): MainAction =>
 // What a built-in entry is there for: for all their sparks at once, nothing marked.
 function entryAction(): (MainAction & { run: () => void }) | null {
   if (isOnEntry('duplicates')) return { text: 'Merge all', symbol: '#i-merge', isOff: !lists.of(store.doc).similar.length, run: () => void mergeAll() }
-  if (isOnEntry('unlabeled')) return { text: 'Add labels', symbol: '#i-tag', isOff: !visibleSparks().length, run: () => void labelEach() }
+  if (isOnEntry('empty')) return { text: 'Delete all', symbol: '#i-trash', isOff: !emptyOnes().length, run: () => void deleteItems(asMarks(emptyOnes())) }
+  if (isOnEntry('unlabeled')) return { text: 'Label all', symbol: '#i-tag', isOff: !visibleSparks().length, run: () => void labelEach() }
   if (!isOnEntry('offline')) return null
   return {
     text: checking ? 'Cancel' : 'Check',
@@ -1465,7 +1518,7 @@ function renderGoing(): void {
   const sparks = new Set(held.sparks)
   const joined = viewsToMerge(held)
   const doomed = ownViews().filter((view) => held.views.includes(view.id))
-  for (const row of viewRows()) {
+  for (const row of [...viewRows(), ...emptyTiles()]) {
     const view = viewById(viewIdOf(row))
     const at = view && isLabelId(view.id) ? held.labels.findIndex((name) => sameLabel(name, view.title)) : -1
     row.classList.toggle('Goes', (view !== undefined && joined.indexOf(view) > 0) || (at > 0 && labelsToMerge(held).length > 0))
@@ -1538,6 +1591,20 @@ function toggleTile(tile: HTMLElement, range: boolean): void {
   }
   markAlso({ sparks: [...ids] })
   lastSelected = index
+}
+
+// Empty: a click marks as on a spark, Shift marks a range.
+let lastEmpty: ViewId | null = null
+function toggleEmpty(view: View, range: boolean): void {
+  const all = emptyOnes()
+  const [from, to] = [lastEmpty, view.id].map((id) => all.findIndex((each) => each.id === id))
+  lastEmpty = view.id
+  if (!range || from === undefined || to === undefined || from < 0 || isMarkedRow(view)) {
+    toggleRow(view)
+    return
+  }
+  const also = asMarks(all.slice(Math.min(from, to), Math.max(from, to) + 1))
+  markAlso({ views: [...markedViews, ...also.views], labels: [...markedLabels, ...also.labels] })
 }
 
 // In Edit, Ctrl marks a view of the user's own, Shift all from the last one marked. As in a file
@@ -1615,7 +1682,7 @@ async function deleteItems(held: Marks): Promise<void> {
   const doomed = ownViews().filter((view) => held.views.includes(view.id))
   let withSparks = false
   if (doomed.length) {
-    const answer = await askDeleteViews(doomed)
+    const answer = await askDeleteViews(doomed, held.labels.length)
     if (!answer) return
     withSparks = answer === 'sparks'
   }
@@ -1637,8 +1704,10 @@ async function deleteItems(held: Marks): Promise<void> {
   if (!isSaved) return
   const all = count.sparks + count.views + held.labels.length
   // views and the sparks that went along: each by its own number
-  if (count.views && count.sparks) tell(`${plural(count.views, 'view')}, ${plural(count.sparks, 'spark')} deleted`)
-  else if (all) tell(`${all} deleted`)
+  if (count.views && count.sparks) {
+    const labels = held.labels.length ? [plural(held.labels.length, 'label')] : []
+    tell(`${[plural(count.views, 'view'), ...labels, plural(count.sparks, 'spark')].join(', ')} deleted`)
+  } else if (all) tell(`${all} deleted`)
 }
 
 const deleteSpark = (spark: Spark): Promise<void> => deleteItems(nothingElse({ sparks: [spark.id] }))
@@ -2579,6 +2648,7 @@ function applySetting(prefs: Prefs, name: string, value: string): void {
   } else if (name === 'all') prefs.showAll = value === 'on'
   else if (name === 'show-duplicates') prefs.showDuplicates = value === 'on'
   else if (name === 'show-offline') prefs.showOffline = value === 'on'
+  else if (name === 'show-empty') prefs.showEmpty = value === 'on'
   else if (name === 'show-unlabeled') prefs.showUnlabeled = value === 'on'
   else if (name === 'duplicates') prefs.mergeDuplicates = value === 'merge'
   if ((prefs.layout === 'list' || prefs.layout === 'rows') && !prefs.showTitle && !prefs.showLabels) prefs.showTitle = true // into the list with both hidden
@@ -2993,14 +3063,13 @@ function viewMenu(view: View): MenuEntry[] {
   const { own, labels } = listing(store.doc.views)
   const marked = isMarkedRow(view) ? [...own, ...labels].filter(isMarkedRow) : []
   const all = marked.length > 1 ? marked : [view]
-  const held = isLabelId(view.id) ? { labels: all.map((each) => each.title) } : { views: all.map((each) => each.id) }
   return [
     { icon: 'open', label: 'Open all', run: () => void openAll(...all), disabled: !all.some((each) => sparksIn(each).length) },
     ...(isOwn(view) && all.length === 1 ? [{ icon: 'funnel', label: 'Edit view', run: () => void openRuleModal(view) }] : []),
-    ...(isLabelId(view.id) && !narrow.matches ? [{ icon: 'plus', label: 'Add view', run: () => void viewFromLabels(all.map((each) => each.title)) }] : []),
-    ...(view.kind === 'normal'
-      ? [{ icon: 'trash', label: all.length > 1 ? `Delete ${all.length}` : 'Delete', run: () => void deleteItems(nothingElse(held)) }]
-      : [])
+    ...(all.every((each) => isLabelId(each.id)) && !narrow.matches
+      ? [{ icon: 'plus', label: 'Add view', run: () => void viewFromLabels(all.map((each) => each.title)) }]
+      : []),
+    ...(view.kind === 'normal' ? [{ icon: 'trash', label: all.length > 1 ? `Delete ${all.length}` : 'Delete', run: () => void deleteItems(asMarks(all)) }] : [])
   ]
 }
 
@@ -3035,7 +3104,7 @@ function menuFor(node: Element): MenuEntry[] | null {
     const spark = sparkById(sparkIdOf(tile))
     return spark ? sparkMenu(spark) : null
   }
-  const viewEl = node.closest('.Rail .Group')
+  const viewEl = node.closest('.Rail .Group, #sparks .EmptyOne')
   if (viewEl instanceof HTMLElement) {
     const view = viewById(viewIdOf(viewEl))
     return view ? viewMenu(view) : null
@@ -3403,7 +3472,27 @@ function afterHalf(node: Element, event: MouseEvent, vertical: boolean): boolean
   return vertical ? event.clientY > rect.top + rect.height / 2 : event.clientX > rect.left + rect.width / 2
 }
 
+// As its row in the sidebar.
+function dragEmpty(tile: HTMLElement, id: ViewId, event: DragEvent): void {
+  startDrag({ type: isLabelId(id) ? 'label' : 'view', held: heldView(id) })
+  if (event.dataTransfer) {
+    const rect = tile.getBoundingClientRect()
+    event.dataTransfer.effectAllowed = 'move'
+    event.dataTransfer.setData('text/plain', viewById(id)?.title ?? '')
+    event.dataTransfer.setDragImage(tile, event.clientX - rect.left, event.clientY - rect.top)
+  }
+  requestAnimationFrame(() => {
+    if (drag) for (const node of tile.matches('.Spark--selected') ? $$('.EmptyOne.Spark--selected', Element) : [tile]) node.classList.add('Spark--dragging')
+  })
+}
+
 grid.addEventListener('dragstart', (event) => {
+  const without = closest(event, '.EmptyOne')
+  const withoutId = without && editing ? viewIdOf(without) : null
+  if (without && withoutId !== null) {
+    dragEmpty(without, withoutId, event)
+    return
+  }
   const tile = closest(event, '.Spark[data-id]')
   const id = tile ? sparkIdOf(tile) : null
   if (!tile || id === null || !editing) {
@@ -3619,7 +3708,12 @@ const bar = {
     button: $('#trash', HTMLButtonElement),
     isArmed: () => markCount() > 0,
     run: deleteItems,
-    hint: () => (side === 'labels' ? 'Select sparks or labels to delete them' : 'Select sparks or views to delete them'),
+    hint: () =>
+      isOnEntry('empty')
+        ? 'Select views or labels to delete them'
+        : side === 'labels'
+          ? 'Select sparks or labels to delete them'
+          : 'Select sparks or views to delete them',
     takes: ({ sparks, views, labels }) => sparks.length > 0 || labels.length > 0 || ownViews().some((view) => views.includes(view.id))
   },
   merge: {
@@ -3669,6 +3763,7 @@ const previewMenu = new ButtonMenu(html('#previewMenu'), bar['preview-bulk'].but
 // What a built-in entry has for marked sparks, besides Delete. Every other page has all of it.
 const ENTRY_BAR: Readonly<Record<EntryKind, readonly BarPart[]>> = {
   duplicates: [bar.merge],
+  empty: [],
   offline: [],
   unlabeled: [bar['label-bulk']]
 }
@@ -3895,6 +3990,14 @@ document.addEventListener('click', (event) => {
     return // the link opens the spark
   }
 
+  const without = closest(event, '#sparks .EmptyOne')
+  const emptyView = without ? viewById(viewIdOf(without)) : undefined
+  if (emptyView) {
+    if (editing) toggleEmpty(emptyView, event.shiftKey)
+    else openView(emptyView.id)
+    return
+  }
+
   const viewEl = closest(event, '.Rail .Group')
   const view = viewEl ? viewById(viewIdOf(viewEl)) : undefined
   if (view && (!closest(event, '.NameInput') || marksView(event))) clickView(view, event)
@@ -3927,6 +4030,16 @@ document.addEventListener('auxclick', (event) => {
   if (!editing && isBlocked(url)) void copyBlocked(url)
 })
 
+// The nearest in the next row that way: rows end early where a group does.
+function tileBeside(all: readonly HTMLElement[], tile: HTMLElement, way: 'down' | 'up'): HTMLElement | undefined {
+  const from = tile.getBoundingClientRect()
+  const places = all.map((each) => ({ each, box: each.getBoundingClientRect() }))
+  const ahead = places.filter(({ box }) => (way === 'down' ? box.top >= from.bottom : box.bottom <= from.top))
+  const next = way === 'down' ? ahead[0] : ahead.at(-1)
+  const row = ahead.filter(({ box }) => next && box.top < next.box.bottom && box.bottom > next.box.top)
+  return row.toSorted((a, b) => Math.abs(a.box.left - from.left) - Math.abs(b.box.left - from.left))[0]?.each
+}
+
 const ARROW_STEPS: Readonly<Record<string, number | 'down' | 'up'>> = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 'down', ArrowUp: 'up' }
 
 document.addEventListener('keydown', (event) => {
@@ -3952,7 +4065,10 @@ document.addEventListener('keydown', (event) => {
   }
   if (mod && key === 'a' && editing) {
     event.preventDefault()
-    markAlso({ sparks: [...selection, ...visibleSparks().map((spark) => spark.id)] })
+    if (isOnEntry('empty')) {
+      const all = asMarks(emptyOnes())
+      markAlso({ views: [...markedViews, ...all.views], labels: [...markedLabels, ...all.labels] })
+    } else markAlso({ sparks: [...selection, ...visibleSparks().map((spark) => spark.id)] })
     return
   }
 
@@ -3984,9 +4100,9 @@ document.addEventListener('keydown', (event) => {
 
   const tile = focused?.closest('#sparks .Spark')
   // Enter on a link clicks it; a spark without href (see sparkTile) gets that click here. In Edit
-  // Space marks too, as in the sidebar.
-  const isSpace = event.key === ' ' && editing && !mod
-  if ((isSpace || (event.key === 'Enter' && !tile?.hasAttribute('href'))) && tile instanceof HTMLAnchorElement && tile === focused) {
+  // Space marks too, as in the sidebar. On a view or label in Empty it's a button's key.
+  const isSpace = event.key === ' ' && !mod && (editing || tile?.matches('.EmptyOne'))
+  if ((isSpace || (event.key === 'Enter' && !tile?.hasAttribute('href'))) && tile instanceof HTMLElement && tile === focused) {
     event.preventDefault()
     tile.click()
     return
@@ -4003,11 +4119,11 @@ document.addEventListener('keydown', (event) => {
   if (tile instanceof HTMLElement && step !== undefined) {
     event.preventDefault()
     const all = $$('#sparks .Spark', HTMLElement)
-    const columns = getComputedStyle(tile.parentElement ?? grid).gridTemplateColumns.split(' ').length
-    const offset = step === 'down' ? columns : step === 'up' ? -columns : step
-    const index = all.indexOf(tile) + offset
-    if (index < 0) searchInput.focus()
-    else all[Math.min(index, all.length - 1)]?.focus()
+    if (typeof step === 'number') {
+      const index = all.indexOf(tile) + step
+      if (index < 0) searchInput.focus()
+      else all[Math.min(index, all.length - 1)]?.focus()
+    } else (tileBeside(all, tile, step) ?? (step === 'up' ? searchInput : all.at(-1)))?.focus()
   } else if (event.key === '/' && !mod) {
     event.preventDefault()
     searchInput.focus()
@@ -4664,7 +4780,7 @@ async function goLabeling(by: 1 | -1): Promise<void> {
 labelPrevious.addEventListener('click', () => void goLabeling(-1))
 
 function showLabeling(isOn: boolean): void {
-  labelModal.title = isOn ? 'Add labels' : 'Edit labels'
+  labelModal.title = isOn ? 'Label all' : 'Edit labels'
   html('#labelCount').hidden = isOn
   labelSpark.hidden = !isOn
   labelPrevious.hidden = !isOn
@@ -4814,11 +4930,11 @@ deleteViewModal.form.addEventListener('submit', (event) => {
   deleteChoice = event.submitter instanceof HTMLButtonElement ? event.submitter.value : ''
 })
 
-async function askDeleteViews(views: readonly View[]): Promise<'view' | 'sparks' | null> {
-  const isOne = views.length === 1
-  const names = isOne ? (views[0]?.title ?? '') : plural(views.length, 'view')
+async function askDeleteViews(views: readonly View[], labels: number): Promise<'view' | 'sparks' | null> {
+  const isOne = views.length === 1 && !labels
+  const names = isOne ? (views[0]?.title ?? '') : [plural(views.length, 'view'), ...(labels ? [plural(labels, 'label')] : [])].join(' and ')
   const own = store.doc.sparks.filter((spark) => views.some((view) => shows(view, spark))).length
-  const what = isOne ? 'Delete view' : 'Delete views'
+  const what = isOne ? 'Delete view' : labels ? 'Delete' : 'Delete views'
   const whose = isOne ? 'its' : 'their'
   deleteViewModal.title = what
   html('#deleteViewText').textContent = own ? `Delete ${names} only, or with ${whose} ${own === 1 ? 'spark' : plural(own, 'spark')}?` : `Delete ${names}?`

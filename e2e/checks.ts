@@ -394,6 +394,7 @@ export async function checkSidebar(driver: WebDriver, until: Until, base: string
   assert.deepEqual(await js("return [...document.querySelectorAll('#entries .Name')].map((name) => name.textContent)"), [
     'All',
     'Duplicates',
+    'Empty',
     'Offline',
     'Unlabeled'
   ])

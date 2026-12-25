@@ -60,6 +60,7 @@ const PREFS: Required<Prefs> = {
   showLabels: false,
   showAll: false,
   showDuplicates: false,
+  showEmpty: false,
   showOffline: false,
   showUnlabeled: false,
   viewSort: 'date',

@@ -1327,12 +1327,12 @@ test('the sort in labels stays when an older FireDial says nothing about it; a n
   assert.equal((await prefsThere(drive, a, { labelSort: 'address' })).labelSort, 'address')
 })
 
-test('whether Offline and Unlabeled are shown is taken from Drive as it is', async () => {
+test('whether Empty, Offline and Unlabeled are shown is taken from Drive as it is', async () => {
   const drive = new FakeDrive()
   const a = await synced(drive, 'a')
   for (const isShown of [false, true]) {
-    const prefs = await prefsThere(drive, a, { showOffline: isShown, showUnlabeled: isShown })
-    assert.deepEqual([prefs.showOffline, prefs.showUnlabeled], [isShown, isShown])
+    const prefs = await prefsThere(drive, a, { showEmpty: isShown, showOffline: isShown, showUnlabeled: isShown })
+    assert.deepEqual([prefs.showEmpty, prefs.showOffline, prefs.showUnlabeled], [isShown, isShown, isShown])
   }
 })
 

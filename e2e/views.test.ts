@@ -98,7 +98,7 @@ before(async () => {
   await driver.manage().window().setRect({ width: 1400, height: 900 })
   await driver.get(NEWTAB)
   await until('the page', () => js("return document.querySelector('#sparks .AddSpark') !== null"))
-  assert.deepEqual(await viewNames(), ['All', 'Duplicates', 'Offline', 'Unlabeled'], 'a fresh FireDial has its fixed entries only')
+  assert.deepEqual(await viewNames(), ['All', 'Duplicates', 'Empty', 'Offline', 'Unlabeled'], 'a fresh FireDial has its fixed entries only')
   await addSpark('https://alpha.example/')
   await addSpark('https://beta.example/')
   await edit()
@@ -806,7 +806,7 @@ test('the search field keeps its size with any number of chips, at any width', a
 test('All can be hidden from the sidebar', async () => {
   const shows = (what: string, ...names: string[]): Promise<void> => until(what, async () => (await viewNames()).join() === names.join())
   const own = ['Work', 'Homeoffice']
-  const rest = ['Duplicates', 'Offline', 'Unlabeled']
+  const rest = ['Duplicates', 'Empty', 'Offline', 'Unlabeled']
   await shows('all views', ...own, 'All', ...rest)
   await click('[data-setting="all"] [data-value="off"]')
   await shows('without All', ...own, ...rest)

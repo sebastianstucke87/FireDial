@@ -1,5 +1,5 @@
-// The built-in entries at the bottom of the sidebar in a real Firefox: Duplicates, Offline and Unlabeled
-// open like a view and show their sparks as tiles. Each test seeds first; only the Offline ones
+// The built-in entries at the bottom of the sidebar in a real Firefox: Duplicates, Empty, Offline and Unlabeled
+// open like a view and show their sparks as tiles, Empty the views and labels without any. Each test seeds first; only the Offline ones
 // check pages, so they come in this order.
 
 import assert from 'node:assert/strict'
@@ -17,6 +17,7 @@ import {
   is,
   js,
   mouse,
+  node,
   open,
   openView,
   press,
@@ -33,7 +34,7 @@ import {
   visible
 } from './seeded.ts'
 
-const ENTRIES = ['Duplicates', 'Offline', 'Unlabeled']
+const ENTRIES = ['Duplicates', 'Empty', 'Offline', 'Unlabeled']
 const names = (): Promise<string[]> => texts('.Rail .Group .Name')
 const entries = (): Promise<string[]> => texts('#entries .Name')
 const countOf = (name: string): Promise<string> => js(`return ${row(name)}.querySelector('small')?.textContent ?? ''`)
@@ -64,7 +65,7 @@ test('the entries are at the bottom with icon and count, nothing moves in Edit, 
   await seed({ views: ['Work'] })
   await is('the rows', names, ['Work', 'All', ...ENTRIES])
   assert.deepEqual(await entries(), ['All', ...ENTRIES])
-  assert.equal(await count('#entries .Group__icon svg'), 4)
+  assert.equal(await count('#entries .Group__icon svg'), 5)
   assert.deepEqual([await countOf('Duplicates'), await countOf('Unlabeled')], ['1', '1'])
   for (const name of ENTRIES) {
     await opened(name)
@@ -108,6 +109,7 @@ test('the entries have no + tile, All and views have one; an empty entry says wh
   }
   for (const [name, text] of [
     ['Duplicates', 'No duplicate sparks'],
+    ['Empty', 'No empty views or labels'],
     ['Offline', 'Not checked yet']
   ] as const) {
     await opened(name)
@@ -303,4 +305,97 @@ test('data with the views that are gone loads cleanly, from a backup and from st
   )
   await home()
   await clean()
+})
+
+// Empty: each head and tile, the marked ones with a star.
+const empties = (): Promise<string[]> =>
+  js(
+    "return [...document.querySelectorAll('.EmptyHead, .EmptyOne')].map((each) => (each.ariaLabel ?? each.textContent) + (each.matches('.Spark--selected') ? '*' : ''))"
+  )
+const emptyOne = (name: string): string => `.EmptyOne[aria-label="${name}"]`
+const dialog = (): Promise<string> => js("return document.querySelector('dialog[open] .Confirm, dialog[open] p')?.textContent ?? ''")
+const ALL_EMPTY = ['Views', 'Boats, view', 'Labels', 'Boats, label', 'Kites, label', 'Old job, label']
+async function seedEmpty(): Promise<void> {
+  await seed({ views: ['Work', 'Boats'], labels: ['Old job', 'Kites'], sparks: [['Alpha', 'alpha', 'Work']] })
+  await opened('Empty')
+  await is('views, then labels', empties, ALL_EMPTY)
+}
+
+test('Empty lists the views and labels without a spark; a click opens one', async () => {
+  await seedEmpty()
+  assert.equal(await countOf('Empty'), '4')
+  await click(emptyOne('Kites, label'))
+  await is('the label', openView, 'Kites')
+  await opened('Empty')
+  await js(`${node(emptyOne('Boats, view'))}.focus()`)
+  await press(Key.SPACE)
+  await is('the view, by key', openView, 'Boats')
+})
+
+test('in Edit the tiles of Empty are marked, deleted with one question and undone', async () => {
+  await seedEmpty()
+  await edit()
+  await click(emptyOne('Boats, view'))
+  await click(emptyOne('Old job, label'))
+  await is('both marked', empties, ['Views', 'Boats, view*', 'Labels', 'Boats, label', 'Kites, label', 'Old job, label*'])
+  await click('.Side [data-side=labels]')
+  await is('the other list leaves the marks', empties, ['Views', 'Boats, view*', 'Labels', 'Boats, label', 'Kites, label', 'Old job, label*'])
+  await click('#trash')
+  await is('one question', dialog, 'Delete 1 view and 1 label?')
+  await click('#deleteViewModal [value=view]')
+  await is('gone', empties, ['Labels', 'Boats, label', 'Kites, label'])
+  await undo()
+  await is('back', empties, ALL_EMPTY)
+  await driver.actions().keyDown(Key.CONTROL).sendKeys('a').keyUp(Key.CONTROL).perform()
+  await is('all marked', empties, ['Views', 'Boats, view*', 'Labels', 'Boats, label*', 'Kites, label*', 'Old job, label*'])
+  await press(Key.ESCAPE)
+  await click(emptyOne('Boats, label'))
+  await js(`${node(emptyOne('Old job, label'))}.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }))`)
+  await is('a range', empties, ['Views', 'Boats, view', 'Labels', 'Boats, label*', 'Kites, label*', 'Old job, label*'])
+})
+
+test('Delete all empties Empty: what has sparks stays', async () => {
+  await seedEmpty()
+  assert.equal(await js("return document.querySelector('#viewFilter').textContent.trim()"), 'Delete all')
+  await click('#viewFilter')
+  await is('one question', dialog, 'Delete 1 view and 3 labels?')
+  await click('#deleteViewModal [value=view]')
+  await is('nothing left', note, 'No empty views or labels')
+  await is('the others', names, ['Work', 'All', ...ENTRIES])
+  assert.equal(await js("return document.querySelector('#viewFilter').disabled"), true)
+})
+
+test('a tile of Empty dragged onto Delete deletes it, a label onto a view joins its filter', async () => {
+  await seedEmpty()
+  await edit()
+  await drag(node(emptyOne('Kites, label')), node('#trash'))
+  await is(
+    'the label is gone',
+    empties,
+    ALL_EMPTY.filter((each) => each !== 'Kites, label')
+  )
+  await click('.Side [data-side=views]')
+  await drag(node(emptyOne('Old job, label')), row('Work'))
+  await is(
+    'in the filter',
+    async () => (await stored<{ title: string; rule: { include: string[] } }[]>('views')).find((view) => view.title === 'Work')?.rule.include,
+    ['Work', 'Old job']
+  )
+})
+
+test('in Empty the arrows go from group to group, and the names show without titles', async () => {
+  await seedEmpty()
+  const focused = (): Promise<string> => js('return document.activeElement.ariaLabel ?? document.activeElement.id')
+  await js(`${node(emptyOne('Boats, view'))}.focus()`)
+  await press(Key.ARROW_DOWN)
+  assert.equal(await focused(), 'Boats, label', 'below, though its row had room')
+  await press(Key.ARROW_RIGHT)
+  await press(Key.ARROW_UP)
+  assert.equal(await focused(), 'Boats, view')
+  await opened('All')
+  await click('[data-setting=titles] [data-value=off]')
+  await is('no titles', () => js('return document.documentElement.dataset.titles'), 'off')
+  await opened('Empty')
+  await is('names', () => js('return document.documentElement.dataset.titles'), 'on')
+  assert.equal(await js("return document.querySelector('[data-setting=titles] button').disabled"), true)
 })

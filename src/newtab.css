@@ -705,7 +705,7 @@ input::placeholder {
 
 /* Edit view and Add view are as wide */
 .ViewFilter span {
-  min-width: 4.8em; /* Add labels fits: every view's button is as wide */
+  min-width: 4.8em; /* Merge all fits: every view's button is as wide */
 }
 
 .Button.ViewFilter:hover {
@@ -1058,6 +1058,41 @@ input::placeholder {
   font-weight: 700;
   color: var(--muted);
   text-transform: uppercase;
+}
+
+/* Empty: views, then labels, each with a head as in the settings */
+.EmptyHead {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.EmptyHead .icon {
+  color: var(--accent-mark);
+}
+
+.EmptyOne + .EmptyHead {
+  margin-top: 16px;
+}
+
+/* a view or label in place of a spark */
+.EmptyOne {
+  cursor: pointer;
+  color: var(--text);
+}
+
+.EmptyOne .Thumb {
+  color: var(--muted);
+}
+
+.EmptyOne .Thumb .icon {
+  width: var(--letter, 34px);
+  height: var(--letter, 34px);
+  max-height: 60%;
 }
 
 .Text {
@@ -3416,7 +3451,7 @@ kbd {
   height: 14px;
 }
 
-/* ---------- label filters: Add labels, Edit view, a spark's labels ---------- */
+/* ---------- label filters: Label all, Edit view, a spark's labels ---------- */
 
 /* the chips and the text wrap inside one box, the labels to choose from are its lower half */
 .RulePick {
@@ -3590,7 +3625,7 @@ kbd {
   font: 12px var(--font);
 }
 
-/* Edit view and Add labels: one height and one list, which alone scrolls */
+/* Edit view and Label all: one height and one list, which alone scrolls */
 #ruleModal,
 #labelModal {
   --steady: min(1100px, calc(100vh - 112px));
@@ -3625,7 +3660,7 @@ kbd {
   font-weight: 400;
 }
 
-/* Add labels, one spark after the other: which one it is */
+/* Label all, one spark after the other: which one it is */
 .LabelSpark {
   display: flex;
   flex: none;

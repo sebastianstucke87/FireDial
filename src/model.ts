@@ -268,7 +268,8 @@ export interface Prefs {
   layout: Layout
   showLabels: boolean // chips on the sparks
   showAll: boolean // All in the sidebar
-  showDuplicates: boolean // these three as well
+  showDuplicates: boolean // these four as well
+  showEmpty: boolean
   showOffline: boolean
   showUnlabeled: boolean
   viewSort: ViewSort // of the views in the sidebar
@@ -304,6 +305,7 @@ export function defaultPrefs(): Prefs {
     showLabels: true,
     showAll: true,
     showDuplicates: true,
+    showEmpty: true,
     showOffline: true,
     showUnlabeled: true,
     viewSort: 'manual',
@@ -462,6 +464,7 @@ function prefsSchema() {
       showLabels: z.catch(z.boolean(), fallback.showLabels),
       showAll: z.catch(z.boolean(), fallback.showAll),
       showDuplicates: z.catch(z.boolean(), fallback.showDuplicates),
+      showEmpty: z.catch(z.boolean(), fallback.showEmpty),
       showOffline: z.catch(z.boolean(), fallback.showOffline),
       showUnlabeled: z.catch(z.boolean(), fallback.showUnlabeled),
       viewSort: z.catch(z.enum(VIEW_SORTS), fallback.viewSort),

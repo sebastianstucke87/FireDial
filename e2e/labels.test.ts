@@ -47,7 +47,7 @@ import {
 import type { Seed } from './seeded.ts'
 
 const ALL_LABELS = ['help', 'news', 'web', 'wiki']
-const FIXED = ['All', 'Duplicates', 'Offline', 'Unlabeled'] // at the bottom of the sidebar
+const FIXED = ['All', 'Duplicates', 'Empty', 'Offline', 'Unlabeled'] // at the bottom of the sidebar
 const side = (to: 'views' | 'labels'): string => node(`.Side [data-side=${to}]`)
 
 // The labels listed, in Edit unless told otherwise.

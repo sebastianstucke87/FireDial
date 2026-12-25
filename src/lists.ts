@@ -4,13 +4,13 @@
 
 import { contentsOf } from './contents.ts'
 import type { Contents } from './contents.ts'
-import { labelKey, LabelName, makeView, sameLabel, ViewId } from './model.ts'
+import { labelKey, LabelName, labelOrder, makeView, membersOf, sameLabel, ViewId } from './model.ts'
 import type { Doc, Prefs, Spark, View } from './model.ts'
 
 // The two lists the sidebar switches between.
 export type Side = 'views' | 'labels'
 
-const ENTRIES = ['duplicates', 'offline', 'unlabeled'] as const // A to Z, as listed
+const ENTRIES = ['duplicates', 'empty', 'offline', 'unlabeled'] as const // A to Z, as listed
 export type EntryKind = (typeof ENTRIES)[number]
 
 const FIRST_ENTRY = 900_000_000
@@ -34,8 +34,8 @@ function nameOfEntry(entry: EntryKind): LabelName {
   return LabelName.parse(entry.slice(0, 1).toUpperCase() + entry.slice(1))
 }
 
-function shownEntries({ showDuplicates, showOffline, showUnlabeled }: Prefs): EntryKind[] {
-  const shown: Readonly<Record<EntryKind, boolean>> = { duplicates: showDuplicates, offline: showOffline, unlabeled: showUnlabeled }
+function shownEntries({ showDuplicates, showEmpty, showOffline, showUnlabeled }: Prefs): EntryKind[] {
+  const shown: Readonly<Record<EntryKind, boolean>> = { duplicates: showDuplicates, empty: showEmpty, offline: showOffline, unlabeled: showUnlabeled }
   return ENTRIES.filter((entry) => shown[entry])
 }
 
@@ -78,12 +78,22 @@ export class Lists {
     return id
   }
 
-  // By name; duplicates group by group.
+  // What Empty lists: the user's own views that show no spark, then the labels on none, each A to Z.
+  empty(doc: Doc, views: readonly View[] = doc.views): View[] {
+    const { byLabel, labels } = this.of(doc)
+    const order = labelOrder()
+    const own = views.filter((view) => view.kind === 'normal' && !membersOf(doc, view).length)
+    return [...own.sort((a, b) => order(a.title, b.title)), ...labels.filter((view) => !byLabel.has(labelKey(view.title)))]
+  }
+
+  // By name; duplicates group by group. Empty has none.
   sparks(doc: Doc, view: View, offline: ReadonlySet<string>): Spark[] {
     const { byLabel, similar, sparks, unlabeled } = this.of(doc)
     switch (entryOf(view.id)) {
       case 'duplicates':
         return similar.flat()
+      case 'empty':
+        return []
       case 'offline':
         return sparks.filter((spark) => offline.has(spark.url))
       case 'unlabeled':

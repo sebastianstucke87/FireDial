@@ -146,7 +146,7 @@ after(async () => {
 })
 
 test('a fresh FireDial lists Offline, empty and without a count, the same in Edit and outside', async () => {
-  assert.deepEqual(await viewNames(), ['All', 'Duplicates', 'Offline', 'Unlabeled'])
+  assert.deepEqual(await viewNames(), ['All', 'Duplicates', 'Empty', 'Offline', 'Unlabeled'])
   await showOffline()
   assert.equal(await countOf(), '')
   assert.deepEqual(await listedUrls(), [])

@@ -189,6 +189,7 @@ test('the default settings, and the accent of each color', () => {
     showLabels: true,
     showAll: true,
     showDuplicates: true,
+    showEmpty: true,
     showOffline: true,
     showUnlabeled: true,
     viewSort: 'manual',
@@ -218,8 +219,8 @@ test('the sparks in labels go by name unless a sort that labels have is set', ()
   for (const raw of [{ columns: 5 }, { labelSort: 'manual' }, { labelSort: 1 }]) assert.equal(normalizePrefs(raw).labelSort, 'name')
 })
 
-test('Duplicates, Offline and Unlabeled show unless hidden, also with a broken value', () => {
-  for (const key of ['showDuplicates', 'showOffline', 'showUnlabeled'] as const) {
+test('Duplicates, Empty, Offline and Unlabeled show unless hidden, also with a broken value', () => {
+  for (const key of ['showDuplicates', 'showEmpty', 'showOffline', 'showUnlabeled'] as const) {
     assert.equal(normalizePrefs({ columns: 5 })[key], true, key)
     assert.equal(normalizePrefs({ [key]: 'x' })[key], true, key)
     assert.equal(normalizePrefs({ [key]: false })[key], false, key)

@@ -223,7 +223,21 @@ test('the sidebar is called Settings, with an icon and a title per section', asy
   await home()
   await edit()
   const labels = await js<string[]>("return [...document.querySelectorAll('.Options .Setting > label')].map((label) => label.innerText)")
-  assert.deepEqual(labels, ['Counts', 'Labels', 'All', 'Duplicates', 'Offline', 'Unlabeled', 'Previews', 'Names', 'Layout', 'Columns', 'Spacing', 'Duplicates'])
+  assert.deepEqual(labels, [
+    'Counts',
+    'Labels',
+    'All',
+    'Duplicates',
+    'Empty',
+    'Offline',
+    'Unlabeled',
+    'Previews',
+    'Names',
+    'Layout',
+    'Columns',
+    'Spacing',
+    'Duplicates'
+  ])
   assert.equal(await text('.Options h2'), 'Settings')
   assert.deepEqual(
     await js(
@@ -616,7 +630,7 @@ test('Esc takes back what was typed in place', async () => {
   assert.equal(await js("return document.querySelector('.NewGroupInput').placeholder"), 'Add name')
   await press('Nothing', Key.ESCAPE)
   await until('the button again', () => js("return document.querySelector('#newGroup') !== null"))
-  assert.equal(await js("return document.querySelectorAll('.Rail .Group').length"), 4, 'what is built in only')
+  assert.equal(await js("return document.querySelectorAll('.Rail .Group').length"), 5, 'what is built in only')
   await addView('Kept')
   await edit()
   await driver.findElement(By.css('#groups .Group .NameInput')).click()
@@ -710,7 +724,7 @@ test('what the context menu does out of sight gets a notification', async () => 
 test("what's built in can only be opened", async () => {
   await home()
   await edit()
-  for (const name of ['All', 'Duplicates', 'Offline', 'Unlabeled']) {
+  for (const name of ['All', 'Duplicates', 'Empty', 'Offline', 'Unlabeled']) {
     const row = await driver.findElement(By.xpath(`//*[@id="entries"]//*[contains(@class, "Group--fixed")][.//*[text()="${name}"]]`))
     await driver.actions().contextClick(row).perform()
     assert.deepEqual(await js("return [...document.querySelectorAll('.ContextMenu__item')].map((item) => item.textContent)"), ['Open all'], name)
@@ -1172,7 +1186,7 @@ test('Del and the bar delete marked views after asking, and what is built in sta
   await click('#trash')
   await answerDelete('view')
   await until('no view of your own', async () => (await viewNames()).length === 0)
-  assert.equal(await js("return document.querySelectorAll('#entries .Group--fixed').length"), 4)
+  assert.equal(await js("return document.querySelectorAll('#entries .Group--fixed').length"), 5)
   await click('#undo')
   await until('the views to return', async () => (await viewNames()).length === all.length)
   await edit()
@@ -1408,7 +1422,7 @@ test("Firefox's menu lists Add view, Delete from FireDial, a line, then the view
     const root = [...document.querySelectorAll('#contentAreaContextMenu > menu')].find((node) => node.label === 'Add to FireDial')
     return [...root.menupopup.children].map((node) => node.localName === 'menuseparator' ? '---' : node.label)`)
   assert.deepEqual(entries.slice(0, 3), ['Add view', 'Delete from FireDial', '---'])
-  assert.ok(entries.includes('All') && !['Duplicates', 'Unlabeled', 'Offline'].some((name) => entries.includes(name)), entries.join())
+  assert.ok(entries.includes('All') && !['Duplicates', 'Empty', 'Unlabeled', 'Offline'].some((name) => entries.includes(name)), entries.join())
   await js(`
     const item = [...document.querySelectorAll('#contentAreaContextMenu [id*="firedial"]')].find((node) => node.id.endsWith('add-to-new-view'))
     item.doCommand()

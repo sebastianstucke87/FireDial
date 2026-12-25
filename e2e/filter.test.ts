@@ -599,6 +599,7 @@ test('views with Match all are not merged with others, and nothing changes', asy
   await sign('news', 'plus')
   await click('#ruleMatch [data-value=on]')
   await saveNow()
+  await until('saved', async () => (await stored<{ title: string; rule: { all: boolean } }[]>('views')).some((view) => view.title === 'Work' && view.rule.all))
   const before = await stored('views')
   await open('web', Key.CONTROL)
   await click('#merge')

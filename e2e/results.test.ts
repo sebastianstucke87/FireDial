@@ -128,7 +128,7 @@ test('Merge all asks first when the URLs differ', async () => {
   await until('merged', async () => (await sparks()).length === 1)
 })
 
-// The step of Add labels in sight: its spark, the labels picked and the buttons.
+// The step of Label all in sight: its spark, the labels picked and the buttons.
 const step = (): Promise<string> =>
   js(`const modal = document.querySelector('#labelModal')
     if (!modal.open) return 'closed'
@@ -164,7 +164,7 @@ const remove = (label: string): Promise<void> =>
     label
   )
 
-test('Add labels goes through the unlabeled sparks and back, where what was given can be changed', async () => {
+test('Label all goes through the unlabeled sparks and back, where what was given can be changed', async () => {
   await addLabels()
   await click('#labelSave')
   await stepIs('Beta 2 of 3 [] Previous Next')
