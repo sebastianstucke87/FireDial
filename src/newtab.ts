@@ -98,6 +98,7 @@ import {
   nameOf,
   noSearch,
   offersFor,
+  viewsFor,
   toRule,
   toggleChip,
   withChip,
@@ -840,7 +841,7 @@ function renderViews(): void {
   const shelf = shownDoc()
   followSide()
   const { builtIn, own, labels } = listing(shelf.views)
-  const row = (view: View): HTMLElement => viewItem(view, isListedId(view.id) ? listedCount(view) : membersOf(shelf, view).length)
+  const row = (view: View): HTMLElement => viewItem(view, sparkCount(view, shelf))
   const listed = side === 'labels' ? labels : own
   const focused = sideSwitch.contains(document.activeElement) ? document.activeElement : null
   const focusedRow = focused ? undefined : viewRows().find((each) => each === document.activeElement || each.querySelector('.Name') === document.activeElement)
@@ -947,6 +948,7 @@ function builtInItem(view: View, count: number | null): HTMLElement {
 const isMarkedRow = (view: View): boolean => (isLabelId(view.id) ? [...markedLabels].some((name) => sameLabel(name, view.title)) : markedViews.has(view.id))
 
 // How many a label or a built-in entry lists; duplicates by group, offline only once checked.
+const sparkCount = (view: View, shelf: ReturnType<typeof shownDoc>): number | null => (isListedId(view.id) ? listedCount(view) : membersOf(shelf, view).length)
 function listedCount(view: View): number | null {
   const entry = entryOf(view.id)
   if (entry === 'offline' && !offline.checked) return null
@@ -2340,6 +2342,8 @@ function renderSuggest(): void {
   const parsed = parseQuery(text)
   const isSigned = /^[-+]/.test(text) // something to add, so no spark to open
   const hits = parsed.explicit || isSigned ? [] : visibleSparks().slice(0, MAX_HITS)
+  const { builtIn, own } = listing(store.doc.views)
+  const viewHits = parsed.explicit || isSigned ? [] : viewsFor(text, [...own, ...builtIn], MAX_LABEL_HITS)
   const labelHits = parsed.explicit ? [] : offersFor(search, knownLabels(store.doc), MAX_LABEL_HITS)
   const url = searchUrl(text)
   const goTo = !url
@@ -2370,6 +2374,17 @@ function renderSuggest(): void {
       el('kbd', {}, 'Enter')
     )
   )
+  const viewItems = viewHits.map((view) => {
+    const count = sparkCount(view, store.doc)
+    return el(
+      'div',
+      { class: 'SuggestItem', role: 'option', 'data-view': view.id, 'aria-label': `View ${view.title}` },
+      icon(isOwn(view) ? 'sidebar' : iconOfView(view)),
+      el('span', {}, view.title),
+      count !== null && el('small', {}, plural(count, 'spark')),
+      el('kbd', {}, 'Enter')
+    )
+  })
   const sparkItems = hits.map((spark) => {
     const host = hostOf(spark.url)
     const title = spark.title || host
@@ -2399,32 +2414,28 @@ function renderSuggest(): void {
     el('span', {}, parsed.engine?.name ? `${parsed.engine.name}: ${parsed.terms}` : parsed.terms),
     el('kbd', {}, 'Enter')
   )
-  // What Enter does comes first: the text itself, or the label after a + or -. Then the labels, the
-  // sparks, and the web last, but for a search engine's keyword. A text that's a chip already isn't
-  // offered again: Enter only empties the field.
+  // What Enter does comes first: a URL typed opens, all else goes to the web. Then what FireDial has:
+  // the text itself, unless it's a chip already, labels, views, sparks. After a + or - a label is
+  // asked for, or the text, and the web comes last.
   const isChip = search.words.some((each) => sameLabel(each, word))
   const words = word && !isChip && !text.startsWith('-') ? [wordItem] : [] // only labels can be left out
-  const own = isSigned ? [...labelItems, ...words] : [...words, ...labelItems]
-  const items = parsed.explicit ? [webItem, ...words] : [...goTo, ...own, ...sparkItems, webItem]
-  suggestBox.replaceChildren(...items)
+  suggestBox.replaceChildren(
+    ...(isSigned ? [...goTo, ...labelItems, ...words, webItem] : [...goTo, webItem, ...words, ...labelItems, ...viewItems, ...sparkItems])
+  )
   suggestBox.hidden = false
-  const isKept = isChip && !parsed.explicit && !goTo.length && !(isSigned && labelItems.length)
-  highlight(isKept ? NONE : 0)
+  highlight(0)
 }
 
 // The highlighted suggestion is the one a screen reader reads out, the focus staying in the field.
-const NONE = -1
 function highlight(index: number): void {
   const items = suggestItems()
-  suggestIndex = index
+  suggestIndex = (index + items.length) % items.length
   items.forEach((item, i) => {
     item.id = `suggest-${i}`
     item.classList.toggle('SuggestItem--active', i === suggestIndex)
     item.setAttribute('aria-selected', String(i === suggestIndex))
   })
-  const id = items[index]?.id
-  if (id) searchInput.setAttribute('aria-activedescendant', id)
-  else searchInput.removeAttribute('aria-activedescendant')
+  searchInput.setAttribute('aria-activedescendant', items[suggestIndex]?.id ?? '')
 }
 
 // The field says whether its list is open, however the list opens or closes.
@@ -2435,7 +2446,7 @@ new MutationObserver(() => {
 
 function runSuggestion(item: HTMLElement | null | undefined, newTab: boolean): void {
   if (!item) return
-  const { id, url, label } = item.dataset
+  const { id, url, label, view } = item.dataset
   const known = label === undefined ? undefined : knownLabels(store.doc).find((each) => sameLabel(each, label))
   if (known) {
     addChip(known, item.dataset['exclude'] !== undefined, search)
@@ -2443,6 +2454,10 @@ function runSuggestion(item: HTMLElement | null | undefined, newTab: boolean): v
     searchInput.value = ''
     searchFor(withWord(search, item.dataset['word']))
     searchChips.scrollLeft = searchChips.scrollWidth
+  } else if (view !== undefined) {
+    const id = ViewId.parse(Number(view))
+    openView(id)
+    revealViews([id])
   } else if (url) {
     openUrl(url, newTab)
   } else if (id) {
@@ -2499,14 +2514,11 @@ searchInput.addEventListener('keydown', (event) => {
     } else highlight(suggestIndex + 1)
   } else if (event.key === 'ArrowUp') {
     event.preventDefault()
-    if (open) highlight((suggestIndex > 0 ? suggestIndex : suggestItems().length) - 1)
+    if (open) highlight(suggestIndex - 1)
   } else if (event.key === 'Enter') {
     event.preventDefault()
-    if (!open) focusFirstSpark()
-    else if (suggestIndex === NONE) {
-      searchInput.value = ''
-      searchFor({ ...search, text: '' })
-    } else runSuggestion(suggestItems()[suggestIndex], event.altKey || event.ctrlKey || event.metaKey)
+    if (open) runSuggestion(suggestItems()[suggestIndex], event.altKey || event.ctrlKey || event.metaKey)
+    else focusFirstSpark()
   } else if (event.key === 'Escape') {
     event.preventDefault()
     if (open)

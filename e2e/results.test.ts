@@ -6,7 +6,28 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { By, Key } from 'selenium-webdriver'
 import { tallyText } from './checks.ts'
-import { click, count, driver, edit, is, js, open, openView, press, redo, rows, seed, sparks, tile, tiles, undo, until, visible } from './seeded.ts'
+import {
+  click,
+  count,
+  driver,
+  edit,
+  is,
+  js,
+  list,
+  open,
+  openView,
+  press,
+  redo,
+  rows,
+  seed,
+  sparks,
+  switchTo,
+  tile,
+  tiles,
+  undo,
+  until,
+  visible
+} from './seeded.ts'
 import type { Seed } from './seeded.ts'
 
 const chips = (): Promise<string[]> => js("return [...document.querySelectorAll('.Search .SearchChip')].map((chip) => chip.textContent.trim())")
@@ -334,4 +355,29 @@ test('Undo after Add view from a search brings the search back with its chips', 
   await is('still left out', actions, ['Exclude news', 'Include web'])
   await is('its sparks', shown, ['Alpha'])
   assert.equal(await lit(), 0)
+})
+
+test('a view is found by its name in the search and opened, also with the labels listed; the search is over', async () => {
+  const views = (): Promise<string[]> =>
+    js(
+      "return [...document.querySelectorAll('#suggest [data-view]')].map((item) => [...item.querySelectorAll('span, small')].map((node) => node.textContent).join(' '))"
+    )
+  await seed({ views: ['news', 'web'] })
+  await switchTo('Labels')
+  await driver.findElement(By.css('#search')).click()
+  await press('+help', Key.ENTER)
+  await press('new')
+  await is('with its count', views, ['news 2 sparks'])
+  await driver.findElement(By.css('#suggest [data-view]')).click()
+  await is('open', openView, 'news')
+  assert.equal(await list(), 'Views')
+  await is('its sparks', shown, ['Alpha', 'Gamma'])
+  await is('no chips', chips, [])
+  assert.equal(await js("return document.querySelector('#search').value"), '')
+  assert.ok(await js("return document.querySelector('#suggest').hidden"))
+  await driver.findElement(By.css('#search')).click()
+  await press('al')
+  await is('All too', views, ['All 6 sparks'])
+  await press(Key.ESCAPE, Key.ESCAPE)
+  await switchTo('Views')
 })

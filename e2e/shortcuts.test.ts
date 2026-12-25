@@ -94,7 +94,7 @@ const shortcuts: Record<string, () => Promise<void>> = {
   },
   Backspace: async () => {
     const chips = (): Promise<number> => js("return document.querySelectorAll('#searchChips .SearchChip').length")
-    await press('/', '127', Key.ENTER) // kept as a filter
+    await press('/', '+127', Key.ENTER) // kept as a filter
     await until('the filter', async () => (await chips()) === 1)
     await press(Key.BACK_SPACE)
     await until('the filter gone', async () => (await chips()) === 0)

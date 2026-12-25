@@ -108,28 +108,39 @@ export function keptChips(search: Search, known: readonly LabelName[]): Search {
   return { ...search, include: kept(search.include), exclude: kept(search.exclude) }
 }
 
+// Those with one of these texts in their name: called just so first, then those that start so.
+function named<T>(all: readonly T[], nameOfOne: (one: T) => string, needles: readonly string[]): T[] {
+  const rank = (one: T): number => {
+    const name = labelKey(nameOfOne(one))
+    const at = needles.indexOf(name)
+    if (at >= 0) return at
+    return needles.length + (needles.some((needle) => needle && name.startsWith(needle)) ? 0 : 1)
+  }
+  return all.filter((one) => needles.some((needle) => labelKey(nameOfOne(one)).includes(needle))).sort((a, b) => rank(a) - rank(b))
+}
+
 // The labels the list offers for the text: those with it in their name, to include. After a + or -
 // those matching the rest too, to include or exclude, and all of them while there's no rest yet.
-// A label called just as typed comes first, then those that start so.
 export function offersFor(search: Search, labels: readonly LabelName[], max: number): Chip[] {
   const typed = labelKey(search.text)
   const rest = labelKey(search.text.slice(1))
   const isBare = /^[-+]$/.test(typed)
-  const offer = (excluded: boolean, needles: readonly string[]): Chip[] => {
+  const offer = (excluded: boolean, texts: readonly string[]): Chip[] => {
     const chips = excluded ? search.exclude : search.include
-    const rank = (label: LabelName): number => {
-      const at = needles.indexOf(labelKey(label))
-      if (at >= 0) return at
-      return needles.length + (needles.some((needle) => needle && labelKey(label).startsWith(needle)) ? 0 : 1)
-    }
-    return labels
-      .filter((label) => needles.some((needle) => (needle || isBare) && labelKey(label).includes(needle)) && !chips.some((each) => sameLabel(each, label)))
-      .sort((a, b) => rank(a) - rank(b))
+    return named(
+      labels.filter((label) => !hasLabel(chips, label)),
+      (label) => label,
+      texts.filter((text) => text || isBare)
+    )
       .slice(0, max)
       .map((label) => ({ label, excluded }))
   }
   return [...(typed.startsWith('-') ? offer(true, [rest]) : []), ...offer(false, typed.startsWith('+') ? [rest, typed] : [typed])]
 }
+
+// The views the list offers for the text.
+export const viewsFor = <T extends { title: string }>(text: string, views: readonly T[], max: number): T[] =>
+  named(views, (view) => view.title, [labelKey(text)]).slice(0, max)
 
 export const hasLabel = (labels: readonly LabelName[], label: string): boolean => labels.some((each) => sameLabel(each, label))
 

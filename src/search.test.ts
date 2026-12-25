@@ -15,6 +15,7 @@ import {
   offersFor,
   toRule,
   toggleChip,
+  viewsFor,
   withChip,
   withoutChip,
   withoutItem,
@@ -149,6 +150,15 @@ test('a label called as typed comes first, then those that start so, then the re
   assert.deepEqual(offers(search('web'), ['a web', 'webs', 'web']), ['web', 'webs', 'a web'])
   assert.deepEqual(offers(search('+web'), ['a web', 'webs', '+webby', '+web', 'web']), ['web', '+web', 'webs', '+webby', 'a web'])
   assert.deepEqual(offers(search('-web'), ['a web', 'webs']), ['not webs', 'not a web'])
+})
+
+test('views are offered by name: called as typed first, then those that start so, then the rest', () => {
+  const views = ['Homework', 'Works', 'All', 'work', 'Work'].map((title, id) => ({ id, title }))
+  const offered = (text: string, max = 9): number[] => viewsFor(text, views, max).map(({ id }) => id)
+  assert.deepEqual(offered('WORK'), [3, 4, 1, 0])
+  assert.deepEqual(offered('work', 2), [3, 4])
+  assert.deepEqual(offered('l'), [2])
+  assert.deepEqual(offered('nothing'), [])
 })
 
 test('a label called as typed comes first, before the list is cut', () => {

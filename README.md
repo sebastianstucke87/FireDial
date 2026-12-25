@@ -24,7 +24,7 @@ Minimal speed dial for your bookmarks in Firefox and Chrome! Completely free and
 - Views show sparks by label, e.g. _Work or News_, _all but Private_.
 - **Views | Labels** in the sidebar: labels open, rename, merge and delete like views.
 - **Duplicates** and **Unlabeled** find sparks to tidy up, **Offline** those whose page is gone, after a **Check** in Edit.
-- Search: **Enter** keeps the text and finds the next, `+` before it takes a label, `-` leaves one out. **Add view** keeps the search as a view.
+- Search: **Enter** searches the web, the list below has labels, views and sparks. `+` before a text filters by it, `-` leaves a label out. **Add view** keeps the search as a view.
 - **Sync** keeps all browsers the same, through your own Google Drive or OneDrive.
 - Or just your browser's sync: sparks are bookmarks (**Other Bookmarks → FireDial**), previews stay local.
 
