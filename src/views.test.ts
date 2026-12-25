@@ -7,6 +7,7 @@ import {
   arrange,
   arrangeViews,
   carries,
+  checkTitle,
   deleteView,
   knownLabels,
   LabelName,
@@ -19,6 +20,7 @@ import {
   removeFrom,
   renameView,
   splitLabels,
+  titleProblem,
   ViewId,
   viewsOfLabel
 } from './model.ts'
@@ -33,11 +35,11 @@ function spark(id: number, title: string, labels: string[] = [], url = `https://
 let nextView = 0
 function view(title: string, rule: Partial<Record<keyof Rule, string[] | boolean>> = {}): View {
   const made = makeView(ViewId.parse(nextView++), 'normal', name(title))
-  const list = (key: 'include' | 'exclude'): LabelName[] => {
+  const list = (key: 'include' | 'exclude' | 'words'): LabelName[] => {
     const value = rule[key]
     return Array.isArray(value) ? value.map(name) : []
   }
-  made.rule = { all: rule.all === true, include: list('include'), exclude: list('exclude') }
+  made.rule = { all: rule.all === true, include: list('include'), exclude: list('exclude'), words: list('words') }
   return made
 }
 
@@ -69,7 +71,8 @@ const shown = (of: Shelf<Item>, title: string): string[] => {
   return titles(membersOf(of, found))
 }
 
-const viewsBy = (views: View[], labels: string[], label: string): string[] => viewsOfLabel(views, labels.map(name), name(label)).map((each) => each.title)
+const viewsBy = (views: View[], labels: string[], label: string): string[] =>
+  viewsOfLabel(views, { title: 'Timetable', url: 'https://bus.example/', labels: labels.map(name) }, name(label)).map((each) => each.title)
 
 test('a label belongs to the views it shows the spark in: by their title or their included labels', () => {
   const views = [view('Transport', { include: ['bus', 'train'] }), view('Foo'), view('Bar', { include: ['foo'] })]
@@ -119,6 +122,27 @@ test('base None without included labels shows only its own sparks', () => {
   assert.deepEqual(shown(shelf(view('Fun', { exclude: ['work'] })), 'Fun'), [])
 })
 
+test('words are found in the title, the URL and the labels: base None shows those with any, base All needs all', () => {
+  const sparks = [
+    spark(0, 'Rome', ['trip']),
+    spark(1, 'Bus'),
+    spark(2, 'Map', ['bus to rome']),
+    spark(3, 'Cat', [], 'https://ROME.example/bus'),
+    spark(4, 'Dog')
+  ]
+  const views = [view('Any', { words: ['rome', 'bus'] }), view('Both', { all: true, words: ['rome', 'BUS'] })]
+  assert.deepEqual(shown({ views, sparks }, 'Any'), ['Rome', 'Bus', 'Map', 'Cat'])
+  assert.deepEqual(shown({ views, sparks }, 'Both'), ['Map', 'Cat'])
+  const mixed = [
+    view('Either', { include: ['trip'], words: ['cat'] }),
+    view('Needs', { all: true, include: ['trip'], words: ['rome'] }),
+    view('Less', { all: true, exclude: ['trip'], words: ['rome'] })
+  ]
+  assert.deepEqual(shown({ views: mixed, sparks }, 'Either'), ['Rome', 'Cat'])
+  assert.deepEqual(shown({ views: mixed, sparks }, 'Needs'), ['Rome'])
+  assert.deepEqual(shown({ views: mixed, sparks }, 'Less'), ['Map', 'Cat'])
+})
+
 test('a spark put into a view shows there even when the rule leaves it out', () => {
   const home = view('Home', { all: true, exclude: ['work'] })
   const of = shelf(home)
@@ -136,9 +160,9 @@ test('All shows everything, Organize no sparks as a view', () => {
   assert.deepEqual(shown(of, 'Organize'), [], 'not even those with a label called so')
   const organize = of.views[1]
   assert.ok(organize)
-  organize.order = [SparkId.parse(1)]
+  organize.order = [SparkId.parse(99), SparkId.parse(1)]
   normalizeOrders(of)
-  assert.deepEqual(organize.order, [])
+  assert.deepEqual(organize.order, [1], 'as an older FireDial has it, less what is gone')
 })
 
 test('a view sorts by name, address or newest first, and keeps its own order for later', () => {
@@ -409,6 +433,18 @@ test('All and Organize rename without touching labels; a merge keeps the other v
   assert.equal(job.title, 'JOB')
   assert.throws(() => renameView(of, work, ' '), { message: 'A label needs a name' })
   assert.throws(() => newView(of, ViewId.parse(98), 'job'), { message: 'There is a view called job already' })
+})
+
+test('no view of the user is called what Organize is called, nor the other way round', () => {
+  const { views } = shelf(view('Work'))
+  assert.equal(titleProblem(views, 'normal', ' organize '), 'A view can’t be called Organize')
+  assert.equal(titleProblem(views, 'organize', 'WORK'), 'A view can’t be called Work')
+  assert.equal(titleProblem(views, 'organize', 'organize'), null, 'its own name, another case')
+  assert.equal(titleProblem(views, 'normal', 'Work'), null, 'two of the user become one')
+  assert.throws(() => {
+    checkTitle(views, 'normal', 'Organize')
+  }, new LimitError('A view can’t be called Organize'))
+  checkTitle(views, 'normal', 'Tidy')
 })
 
 test('removing from All takes nothing and counts every spark as still shown', () => {

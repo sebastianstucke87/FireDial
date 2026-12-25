@@ -53,7 +53,7 @@ function swallowRelease(): void {
 // Follows a press until the button is released, or it's given up: with Escape, when the window
 // loses the focus, or the browser takes the pointer. end says whether there was something to end:
 // then Escape and the click that follows were meant for it alone. The signal: it's over.
-function followPress(move: (event: PointerEvent) => void, end: (isReleased: boolean) => boolean): AbortSignal {
+export function followPress(move: (event: PointerEvent) => void, end: (isReleased: boolean) => boolean): AbortSignal {
   const listening = new AbortController()
   const { signal } = listening
   const giveUp = (): boolean => {

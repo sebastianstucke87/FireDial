@@ -3,6 +3,7 @@
 // and the buttons (or a footer after a divider) stay in sight; what's between them scrolls.
 
 import { $, closest, el, icon } from './dom.ts'
+import { addScrollbar } from './scrollbar.ts'
 import { scrollHints } from './scrollhint.ts'
 
 const opened: HTMLDialogElement[] = [] // the topmost last
@@ -30,6 +31,7 @@ export class Modal {
     const body = el('div', { class: 'Modal__body' }, ...[...this.form.children].slice(0, end < 0 ? undefined : end))
     this.form.prepend(el('header', { class: 'Modal__head' }, el('h2', { class: 'Modal__title' }, icon('flame'), this.titleText), this.closeButton), body)
     scrollHints(body, dialog.id || 'question')
+    addScrollbar(body)
     this.title = title
     this.dismissible = dismissible
     dialog.addEventListener('click', (event) => {

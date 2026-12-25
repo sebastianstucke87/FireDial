@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
-import { contrast, honeycomb, mainColor, markOn, textOn, labelColor } from './color.ts'
+import { contrast, honeycomb, mainColor, markOn, readableOn, textOn, labelColor } from './color.ts'
 
 type Pixel = readonly [number, number, number, number]
 
@@ -86,6 +86,16 @@ test('a line keeps the color unless it would vanish', () => {
 
 // A picture from a grid: W white, R red, . see-through.
 const grid = (...rows: string[]): number[] => rows.flatMap((row) => row.split('').flatMap((cell) => (cell === 'W' ? WHITE : cell === 'R' ? RED : CLEAR)))
+
+test('colored text keeps its color where it reads, and gets just as much paler or darker as it needs', () => {
+  assert.equal(readableOn('#c2410c', '#ffffff'), '#c2410c')
+  assert.equal(readableOn('#767676', '#ffffff'), '#767676', '4.54:1')
+  assert.equal(readableOn('#777777', '#ffffff'), '#717171', '4.48:1, one step darker')
+  assert.equal(readableOn('#c2410c', '#2c2c31'), '#d78461')
+  assert.equal(readableOn('#fff', '#ececee'), '#666666')
+  for (const color of honeycomb().flat())
+    for (const background of ['#ececee', '#2c2c31']) assert.ok(contrast(readableOn(color, background), background) >= 4.5, `${color} on ${background}`)
+})
 
 test('each side of the edge outweighs the middle', () => {
   const red = '#f1c2c2' // a pale red: the picture is mostly see-through

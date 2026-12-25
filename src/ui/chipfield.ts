@@ -1,33 +1,33 @@
-// A field of label chips, A to Z. While it has the focus, the known labels that match what's typed
+// A field of chips, A to Z: labels, or any words, which have no list. While it has the focus, the known labels that match what's typed
 // are listed below it, in the search's style; the focus stays in the field whatever is clicked in
 // it, so the list stays open. Enter, Tab or a comma adds the one picked or what's typed, Backspace
 // in an empty field takes the last chip off.
 
-import { labelOrder, sameLabel, splitLabels } from '../model.ts'
-import type { LabelName } from '../model.ts'
+import { labelOrder, sameLabel } from '../model.ts'
 import { $$, closest, el, icon } from './dom.ts'
 import { clickDone } from './press.ts'
 
 let fields = 0 // for ids: the field names its list, and the list's options
 
-interface Options {
-  known: () => readonly LabelName[]
-  chip: (label: LabelName, remove: boolean) => HTMLElement
+interface Options<Name extends string> {
+  split: (text: string) => Name[] // what's typed, at its commas
+  known?: () => readonly Name[] // the ones to pick from
+  chip: (name: Name, remove: boolean) => HTMLElement
   label: string
-  count?: (label: LabelName) => number // shown next to a suggestion, as in the sidebar
+  count?: (name: Name) => number // shown next to a suggestion, as in the sidebar
   onChange?: () => void
 }
 
-export class ChipField {
-  values: LabelName[] = []
+export class ChipField<Name extends string> {
+  values: Name[] = []
   readonly input: HTMLInputElement
   private readonly box: HTMLElement
   private readonly list = el('div', { class: 'Suggest ChipField__list', role: 'listbox', hidden: true })
-  private readonly options: Options
+  private readonly options: Options<Name>
   private index = 0
   private readonly id = `chips-${++fields}`
 
-  constructor(root: HTMLElement, options: Options) {
+  constructor(root: HTMLElement, options: Options<Name>) {
     this.options = options
     this.list.id = this.id
     this.input = el('input', {
@@ -37,7 +37,7 @@ export class ChipField {
       'aria-controls': this.id,
       'aria-expanded': 'false',
       'aria-label': options.label,
-      placeholder: 'Select labels', // the same everywhere
+      placeholder: options.known ? 'Select labels' : 'Add words', // the same everywhere
       autocomplete: 'off',
       spellcheck: 'false',
       maxlength: 400
@@ -93,7 +93,7 @@ export class ChipField {
     }).observe(this.list, { attributes: true, attributeFilter: ['hidden'] })
   }
 
-  set(values: readonly LabelName[]): void {
+  set(values: readonly Name[]): void {
     this.values = [...values]
     this.input.value = ''
     this.list.hidden = true
@@ -108,8 +108,8 @@ export class ChipField {
 
   // Known labels keep the way they're written.
   private add(text: string): void {
-    const known = this.options.known()
-    for (const typed of splitLabels(text)) {
+    const known = this.options.known?.() ?? []
+    for (const typed of this.options.split(text)) {
       const label = known.find((each) => sameLabel(each, typed)) ?? typed
       if (!this.values.some((each) => sameLabel(each, label))) this.values.push(label)
     }
@@ -131,6 +131,7 @@ export class ChipField {
   }
 
   private suggest(): void {
+    if (!this.options.known) return
     const text = this.input.value.trim()
     const typed = text.toLocaleLowerCase()
     const known = this.options.known()

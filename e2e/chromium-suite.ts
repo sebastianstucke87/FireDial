@@ -12,7 +12,7 @@ import { By, Key } from 'selenium-webdriver'
 import type chromium from 'selenium-webdriver/chromium.js'
 import * as z from 'zod/mini'
 
-import { addSparkByUrl, checkHighlightOutlivesRedraw, checkNoticeAboveWelcome, checkOrganize, checkViewChips, checkViewSort, DRAWN } from './checks.ts'
+import { checkHighlightOutlivesRedraw, checkNoticeAboveWelcome, checkOrganize, checkViewChips, checkViewSort } from './checks.ts'
 import { startChromium, until as untilIn } from './chromium.ts'
 import type { Chromium } from './chromium.ts'
 
@@ -60,10 +60,15 @@ export function chromiumTests(browser: Chromium, name: string): void {
 
   const home = async (): Promise<void> => {
     await driver.get(newtab)
-    await until('the page', () => js('return document.querySelector(arguments[0]) !== null', DRAWN))
+    await until('the page', () => js("return document.querySelector('#sparks .AddSpark') !== null"))
   }
 
-  const addSpark = (path: string): Promise<void> => addSparkByUrl(driver, until, `${base}/${path}`)
+  async function addSpark(path: string): Promise<void> {
+    const before = await sparkCount()
+    await driver.findElement(By.css('#sparks .AddSpark')).click()
+    await press(`${base}/${path}`, Key.ENTER)
+    await until('the spark', async () => (await sparkCount()) === before + 1)
+  }
 
   before(async () => {
     await new Promise((resolve) => server.once('listening', resolve))
@@ -153,7 +158,7 @@ export function chromiumTests(browser: Chromium, name: string): void {
       await own.driver.manage().window().setRect({ width: 1400, height: 900 })
       await own.driver.get(own.newtab)
       const shown = (what: string, check: () => Promise<boolean>): Promise<void> => untilIn(own.driver, what, check)
-      await shown('the page', () => own.driver.executeScript('return document.querySelector(arguments[0]) !== null', DRAWN))
+      await shown('the page', () => own.driver.executeScript("return document.querySelector('#sparks .AddSpark') !== null"))
       await checkOrganize(own.driver, shown, base)
     } finally {
       await own.quit()

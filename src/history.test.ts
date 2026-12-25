@@ -151,7 +151,7 @@ test('a step from before labels were kept, or with broken ones, leaves them alon
 test('an old step with views of a kind that is gone brings none of them back', () => {
   const value = doc()
   const view = (id: number, kind: string, title: string): object => ({ id, value: { id, kind, title, sort: 'name', order: [], rule: {} } })
-  const side = (...views: object[]): object => ({ sparks: [], views, sparkOrder: null, viewOrder: [21, 0, 20, 2, 3, 22], active: 21 })
+  const side = (...views: object[]): object => ({ sparks: [], views, sparkOrder: null, viewOrder: [21, 0, 20, 4, 7, 22], active: 21 })
   const step = parseStep({
     before: side(view(20, 'unlabeled', 'Unlabeled'), view(21, 'offline', 'Offline'), view(22, 'normal', 'Old')),
     after: side()
@@ -165,15 +165,15 @@ test('an old step with views of a kind that is gone brings none of them back', (
 test('a step with an order from before Organize leaves it right after All, first without All', () => {
   for (const [order, expected] of [
     [
-      [3, 0, 2],
+      [7, 0, 4],
       ['Work', 'All', 'Organize', 'Home']
     ],
     [
-      [3, 2],
+      [7, 4],
       ['Organize', 'Work', 'Home', 'All']
     ],
     [
-      [3, 0, 2, 1],
+      [7, 0, 4, 1],
       ['Work', 'All', 'Home', 'Organize']
     ]
   ] as const) {
@@ -184,6 +184,25 @@ test('a step with an order from before Organize leaves it right after All, first
     applySide(value, step.before)
     assert.deepEqual(viewTitles(value), expected)
   }
+})
+
+test('a step from an older FireDial with Organize as a normal view, renamed there, brings no second one', () => {
+  const value = doc()
+  const mark = value.views[1]?.rule
+  const side = (title: string): object => ({
+    sparks: [],
+    views: [{ id: 9, value: { id: 9, kind: 'normal', title, sort: 'name', order: [], rule: mark } }],
+    sparkOrder: null,
+    viewOrder: null,
+    active: null
+  })
+  const step = parseStep({ before: side('Tidy'), after: side('Neat') })
+  assert.ok(step)
+  applySide(value, step.before)
+  assert.deepEqual(viewTitles(value), ['All', 'Home', 'Work', 'Tidy'])
+  applySide(value, step.after)
+  assert.deepEqual(viewTitles(value), ['All', 'Home', 'Work', 'Neat'])
+  assert.equal(value.views[3]?.kind, 'organize')
 })
 
 test('a step tells what each side looked like, and only what changed', () => {
@@ -282,4 +301,30 @@ test('labels added on sparks of two views go back with one step', () => {
   const step = diff(before, after, ALL, ALL)
   assert.ok(step)
   assert.deepEqual(parseStep(JSON.parse(JSON.stringify(step))), step, 'a stored step keeps the labels')
+})
+
+test('hiding Organize is a change to the settings alone: going back and forth keeps what became of the view since', () => {
+  const before = doc()
+  const after = structuredClone(before)
+  after.prefs.showOrganize = false
+  canonicalize(after)
+  const step = diff(before, after, null, null)
+  assert.ok(step)
+  assert.deepEqual([step.before.views, step.after.views], [[], []])
+  const [, mark] = [before, after].map((value) => viewOf(value, 'Organize').rule.exclude)
+  viewOf(after, 'Organize').title = LabelName.parse('Tidy')
+  applySide(after, step.before)
+  assert.equal(after.prefs.showOrganize, true)
+  assert.deepEqual(viewOf(after, 'Tidy').rule, viewOf(before, 'Organize').rule)
+  applySide(after, step.after)
+  assert.deepEqual(viewOf(after, 'Tidy').rule.exclude, mark, 'the mark follows')
+  // Anything else about it is a change to the view, and so is a rule to any other.
+  for (const title of ['Organize', 'Home']) {
+    const changed = structuredClone(before)
+    viewOf(changed, title).rule.exclude.unshift(LabelName.parse('x'))
+    assert.deepEqual(
+      diff(before, changed, null, null)?.after.views.map((view) => view.id),
+      [viewOf(before, title).id]
+    )
+  }
 })

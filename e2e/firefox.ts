@@ -11,7 +11,7 @@ const Manifest = z.object({ browser_specific_settings: z.object({ gecko: z.objec
 const EXTENSION_ID = Manifest.parse(JSON.parse(readFileSync('browsers/firefox/manifest.json', 'utf8'))).browser_specific_settings.gecko.id
 const UUID = '11111111-2222-4333-8444-555555555555'
 const WAIT = 50 // ms between looks at the page
-const TIMEOUT = 5000 // ms
+const TIMEOUT = 20_000 // ms: only a limit on waiting, high enough that a loaded machine never reaches it
 
 export const NEWTAB = `moz-extension://${UUID}/newtab.html`
 

@@ -3,7 +3,7 @@ import { test } from 'vitest'
 import * as z from 'zod/mini'
 
 import { backupName, exportParts, importSummary, parseBackup, readBackup } from './backup.ts'
-import { addTo, allocView, emptyDoc, LabelName, LimitError, LIMITS, SparkId, ThumbId, toLabel, toSparkUrl } from './model.ts'
+import { addTo, allocView, canonicalize, emptyDoc, LabelName, LimitError, LIMITS, SparkId, ThumbId, toLabel, toSparkUrl } from './model.ts'
 import type { Doc, Prefs, Rule, Spark, View } from './model.ts'
 import type { ImportedSpark, ImportedView } from './store.ts'
 
@@ -235,7 +235,7 @@ test('a file without settings reads like one from before all of them', () => {
 type Without<Fields, Result> = { readonly [Name in keyof Fields]-?: { readonly broken: unknown; readonly becomes: Result } }
 
 const ICON = 'data:image/png;base64,AAAA'
-const RULE = { all: true, include: ['Docs'], exclude: ['Old'] }
+const RULE = { all: true, include: ['Docs'], exclude: ['Old'], words: [] }
 const SPARK = { id: 7, title: 'a', url: 'https://a.example/', thumb: ICON, labels: ['Work'] }
 const VIEW = { id: 9, kind: 'normal', title: 'Work', sort: 'date', order: [7], rule: RULE }
 // Every setting, none as it would be without it.
@@ -243,6 +243,7 @@ const SAVED: Prefs = {
   columns: 7,
   density: 1,
   groupWidth: 300,
+  organizeWidth: 350,
   theme: 'dark',
   color: 'custom',
   customColor: '#12ab3f',
@@ -279,6 +280,7 @@ test('a backup whose settings lack one, or have it broken: that one takes its de
     columns: { broken: 'x', becomes: 5 },
     density: { broken: {}, becomes: 3 },
     groupWidth: { broken: 'x', becomes: 236 },
+    organizeWidth: { broken: 'x', becomes: 300 },
     theme: { broken: 'pink', becomes: 'system' },
     color: { broken: 5, becomes: 'firedial' },
     customColor: { broken: 'red', becomes: '#3f3f46' },
@@ -302,7 +304,7 @@ test('a backup whose settings lack one, or have it broken: that one takes its de
 })
 
 test('a backup whose view lacks a field, or has it broken: that field takes its default', () => {
-  const none: Rule = { all: false, include: [], exclude: [] }
+  const none: Rule = { all: false, include: [], exclude: [], words: [] }
   const fields: Without<View, Partial<ImportedView>> = {
     id: { broken: null, becomes: { key: Infinity } },
     kind: { broken: 'x', becomes: { kind: 'normal' } },
@@ -314,7 +316,8 @@ test('a backup whose view lacks a field, or has it broken: that field takes its 
   const rule: Without<Rule, Partial<Rule>> = {
     all: { broken: 'x', becomes: { all: false } },
     include: { broken: 'Docs', becomes: { include: [] } },
-    exclude: { broken: 5, becomes: { exclude: [] } }
+    exclude: { broken: 5, becomes: { exclude: [] } },
+    words: { broken: {}, becomes: { words: [] } }
   }
   const [view, other] = whole.views
   assert.ok(view && other)
@@ -408,6 +411,27 @@ test('a file from before Organize: the views gone and their settings are left ou
   )
   assert.deepEqual(parsed.prefs, SAVED)
   assert.deepEqual(parsed.labels, [])
+})
+
+test('a backup an older FireDial made of Organize has one Organize, hidden if it was', () => {
+  for (const isShown of [true, false]) {
+    const doc = sampleDoc()
+    doc.prefs.showOrganize = isShown
+    canonicalize(doc)
+    const { showOrganize: _, ...prefs } = doc.prefs
+    const views = doc.views.map((view) => (view.kind === 'organize' ? { ...view, kind: 'normal', title: 'Tidy' } : view))
+    const made = z.looseObject({}).parse(JSON.parse(exportParts(doc, new Map()).join('')))
+    const parsed = parseBackup({ ...made, prefs, views })
+    assert.deepEqual(
+      parsed.views.map((view) => [view.kind, view.title]),
+      [
+        ['all', 'All'],
+        ['organize', 'Tidy'],
+        ['normal', 'Work']
+      ]
+    )
+    assert.equal(parsed.prefs.showOrganize, isShown)
+  }
 })
 
 test('the import summary counts merged duplicates', () => {

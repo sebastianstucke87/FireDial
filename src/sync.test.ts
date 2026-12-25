@@ -4,7 +4,21 @@ import * as z from 'zod/mini'
 
 import type { Drive, DriveFile } from './drive.ts'
 import { OfflineError, SignInError } from './drive.ts'
-import { allocSpark, allocView, emptyDoc, LabelName, LIMITS, moveViews, newThumbId, renameView, SparkId, SparkUrl, toLabel, ViewId } from './model.ts'
+import {
+  allocSpark,
+  allocView,
+  canonicalize,
+  emptyDoc,
+  LabelName,
+  LIMITS,
+  moveViews,
+  newThumbId,
+  renameView,
+  SparkId,
+  SparkUrl,
+  toLabel,
+  ViewId
+} from './model.ts'
 import type { Doc } from './model.ts'
 import { backupName } from './backup.ts'
 import { docItems, parseDoc, Store, thumbKey } from './store.ts'
@@ -531,7 +545,7 @@ test('rebase of nothing changed here: the remote doc, with ids never going back'
   assert.deepEqual(doc, remote)
   const kept = rebase(local, local, remote)
   assert.equal(kept.nextSparkId, 1)
-  assert.equal(kept.nextViewId, 3)
+  assert.equal(kept.nextViewId, 5)
   assert.equal(kept.prefs.columns, 7)
 })
 
@@ -552,11 +566,11 @@ test('rebase keeps the ids made here when the remote doc made none', () => {
     [
       [0, 'All'],
       [1, 'Organize'],
-      [2, 'Mine']
+      [4, 'Mine']
     ]
   )
   assert.equal(doc.nextSparkId, 1)
-  assert.equal(doc.nextViewId, 3)
+  assert.equal(doc.nextViewId, 5)
   assert.equal(doc.prefs.columns, 7)
 })
 
@@ -590,13 +604,13 @@ test('rebase: only what’s new here gets a new id, a change to something known 
     [
       [0, 'All'],
       [1, 'Organize'],
-      [2, 'Older'],
-      [3, 'Theirs'],
-      [4, 'Mine']
+      [4, 'Older'],
+      [7, 'Theirs'],
+      [10, 'Mine']
     ]
   )
   assert.equal(doc.nextSparkId, 3)
-  assert.equal(doc.nextViewId, 5)
+  assert.equal(doc.nextViewId, 11)
 })
 
 test('rebase: a new order made here wins, otherwise the remote one stays', () => {
@@ -654,7 +668,7 @@ test('taking a doc keeps the higher ids of this browser', async () => {
   })
   await b.sync.start('Chrome on Windows')
   assert.deepEqual(titles(b.store), ['a'])
-  assert.equal(b.store.doc.nextViewId, 3)
+  assert.equal(b.store.doc.nextViewId, 5)
 })
 
 test('trouble while sync is off leaves the status alone', async () => {
@@ -1223,6 +1237,15 @@ function older(doc: unknown, sawOrganize: boolean): Record<string, unknown> {
   return { ...rest, views: [...gone, ...known], nextIds: { view: 60, spark: 60 } }
 }
 
+// A new view of a FireDial from before Organize: it gets the very next id.
+function allocOlder(doc: Doc, title: string): Doc['views'][number] {
+  const id = ViewId.parse(doc.nextViewId)
+  const made = allocView(doc, title)
+  made.id = id
+  doc.nextViewId = id + 1
+  return made
+}
+
 // The doc after a change made in a FireDial from before Organize, as this one reads it.
 function olderWith(from: Doc, change: (doc: Doc) => void): Doc {
   const doc = structuredClone(from)
@@ -1236,9 +1259,8 @@ const viewIds = (doc: Doc): string[] => doc.views.map(({ id, kind, title }) => `
 // All and One, as a FireDial from before Organize had them: it gives its next view the id 2.
 function beforeOrganize(): Doc {
   const doc = emptyDoc()
-  const one = allocView(doc, 'One')
-  one.id = ViewId.parse(1)
-  doc.nextViewId = 2
+  doc.nextViewId = 1
+  allocOlder(doc, 'One')
   return doc
 }
 
@@ -1246,20 +1268,20 @@ test('rebase: Organize is the same one, though its id is that of a view an older
   const old = beforeOrganize()
   const base = olderWith(old, () => undefined)
   const remote = olderWith(old, (doc) => {
-    allocView(doc, 'Foo').rule = { all: false, include: [LabelName.parse('x')], exclude: [] }
+    allocOlder(doc, 'Foo').rule = { all: false, include: [LabelName.parse('x')], exclude: [], words: [] }
   })
-  assert.deepEqual(viewIds(base), ['0 all All', '2 organize Organize', '1 normal One'])
-  assert.deepEqual(viewIds(remote), ['0 all All', '3 organize Organize', '1 normal One', '2 normal Foo'])
+  assert.deepEqual(viewIds(base), ['0 all All', '4 organize Organize', '1 normal One'])
+  assert.deepEqual(viewIds(remote), ['0 all All', '5 organize Organize', '1 normal One', '2 normal Foo'])
 
   const renamed = structuredClone(base)
   renameView(renamed, view(renamed, 'Organize'), 'Tidy')
   const doc = rebase(base, renamed, remote)
-  assert.deepEqual(viewIds(doc), ['0 all All', '3 organize Tidy', '1 normal One', '2 normal Foo'])
+  assert.deepEqual(viewIds(doc), ['0 all All', '5 organize Tidy', '1 normal One', '2 normal Foo'])
   assert.deepEqual(view(doc, 'Foo'), view(remote, 'Foo'))
 
   const moved = structuredClone(base)
   moveViews(moved, [view(moved, 'Organize').id], view(moved, 'One').id, true)
-  assert.deepEqual(viewIds(rebase(base, moved, remote)), ['0 all All', '1 normal One', '3 organize Organize', '2 normal Foo'])
+  assert.deepEqual(viewIds(rebase(base, moved, remote)), ['0 all All', '1 normal One', '5 organize Organize', '2 normal Foo'])
 })
 
 test('rebase: a view made here before Organize came keeps its rule and order beside the one an older browser made', () => {
@@ -1267,20 +1289,23 @@ test('rebase: a view made here before Organize came keeps its rule and order bes
   allocSpark(old, { title: toLabel('a'), url: SparkUrl.parse('https://a.example/'), thumb: null, labels: [LabelName.parse('x')] })
   const base = olderWith(old, () => undefined)
   const make = (title: string) => (doc: Doc) => {
-    allocView(doc, title).rule = { all: false, include: [LabelName.parse('x')], exclude: [] }
+    allocOlder(doc, title).rule = { all: false, include: [LabelName.parse('x')], exclude: [], words: [] }
   }
-  const local = olderWith(old, make('Mine'))
+  const local = olderWith(old, (doc) => {
+    doc.nextViewId = 4 // two made there went again
+    make('Mine')(doc)
+  })
   assert.equal(view(local, 'Mine').id, view(base, 'Organize').id)
   // Neither another new view there, nor Organize alone, takes its place.
   for (const [remote, expected] of [
-    [olderWith(old, make('Foo')), ['0 all All', '3 organize Organize', '1 normal One', '2 normal Foo', '4 normal Mine']],
-    [olderWith(old, (doc) => void (doc.prefs.columns = 7)), ['0 all All', '2 organize Organize', '1 normal One', '4 normal Mine']]
+    [olderWith(old, make('Foo')), ['0 all All', '5 organize Organize', '1 normal One', '2 normal Foo', '10 normal Mine']],
+    [olderWith(old, (doc) => void (doc.prefs.columns = 7)), ['0 all All', '4 organize Organize', '1 normal One', '10 normal Mine']]
   ] as const) {
     const doc = rebase(base, local, remote)
     assert.deepEqual(viewIds(doc), expected)
     const { rule, order } = view(doc, 'Mine')
     assert.deepEqual([rule.include, order], [['x'], [0]])
-    assert.equal(doc.nextViewId, 5)
+    assert.equal(doc.nextViewId, 11)
   }
 })
 
@@ -1346,48 +1371,95 @@ test('a hidden Organize stays hidden when an older FireDial says nothing about i
   assert.equal((await changedThere({ columns: 4, showOrganize: false })).showOrganize, false)
 })
 
-test('a renamed Organize an older FireDial made a normal view is Organize again, a view of the user’s own never', async () => {
-  const tidy = { kind: 'normal', title: 'Tidy', sort: 'name', order: [], rule: {} }
-  for (const [why, theirs, label, expected] of [
-    ['the same one', { ...tidy, id: 1 }, 'x', ['0 all All', '1 organize Tidy']],
-    ['another id', { ...tidy, id: 7 }, 'x', ['0 all All', '60 organize Organize', '7 normal Tidy']],
-    ['another title', { ...tidy, id: 1, title: 'tidy' }, 'x', ['0 all All', '60 organize Organize', '1 normal tidy']],
-    ['a rule', { ...tidy, id: 1, rule: { include: ['x'] } }, 'x', ['0 all All', '60 organize Organize', '1 normal Tidy']],
-    ['a spark of its own', { ...tidy, id: 1 }, 'Tidy', ['0 all All', '60 organize Organize', '1 normal Tidy']]
-  ] as const) {
-    const drive = new FakeDrive()
-    const a = await synced(drive, 'a')
-    await a.store.commit((doc) => {
-      renameView(doc, view(doc, 'Organize'), 'Tidy')
-      return undefined
-    })
-    await a.sync.run(false)
-    const state = stateOn(drive)
-    const { doc, ...rest } = z
-      .looseObject({ doc: z.looseObject({ views: z.array(z.unknown()), sparks: z.array(z.looseObject({})) }) })
-      .parse(JSON.parse(state.content))
-    const sparks = doc.sparks.map((spark) => ({ ...spark, labels: [label] }))
-    state.content = JSON.stringify({ ...rest, version: 3, doc: { ...doc, views: [doc.views[0], theirs], sparks, nextIds: { view: 60, spark: 60 } } })
-    state.props = { ...state.props, version: '3' }
-    await a.sync.run(true)
-    assert.deepEqual(viewIds(a.store.doc), expected, why)
-  }
-})
+// The doc on Drive as an older FireDial leaves it: Organize a normal view called Tidy, no setting for it.
+function changeAsOlder(drive: FakeDrive, version: string): void {
+  const state = stateOn(drive)
+  const { doc, ...rest } = z
+    .looseObject({ doc: z.looseObject({ views: z.array(z.looseObject({ kind: z.string() })), prefs: z.looseObject({}) }) })
+    .parse(JSON.parse(state.content))
+  const { showOrganize: _, ...prefs } = doc.prefs
+  const views = doc.views.map((each) => (each.kind === 'organize' ? { ...each, kind: 'normal', title: 'Tidy' } : each))
+  state.content = JSON.stringify({ ...rest, version: Number(version), doc: { ...doc, prefs, views } })
+  state.props = { ...state.props, version }
+}
 
-test('a view made elsewhere with the name Organize was just given here stays a view of its own', async () => {
+test('how wide the list in Organize is stays when an older FireDial says nothing about it; a newer one decides', async () => {
   const drive = new FakeDrive()
   const a = await synced(drive, 'a')
   await a.store.commit((doc) => {
-    renameView(doc, view(doc, 'Organize'), 'Tidy')
+    doc.prefs.organizeWidth = 350
     return undefined
   })
-  const state = stateOn(drive)
-  const { doc, ...rest } = z.looseObject({ doc: z.looseObject({ views: z.array(z.unknown()) }) }).parse(JSON.parse(state.content))
-  const theirs = { id: 1, kind: 'normal', title: 'Tidy', sort: 'name', order: [], rule: {} }
-  state.content = JSON.stringify({ ...rest, version: 2, doc: { ...doc, views: [doc.views[0], theirs], nextIds: { view: 2, spark: 60 } } })
-  state.props = { ...state.props, version: '2' }
+  await a.sync.run(false)
+  let version = 2
+  for (const [prefs, expected] of [
+    [{ columns: 4 }, 350],
+    [{ columns: 5, organizeWidth: 320 }, 320],
+    [null, 320]
+  ] as const) {
+    const state = stateOn(drive)
+    const { doc, ...rest } = z.looseObject({ doc: z.looseObject({}) }).parse(JSON.parse(state.content))
+    version += 1
+    state.content = JSON.stringify({ ...rest, version, doc: { ...doc, prefs } })
+    state.props = { ...state.props, version: String(version) }
+    await a.sync.run(true)
+    assert.equal(a.store.doc.prefs.organizeWidth, expected)
+    assert.equal(a.store.doc.prefs.columns, prefs?.columns ?? 5, 'the rest comes')
+  }
+})
+
+test('Organize renamed by an older FireDial, which has it as a normal view, stays the only one, hidden or not', async () => {
+  for (const isShown of [true, false]) {
+    const drive = new FakeDrive()
+    const a = await synced(drive, 'a')
+    await a.store.commit((doc) => {
+      doc.prefs.showOrganize = isShown
+      renameView(doc, view(doc, 'Organize'), 'Neat')
+      return undefined
+    })
+    await a.sync.run(false)
+    changeAsOlder(drive, '3')
+    await a.sync.run(true)
+    // One that syncs for the first time has no doc to compare with.
+    const b = await browserWith(drive)
+    await b.sync.start('Chrome on Windows')
+    for (const { store } of [a, b]) {
+      assert.deepEqual(viewIds(store.doc), ['0 all All', '1 organize Tidy'])
+      assert.equal(store.doc.prefs.showOrganize, isShown)
+    }
+  }
+})
+
+test('a browser that gets this FireDial with Organize as a normal view in its storage has one Organize', async () => {
+  const drive = new FakeDrive()
+  const a = await synced(drive, 'a')
+  changeAsOlder(drive, '2')
+  const { doc } = z.looseObject({ doc: z.looseObject({}) }).parse(JSON.parse(stateOn(drive).content))
+  await a.kv.set({ ...doc, syncBase: doc })
+  await a.store.load()
+  assert.deepEqual(viewIds(a.store.doc), ['0 all All', '1 organize Tidy'])
   await a.sync.run(true)
-  assert.deepEqual(viewIds(a.store.doc), ['0 all All', '2 organize Tidy', '1 normal Tidy'])
+  await add(a.store, 'b')
+  await a.sync.run(false)
+  assert.deepEqual(viewIds(a.store.doc), ['0 all All', '1 organize Tidy'])
+  assert.match(stateOn(drive).content, /"kind":"organize","title":"Tidy"/)
+})
+
+test('rebase: a view made here gets no id an older FireDial gives its Unlabeled or Offline meanwhile', () => {
+  const base = emptyDoc()
+  const local = structuredClone(base)
+  allocView(local, 'Mine')
+  // Its own id only where that and the next two are free there.
+  for (const [nextViewId, expected] of [
+    [2, 4],
+    [3, 7],
+    [5, 7],
+    [6, 8]
+  ] as const) {
+    const doc = rebase(base, local, { ...structuredClone(base), nextViewId })
+    assert.equal(view(doc, 'Mine').id, expected)
+    assert.equal(doc.nextViewId, expected + 1)
+  }
 })
 
 test('a browser that just got Organize pushes nothing by itself, and a change of its own once', async () => {
@@ -1410,4 +1482,191 @@ test('a browser that just got Organize pushes nothing by itself, and a change of
   assert.equal(version, '2')
   await a.sync.run(true)
   assert.equal(stateOn(drive).props['version'], version)
+})
+
+test('rebase: Organize hidden or shown here keeps the name another browser gave it, and the other way round', () => {
+  for (const isShown of [true, false]) {
+    const base = emptyDoc()
+    base.prefs.showOrganize = !isShown
+    canonicalize(base)
+    const toggled = structuredClone(base)
+    toggled.prefs.showOrganize = isShown
+    canonicalize(toggled)
+    const renamed = structuredClone(base)
+    renameView(renamed, view(renamed, 'Organize'), 'Tidy')
+    for (const doc of [rebase(base, toggled, renamed), rebase(base, renamed, toggled)]) {
+      assert.deepEqual(viewIds(doc), ['0 all All', '1 organize Tidy'])
+      assert.equal(doc.prefs.showOrganize, isShown)
+      assert.deepEqual(view(doc, 'Tidy').rule, view(toggled, 'Organize').rule)
+    }
+  }
+})
+
+const commit = (store: Store, change: (doc: Doc) => void): Promise<boolean> =>
+  store.commit((doc) => {
+    change(doc)
+    return undefined
+  })
+
+// What an older FireDial writes to Drive: Organize as a normal view, or not at all, no setting for it.
+type StoredView = Record<string, unknown> & { kind: string; rule: Record<string, unknown> }
+function writeAsOlder(drive: FakeDrive, organize: (view: StoredView) => StoredView[]): void {
+  const state = stateOn(drive)
+  const stored = z.looseObject({ kind: z.string(), rule: z.record(z.string(), z.unknown()) })
+  const { version, doc, ...rest } = z
+    .looseObject({ version: z.number(), doc: z.looseObject({ views: z.array(stored), prefs: z.looseObject({}) }) })
+    .parse(JSON.parse(state.content))
+  const { showOrganize: _, ...prefs } = doc.prefs
+  const views = doc.views.flatMap((each) => (each.kind === 'organize' ? organize({ ...each, kind: 'normal' }) : [each]))
+  state.content = JSON.stringify({ ...rest, version: version + 1, doc: { ...doc, prefs, views } })
+  state.props = { ...state.props, version: String(version + 1) }
+}
+
+// Two browsers with this FireDial, both with Organize as change leaves it.
+async function twoWith(change: (doc: Doc) => void): Promise<{ drive: FakeDrive; a: Browser; b: Browser }> {
+  const drive = new FakeDrive()
+  const a = await synced(drive, 'a')
+  const b = await synced(drive)
+  await commit(a.store, change)
+  await a.sync.run(false)
+  await b.sync.run(true)
+  return { drive, a, b }
+}
+const organizeIn = ({ store }: Browser): string[] =>
+  store.doc.views.filter(({ kind }) => kind === 'organize').map(({ title }) => `${title} ${store.doc.prefs.showOrganize ? 'shown' : 'hidden'}`)
+
+test('Organize deleted by an older FireDial comes back with its name, hidden if it was, in every browser', async () => {
+  for (const isShown of [true, false]) {
+    const { drive, a, b } = await twoWith((doc) => {
+      doc.prefs.showOrganize = isShown
+      renameView(doc, view(doc, 'Organize'), 'Tidy')
+    })
+    writeAsOlder(drive, () => [])
+    const expected = [`Tidy ${isShown ? 'shown' : 'hidden'}`]
+    await a.sync.run(true)
+    assert.deepEqual(organizeIn(a), expected)
+    const fresh = await browserWith(drive)
+    await fresh.sync.start('Chrome on Windows')
+    await b.sync.run(true)
+    for (const browser of [b, fresh]) assert.deepEqual(organizeIn(browser), expected, 'Drive has it again')
+    // Once: then nothing more goes there.
+    const { content } = stateOn(drive)
+    for (const { sync } of [a, b, a]) await sync.run(true)
+    assert.equal(stateOn(drive).content, content)
+  }
+})
+
+test('an older FireDial changes Organize without knowing it was hidden or shown meanwhile: that stays', async () => {
+  for (const isShown of [true, false]) {
+    const { drive, a, b } = await twoWith((doc) => void (doc.prefs.showOrganize = isShown))
+    const outdated = isShown ? 'FireDial: Organize hidden' : 'FireDial: Organize'
+    writeAsOlder(drive, (each) => [{ ...each, sort: 'date', rule: { ...each.rule, exclude: [outdated] } }])
+    for (const browser of [a, b]) {
+      await browser.sync.run(true)
+      assert.deepEqual(organizeIn(browser), [`Organize ${isShown ? 'shown' : 'hidden'}`])
+      assert.equal(view(browser.store.doc, 'Organize').sort, 'date', 'its change comes')
+    }
+    // Another change there passes on what Drive has now.
+    writeAsOlder(drive, (each) => [{ ...each, title: 'Neat' }])
+    await b.sync.run(true)
+    assert.deepEqual(organizeIn(b), [`Neat ${isShown ? 'shown' : 'hidden'}`])
+  }
+})
+
+test('Organize hidden or shown by another browser arrives through an older FireDial that wrote last', async () => {
+  for (const isShown of [true, false]) {
+    const { drive, a, b } = await twoWith((doc) => void (doc.prefs.showOrganize = !isShown))
+    await commit(a.store, (doc) => void (doc.prefs.showOrganize = isShown))
+    await a.sync.run(false)
+    writeAsOlder(drive, (each) => [each])
+    const { content } = stateOn(drive)
+    await b.sync.run(true)
+    assert.deepEqual(organizeIn(b), [`Organize ${isShown ? 'shown' : 'hidden'}`])
+    assert.equal(stateOn(drive).content, content, 'and nothing goes back')
+  }
+})
+
+test('a change made here meanwhile stays when an older FireDial deleted Organize', async () => {
+  const { drive, a } = await twoWith(() => undefined)
+  writeAsOlder(drive, () => [])
+  await commit(a.store, (doc) => {
+    doc.prefs.showOrganize = false
+    renameView(doc, view(doc, 'Organize'), 'Tidy')
+    allocView(doc, 'Mine')
+  })
+  await a.sync.run(true)
+  assert.deepEqual(organizeIn(a), ['Tidy hidden'])
+  assert.deepEqual(
+    a.store.doc.views.map(({ title }) => title),
+    ['All', 'Tidy', 'Mine']
+  )
+})
+
+test('Organize back after an older FireDial deleted it is the same view, so a change another one still has makes no second', async () => {
+  const { drive, a } = await twoWith(() => undefined)
+  writeAsOlder(drive, () => [])
+  await add(a.store, 'b')
+  await a.sync.run(true)
+  assert.deepEqual(viewIds(a.store.doc), ['0 all All', '1 organize Organize'])
+  assert.match(stateOn(drive).content, /"id":1,"kind":"organize"/)
+  // Unless another view has that id.
+  writeAsOlder(drive, (each) => [{ ...each, title: 'Theirs', rule: { all: true, include: [], exclude: [], words: [] } }])
+  await a.sync.run(true)
+  const [, organize] = a.store.doc.views
+  assert.deepEqual(
+    a.store.doc.views.map(({ kind, title }) => `${kind} ${title}`),
+    ['all All', 'organize Organize', 'normal Theirs']
+  )
+  assert.equal(view(a.store.doc, 'Theirs').id, 1)
+  assert.ok(organize && organize.id > 1 && organize.id < a.store.doc.nextViewId)
+})
+
+test('an older FireDial drops the words of a view: they stay here, and the next push brings them back', async () => {
+  const { drive, a, b } = await twoWith((doc) => void (allocView(doc, 'Trip').rule.words = ['rome']))
+  const wordsIn = ({ store }: Browser): string[] => view(store.doc, 'Trip').rule.words
+  assert.deepEqual(wordsIn(b), ['rome'])
+  writeAsOlder(drive, (each) => [each])
+  const state = stateOn(drive)
+  state.content = state.content.replaceAll(/,"words":\[[^\]]*\]/g, '')
+  assert.doesNotMatch(state.content, /words/)
+  await a.sync.run(true)
+  await b.sync.run(true)
+  for (const browser of [a, b]) assert.deepEqual(wordsIn(browser), ['rome'])
+  await add(a.store, 'b')
+  await a.sync.run(false)
+  assert.match(stateOn(drive).content, /"words":\["rome"\]/)
+  const { content } = stateOn(drive)
+  for (const { sync } of [b, a, b]) await sync.run(true)
+  assert.equal(stateOn(drive).content, content, 'then nothing more goes there')
+  // One that knows them takes them off for all.
+  await commit(b.store, (doc) => void (view(doc, 'Trip').rule.words = []))
+  await b.sync.run(false)
+  await a.sync.run(true)
+  assert.deepEqual(wordsIn(a), [])
+})
+
+test('Organize twice on Drive, as an older FireDial may leave it, becomes one there too, once', async () => {
+  const { drive, a, b } = await twoWith(() => undefined)
+  writeAsOlder(drive, (each) => [each, { ...each, id: 40, title: 'Tidy' }])
+  await a.sync.run(true)
+  assert.deepEqual(organizeIn(a), ['Tidy shown'])
+  const { content } = stateOn(drive)
+  assert.equal(content.match(/FireDial: Organize/g)?.length, 1)
+  for (const { sync } of [b, a]) await sync.run(true)
+  assert.deepEqual(organizeIn(b), ['Tidy shown'])
+  assert.equal(stateOn(drive).content, content)
+})
+
+test('Organize takes the id it has on Drive, and a newer FireDial that renames it says itself whether it shows', async () => {
+  const { drive, a, b } = await twoWith(() => undefined)
+  writeAsOlder(drive, (each) => [{ ...each, id: 40 }])
+  for (const { sync } of [a, b]) await sync.run(true)
+  assert.deepEqual(viewIds(a.store.doc), ['0 all All', '40 organize Organize'])
+  await commit(b.store, (doc) => {
+    renameView(doc, view(doc, 'Organize'), 'Tidy')
+    doc.prefs.showOrganize = false
+  })
+  await b.sync.run(false)
+  await a.sync.run(true)
+  assert.deepEqual(organizeIn(a), ['Tidy hidden'])
 })

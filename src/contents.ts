@@ -11,7 +11,7 @@ export interface Place {
   at: [number, number]
 }
 
-export type Picked = { kind: 'duplicates' | 'offline' | 'unlabeled' } | { kind: 'label'; name: LabelName }
+export type Picked = { kind: 'all' | 'duplicates' | 'offline' | 'unlabeled' } | { kind: 'label'; name: LabelName }
 
 // What the board lists, worked out once for each doc: every click draws from it.
 export interface Contents {
@@ -75,10 +75,27 @@ export function rangeOf<T>(items: readonly T[], from: T | null, to: T): T[] {
   return start < 0 ? [to] : items.slice(Math.min(start, end), Math.max(start, end) + 1)
 }
 
+const CHIP_GAP = 4 // px, as in newtab.css
+const LEAST_CHIP = 40 // px: narrower, a label cut short says nothing
+
+// How many of these chips fit side by side into the room, with one more behind them for those left
+// out. The first is cut short rather than left out, unless too little of it would be left.
+export function chipsThatFit(widths: readonly number[], more: number, room: number): number {
+  let shown = 0
+  let used = 0 // with the gap behind each
+  for (const [index, width] of widths.entries()) {
+    used += width + CHIP_GAP
+    const isLast = index === widths.length - 1
+    if (used + (isLast ? -CHIP_GAP : more) <= room) shown = index + 1
+  }
+  if (shown || !widths.length) return shown
+  return widths.length === 1 || room - more - CHIP_GAP >= LEAST_CHIP ? 1 : 0
+}
+
 // A place as it comes back from the browser's history; null when it isn't one.
 export function toPlace(value: unknown): Place | null {
   const schema = z.object({
-    picked: z.union([z.object({ kind: z.enum(['duplicates', 'offline', 'unlabeled']) }), z.object({ kind: z.literal('label'), name: LabelName })]),
+    picked: z.union([z.object({ kind: z.enum(['all', 'duplicates', 'offline', 'unlabeled']) }), z.object({ kind: z.literal('label'), name: LabelName })]),
     at: z.tuple([z.number(), z.number()])
   })
   const result = schema.safeParse(value)

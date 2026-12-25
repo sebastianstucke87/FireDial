@@ -45,6 +45,7 @@ const PREFS: { readonly [Name in keyof Prefs]: readonly Prefs[Name][] } = {
   columns: [3, 5, 8],
   density: [1, 3, 5],
   groupWidth: [180, 236, 400],
+  organizeWidth: [180, 300, 400],
   theme: ['light', 'dark', 'system'],
   color: ['firedial', 'rose', 'berry', 'violet', 'ocean', 'teal', 'forest', 'custom'],
   customColor: ['#12ab3f', '#000000'],
@@ -119,7 +120,8 @@ function sample(seed: number, merge: boolean): Sample {
   for (const view of doc.views) {
     view.sort = random.pick(SORTS)
     view.order = random.shuffled(doc.sparks.map((spark) => spark.id))
-    if (view.kind === 'normal') view.rule = { all: random.pick(BOTH), include: random.some(LABELS, 2), exclude: random.some(LABELS, 1) }
+    if (view.kind === 'normal')
+      view.rule = { all: random.pick(BOTH), include: random.some(LABELS, 2), exclude: random.some(LABELS, 1), words: random.some(['rome', 'a, b'], 2) }
   }
   doc.prefs = {
     ...defaultPrefs(),

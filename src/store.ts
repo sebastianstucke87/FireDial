@@ -11,6 +11,7 @@ import { applySide, diff, stepKey, stepSchema, stepThumbs } from './history.ts'
 import type { Step } from './history.ts'
 import {
   allocSpark,
+  allocViewId,
   canonicalize,
   checkLimits,
   duplicateGroups,
@@ -22,7 +23,7 @@ import {
   mergeDuplicates,
   newThumbId,
   prefsReader,
-  restoreOrganize,
+  readShown,
   sparkSchema,
   textSchema,
   ThumbId,
@@ -148,13 +149,12 @@ function listSchema() {
 }
 const Colors = z.catch(z.record(z.string(), z.unknown()), {})
 
-// organize: as this doc had it once, to know it again when an older FireDial made it a normal view.
-export function parseDoc(data: Record<string, unknown>, organize?: View): Doc {
-  return stateReader()(data, organize).doc
+export function parseDoc(data: Record<string, unknown>): Doc {
+  return stateReader()(data).doc
 }
 
 // Made once for many reads, as a store makes it: making the schemas takes longer than reading.
-function stateReader(): (data: Record<string, unknown>, organize?: View) => State {
+function stateReader(): (data: Record<string, unknown>) => State {
   const nextIds = nextIdsSchema()
   const list = listSchema()
   const view = viewSchema()
@@ -162,7 +162,7 @@ function stateReader(): (data: Record<string, unknown>, organize?: View) => Stat
   const labels = z.catch(labelListSchema(), []) // none stored before they were kept
   const prefsOf = prefsReader()
   const history = historyMetaSchema()
-  return (data, organize) => {
+  return (data) => {
     const fallback = emptyDoc()
     const ids = nextIds.parse(data['nextIds'])
     const doc: Doc = {
@@ -174,7 +174,7 @@ function stateReader(): (data: Record<string, unknown>, organize?: View) => Stat
       nextSparkId: ids.spark || fallback.nextSparkId
     }
     const { nextViewId } = doc
-    if (organize) restoreOrganize(doc.views, doc.sparks, ({ id, title }) => id === organize.id && title === organize.title)
+    readShown(doc.prefs, data['prefs'], doc.views)
     canonicalize(doc)
     return { doc, rev: Revision.parse(data['rev']), history: history.parse(data['history']), newViews: doc.nextViewId > nextViewId }
   }
@@ -192,10 +192,11 @@ export function docItems(doc: Doc): Record<string, unknown> {
 }
 
 // The parts of the doc a step touched: the others stay out of the write and out of onChanged.
-function changedItems(doc: Doc, { after }: Step, newViews: boolean): Record<string, unknown> {
+// Hiding Organize also marks its view, for an older FireDial that reads this.
+function changedItems(doc: Doc, { before, after }: Step, newViews: boolean): Record<string, unknown> {
   const { views, sparks, labels, prefs, nextIds } = docItems(doc)
   return {
-    ...(after.views.length || after.viewOrder || newViews ? { views } : {}),
+    ...(after.views.length || after.viewOrder || newViews || before.prefs?.showOrganize !== after.prefs?.showOrganize ? { views } : {}),
     ...(after.sparks.length || after.sparkOrder ? { sparks } : {}),
     ...(after.labels ? { labels } : {}),
     ...(after.prefs ? { prefs } : {}),
@@ -380,8 +381,7 @@ export class Store {
         return made
       })
       doc.views = makeByAge(data.views, ({ kind, title, sort, rule, order }) => {
-        const view = makeView(ViewId.parse(doc.nextViewId), kind, title)
-        doc.nextViewId += 1
+        const view = makeView(allocViewId(doc), kind, title)
         return { ...view, sort, rule, order: order.flatMap((key) => sparkIds.get(key) ?? []) }
       })
       await this.merge(doc, Object.fromEntries(thumbs))

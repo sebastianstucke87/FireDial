@@ -7,7 +7,6 @@ import type { AddressInfo } from 'node:net'
 import { after, before, test } from 'node:test'
 import { By } from 'selenium-webdriver'
 import type firefox from 'selenium-webdriver/firefox.js'
-import { DRAWN } from './checks.ts'
 import { installFireDial, NEWTAB, startFirefox, until as untilIn } from './firefox.ts'
 
 // 2×2 orange pixels.
@@ -51,7 +50,7 @@ before(async () => {
   await installFireDial(driver)
   await driver.manage().window().setRect({ width: 1400, height: 900 })
   await driver.get(NEWTAB)
-  await until('the page', () => js('return document.querySelector(arguments[0]) !== null', DRAWN))
+  await until('the page', () => js("return document.querySelector('#sparks .AddSpark') !== null"))
   await driver.executeAsyncScript(
     `
     const [base, done] = arguments

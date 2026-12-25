@@ -6,7 +6,7 @@ import { test } from 'vitest'
 
 import { emptyDoc, LabelName, makeView, SparkId, SparkUrl, toLabel, ViewId } from './model.ts'
 import type { Doc, Spark } from './model.ts'
-import { contentsOf, rangeOf, shortUrl, toPlace } from './contents.ts'
+import { chipsThatFit, contentsOf, rangeOf, shortUrl, toPlace } from './contents.ts'
 
 const name = (text: string): LabelName => LabelName.parse(text)
 
@@ -120,12 +120,31 @@ test('a range: without the first only the other, without the other nothing', () 
 })
 
 test('a place from the browser’s history', () => {
-  for (const kind of ['duplicates', 'offline', 'unlabeled']) {
+  for (const kind of ['all', 'duplicates', 'offline', 'unlabeled']) {
     assert.deepEqual(toPlace({ picked: { kind }, at: [0, 120.5] }), { picked: { kind }, at: [0, 120.5] })
   }
   const label = { picked: { kind: 'label', name: 'News' }, at: [10, 0] }
   assert.deepEqual(toPlace(label), label)
   assert.deepEqual(toPlace({ ...label, more: 1 }), label, 'anything else in it is left out')
+})
+
+test('chips are shown while they fit, with room for the count of the others', () => {
+  assert.equal(chipsThatFit([], 20, 100), 0)
+  assert.equal(chipsThatFit([48, 48], 20, 100), 2, 'exactly full, with the gap between them')
+  assert.equal(chipsThatFit([48, 49], 20, 100), 1, 'one px too wide')
+  assert.equal(chipsThatFit([30, 30, 30, 30], 20, 100), 2, '30 + 4 + 30 + 4 + 20 = 88')
+  assert.equal(chipsThatFit([36, 36, 36], 20, 100), 2, 'exactly full, with the count')
+  assert.equal(chipsThatFit([36, 37, 36], 20, 100), 1, 'no room left for the count')
+  assert.equal(chipsThatFit([36, 37, 23], 20, 100), 1)
+  assert.equal(chipsThatFit([36, 37, 19], 20, 100), 3, 'the last needs less than the count')
+})
+
+test('a chip wider than the room is cut short, not left out, while enough of it shows', () => {
+  assert.equal(chipsThatFit([500], 20, 100), 1)
+  assert.equal(chipsThatFit([500], 20, 10), 1, 'nothing would stand for it but a count')
+  assert.equal(chipsThatFit([500, 20], 20, 64), 1, '64 - 20 - 4 = 40')
+  assert.equal(chipsThatFit([500, 20], 20, 63), 0)
+  assert.equal(chipsThatFit([20, 500], 20, 100), 1, 'only the first is')
 })
 
 test('what is no place is none', () => {

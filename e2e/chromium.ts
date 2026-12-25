@@ -17,7 +17,7 @@ import * as z from 'zod/mini'
 import { welcomeOff } from './firefox.ts'
 
 const WAIT = 50 // ms between looks at the page
-const TIMEOUT = 5000 // ms
+const TIMEOUT = 20_000 // ms: only a limit on waiting, high enough that a loaded machine never reaches it
 // A page load longer than this fails, instead of after WebDriver's 300 s.
 const PAGE_LOAD = 60_000 // ms
 

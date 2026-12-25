@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
+import * as z from 'zod/mini'
 
 import { parseBackup } from './backup.ts'
 import {
@@ -275,7 +276,9 @@ test('import replaces everything and clears history', async () => {
   await add(store, 'old')
   const before = store.doc.nextSparkId
   await store.replaceAll({
-    views: [{ key: 7, kind: 'normal', title: LabelName.parse('Imported'), sort: 'manual', rule: { all: false, include: [], exclude: [] }, order: [40] }],
+    views: [
+      { key: 7, kind: 'normal', title: LabelName.parse('Imported'), sort: 'manual', rule: { all: false, include: [], exclude: [], words: [] }, order: [40] }
+    ],
     sparks: [{ key: 40, title: toLabel('new'), url: url('https://new.example/'), src: 'data:new', labels: [LabelName.parse('Imported')] }],
     labels: [LabelName.parse('kept')],
     prefs: store.doc.prefs
@@ -295,7 +298,7 @@ for (const merge of STATES) {
     const [store] = await tabs(1, kv)
     assert.ok(store)
     await merging(kv, store, merge)
-    const rule = { all: false, include: [], exclude: [] }
+    const rule = { all: false, include: [], exclude: [], words: [] }
     const view = (key: number, title: string) => ({ key, kind: 'normal' as const, title: LabelName.parse(title), sort: 'manual' as const, rule, order: [] })
     const spark = (key: number) => ({ key, title: toLabel(`s${key}`), url: url(`https://s${key}.example/`), src: '', labels: [] })
     await store.replaceAll({
@@ -449,15 +452,15 @@ test('the first start sets up an empty FireDial at revision 1, a later one reads
   assert.equal(kv.writes.length, writes, 'no write')
   assert.equal(again.revision, 2)
   assert.equal(again.doc.prefs.columns, 7)
-  assert.equal(again.doc.nextViewId, 3)
+  assert.equal(again.doc.nextViewId, 5)
 })
 
 test('broken stored data reads as empty', async () => {
   const kv = memory({ schema: 4, rev: 'x', views: 'x', sparks: 7, labels: 'x', prefs: null, nextIds: 'x', history: 'x' })
   const [store] = await tabs(1, kv)
   assert.ok(store)
-  const views = [makeView(ViewId.parse(2), 'all', LabelName.parse('All')), makeView(ViewId.parse(3), 'organize', LabelName.parse('Organize'))]
-  assert.deepEqual(store.doc, { ...emptyDoc(), views, nextViewId: 4 })
+  const views = [makeView(ViewId.parse(4), 'all', LabelName.parse('All')), makeView(ViewId.parse(7), 'organize', LabelName.parse('Organize'))]
+  assert.deepEqual(store.doc, { ...emptyDoc(), views, nextViewId: 8 })
   assert.equal(store.revision, 0)
   assert.equal(store.canUndo, false)
   assert.equal(store.canRedo, false)
@@ -645,7 +648,7 @@ for (const merge of STATES) {
     )
     await store.saveColors(new Map([[old, '#000000']]))
     const many = 450
-    const rule = { all: false, include: [], exclude: [] }
+    const rule = { all: false, include: [], exclude: [], words: [] }
     const one = LabelName.parse('One')
     const first = await store.replaceAll({
       views: [
@@ -713,7 +716,7 @@ for (const merge of STATES) {
       { thumbs: { [same]: 'data:same', [twice]: 'data:same', [gone]: 'data:gone' } }
     )
     kv.writes.length = 0
-    const rule = { all: false, include: [], exclude: [] }
+    const rule = { all: false, include: [], exclude: [], words: [] }
     const spark = (key: number, src: string) => ({ key, title: toLabel(`s${key}`), url: url('https://s.example/'), src, labels: [] })
     await store.replaceAll({
       views: [{ key: 0, kind: 'all', title: LabelName.parse('All'), sort: 'name', rule, order: [] }],
@@ -1001,7 +1004,7 @@ function old(): ReturnType<typeof memory> {
     title,
     sort: 'name',
     order: [],
-    rule: { all: kind === 'all', include: [], exclude: [] }
+    rule: { all: kind === 'all', include: [], exclude: [], words: [] }
   })
   const unlabeled = view(1, 'unlabeled', 'Unlabeled')
   const side = (value: object | null, prefs: object): object => ({ sparks: [], views: [{ id: 1, value }], sparkOrder: null, viewOrder: null, prefs, active: 1 })
@@ -1024,7 +1027,7 @@ test('a FireDial from before Organize: the views gone are left out, Organize is 
   const shape = (): unknown => store.doc.views.map((view) => [view.id, view.kind, view.title])
   const views = [
     [0, 'all', 'All'],
-    [5, 'organize', 'Organize'],
+    [7, 'organize', 'Organize'],
     [3, 'normal', 'Work']
   ]
   assert.deepEqual(shape(), views)
@@ -1074,4 +1077,41 @@ test('an import writes its images a few at a time, each once', async () => {
     [200, 200, 50]
   )
   assert.equal(new Set(images.flat()).size, 450)
+})
+
+test('imported views leave out the next two ids, which an older FireDial gives to its Unlabeled and Offline', async () => {
+  const [store] = await tabs(1)
+  assert.ok(store)
+  const { nextViewId } = store.doc
+  await store.replaceAll({ views: [], sparks: [], labels: [], prefs: defaultPrefs() })
+  assert.deepEqual(
+    store.doc.views.map((view) => view.id),
+    [nextViewId + 2, nextViewId + 5]
+  )
+})
+
+test('hiding Organize marks its view in the storage too, for an older FireDial that reads it; another setting leaves the views alone', async () => {
+  const kv = spied()
+  const [store] = await tabs(1, kv)
+  assert.ok(store)
+  const mark = async (): Promise<unknown> => {
+    const { views } = await kv.get('views')
+    return z.array(z.object({ rule: z.object({ exclude: z.array(z.string()) }) })).parse(views)[1]?.rule.exclude
+  }
+  await store.commit((doc) => {
+    doc.prefs.showOrganize = false
+    return undefined
+  })
+  assert.deepEqual(await mark(), ['FireDial: Organize hidden'])
+  await store.undo()
+  assert.deepEqual(await mark(), ['FireDial: Organize'])
+  kv.writes.length = 0
+  await store.commit((doc) => {
+    doc.prefs.columns = 7
+    return undefined
+  })
+  assert.deepEqual(
+    kv.writes.flat().filter((key) => key === 'views'),
+    []
+  )
 })

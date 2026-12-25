@@ -12,7 +12,7 @@ import { By, Key } from 'selenium-webdriver'
 import type { WebElement } from 'selenium-webdriver'
 import firefox from 'selenium-webdriver/firefox.js'
 import * as z from 'zod/mini'
-import { addSparkByUrl, checkHighlightOutlivesRedraw, DRAWN } from './checks.ts'
+import { checkHighlightOutlivesRedraw, tallyText } from './checks.ts'
 import { installFireDial, NEWTAB, startFirefox, until as untilIn } from './firefox.ts'
 
 const OCEAN = 'rgb(29, 78, 216)'
@@ -71,10 +71,15 @@ async function notifications(): Promise<string[]> {
 
 const home = async (): Promise<void> => {
   await driver.get(NEWTAB)
-  await until('the page', () => js('return document.querySelector(arguments[0]) !== null', DRAWN))
+  await until('the page', () => js("return document.querySelector('#sparks .AddSpark') !== null"))
 }
 
-const addSpark = (path: string): Promise<void> => addSparkByUrl(driver, until, `${base}/${path}`)
+async function addSpark(path: string): Promise<void> {
+  const before = await sparkCount()
+  await driver.findElement(By.css('#sparks .AddSpark')).click()
+  await press(`${base}/${path}`, Key.ENTER)
+  await until('the spark', async () => (await sparkCount()) === before + 1)
+}
 
 async function addView(name: string): Promise<void> {
   await click('#newGroup')
@@ -394,11 +399,11 @@ test('in Edit, the group sidebar is resized by dragging its edge or with the arr
   await until('the wider rail', async () => (await width()) === 296)
   await assertEvenLogo()
   assert.equal(await js("return Math.round(document.querySelector('.Rail .Logo').getBoundingClientRect().height)"), 79, 'grown with it')
+  await until('the setting', async () => (await stored<{ groupWidth: number }>('prefs')).groupWidth === 296)
   await js("document.documentElement.style.setProperty('--rail', '400px')")
   await assertEvenLogo(true)
   assert.equal(await js("return Math.round(document.querySelector('.Rail .Logo').getBoundingClientRect().height)"), 84, 'as large as it gets')
   await js("document.documentElement.style.setProperty('--rail', '296px')")
-  await until('the setting', async () => (await stored<{ groupWidth: number }>('prefs')).groupWidth === 296)
   await drag(-200)
   await until('the narrowest rail', async () => (await width()) === 180)
   const [x = 0] = await handle()
@@ -422,7 +427,8 @@ test('in Edit, the group sidebar is resized by dragging its edge or with the arr
   assert.equal(await width(), 230)
   await edit()
   await js("document.querySelector('#railResize').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))")
-  await until('the default width', async () => (await width()) === 236)
+  await until('fitted to the names', async () => (await width()) !== 230)
+  assert.equal(await js("return [...document.querySelectorAll('#groups .NameInput')].filter((name) => name.scrollWidth > name.clientWidth).length"), 0)
   await edit()
 })
 
@@ -639,9 +645,8 @@ test('Export names the file and says where it went', async () => {
   const message = await notification()
   const place = await js<number[]>(`
     const [stack, options, history] = ['#firedial-toasts', '.Options', '#history'].map((selector) => document.querySelector(selector).getBoundingClientRect())
-    const main = document.querySelector('#main')
-    return [options.left - stack.right - (main.offsetWidth - main.clientWidth), history.top - stack.bottom].map(Math.round)`)
-  assert.deepEqual(place, [24, 12], 'clear of the scrollbar gutter')
+    return [options.left - stack.right, history.top - stack.bottom].map(Math.round)`)
+  assert.deepEqual(place, [12, 12], 'clear of the room for the scrollbar')
   const [file] = saved()
   assert.match(file ?? '', /^firedial_\d{4}-\d{2}-\d{2}_\d{6}\.json$/)
   assert.equal(message, 'Backup exported')
@@ -661,7 +666,7 @@ test('a drop on a view adds the sparks there too, and says so', async () => {
     tile.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer }))
     view.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer }))
     view.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }))`)
-  assert.equal(await notification(), 'Added 1 spark to Elsewhere')
+  await until('how many', async () => (await tallyText(driver)) === '1 added')
   assert.equal(await sparkCount(), 2, 'still in All')
   await js("document.querySelectorAll('#groups .Group')[2].click()")
   await until('one spark in Elsewhere', async () => (await sparkCount()) === 1)
@@ -743,6 +748,75 @@ test('at the end of a long group, the last row clears the bars by the same 20 px
   }).catch(() => undefined)
   await driver.manage().window().setRect({ width: 1400, height: 900 })
   assert.deepEqual(place, [20, 20, 0])
+  await edit()
+})
+
+test('our scrollbar: a press on the track pages, a drag scrolls, the ends keep their gap, no box in Edit', async () => {
+  await home()
+  const shown = (): Promise<boolean> => js("return !document.querySelector('#main + .Scrollbar').hidden")
+  assert.equal(await shown(), false, 'nothing to scroll')
+  await edit()
+  await js("document.querySelector('#sparks').style.minHeight = '3000px'")
+  await until('the bar', shown)
+  // the middle of the thumb and of the bar, its ends, and the gaps between the thumb and the triangles
+  const measure = (): Promise<{
+    x: number
+    thumb: number
+    top: number
+    bottom: number
+    above: number
+    below: number
+    scroll: number
+    page: number
+    max: number
+  }> =>
+    js(`
+    const main = document.querySelector('#main')
+    const bar = main.nextElementSibling
+    const [up, thumb, down] = [...bar.children].map((node) => node.getBoundingClientRect())
+    const box = bar.getBoundingClientRect()
+    return { x: Math.round(box.left + box.width / 2), thumb: Math.round(thumb.top + thumb.height / 2), top: Math.round(box.top), bottom: Math.round(box.bottom),
+      above: Math.round(thumb.top - up.bottom), below: Math.round(down.top - thumb.bottom), scroll: main.scrollTop, page: main.clientHeight, max: main.scrollHeight - main.clientHeight }`)
+  const start = await measure()
+  assert.equal(start.above, 4)
+  await driver
+    .actions()
+    .move({ x: start.x, y: start.bottom - 20 })
+    .click()
+    .perform()
+  await until('a page on', async () => (await measure()).scroll === Math.min(start.page, start.max))
+  await until('the thumb there', async () => (await measure()).thumb > start.thumb)
+  await driver
+    .actions()
+    .move({ x: start.x, y: (await measure()).thumb })
+    .press()
+    .move({ x: start.x - 200, y: start.bottom - 2 })
+    .perform()
+  assert.equal(await js("return document.querySelector('.Band')"), null)
+  await driver.actions().release().perform()
+  await until('the end', async () => (await measure()).below === 4)
+  const end = await measure()
+  assert.equal(end.scroll, end.max)
+  // held on the track, it pages on and stops at the pointer; held on a triangle, it goes on
+  const hold = (y: number): Promise<void> => driver.actions().move({ x: start.x, y }).press().pause(1200).release().perform()
+  await js("document.querySelector('#sparks').style.minHeight = '8000px'")
+  await js("document.querySelector('#main').scrollTop = 0")
+  const middle = Math.round((start.top + start.bottom) / 2)
+  await hold(middle)
+  const held = await measure()
+  assert.ok(held.scroll > 2 * held.page && Math.abs(held.thumb - middle) < 40, `stopped at the pointer: ${held.thumb}, ${middle}`)
+  await hold(start.top + 6)
+  assert.ok(held.scroll - (await measure()).scroll > 120, 'a held triangle repeats')
+  // a press on the bar closes what a press elsewhere closes
+  await click('#viewSort .Dropdown__button')
+  await driver.actions().move({ x: start.x, y: middle }).click().perform()
+  assert.equal(await js("return document.querySelector('#viewSort .Dropdown__list').hidden"), true)
+  // nothing scrolls with the browser's own bar
+  const native = `return [...document.querySelectorAll('*')].filter((node) => !node.matches('.Scrolls, html, body, dialog, input') &&
+    /auto|scroll/.test(getComputedStyle(node).overflowY) && !node.matches('#firedial-toasts')).map((node) => node.className)`
+  assert.deepEqual(await js(native), [])
+  await js("document.querySelector('#sparks').style.minHeight = ''")
+  await until('no bar', async () => !(await shown()))
   await edit()
 })
 
@@ -1003,30 +1077,46 @@ test('another open tab has nothing left to undo either', async () => {
   await edit()
 })
 
-test("Delete counts what's selected", async () => {
+test("Delete takes what's selected", async () => {
   await home()
   await addSpark('first')
   await addSpark('second')
   await edit()
   await js("document.querySelector('#sparks .Spark[data-id]').click()")
-  assert.equal(await text('#trash'), 'Delete 1')
   assert.equal(await js("return getComputedStyle(document.querySelector('.Spark--selected'), '::before').content"), 'none')
   const bars = await js<number[]>(`
     const [delete_, history, sparks] = ['#trash', '#history', '.Content'].map((selector) => document.querySelector(selector).getBoundingClientRect())
-    const main = document.querySelector('#main')
-    return [delete_.height - history.height, delete_.top - history.top, delete_.left - sparks.left, sparks.right - history.right - (main.offsetWidth - main.clientWidth)].map(Math.round)`)
-  assert.deepEqual(bars, [0, 0, 24, 24], 'clear of the scrollbar gutter')
-  assert.equal(await js("return getComputedStyle(document.querySelector('#trash')).borderTopStyle"), 'solid')
+    return [delete_.height - history.height, delete_.top - history.top, delete_.left - sparks.left, sparks.right - history.right].map(Math.round)`)
+  assert.deepEqual(bars, [0, 0, 16, 12], 'clear of the room for the scrollbar')
+  const borders = await js("return ['trash', 'merge', 'labelBulk'].map((id) => getComputedStyle(document.getElementById(id)).borderTopStyle)")
+  assert.deepEqual(borders, ['solid', 'solid', 'solid'])
   const inner = await js<(number | string)[]>(`
     const [history, undo, setting] = ['#history', '#undo', '[data-setting="counts"] button'].map((selector) => document.querySelector(selector))
     const [outer, button, other] = [history, undo, setting].map((node) => node.getBoundingClientRect())
     return [button.top - outer.top, button.height, getComputedStyle(undo).borderTopWidth, setting.parentElement.getBoundingClientRect().top - other.top + (button.top - outer.top), other.height, getComputedStyle(setting).borderTopWidth]`)
   assert.deepEqual(inner, [3, 34, '0px', 0, 34, '0px'])
   assert.deepEqual(await js("return [...document.querySelectorAll('#history button')].map((button) => button.textContent)"), ['Undo', 'Redo'])
+  const places = (): Promise<number[]> =>
+    js("return ['#labelBulk', '#undo', '#redo', '#history'].map((selector) => document.querySelector(selector).getBoundingClientRect().left)")
+  const before = await places()
+  assert.equal(await tallyText(driver), '1 selected')
   await js("document.querySelectorAll('#sparks .Spark[data-id]')[1].click()")
-  assert.equal(await text('#trash'), 'Delete 2')
+  assert.equal(await tallyText(driver), '2 selected')
+  const color = (): Promise<string> => js("return getComputedStyle(document.querySelector('#tally b')).color")
+  const plain = await color()
   await click('#trash')
   await until('the sparks to go', async () => (await sparkCount()) === 0)
+  await until('what was done', async () => (await tallyText(driver)) === '2 deleted')
+  assert.notEqual(await color(), plain, 'in color: Undo takes it back')
+  assert.equal(await js("return getComputedStyle(document.querySelector('#undo')).color"), await color(), 'as Undo itself')
+  await until('the box fully open', () => js("return Math.round(document.querySelector('#tally').getBoundingClientRect().width) === 116"))
+  assert.deepEqual(await places(), before, 'only the box grows')
+  assert.ok(await noNotification(), 'said beside Undo')
+  await click('#undo')
+  await until('the sparks to return', async () => (await sparkCount()) === 2)
+  assert.equal(await tallyText(driver), '', 'taken back')
+  await click('#redo')
+  await until('the sparks to go again', async () => (await sparkCount()) === 0)
   await edit()
 })
 
@@ -1044,7 +1134,6 @@ test('a box marks views like sparks, and a click on a view still shows it', asyn
   await sweep(gone)
   assert.equal(await marked(), 1)
   assert.equal(await js("return document.querySelector('#groups .Group--active .NameInput').value"), (await viewNames())[0])
-  assert.equal(await text('#trash'), 'Delete 1')
   await click('#undo')
   assert.equal(await marked(), 0)
   await click('#redo')
@@ -1069,7 +1158,6 @@ test('Del and the bar delete marked views after asking, and All and Organize sta
   const sparks = await sparkCount()
   await sweep(gone)
   await js("document.querySelector('#sparks .Spark[data-id]').click()")
-  assert.equal(await text('#trash'), 'Delete 2')
   await click('#trash')
   await answerDelete('view')
   await until('the view to go', async () => (await viewNames()).length === all.length - 1)
@@ -1100,12 +1188,25 @@ test("the trash takes one spark, a selection, one view or all that's marked", as
   const place = await js<number[]>(`
     const [trash, content] = ['#trash', '.Content'].map((selector) => document.querySelector(selector).getBoundingClientRect())
     return [trash.left - content.left, content.bottom - trash.bottom].map(Math.round)`)
-  assert.deepEqual(place, [24, 20])
+  assert.deepEqual(place, [16, 20])
   assert.equal(await text('#trash'), 'Delete')
-  assert.equal(await js("return getComputedStyle(document.querySelector('#trash')).borderTopStyle"), 'solid')
-  await js("document.querySelector('#groups .Group .Handle').dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: new DataTransfer() }))")
-  assert.equal(await text('#trash'), 'Drop to delete')
-  assert.equal(await js("return getComputedStyle(document.querySelector('#trash')).borderTopStyle"), 'dashed')
+  const drag = (selector: string): Promise<void> =>
+    js("document.querySelector(arguments[0]).dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: new DataTransfer() }))", selector)
+  // All and Organize stay: Delete takes no drop of theirs.
+  for (const kind of ['all', 'organize']) {
+    await drag(`#groups .Group[data-kind=${kind}] .Handle`)
+    assert.equal(await text('#trash'), 'Delete', kind)
+    assert.equal(
+      await js(
+        "return document.querySelector('#trash').dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: new DataTransfer() }))"
+      ),
+      true,
+      `${kind}: no drop`
+    )
+    await js("document.dispatchEvent(new DragEvent('dragend', { bubbles: true }))")
+  }
+  await drag('#groups .Group:last-child .Handle')
+  assert.ok(await js("return document.querySelector('#trash').classList.contains('BarButton--takes')"))
   await js("document.dispatchEvent(new DragEvent('dragend', { bubbles: true }))")
   assert.equal(await text('#trash'), 'Delete')
   const all = await viewNames()
@@ -1151,16 +1252,17 @@ test('a selection lost by a misclick comes back with Undo, and Redo takes it awa
   await edit()
   const stepsBefore = (await stored<{ cursor: number }>('history')).cursor
   await driver.actions().keyDown(Key.CONTROL).sendKeys('a').keyUp(Key.CONTROL).perform()
-  assert.equal(await text('#trash'), 'Delete 2')
   await press(Key.ESCAPE)
-  assert.equal(await text('#trash'), 'Delete')
+  const selected = (): Promise<number> => js("return document.querySelectorAll('.Spark--selected').length")
+  assert.equal(await selected(), 0)
   await click('#undo')
-  assert.equal(await text('#trash'), 'Delete 2')
+  assert.equal(await selected(), 2)
   await click('#redo')
-  assert.equal(await text('#trash'), 'Delete')
+  assert.equal(await selected(), 0)
   await click('#undo')
+  assert.equal(await selected(), 2)
   await click('#undo')
-  assert.equal(await text('#trash'), 'Delete')
+  assert.equal(await selected(), 0)
   assert.equal((await stored<{ cursor: number }>('history')).cursor, stepsBefore)
   await click('#undo')
   await until('the real undo', async () => (await sparkCount()) === 1)
@@ -1249,6 +1351,7 @@ test('text reads on every color, in light and dark, with nothing and something m
     input.dispatchEvent(new Event('change', { bubbles: true }))`,
       hex
     )
+  await js("document.querySelector('#tally').style.transition = 'none'") // or it's looked at while it fades in
   const trash = driver.findElement(By.id('trash'))
   const colors = ['firedial', 'rose', 'berry', 'violet', 'ocean', 'teal', 'forest', '#ffffff', '#000000', '#ffff00', '#777777', '#3f3f46', '#00ffff', '#ff0000']
   const faint: string[] = []

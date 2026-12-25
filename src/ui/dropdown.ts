@@ -3,6 +3,7 @@
 // may have several parts, each with a head and a choice of its own; the button shows the first's.
 
 import { $$, closest, el, icon, targetOf } from './dom.ts'
+import { addScrollbar } from './scrollbar.ts'
 
 const EDGE = 16 // px kept free at the window's edge
 const MAX_HEIGHT = 0.6 // of the window
@@ -65,6 +66,7 @@ export class Dropdown {
     )
     root.classList.add('Dropdown')
     root.append(this.button, this.list)
+    addScrollbar(this.list)
     this.button.addEventListener('click', () => {
       this.setOpen(!this.isOpen)
     })

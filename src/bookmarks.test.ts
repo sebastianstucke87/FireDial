@@ -18,6 +18,7 @@ import {
   LIMITS,
   moveInView,
   removeLabels,
+  renameView,
   SparkId,
   SparkUrl,
   toLabel
@@ -480,7 +481,7 @@ test('a fresh install picks up an existing FireDial folder: sparks, labels, view
     home.sort = 'name'
     moveInView(doc, viewOf(doc, 'Linux'), [], null, false)
     const morning = allocView(doc, 'Morning')
-    morning.rule = { all: false, include: [LabelName.parse('linux')], exclude: [LabelName.parse('Home')] }
+    morning.rule = { all: false, include: [LabelName.parse('linux')], exclude: [LabelName.parse('Home')], words: [] }
     addLabels(doc.sparks.slice(0, 1), [LabelName.parse('Trip to Rome')])
     return undefined
   })
@@ -518,6 +519,21 @@ test('views changed on one device reach the other, keeping their ids where they 
     'a new view takes a new id'
   )
   assert.deepEqual(labelsOf(second.store), [['Home'], ['Home'], ['Linux']], 'labels stay with a deleted view')
+})
+
+test('views that come from the bookmarks leave out the ids an older FireDial gives its Unlabeled and Offline', async () => {
+  const first = await seeded()
+  const second = await secondDevice(first.api)
+  const { nextViewId } = second.store.doc
+  await first.store.commit((doc) => {
+    allocView(doc, 'One')
+    allocView(doc, 'Two')
+    return undefined
+  })
+  await first.settle()
+  await second.settle()
+  const { doc } = second.store
+  assert.deepEqual([viewOf(doc, 'One').id, viewOf(doc, 'Two').id, doc.nextViewId], [nextViewId + 2, nextViewId + 5, nextViewId + 6])
 })
 
 // Date added, the oldest first: a view shows the newest first.
@@ -969,7 +985,7 @@ test('label data keeps only valid labels, each once', () => {
 })
 
 test('view data reads back, and broken views are left out', () => {
-  const rule = { all: false, include: [LabelName.parse('a')], exclude: [] }
+  const rule = { all: false, include: [LabelName.parse('a')], exclude: [], words: [] }
   const urls = viewDataUrls([{ kind: 'normal', title: LabelName.parse('Work'), sort: 'name', rule, order: ['b1', 'b2'] }])
   const nodes: TreeNode[] = urls.map((url, index) => ({ id: `v${index}`, title: 'FireDial views', type: 'bookmark', url }))
   assert.deepEqual(readViewData(nodes), [{ kind: 'normal', title: 'Work', sort: 'name', rule, order: ['b1', 'b2'] }])
@@ -1272,6 +1288,31 @@ test('view data from an older FireDial: the views gone stay out, Organize keeps 
   }
 })
 
+test('view data without words, from an older FireDial, leaves them as they are; data with them brings them', async () => {
+  const first = await seeded()
+  const second = await secondDevice(first.api)
+  const search = async (words: string[]): Promise<void> => {
+    await first.store.commit((doc) => {
+      viewOf(doc, 'Home').rule.words = words
+      return undefined
+    })
+    await first.settle()
+  }
+  await search(['rome'])
+  await second.settle()
+  const words = (store: Store): string[] => viewOf(store.doc, 'Home').rule.words
+  assert.deepEqual(words(second.store), ['rome'])
+  olderViews(first.api, ({ rule, ...each }) => {
+    const { words: _, ...old } = z.looseObject({}).parse(rule)
+    return [{ ...each, rule: old }]
+  })
+  await settled(first, second)
+  for (const { store } of [first, second]) assert.deepEqual(words(store), ['rome'])
+  await search([])
+  await second.settle()
+  assert.deepEqual(words(second.store), [])
+})
+
 test('without Organize in the data it comes after All, wherever that is; a view of the user called so stays theirs', async () => {
   const first = await seeded()
   await first.store.commit((doc) => {
@@ -1288,5 +1329,43 @@ test('without Organize in the data it comes after All, wherever that is; a view 
   olderViews(first.api, (view) => (view['title'] === 'Home' ? [{ ...view, title: 'Organize' }] : view['kind'] === 'organize' ? [] : [view]))
   rewriteLabels(first.api, (labels) => Object.fromEntries(Object.keys(labels).map((id) => [id, ['Organize']])))
   await first.settle()
-  assert.deepEqual(order(first.store), ['normal Linux', 'normal Organize', 'all All', 'organize Organize'])
+  assert.deepEqual(order(first.store), ['normal Linux', 'normal Organize', 'all All', 'organize Organize 2'], 'and Organize gives way')
+})
+
+test('Organize renamed by an older FireDial, which has it as a normal view, stays the one Organize with its id', async () => {
+  const first = await seeded()
+  const second = await secondDevice(first.api)
+  olderViews(first.api, (view) => [view['kind'] === 'organize' ? { ...view, kind: 'normal', title: 'Tidy', sort: 'date' } : view])
+  rewriteLabels(first.api, (labels) => ({ ...labels, [first.api.child('a').id]: ['Home', 'Tidy'] }))
+  await first.settle()
+  await second.settle()
+  for (const { store } of [first, second]) {
+    assert.deepEqual(
+      store.doc.views.map(({ kind, title }) => `${kind} ${title}`),
+      ['all All', 'organize Tidy', 'normal Home', 'normal Linux']
+    )
+    assert.equal(store.doc.views[1]?.id, 1)
+    assert.deepEqual(labelsOf(store)[0], ['Home', 'Tidy'], 'the label stays')
+  }
+})
+
+test('Organize deleted by an older FireDial comes back with its name, also in a browser that joins later', async () => {
+  const first = await seeded()
+  await first.store.commit((doc) => {
+    renameView(doc, viewOf(doc, 'Organize'), 'Tidy')
+    return undefined
+  })
+  await first.settle()
+  olderViews(first.api, (view) => (view['kind'] === 'organize' ? [] : [view]))
+  const { writes } = first.api
+  await first.settle()
+  assert.equal(first.api.writes, writes + 1)
+  const second = await secondDevice(first.api)
+  await settled(first, second)
+  for (const { store } of [first, second]) {
+    assert.deepEqual(
+      store.doc.views.map(({ kind, title }) => `${kind} ${title}`),
+      ['all All', 'organize Tidy', 'normal Home', 'normal Linux']
+    )
+  }
 })

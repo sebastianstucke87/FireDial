@@ -1,9 +1,10 @@
-// Organize: the page for tidying up. On the left Duplicates, Offline, Unlabeled and every label, on
+// Organize: the page for tidying up. On the left All, Duplicates, Offline, Unlabeled and every label, on
 // the right the sparks of the one picked. The page around it (newtab.ts) keeps the marks, the bars
 // below and the sidebar; what this needs of it is in Host.
 
 import {
   addLabels,
+  checkTitle,
   isBlocked,
   isSparkId,
   isViewId,
@@ -15,6 +16,7 @@ import {
   LIMITS,
   renameLabel,
   sameLabel,
+  titleProblem,
   toLabel,
   toLabelName,
   viewTitled
@@ -22,15 +24,21 @@ import {
 import type { Doc, Spark, SparkId, ViewId } from './model.ts'
 import { contentsOf, nameOf, rangeOf, shortUrl, toPlace } from './contents.ts'
 import type { Contents, Picked, Place } from './contents.ts'
+import type { ChipRuler } from './ui/chipruler.ts'
 import { closest, el, html, icon } from './ui/dom.ts'
-import { editable } from './ui/editable.ts'
+import { closedByKey, editable } from './ui/editable.ts'
 import { emptyPage } from './ui/empty.ts'
+import { clickedAt, isOnText, nameField } from './ui/namefield.ts'
 import { drawBox, startDrag } from './ui/pointerdrag.ts'
 import type { Drop } from './ui/pointerdrag.ts'
 import { clickDone } from './ui/press.ts'
 import { Reveal } from './ui/reveal.ts'
+import { addScrollbar } from './ui/scrollbar.ts'
+import { scrollHints } from './ui/scrollhint.ts'
+import { urlField } from './ui/urlfield.ts'
 
 const REVEAL_TIME = 3000 // ms
+const LINE_ENDS = 127 // px: the icon, the arrow, the gap before the chips and half the paddings, as in newtab.css
 
 // What's marked, or held while dragging: the first ones marked come first.
 export interface Marks {
@@ -39,16 +47,23 @@ export interface Marks {
   labels: LabelName[]
 }
 
+// Sparks and labels, say.
+export const isMixed = ({ sparks, views, labels }: Marks): boolean => [sparks, views, labels].filter((each) => each.length).length > 1
+
 export interface Host {
   doc: () => Doc
   isEditing: () => boolean
-  change: (mutate: (doc: Doc) => undefined) => Promise<void> // undoable; draws the page anew afterwards
+  change: (mutate: (doc: Doc) => undefined) => Promise<boolean> // undoable; draws the page anew afterwards; whether it was saved
   marks: () => Marks
   mark: (marks: Partial<Marks>, record?: boolean) => void // these and nothing else; undoable, unless record is false
   openUrls: (urls: readonly string[]) => void // in new tabs; many ask first
   openBlocked: (url: string) => void // one the browser doesn't let us open: copied
   labelChip: (label: LabelName) => HTMLElement
-  addSpark: (label: LabelName) => void // the Add spark dialog, with this label
+  ruler: ChipRuler
+  icon: (spark: Spark) => HTMLElement // .Line__icon: the same one again until what it shows changes
+  loadIcons: (sparks: readonly Spark[]) => void // those not known yet: they come with renderIcons
+  addSpark: (label: LabelName | null, url: string) => void // as typed into the + of a view
+  tellAdded: (count: number, to: string) => void // so many sparks were added to a label
   nameView: (sparks: readonly SparkId[]) => void // the sidebar's + asks for the new view's name
   makeViews: (labels: readonly LabelName[]) => void // each label becomes a view
   dropOnView: (view: ViewId, held: Marks) => void
@@ -57,16 +72,17 @@ export interface Host {
   canMerge: (held: Marks) => boolean
   holding: (held: Marks | null) => void // a drag starts or ends: the bars and the sidebar's + show what takes it
   offline: () => { urls: ReadonlySet<string>; checked: boolean } // found offline; checked: Check ran once
-  check: () => void // only from a click: it may ask for site access
-  isChecking: () => boolean
+  picked: () => void // another entry is picked: the row at the bottom shows what belongs to it
 }
 
 export interface Organize {
   render: () => void // the page isn't shown: does nothing
   renderMarks: () => void // the marks only, in place
+  renderIcons: () => void // the sparks' icons only, in place
   place: () => Place
   restore: (place: unknown) => void // from the browser's history; anything else is ignored
   picked: () => Picked
+  startBox: (press: PointerEvent) => void // also from around the board
   shownSparks: () => SparkId[] // for Ctrl+A
   mergeableSparks: (ids: readonly SparkId[]) => SparkId[][] // of duplicates marked, those that would become one, group by group
   revealSparks: (ids: readonly SparkId[]) => void
@@ -90,13 +106,19 @@ function sparkIdOf(node: HTMLElement | null): SparkId | null {
 }
 
 const ENTRIES = [
+  { kind: 'all', sign: 'grid', name: 'All' },
   { kind: 'duplicates', sign: 'copy', name: 'Duplicates' },
   { kind: 'offline', sign: 'globe-off', name: 'Offline' },
   { kind: 'unlabeled', sign: 'tag-off', name: 'Unlabeled' }
 ] as const
 
+// The column of the sidebar's icons, kept free without one: all names on a side start in one line.
+function sideIcon(sign?: string): HTMLElement {
+  return el('span', { class: 'Group__icon', 'aria-hidden': 'true' }, sign !== undefined && icon(sign))
+}
+
 function heading(sign: string, text: string): HTMLElement {
-  return el('h3', { class: 'Section__head' }, icon(sign), text)
+  return el('h3', { class: 'Section__head' }, sideIcon(sign), text)
 }
 
 function openButton(text: string): HTMLElement {
@@ -104,7 +126,7 @@ function openButton(text: string): HTMLElement {
 }
 
 function entryRow({ kind, sign, name }: (typeof ENTRIES)[number]): HTMLElement {
-  return el('button', { type: 'button', class: 'Group Board__special', 'data-special': kind }, icon(sign), el('span', {}, name), el('small'))
+  return el('button', { type: 'button', class: 'Group Board__special', 'data-special': kind }, sideIcon(sign), el('span', {}, name), el('small'))
 }
 
 // The one picked: its look, and what a screen reader says of it.
@@ -120,6 +142,25 @@ function setPressed(control: Element | null, isPressed: boolean | null): void {
   else control?.setAttribute('aria-pressed', String(isPressed))
 }
 
+// Stands for the labels there's no room for, and shows them all.
+function moreChip(labels: readonly LabelName[]): HTMLElement {
+  const name = 'Show all labels'
+  return el('button', { type: 'button', class: 'Chip Chip--more', title: labels.join(', '), 'aria-label': name, 'aria-expanded': 'false' }, `+${labels.length}`)
+}
+
+function fewerChip(): HTMLElement {
+  const name = 'Show fewer labels'
+  return el('button', { type: 'button', class: 'Chip Chip--more Chip--fewer', title: name, 'aria-label': name, 'aria-expanded': 'true' }, icon('chevron'))
+}
+
+interface ChipRow {
+  id: SparkId
+  line: HTMLElement
+  box: HTMLElement
+  labels: LabelName[]
+  shown: number // the rest is in +3; one more than there are: unfolded
+}
+
 interface Row<Key> {
   key: Key
   node: HTMLElement
@@ -132,15 +173,14 @@ class Board implements Organize {
   private readonly sparkList = el('div', { class: 'Board__list' })
   private readonly side: HTMLElement
   private readonly plus = el('button', { type: 'button', class: 'NewGroup Skeleton', 'aria-label': 'Add label' }, icon('plus'))
-  private readonly checkButton = el('button', { type: 'button', id: 'checkOffline', class: 'Button Button--primary' }, 'Check')
+  private readonly sparkPlus = el('button', { type: 'button', class: 'AddLine Skeleton', 'aria-label': 'Add spark' }, icon('plus'))
   private readonly entries = ENTRIES.map((entry) => ({ kind: entry.kind, node: entryRow(entry) }))
   // Copied for each row: with thousands of them, faster than making it anew.
   private readonly openAll = openButton('Open in new tabs')
   private readonly emptyLine = el(
     'a',
     { class: 'Line', draggable: false },
-    el('span', { class: 'Line__text' }, el('b'), el('small')),
-    el('span', { class: 'Line__labels' }),
+    el('span', { class: 'Line__text' }, el('b', { class: 'NameFrame' }), el('small')),
     openButton('Open in new tab')
   )
   private readonly reveal = new Reveal(REVEAL_TIME)
@@ -151,8 +191,13 @@ class Board implements Organize {
   private labelRows: Row<LabelName>[] = []
   private labelsDrawn: { contents: Contents; renaming: Board['renaming'] } | null = null // what they were made from
   private lines: Row<SparkId>[] = []
+  private chipRows: ChipRow[] = [] // of the same lines
+  private readonly unfolded = new Set<SparkId>() // all their labels shown
+
+  private room = 0 // px for the chips of a line
 
   private current: Picked = { kind: 'duplicates' }
+  private told: Picked | null = null // the one the page last heard of
   private next: LabelName | null = null // a label being added: picked once it's there
   private becomes: LabelName | null = null // what a merge under way makes of the picked label
   private renamed: { from: LabelName; to: LabelName } | null = null // saved, but its row still shows the old name
@@ -160,6 +205,7 @@ class Board implements Organize {
   private goTo: Place['at'] | null = null // where both lists are scrolled at the next redraw
   private readonly staying = new Set<SparkId>() // merged or renamed: listed in Duplicates until it's picked again
   private renaming: { of: LabelName | SparkId; input: HTMLInputElement } | null = null
+  private adding: HTMLInputElement | null = null // the field open in place of the + for a spark
   private isDrawing = false
   private held: Marks | null = null
   private lastLabel: LabelName | null = null // where Shift starts
@@ -170,13 +216,24 @@ class Board implements Organize {
   constructor(board: HTMLElement, host: Host) {
     this.board = board
     this.host = host
-    this.side = el('div', { class: 'Board__side' }, el('div', { class: 'Board__top' }, this.checkButton), this.sparkList)
-    board.replaceChildren(el('div', { class: 'Board__labels' }, this.labelList, this.plus), this.side)
+    this.side = el('div', { class: 'Board__side' }, heading('grid', 'Sparks'), this.sparkList)
+    board.prepend(el('div', { class: 'Board__labels' }, this.labelList, this.plus), this.side)
+    scrollHints(this.labelList)
+    scrollHints(this.sparkList)
+    addScrollbar(this.labelList)
+    addScrollbar(this.sparkList)
     this.plus.addEventListener('click', () => {
       this.askLabel()
     })
-    this.checkButton.addEventListener('click', host.check)
+    this.sparkPlus.addEventListener('click', () => {
+      this.askSpark()
+    })
     this.listen()
+    const sizes = new ResizeObserver(() => {
+      this.refit()
+    })
+    sizes.observe(this.sparkList)
+    sizes.observe(host.ruler.widest)
   }
 
   // What the page asks for
@@ -236,28 +293,39 @@ class Board implements Organize {
     const focus = this.focused()
     const at = this.goTo ?? this.place().at
     const before = this.current
+    this.measureRoom()
     this.goTo = null
     this.isDrawing = true
     this.readDoc()
     this.settle()
-    if (this.isLost && !isSame(before, this.current)) at[1] = 0
+    if (this.isLost && !isSame(before, this.current)) {
+      at[1] = 0
+      this.adding = null
+    }
     this.groups = this.pickedGroups()
-    const rename = this.keepRenaming()
+    const cursor = this.keepRenaming() ?? this.keepAdding()
     if (!at[0]) this.labelList.scrollTop = 0
     if (!at[1]) this.sparkList.scrollTop = 0
     this.drawLabels()
     this.drawSparks()
-    this.checkButton.hidden = this.current.kind !== 'offline' || !this.host.isEditing()
-    this.checkButton.disabled = this.host.isChecking()
     this.dropUnseenMarks()
     this.isDrawing = false
     this.renderMarks()
     // Last, and only where needed: it lays the page out.
     if (at[0]) this.labelList.scrollTop = at[0]
     if (at[1]) this.sparkList.scrollTop = at[1]
-    if (rename) rename()
+    if (cursor) cursor()
     else focus?.()
     this.reveal.redraw()
+    this.tellPicked()
+  }
+
+  // Whatever picked another one: a click, Back, undo, or its label being gone.
+  private tellPicked(): void {
+    const picked = this.picked()
+    if (this.told && isSame(this.told, picked)) return
+    this.told = picked
+    this.host.picked()
   }
 
   private readDoc(): void {
@@ -293,6 +361,8 @@ class Board implements Organize {
   private pickedGroups(): Spark[][] {
     const { current, contents } = this
     switch (current.kind) {
+      case 'all':
+        return [contents.sparks]
       case 'duplicates':
         return this.duplicates()
       case 'offline':
@@ -325,7 +395,8 @@ class Board implements Organize {
   private drawLabels(): void {
     const { similar, unlabeled } = this.contents
     const counts = {
-      duplicates: String(similar.flat().length),
+      all: String(this.contents.sparks.length),
+      duplicates: String(similar.length),
       offline: this.host.offline().checked ? String(this.offline().length) : '',
       unlabeled: String(unlabeled.length)
     }
@@ -345,7 +416,6 @@ class Board implements Organize {
     this.labelsDrawn = { contents, renaming }
     this.labelRows = [...contents.labels].map(([key, name]) => ({ key: name, node: this.labelRow(name, contents.byLabel.get(key)?.length ?? 0) }))
     this.labelList.replaceChildren(
-      heading('grid', 'Sparks'),
       ...this.entries.map(({ node }) => node),
       el('hr', { class: 'Board__line' }),
       heading('tag', 'Labels'),
@@ -354,12 +424,9 @@ class Board implements Organize {
   }
 
   private labelRow(name: LabelName, count: number): HTMLElement {
-    const row = el('div', { class: 'Group', 'data-kind': 'normal', 'data-label': name })
-    if (this.renaming?.of === name) row.append(this.renaming.input)
-    else {
-      row.append(el('button', { type: 'button', class: 'Name' }, name), el('small', {}, String(count)))
-      if (count) row.append(this.openAll.cloneNode(true))
-    }
+    const frame = this.renaming?.of === name ? this.renaming.input : el('button', { type: 'button', class: 'Name NameFrame' }, name)
+    const row = el('div', { class: 'Group', 'data-kind': 'normal', 'data-label': name }, sideIcon(), frame, el('small', {}, String(count)))
+    if (count) row.append(this.openAll.cloneNode(true))
     return row
   }
 
@@ -367,22 +434,42 @@ class Board implements Organize {
     const isTwins = this.current.kind === 'duplicates'
     const order = labelOrder()
     this.lines = []
+    this.chipRows = []
     const drawn = this.groups.map((group) =>
       group.map((spark) => {
-        const node = this.line(spark, order)
+        const box = el('span', { class: 'Line__labels' })
+        const node = this.line(spark, box)
         this.lines.push({ key: spark.id, node })
+        this.chipRows.push({ id: spark.id, line: node, box, labels: this.otherLabels(spark).sort(order), shown: -1 })
         return node
       })
     )
+    this.fitChips()
     this.sparkList.replaceChildren(
-      el('div', { class: 'Board__sparks' }, ...(isTwins ? drawn.map((nodes) => el('div', { class: 'Board__twins' }, ...nodes)) : drawn.flat()))
+      el(
+        'div',
+        { class: 'Board__sparks' },
+        ...(isTwins ? drawn.map((nodes) => el('div', { class: 'Board__twins' }, ...nodes)) : drawn.flat()),
+        this.takesSparks() && (this.adding ?? this.sparkPlus)
+      )
     )
     this.side.querySelector('.Empty')?.remove()
-    if (!this.lines.length) this.side.append(this.emptySide())
+    const words = this.lines.length ? null : this.emptyWords()
+    if (words !== null) this.side.append(emptyPage(words))
+    this.host.loadIcons(this.groups.flat()) // the lines don't wait for them
+  }
+
+  renderIcons(): void {
+    for (const { key, node } of this.lines) {
+      const spark = this.contents.byId.get(key)
+      const before = node.querySelector('.Line__icon')
+      const now = spark && this.host.icon(spark)
+      if (now && now !== before) before?.replaceWith(now)
+    }
   }
 
   // In Edit a line is a button that marks the spark; else it's the link that opens it.
-  private line(spark: Spark, order: (a: string, b: string) => number): HTMLElement {
+  private line(spark: Spark, chips: HTMLElement): HTMLElement {
     const { current } = this
     const line = document.importNode(this.emptyLine, true)
     line.href = spark.url
@@ -391,8 +478,8 @@ class Board implements Organize {
     const url = html('small', line)
     url.title = spark.url
     url.textContent = shortUrl(spark.url, current.kind === 'duplicates')
-    const others = current.kind === 'label' ? spark.labels.filter((label) => !sameLabel(label, current.name)) : [...spark.labels]
-    html('.Line__labels', line).append(...others.sort(order).map((label) => this.host.labelChip(label)))
+    html('.Line__text', line).after(chips)
+    line.prepend(this.host.icon(spark))
     const name = html('b', line)
     name.textContent = nameOf(spark)
     if (this.renaming?.of !== spark.id) return line
@@ -400,31 +487,76 @@ class Board implements Organize {
     return el('div', { class: 'Line', 'data-id': spark.id }, ...line.children) // a field in a link takes no clicks
   }
 
-  private emptySide(): HTMLElement {
-    const { current, host } = this
-    switch (current.kind) {
+  private otherLabels({ labels }: Spark): LabelName[] {
+    const { current } = this
+    return current.kind === 'label' ? labels.filter((label) => !sameLabel(label, current.name)) : [...labels]
+  }
+
+  // A line stays one line high: as many chips as fit, then how many more there are. Unfolded, it grows
+  // to show all. Only lines where that changed get new ones.
+  private fitChips(): void {
+    const fits = this.host.ruler.fit(
+      this.chipRows.map(({ labels }) => labels),
+      this.room
+    )
+    for (const [index, row] of this.chipRows.entries()) {
+      const fit = fits[index] ?? 0
+      const isUnfolded = fit < row.labels.length && this.unfolded.has(row.id)
+      const shown = isUnfolded ? row.labels.length + 1 : fit
+      if (shown === row.shown) continue
+      row.shown = shown
+      this.fillChips(row, isUnfolded)
+    }
+  }
+
+  private fillChips({ line, box, labels, shown }: ChipRow, isUnfolded: boolean): void {
+    const active = document.activeElement
+    const hadFocus = active !== null && box.contains(active)
+    const focusVisible = hadFocus && active.matches(':focus-visible')
+    const left = labels.slice(shown)
+    const last = isUnfolded ? [fewerChip()] : left.length ? [moreChip(left)] : []
+    line.classList.toggle('Line--unfolded', isUnfolded)
+    box.replaceChildren(...labels.slice(0, shown).map((label) => this.host.labelChip(label)), ...last)
+    if (hadFocus) last[0]?.focus({ preventScroll: true, focusVisible })
+  }
+
+  private unfold(spark: Spark): void {
+    if (!this.unfolded.delete(spark.id)) this.unfolded.add(spark.id)
+    this.fitChips()
+  }
+
+  // Title and URL keep half of the line; the arrow and the gaps are in the other half.
+  private measureRoom(): void {
+    this.room = (this.sparkList.clientWidth - 8) / 2 - LINE_ENDS // the list is wider than its rows, by the bar's room
+  }
+
+  // The window, Settings or the letters changed size.
+  private refit(): void {
+    if (!this.board.checkVisibility()) return
+    this.measureRoom()
+    this.fitChips()
+  }
+
+  // A label without sparks has its + instead.
+  private emptyWords(): string | null {
+    switch (this.current.kind) {
       case 'duplicates':
-        return emptyPage('No duplicates')
+        return 'No duplicate sparks'
       case 'unlabeled':
-        return emptyPage('No unlabeled sparks')
+        return 'No unlabeled sparks'
       case 'offline':
-        return this.emptyOffline()
+        return this.host.offline().checked ? 'No offline sparks' : 'Not checked yet'
+      case 'all':
       case 'label':
         break
     }
-    return emptyPage('Add spark', () => {
-      host.addSpark(this.latest(current.name))
-    })
+    return null
   }
 
-  // In Edit the button above checks.
-  private emptyOffline(): HTMLElement {
-    const { checked } = this.host.offline()
-    if (this.host.isEditing()) return emptyPage(checked ? 'No sparks offline' : 'Not checked yet')
-    const page = emptyPage(checked ? 'Check again' : 'Check', this.host.check)
-    const button = page.querySelector('button')
-    if (button) button.disabled = this.host.isChecking()
-    return page
+  // As in a view: a label's sparks and All end with a +.
+  private takesSparks(): boolean {
+    const { kind } = this.current
+    return kind === 'label' || kind === 'all'
   }
 
   // Marks, and while dragging what's held and what takes it: only classes change
@@ -439,8 +571,9 @@ class Board implements Organize {
     this.plus.classList.toggle('Skeleton--target', Boolean(this.held?.sparks.length))
   }
 
-  // What Merge would take away: all but the first.
+  // What Merge would take away: all but the first. Several kinds at once can't be merged.
   private goes({ sparks, labels, views }: Marks): Marks {
+    if (isMixed({ sparks, labels, views })) return { sparks: [], labels: [], views: [] }
     const titles = views.flatMap((id) => this.contents.labels.get(labelKey(this.host.doc().views.find((view) => view.id === id)?.title ?? '')) ?? [])
     return { sparks: this.mergeableSparks(sparks).flatMap((group) => group.slice(1)), labels: [...labels.slice(1), ...titles.slice(1)], views: [] }
   }
@@ -465,7 +598,7 @@ class Board implements Organize {
     for (const { key, node } of this.lines) {
       const isMarked = marked.has(key)
       node.classList.toggle('Line--marked', isMarked)
-      node.classList.toggle('Line--only', isEditing && isMarked && marked.size === 1)
+      node.classList.toggle('Line--only', isEditing && isMarked && marked.size === 1 && !isMixed(marks))
       node.classList.toggle('Dragged', held.has(key))
       node.classList.toggle('Doomed', isEditing && doomed.has(key))
       node.classList.toggle('Goes', isEditing && going.has(key))
@@ -510,12 +643,17 @@ class Board implements Organize {
   private focused(): (() => void) | null {
     const active = document.activeElement
     if (!(active instanceof HTMLElement) || !this.board.contains(active)) return null
+    const focusVisible = active.matches(':focus-visible') // no ring where there was none
+    if (active === this.sparkPlus) {
+      return () => {
+        active.focus({ preventScroll: true, focusVisible })
+      }
+    }
     const row = within(active, '.Group, .Line')
     if (!row || active.matches('input')) return null
     const { special, label, id } = row.dataset
     const place = special ? `[data-special="${special}"]` : label === undefined ? `.Line[data-id="${id ?? ''}"]` : `.Group[data-label="${CSS.escape(label)}"]`
-    const part = active === row ? '' : active.matches('.Open') ? ' .Open' : ' .Name'
-    const focusVisible = active.matches(':focus-visible') // no ring where there was none
+    const part = active === row ? '' : active.matches('.Open') ? ' .Open' : active.matches('.Chip--more') ? ' .Chip--more' : ' .Name'
     return () => {
       const node = this.board.querySelector(`${place}${part}`)
       if (node instanceof HTMLElement) node.focus({ preventScroll: true, focusVisible })
@@ -530,6 +668,7 @@ class Board implements Organize {
     this.becomes = null
     this.isLost = false
     this.renaming = null
+    this.adding = null
     this.staying.clear()
     this.lastLabel = null
     this.lastSpark = null
@@ -562,6 +701,10 @@ class Board implements Organize {
     })
     board.addEventListener('auxclick', (event) => {
       if (event.button !== 1 || closest(event, 'input')) return
+      if (closest(event, '.Chip--more')) {
+        event.preventDefault() // not the link around it
+        return
+      }
       const urls = this.urlsAt(event)
       if (closest(event, '.Group, .Line')) event.preventDefault()
       if (urls.length) host.openUrls(urls)
@@ -600,6 +743,12 @@ class Board implements Organize {
       this.host.openUrls(this.urlsAt(event))
       return
     }
+    if (closest(event, '.Chip--more')) {
+      event.preventDefault()
+      const spark = this.sparkAt(event)
+      if (spark) this.unfold(spark)
+      return
+    }
     const kind = ENTRIES.find((entry) => entry.kind === closest(event, '.Board__special')?.dataset['special'])?.kind
     const [label, spark] = [this.labelAt(event), this.sparkAt(event)]
     if (kind) this.pick({ kind })
@@ -609,26 +758,28 @@ class Board implements Organize {
   }
 
   private clickLabel(label: LabelName, event: MouseEvent): void {
-    const { labels } = this.host.marks()
+    const marks = this.host.marks()
+    const { labels } = marks
     const wantsMark = event.ctrlKey || event.metaKey || event.shiftKey
     if (labels.includes(label)) {
-      this.host.mark({ labels: labels.filter((name) => name !== label) })
+      this.host.mark({ ...marks, labels: labels.filter((name) => name !== label) })
     } else if (this.host.isEditing() && wantsMark) this.markLabel(label, event.shiftKey)
-    else if (this.host.isEditing() && isSame(this.picked(), { kind: 'label', name: label }) && closest(event, '.Name')) this.renameInPlace(label)
+    else if (this.host.isEditing() && isSame(this.picked(), { kind: 'label', name: label }) && closest(event, '.Name')) this.renameInPlace(label, event)
     else this.pick({ kind: 'label', name: label })
   }
 
-  // As in a file manager: the one picked counts as marked first.
+  // As in a file manager: the one picked counts as marked first, unless some of its sparks are.
   private markLabel(label: LabelName, isRange: boolean): void {
-    const { labels } = this.host.marks()
+    const marks = this.host.marks()
+    const { labels } = marks
     const current = this.picked()
-    const picked = current.kind === 'label' ? current.name : null
+    const picked = current.kind === 'label' && !marks.sparks.length ? current.name : null
     const all = [...this.contents.labels.values()].map((name) => this.latest(name))
     const first = labels.length || picked === null ? labels : [picked]
     const last = this.lastLabel !== null && labels.includes(this.lastLabel) ? this.lastLabel : picked
     const range = isRange ? rangeOf(all, last ?? all[0] ?? null, label) : [label]
     this.lastLabel = label
-    this.host.mark({ labels: [...new Set([...first, ...range])] })
+    this.host.mark({ ...marks, labels: [...new Set([...first, ...range])] })
   }
 
   private clickSpark(spark: Spark, event: MouseEvent): void {
@@ -640,50 +791,41 @@ class Board implements Organize {
       return
     }
     event.preventDefault()
-    const { sparks } = host.marks()
+    const marks = host.marks()
+    const { sparks } = marks
     const isPlain = !event.shiftKey && !event.ctrlKey && !event.metaKey
     if (sparks.includes(spark.id)) {
-      if (sparks.length === 1 && isPlain && closest(event, 'b')) {
-        this.renameInPlace(spark)
+      if (sparks.length === 1 && !isMixed(marks) && isPlain && closest(event, '.NameFrame')) {
+        this.renameInPlace(spark, event)
         return
       }
-      host.mark({ sparks: sparks.filter((id) => id !== spark.id) })
+      host.mark({ ...marks, sparks: sparks.filter((id) => id !== spark.id) })
     } else {
       const range = event.shiftKey ? rangeOf(this.shownSparks(), sparks.length ? this.lastSpark : null, spark.id) : [spark.id]
-      host.mark({ sparks: [...new Set([...sparks, ...range])] })
+      host.mark({ ...marks, sparks: [...new Set([...sparks, ...range])] })
     }
     this.lastSpark = spark.id
   }
 
   // Names
 
-  private renameInPlace(what: LabelName | Spark): void {
+  private renameInPlace(what: LabelName | Spark, click: MouseEvent): void {
     const [of, text, label] = typeof what === 'string' ? [what, what, 'Label name'] : [what.id, what.title, 'Spark name']
-    const input = el('input', { class: 'NameInput', maxlength: LIMITS.label, 'aria-label': label })
-    input.value = text
-    let isByKey = false // Enter or Escape closes the field, not a click elsewhere
-    input.addEventListener('keydown', (event) => {
-      isByKey = event.key === 'Enter' || event.key === 'Escape'
+    const at = clickedAt(click, closest(click, '.NameFrame'))
+    const input = nameField(text, label, (name) => {
+      if (this.isDrawing || this.renaming?.input !== input) return // only moved to its new row, or done
+      this.renaming = null
+      void this.saveName(what, name).then((now) => {
+        if (isByKey()) this.focusRow(now)
+      })
     })
-    editable(
-      input,
-      () => {
-        if (this.isDrawing || this.renaming?.input !== input) return // only moved to its new row, or done
-        this.renaming = null
-        const typed = input.value.trim()
-        void this.saveName(what, typed === text ? '' : typed).then((now) => {
-          if (isByKey) this.focusRow(now)
-        })
-      },
-      () => {
-        input.value = text
-      }
-    )
+    const isByKey = closedByKey(input)
     if (typeof what === 'string') this.clearMarks()
     this.renaming = { of, input }
     this.render()
     input.focus()
-    input.select()
+    if (at === null) input.select()
+    else input.setSelectionRange(at, at)
   }
 
   // A redraw moves an open field, with what's typed, to its new row; without a row, it's gone. What
@@ -696,12 +838,12 @@ class Board implements Organize {
       this.renaming = null
       return null
     }
-    if (document.activeElement !== input) return null
-    const [start, end] = [input.selectionStart, input.selectionEnd]
-    return () => {
-      input.focus({ preventScroll: true })
-      input.setSelectionRange(start, end)
-    }
+    return cursorIn(input)
+  }
+
+  // The same for the field of the +.
+  private keepAdding(): (() => void) | null {
+    return this.adding && cursorIn(this.adding)
   }
 
   // What the row is called afterwards. No text: the old name stays.
@@ -713,10 +855,13 @@ class Board implements Organize {
   }
 
   private async renameLabel(label: LabelName, text: string): Promise<LabelName> {
-    const to = this.contents.labels.get(labelKey(text)) ?? toLabelName(text)
+    const { views } = this.host.doc()
+    const isRefused = viewTitled(views, label) !== undefined && titleProblem(views, 'normal', text) !== null
+    const to = isRefused ? null : (this.contents.labels.get(labelKey(text)) ?? toLabelName(text))
     const renamed = to === null ? null : { from: label, to }
     this.renamed = renamed
     await this.host.change((doc) => {
+      if (viewTitled(doc.views, label)) checkTitle(doc.views, 'normal', text) // its view is renamed too
       renameLabel(doc, label, text)
     })
     if (this.renamed === renamed) this.renamed = null
@@ -769,13 +914,35 @@ class Board implements Organize {
       this.next = name
       this.goTo = [this.labelList.scrollTop, 0]
     }
-    await this.host.change((doc) => {
+    let count = 0
+    const isSaved = await this.host.change((doc) => {
       if (name === null) throw new LimitError(labelProblem(text) ?? 'A label needs a name')
       if (known === undefined) doc.labels.push(name)
-      giveLabel(doc, sparks, name)
+      count = giveLabel(doc, sparks, name)
     })
+    if (isSaved && sparks.length && name !== null) this.host.tellAdded(count, name)
     this.next = null
     if (name !== null) this.revealLabels([name])
+  }
+
+  // The + below a label's sparks asks for a URL.
+  private askSpark(): void {
+    const close = (): boolean => {
+      if (this.isDrawing || this.adding !== input) return false // only drawn anew, or gone
+      this.adding = null
+      input.replaceWith(this.sparkPlus)
+      if (isByKey()) this.sparkPlus.focus({ focusVisible: true })
+      return true
+    }
+    const input = urlField((url) => {
+      const { current } = this
+      if (close()) this.host.addSpark(current.kind === 'label' ? this.latest(current.name) : null, url)
+    }, close)
+    const isByKey = closedByKey(input)
+    input.classList.add('AddLine', 'AddLine--editing')
+    this.adding = input
+    this.sparkPlus.replaceWith(input)
+    input.focus()
   }
 
   // Dragging and the box
@@ -783,17 +950,17 @@ class Board implements Organize {
   private onPress(event: PointerEvent): void {
     event.stopPropagation() // around the board, a press starts the page's own box
     if (!this.host.isEditing() || event.button !== 0 || closest(event, 'input, button:not(.Name, .Group)')) return
-    const { target } = event
-    if (target instanceof HTMLElement && target.matches('.Board__list') && event.offsetX >= target.clientWidth) return // scrollbar
     const [label, spark] = [this.labelAt(event), this.sparkAt(event)]
-    const { labels, sparks } = this.host.marks()
-    if (spark) {
+    const name = closest(event, '.Name')
+    const marks = this.host.marks()
+    const { labels, sparks } = marks
+    if (spark && (sparks.includes(spark.id) || isOnLineText(event))) {
       if (this.renaming?.of === spark.id) return
-      const held = sparks.includes(spark.id) ? sparks : [spark.id]
-      this.drag(event, { sparks: held, labels: [], views: [] }, held.length > 1 ? `${held.length} sparks` : nameOf(spark), spark.id)
-    } else if (label !== undefined && (labels.includes(label) || closest(event, '.Name'))) {
-      const held = labels.includes(label) ? labels : [label]
-      this.drag(event, { sparks: [], labels: held, views: [] }, held.join(', '), label)
+      const held = sparks.includes(spark.id) ? marks : { sparks: [spark.id], labels: [], views: [] }
+      this.drag(event, held, isMixed(held) ? `${countOf(held)} items` : held.sparks.length > 1 ? `${held.sparks.length} sparks` : nameOf(spark), spark.id)
+    } else if (label !== undefined && (labels.includes(label) || (name && isOnText(event, name)))) {
+      const held = labels.includes(label) ? marks : { sparks: [], labels: [label], views: [] }
+      this.drag(event, held, isMixed(held) ? `${countOf(held)} items` : held.labels.join(', '), label)
     } else this.startBox(event)
   }
 
@@ -810,8 +977,9 @@ class Board implements Organize {
     })
   }
 
+  // Several kinds at once can only be deleted.
   private dropAt(node: Element, held: Marks, grabbed: LabelName | SparkId): Drop | null {
-    return this.dropOnBoard(node, held, grabbed) ?? this.dropOutside(node, held)
+    return (isMixed(held) ? null : this.dropOnBoard(node, held, grabbed)) ?? this.dropOutside(node, held)
   }
 
   private dropOnBoard(node: Element, held: Marks, grabbed: LabelName | SparkId): Drop | null {
@@ -849,11 +1017,12 @@ class Board implements Organize {
     const add = within(node, '#newGroup')
     const [trash, merge] = [within(node, '#trash'), within(node, '#merge')]
     const drop = (target: HTMLElement, mark: string, run: () => void): Drop => ({ node: target, mark, run })
+    if (trash) return drop(trash, 'BarButton--over', () => host.throwAway(held))
+    if (isMixed(held)) return null
     if (view && isViewId(id)) return drop(view, 'Group--drop', () => host.dropOnView(id, held))
     if (add && held.sparks.length) return drop(add, 'Group--drop', () => host.nameView(held.sparks))
     if (add && held.labels.some((label) => !viewTitled(host.doc().views, label))) return drop(add, 'Group--drop', () => host.makeViews(held.labels))
-    if (trash) return drop(trash, 'Trash--over', () => host.throwAway(held))
-    return merge && host.canMerge(held) ? drop(merge, 'Trash--over', () => host.merge(held)) : null
+    return merge && host.canMerge(held) ? drop(merge, 'BarButton--over', () => host.merge(held)) : null
   }
 
   // The duplicates that sparks held can be dropped on: the others of their group.
@@ -866,9 +1035,11 @@ class Board implements Organize {
 
   private async dropOnLabel(label: LabelName, held: Marks): Promise<void> {
     if (held.sparks.length) {
-      await this.host.change((doc) => {
-        giveLabel(doc, held.sparks, label)
+      let count = 0
+      const isSaved = await this.host.change((doc) => {
+        count = giveLabel(doc, held.sparks, label)
       })
+      if (isSaved) this.host.tellAdded(count, label)
       return
     }
     const current = this.picked()
@@ -876,24 +1047,23 @@ class Board implements Organize {
     this.host.merge({ ...held, labels: [label, ...held.labels.filter((name) => name !== label)] })
   }
 
-  // Over labels or over sparks, whichever list it starts in. Painted while it's drawn, undone in one step.
-  private startBox(event: PointerEvent): void {
+  // Labels and sparks, wherever it starts. Painted while it's drawn, undone in one step.
+  startBox(press: PointerEvent): void {
     const { host } = this
     const before = host.marks()
-    const isOverSparks = closest(event, '.Board__side') !== null
-    const added = event.shiftKey ? before : { sparks: [], labels: [] }
+    const added = press.shiftKey ? before : { sparks: [], labels: [], views: [] }
     let painted = ''
     const paint = (touches: (node: Element) => boolean): void => {
-      const next = isOverSparks
-        ? { sparks: [...new Set([...added.sparks, ...this.lines.filter(({ node }) => touches(node)).map(({ key }) => key)])] }
-        : { labels: [...new Set([...added.labels, ...this.labelRows.filter(({ node }) => touches(node)).map(({ key }) => this.latest(key))])] }
+      const sparks = this.lines.filter(({ node }) => touches(node)).map(({ key }) => key)
+      const labels = this.labelRows.filter(({ node }) => touches(node)).map(({ key }) => this.latest(key))
+      const next = { ...added, sparks: [...new Set([...added.sparks, ...sparks])], labels: [...new Set([...added.labels, ...labels])] }
       const now = JSON.stringify(next)
       if (now === painted) return
       painted = now
       this.isBoxing = true
       host.mark(next, false)
     }
-    drawBox(event, paint, (isKept) => {
+    drawBox(press, paint, (isKept) => {
       const after = host.marks()
       host.mark(before, false)
       this.isBoxing = false
@@ -902,9 +1072,28 @@ class Board implements Organize {
   }
 }
 
-function giveLabel(doc: Doc, ids: readonly SparkId[], label: LabelName): void {
+const countOf = ({ sparks, views, labels }: Marks): number => sparks.length + views.length + labels.length
+
+// On a spark's icon or what its row says, not beside it: there a box starts, as on empty space.
+function isOnLineText(event: PointerEvent): boolean {
+  if (closest(event, '.Line__icon, .Chip')) return true
+  const text = closest(event, 'b, small')
+  return text !== null && isOnText(event, text)
+}
+
+// Puts the cursor back where it is now; null when it's not in this field.
+function cursorIn(input: HTMLInputElement): (() => void) | null {
+  if (document.activeElement !== input) return null
+  const [start, end] = [input.selectionStart, input.selectionEnd]
+  return () => {
+    input.focus({ preventScroll: true })
+    input.setSelectionRange(start, end)
+  }
+}
+
+function giveLabel(doc: Doc, ids: readonly SparkId[], label: LabelName): number {
   const given = new Set(ids)
-  addLabels(
+  return addLabels(
     doc.sparks.filter((spark) => given.has(spark.id)),
     [label]
   )

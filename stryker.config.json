@@ -29,9 +29,9 @@
     "fileName": "reports/mutation.json"
   },
   "thresholds": {
-    "high": 95.5,
+    "high": 96.5,
     "low": 85,
-    "break": 95.5
+    "break": 96.5
   },
   "incremental": true,
   "incrementalFile": "reports/stryker-incremental.json"
