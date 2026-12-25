@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'vitest'
 
 import { batchOf, labelChanges, onHowMany, onSome, openedRule, savedRule } from './dialogs.ts'
-import { LabelName, makeView, membersOf, SparkId, toLabel, ViewId } from './model.ts'
-import type { Item, Rule, Shelf, View } from './model.ts'
+import { LabelName } from './model.ts'
+import type { Rule } from './model.ts'
 
 const names = (text: string): LabelName[] =>
   text
@@ -12,85 +12,29 @@ const names = (text: string): LabelName[] =>
     .map((each) => LabelName.parse(each))
 const rule = (parts: Partial<Rule> = {}): Rule => ({ all: false, include: [], exclude: [], words: [], order: [], ...parts })
 
-// One view, Work, and sparks titled by their labels.
-function work(sparks: string[], parts?: Partial<Rule>): { shelf: Shelf<Item>; view: View } {
-  const view = { ...makeView(ViewId.parse(1), 'normal', LabelName.parse('Work')), rule: rule(parts) }
-  const items = sparks.map((text, id) => ({ id: SparkId.parse(id), title: toLabel(text), url: `https://s${id}.example/`, labels: names(text) }))
-  return { shelf: { views: [view], sparks: items, labels: [] }, view }
-}
-const shown = (shelf: Shelf<Item>, view: View, saved: Rule): string[] => membersOf(shelf, { ...view, rule: saved }).map((spark) => spark.title)
-
-test("a view without a filter opens with its own label, as that's what puts sparks into it", () => {
-  const { shelf, view } = work(['work', 'news'])
-  assert.deepEqual(openedRule(shelf, view), rule({ include: names('Work'), order: ['label work'] }))
-  assert.deepEqual(view.rule, rule(), 'the view itself stays')
-  const none = work(['news'])
-  assert.deepEqual(openedRule(none.shelf, none.view), rule(), 'no spark has it: nothing to show')
-})
-
-test("the view's own label comes first, before the chips in their order", () => {
-  const { shelf, view } = work(['work'], { include: names('a b'), words: ['x'], order: ['text x', 'label b', 'label a'] })
-  const opened = openedRule(shelf, view)
-  assert.deepEqual(opened.include, names('Work a b'))
-  assert.deepEqual(opened.order, ['label work', 'text x', 'label b', 'label a'])
-})
-
-test("the own label isn't added where the rule names it, asks for all, or is strict", () => {
-  for (const parts of [
-    { include: names('a WORK') },
-    { exclude: names('work') },
-    { all: true, include: names('a') },
-    { include: names('a'), strict: true as const }
-  ]) {
-    const { shelf, view } = work(['work'], parts)
-    assert.deepEqual(openedRule(shelf, view).include, parts.include ?? [], JSON.stringify(parts))
-  }
+test('Edit view opens with every chip of the rule, in its order', () => {
+  const plain = rule({ include: names('Work a'), exclude: names('b'), words: ['x'], strict: true })
+  assert.deepEqual(openedRule(plain), { ...plain, order: ['label work', 'label a', 'label b', 'text x'] })
+  const own = { ...plain, order: ['text x', 'label a'] }
+  assert.deepEqual(openedRule(own).order, ['text x', 'label a', 'label work', 'label b'])
 })
 
 test('saved unchanged, the rule stays the very one it was', () => {
-  const { shelf, view } = work(['work'], { include: names('a'), exclude: names('c b') })
-  const opened = openedRule(shelf, view)
-  assert.equal(savedRule(shelf, view, opened, { ...opened, include: [...opened.include].reverse(), exclude: names('B C') }), view.rule)
+  const before = rule({ include: names('a'), exclude: names('c b') })
+  const picked = openedRule(before)
+  assert.equal(savedRule(before, { ...picked, include: names('A'), exclude: names('B C') }), before)
 })
 
-test('each change counts: all or any, a chip more, one left out, the order', () => {
-  const { shelf, view } = work(['news'], { include: names('a b') })
-  const opened = openedRule(shelf, view)
+test('each change counts, and makes the filter all there is', () => {
+  const before = rule({ include: names('a b') })
+  const opened = openedRule(before)
   const changes: Partial<Rule>[] = [
     { all: true },
     { include: names('a b c'), order: ['label a', 'label b', 'label c'] },
     { include: names('a'), exclude: names('b') },
     { order: ['label b', 'label a'] }
   ]
-  for (const change of changes) {
-    const picked = { ...opened, ...change }
-    assert.deepEqual(savedRule(shelf, view, opened, picked), picked)
-  }
-})
-
-test('once changed, the filter is all there is: sparks with the own label go when its chip does', () => {
-  const { shelf, view } = work(['work', 'work news', 'news', 'web'])
-  const opened = openedRule(shelf, view)
-  const save = (parts: Partial<Rule>): string[] => shown(shelf, view, savedRule(shelf, view, opened, { ...rule(), ...parts }))
-  assert.deepEqual(save({ include: names('news'), order: ['label news'] }), ['work news', 'news'])
-  assert.deepEqual(save({ include: names('Work news'), order: ['label work', 'label news'] }), ['work', 'work news', 'news'])
-  assert.deepEqual(save({ all: true, include: names('Work news'), order: ['label work', 'label news'] }), ['work news'])
-  assert.deepEqual(save({ include: names('Work'), exclude: names('news'), order: ['label work', 'label news'] }), ['work'])
-  assert.deepEqual(save({ include: names('news'), exclude: names('Work'), order: ['label news', 'label work'] }), ['news'])
-  assert.deepEqual(save({}), [], 'no chip, no spark')
-})
-
-test('a rule turns strict when the own label matters, and stays strict', () => {
-  const isStrict = (sparks: string[], before: Partial<Rule>, after: Partial<Rule>): boolean => {
-    const { shelf, view } = work(sparks, before)
-    return savedRule(shelf, view, openedRule(shelf, view), { ...rule(), ...after }).strict === true
-  }
-  const news = { include: names('news'), order: ['label news'] }
-  assert.equal(isStrict(['news'], {}, news), false, 'no spark has the own label: those added later show')
-  assert.equal(isStrict(['work'], {}, news), true)
-  assert.equal(isStrict(['news'], {}, { include: names('Work'), order: ['label work'] }), true)
-  assert.equal(isStrict(['news'], {}, { exclude: names('Work'), order: ['label work'] }), true)
-  assert.equal(isStrict(['news'], { strict: true }, news), true)
+  for (const change of changes) assert.deepEqual(savedRule(before, { ...opened, ...change }), { ...opened, ...change, strict: true })
 })
 
 test('a batch counts each label once, whatever its case, and tells those only some have', () => {

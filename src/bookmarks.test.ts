@@ -1299,15 +1299,23 @@ test('view data without an order of the chips, from an older FireDial, leaves it
   const second = await secondDevice(first.api)
   const setRule = async (words: string[], order: string[]): Promise<void> => {
     await first.store.commit((doc) => {
-      viewOf(doc, 'Home').rule = { all: false, include: [LabelName.parse('x')], exclude: [], words, order }
+      const include = ['Home', 'x'].map((label) => LabelName.parse(label))
+      viewOf(doc, 'Home').rule = { all: false, include, exclude: [], words, order, strict: true }
       return undefined
     })
     await first.settle()
   }
-  await setRule(['rome', 'bus'], ['text bus', 'label x', 'text rome'])
+  await setRule(['rome', 'bus'], ['label home', 'text bus', 'label x', 'text rome'])
   await second.settle()
   const rules = (): unknown[] => [first, second].map(({ store }) => viewOf(store.doc, 'Home').rule)
-  const rule = { all: false, include: ['x'], exclude: [], words: ['rome', 'bus'], order: ['text bus', 'label x', 'text rome'] }
+  const rule = {
+    all: false,
+    include: ['Home', 'x'],
+    exclude: [],
+    words: ['rome', 'bus'],
+    order: ['label home', 'text bus', 'label x', 'text rome'],
+    strict: true
+  }
   assert.deepEqual(rules(), [rule, rule])
   const olderRules = (words: string[]): void => {
     olderViews(first.api, ({ rule: whole, ...each }) => {
@@ -1322,10 +1330,10 @@ test('view data without an order of the chips, from an older FireDial, leaves it
   olderRules(['new', 'bus'])
   await first.settle()
   await second.settle()
-  const changed = { ...rule, words: ['new', 'bus'], order: ['text bus', 'label x', 'text new'] }
+  const changed = { ...rule, words: ['new', 'bus'], order: ['label home', 'text bus', 'label x', 'text new'] }
   assert.deepEqual(rules(), [changed, changed])
   // One that repeats the lists is none, and brings the others back to it.
-  await setRule(['new', 'bus'], ['label x', 'text new', 'text bus'])
+  await setRule(['new', 'bus'], ['label home', 'label x', 'text new', 'text bus'])
   await second.settle()
   assert.deepEqual(rules(), [
     { ...changed, order: [] },
@@ -1350,13 +1358,11 @@ test('a strict rule reaches the other device, and view data from an older FireDi
   })
   await settled(first, second)
   assert.deepEqual(strict(), [true, true])
-  await first.store.commit((doc) => {
-    delete viewOf(doc, 'Home').rule.strict
-    return undefined
-  })
-  await first.settle()
-  await second.settle()
-  assert.deepEqual(strict(), [undefined, undefined], 'one that knows it takes it off')
+  assert.deepEqual(
+    [first, second].map(({ store }) => viewOf(store.doc, 'Home').rule.include),
+    [['x'], ['x']],
+    'without its own label'
+  )
 })
 
 test('view data without words still brings the rest of a rule', async () => {

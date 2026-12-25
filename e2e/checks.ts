@@ -443,12 +443,12 @@ export async function checkSidebar(driver: WebDriver, until: Until, base: string
 export async function checkDrops(driver: WebDriver, until: Until, base: string): Promise<void> {
   const js = <T>(code: string, ...args: unknown[]): Promise<T> => driver.executeScript<T>(code, ...args)
   const mouse = mouseOf(driver)
-  const rule = (all: boolean): object => ({ all, include: ['news'], exclude: [], words: [] })
+  const rule = (all: boolean, ...include: string[]): object => ({ all, include, exclude: [], words: [] })
   await restore(driver, until, {
     prefs: { mergeDuplicates: false },
     views: [
-      { id: 10, kind: 'normal', title: 'Any', sort: 'name', rule: rule(false) },
-      { id: 11, kind: 'normal', title: 'Strict', sort: 'name', rule: rule(true) }
+      { id: 10, kind: 'normal', title: 'Any', sort: 'name', rule: rule(false, 'news') },
+      { id: 11, kind: 'normal', title: 'Strict', sort: 'name', rule: rule(true, 'news', 'help') }
     ],
     sparks: [
       { id: 0, title: 'Alpha', url: `${base}/alpha`, labels: ['news'] },
@@ -495,12 +495,12 @@ export async function checkDrops(driver: WebDriver, until: Until, base: string):
   assert.equal(await js("return document.querySelector('.Group--drop') === null"), true, 'Match all takes no label')
   await mouse.release()
   await until('the labels again', async () => (await list()) === 'Labels')
-  assert.equal(await included('Strict'), 'news')
+  assert.equal(await included('Strict'), 'help,news')
 
   await lend(handle('wiki'))
   await mouse.over(row('Any'))
   await mouse.release()
-  await until('the label in the filter', async () => (await included('Any')) === 'news,wiki')
+  await until('the label in the filter', async () => (await included('Any')) === 'Any,news,wiki')
   await until('the labels again', async () => (await list()) === 'Labels')
 
   await lend('#sparks .Spark[data-id]:nth-child(3)')
@@ -521,7 +521,7 @@ export async function checkDrops(driver: WebDriver, until: Until, base: string):
   // onto its word: at the edge of the icon the last small move would only enter, and drop nothing
   await mouse.pull(handle('web'), '#viewFilter span')
   await until('one view of both', async () => (await kept()).views.length === views + 1)
-  const made = (await kept()).views.find((view) => !['Any', 'Strict', 'Dropped'].includes(view.title) && view.rule.include.length === 2)
-  assert.deepEqual(made?.rule.include.toSorted(), ['web', 'wiki'])
+  const made = (await kept()).views.find((view) => !['All', 'Any', 'Strict', 'Dropped'].includes(view.title))
+  assert.deepEqual(made?.rule.include, [made?.title, 'web', 'wiki'])
   await js("document.querySelector('#editToggle').click()")
 }

@@ -71,12 +71,16 @@ async function openFilter(): Promise<void> {
   await realClick('#ruleText')
 }
 
+const removeChip = (label: string): Promise<void> => realClick(`#ruleBox [data-remove="${label}"]`)
+
 // A view with an empty filter, in Edit, with the filter open.
 async function filtering(): Promise<void> {
   await seed({ views: ['Mix'] })
   await show('Mix')
   await edit()
   await openFilter()
+  await is('its own label', filterChips, ['+Mix'])
+  await removeChip('Mix')
 }
 
 async function save(): Promise<void> {
@@ -165,7 +169,7 @@ test('typed text has a row of its own, and Enter takes the row lit', async () =>
   await press(Key.ESCAPE)
   await until('Esc then closes', async () => !(await isOpen()))
   await openFilter()
-  await is('nothing was saved', filterChips, [])
+  await is('nothing was saved', filterChips, ['+Mix'])
 })
 
 test('chips stay in the order added, also saved, and ✕ and Backspace take them off', async () => {
@@ -431,7 +435,6 @@ const saveNow = async (): Promise<void> => {
   await realClick('#ruleModal [type=submit]')
   await until('closed', async () => !(await isOpen()))
 }
-const removeChip = (label: string): Promise<void> => realClick(`#ruleBox [data-remove="${label}"]`)
 
 test("a view's own label is a chip of its filter, and the filter filters by it like by any other", async () => {
   await filteringWork()
@@ -489,6 +492,8 @@ test('a text can be added although a label is called the same, before it and aft
   const both = async (...wanted: string[]): Promise<void> => {
     await is('both', filterChips, wanted)
     await saveNow()
+    // stored a moment after the dialog is gone
+    await until('saved', async () => (await stored<{ rule: { words: string[] } }[]>('views')).some((view) => view.rule.words.length > 0))
     await openFilter()
     await is('both, opened again', filterChips, wanted)
   }
@@ -529,4 +534,29 @@ test('the ring of a clicked chip is around the whole chip', async () => {
     "return [document.activeElement, document.activeElement.closest('.RuleChip')].map((each) => getComputedStyle(each).outlineStyle)"
   )
   assert.deepEqual(rings, ['none', 'solid'])
+})
+
+test('two views merged ask for the labels and texts of both, and show the sparks of both', async () => {
+  await seed({ views: ['Mix', 'Other'] })
+  await edit()
+  for (const [name, label, text] of [
+    ['Mix', 'news', 'lph'],
+    ['Other', 'wiki', 'delta']
+  ] as const) {
+    await show(name)
+    await openFilter()
+    await sign(label, 'plus')
+    await realClick('#ruleText')
+    await press(text, Key.ENTER)
+    await saveNow()
+  }
+  await is('the second', tiles, ['Delta', 'Docs'])
+  await show('Mix')
+  await is('the first', tiles, ['Alpha', 'Gamma'])
+  await open('Other', Key.CONTROL)
+  await click('#merge')
+  await is('one view', rows, ['Mix'])
+  await is('the sparks of both', tiles, ['Alpha', 'Delta', 'Docs', 'Gamma'])
+  await openFilter()
+  await is('the chips of both', filterChips, ['+Mix', '+news', '+wiki', '?lph', '?delta'])
 })

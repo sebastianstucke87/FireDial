@@ -217,7 +217,7 @@ test("a view's filter shows sparks by their labels, the grid follows while editi
   await until('the grid back', async () => (await sparkCount()) === 0)
   await contextMenu(await row('Homeoffice'), 'Edit view')
   await until('the filter', async () => (await openDialogs()).join() === 'Edit view')
-  assert.deepEqual(await picked('#ruleBox'), [], 'Cancel kept nothing')
+  assert.deepEqual(await picked('#ruleBox'), ['Homeoffice'], 'Cancel kept nothing')
   await include('web')
   await exclude('Work')
   await click('#ruleModal .Button--primary')
@@ -226,7 +226,7 @@ test("a view's filter shows sparks by their labels, the grid follows while editi
   await until('the filter stored', async () => {
     const views = await stored<{ title: string; rule: { include: string[]; exclude: string[] } }[]>('views')
     const homeoffice = views.find((view) => view.title === 'Homeoffice')
-    return JSON.stringify([homeoffice?.rule.include, homeoffice?.rule.exclude]) === JSON.stringify([['web'], ['Work']])
+    return JSON.stringify([homeoffice?.rule.include, homeoffice?.rule.exclude]) === JSON.stringify([['Homeoffice', 'web'], ['Work']])
   })
   assert.deepEqual(await unlabeled(), [], 'every spark has a label now')
 })
@@ -263,12 +263,12 @@ test('Edit view renames the view with its filter; no name, no save', async () =>
   assert.ok(await js("return document.querySelector('#viewNameError').hidden"), 'typing clears the error')
   await click('#ruleModal .Button--primary')
   await until('renamed', async () => (await viewNames()).includes('Remote') && !(await viewNames()).includes('Homeoffice'))
-  await until('the filter kept', async () => (await storedRule('Remote')) === JSON.stringify([['web'], ['Work']]))
+  await until('the filter kept', async () => (await storedRule('Remote')) === JSON.stringify([['Remote', 'web'], ['Work']]))
   await openFilter('Remote')
   await driver.findElement(By.css(nameField)).clear()
   await driver.findElement(By.css(nameField)).sendKeys('Homeoffice', Key.ENTER)
   await until('the old name back', async () => (await viewNames()).includes('Homeoffice') && !(await viewNames()).includes('Remote'))
-  await until('the filter still kept', async () => (await storedRule('Homeoffice')) === JSON.stringify([['web'], ['Work']]))
+  await until('the filter still kept', async () => (await storedRule('Homeoffice')) === JSON.stringify([['Homeoffice', 'web'], ['Work']]))
 })
 
 test('a view sorts by name, and a drag there switches it to its own order from what was shown', async () => {

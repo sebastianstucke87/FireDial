@@ -1,26 +1,19 @@
 // What the dialogs Edit view and Edit labels start with, and what they save of the labels picked.
 
-import { carries, chipKey, chipOrder, labelKey, onceEach, sameLabel, shownLabels } from './model.ts'
-import type { Item, LabelName, Rule, Shelf, View } from './model.ts'
+import { chipOrder, labelKey, onceEach, sameLabel } from './model.ts'
+import type { Item, LabelName, Rule } from './model.ts'
 
 const isIn = (labels: readonly LabelName[], label: string): boolean => labels.some((each) => sameLabel(each, label))
 
-// The view's rule as Edit view shows it: with the view's own label, where that puts sparks into it.
-export function openedRule(shelf: Shelf<Item>, view: View): Rule {
-  const { rule, title } = view
-  const include = shownLabels(shelf, view)
-  const order = chipOrder(rule)
-  return { ...rule, include, order: include.length > rule.include.length ? [chipKey('label', title), ...order] : order }
-}
+// What Edit view shows of a rule: every chip in its order.
+export const openedRule = (rule: Rule): Rule => ({ ...rule, order: chipOrder(rule) })
 
 const chipsAs = ({ all, exclude, order }: Rule): string => JSON.stringify([all, order, exclude.map(labelKey).sort()])
 
-// The rule Edit view saves. Unchanged it stays what it was. Else the chips are all there is, once
-// sparks with the view's own label would show beside them: the grid is what the filter says.
-export function savedRule(shelf: Shelf<Item>, view: View, opened: Rule, picked: Omit<Rule, 'strict'>): Rule {
-  if (chipsAs(picked) === chipsAs(opened)) return view.rule
-  const isOwnAsked = isIn([...picked.include, ...picked.exclude], view.title) || shelf.sparks.some((spark) => carries(spark, view.title))
-  return view.rule.strict || isOwnAsked ? { ...picked, strict: true } : picked
+// The rule Edit view saves: the chips are all there is, the grid is what the filter says. Unchanged it
+// stays what it was.
+export function savedRule(before: Rule, picked: Omit<Rule, 'strict'>): Rule {
+  return chipsAs(picked) === chipsAs(openedRule(before)) ? before : { ...picked, strict: true }
 }
 
 // The labels on any of some sparks, and on how many of them.

@@ -785,7 +785,7 @@ test('strict goes with the order: kept here when the other side knows neither, w
     return doc.views[0]?.rule.strict
   }
   assert.equal(after('order', strict), true)
-  assert.equal(after('words', strict), undefined)
+  assert.equal(after('words', strict), true)
   assert.equal(after('order', viewWith(1, 'v1', { include: ['a'] })), undefined)
 })
 
@@ -817,7 +817,7 @@ test('a changed rule keeps its order without what went, with what came at the en
   doc.views.push(viewWith(1, 'v', { include: ['a', 'new'], words: ['x'], order: ['text x', 'label gone', 'label a'] }))
   doc.views.push(viewWith(2, 'plain', { include: ['a', 'b'], order: ['label a', 'label b'] }))
   canonicalize(doc)
-  assert.deepEqual(doc.views.map(orderIn), [[], ['text x', 'label a', 'label new'], []])
+  assert.deepEqual(doc.views.map(orderIn), [[], ['label v', 'text x', 'label a', 'label new'], []])
 })
 
 test('a renamed label keeps its place among the chips, one that joins another takes the first of the two', () => {
@@ -845,20 +845,22 @@ test('views that become one have the chips of the first, then those of the next'
     }
     return orderIn(joinLabels(shelf, ['B'], name('A')))
   }
-  assert.deepEqual(join(['text x', 'label b', 'label no', 'label a1'], []), ['text x', 'label no', 'label a1', 'label b1', 'label b2', 'text y'])
-  assert.deepEqual(join([], ['text y', 'label b2']), ['label a1', 'label no', 'text x', 'text y', 'label b2', 'label b1'])
+  assert.deepEqual(join(['text x', 'label b', 'label no', 'label a1'], []), ['text x', 'label a', 'label no', 'label a1', 'label b1', 'label b2', 'text y'])
+  assert.deepEqual(join([], ['text y', 'label b2']), ['label a1', 'label a', 'label no', 'text x', 'text y', 'label b2', 'label b1'])
   assert.deepEqual(join([], []), [], 'none had an order of its own')
 })
 
-test('a view of all sparks keeps the order of its chips when it takes in another one it has no room for', () => {
+test('a view that needs all keeps its filter and the order of its chips when it takes in another one it has no room for', () => {
   const rest = viewWith(1, 'Rest', { all: true, include: ['a', 'b'], words: ['x'], order: ['text x', 'label b', 'label a'] })
+  rest.rule.strict = true
   const shelf = { views: [rest, viewWith(2, 'Other', { include: ['c'], words: ['y'], order: ['text y', 'label c'] })], sparks: [] }
   assert.deepEqual(joinLabels(shelf, ['Other'], name('Rest'))?.rule, {
     all: true,
     include: ['a', 'b'],
     exclude: [],
     words: ['x'],
-    order: ['text x', 'label b', 'label a']
+    order: ['text x', 'label b', 'label a'],
+    strict: true
   })
 })
 

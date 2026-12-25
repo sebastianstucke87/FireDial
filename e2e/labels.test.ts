@@ -319,7 +319,7 @@ test('a label held over Views opens them: dropped on a view it is included, on t
   const included = async (): Promise<string[] | undefined> =>
     (await stored<{ title: string; rule: { include: string[] } }[]>('views')).find((each) => each.title === 'Work')?.rule.include
   await drag(row('news'), row('Work'), side('views'))
-  await is('the view includes it', included, ['news'])
+  await is('the view includes it', included, ['Work', 'news'])
   await is('the labels again', list, 'Labels')
   await is('all of them', rows, ALL_LABELS)
   await switchTo('Views')

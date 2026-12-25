@@ -5,7 +5,7 @@ import * as z from 'zod/mini'
 import type { Drive, DriveFile } from './drive.ts'
 import { OfflineError, SignInError } from './drive.ts'
 import { allocSpark, allocView, emptyDoc, LabelName, LIMITS, newThumbId, SparkId, SparkUrl, toLabel } from './model.ts'
-import type { Doc } from './model.ts'
+import type { Doc, Rule } from './model.ts'
 import { backupName } from './backup.ts'
 import { Store, thumbKey } from './store.ts'
 import type { KeyValue, Lock } from './store.ts'
@@ -1362,7 +1362,7 @@ function writeAsOlder(drive: FakeDrive): void {
   const { version, doc, ...rest } = z.looseObject({ version: z.number(), doc: z.looseObject({ prefs: z.looseObject({}) }) }).parse(JSON.parse(state.content))
   const { showDuplicates: _, ...prefs } = doc.prefs
   const content = JSON.stringify({ ...rest, version: version + 1, doc: { ...doc, prefs } })
-  state.content = withoutOrder(content.replaceAll(/,"words":\[[^\]]*\]/g, ''))
+  state.content = withoutOrder(content.replaceAll(/,"words":\[[^\]]*\]/g, '').replaceAll(',"strict":true', ''))
   state.props = { ...state.props, version: String(version + 1) }
 }
 
@@ -1440,15 +1440,43 @@ test('a strict rule goes to Drive and back, and an older FireDial leaves it so',
   rewrite(drive, (content) => withoutOrder(content.replace(',"strict":true', '')))
   assert.doesNotMatch(stateOn(drive).content, /strict/)
   await a.sync.run(true)
-  assert.match(stateOn(drive).content, /"strict":true/)
   await b.sync.run(true)
   assert.deepEqual(strict(), [true, true])
-  await commit(b.store, (doc) => {
-    delete view(doc, 'Trip').rule.strict
-  })
-  await b.sync.run(false)
-  await a.sync.run(true)
-  assert.deepEqual(strict(), [undefined, undefined])
+})
+
+test('a rule stays what it is when a FireDial that knows less of it wrote it', async () => {
+  const labels = (...names: string[]): LabelName[] => names.map((each) => LabelName.parse(each))
+  for (const [all, include, exclude, words = []] of [
+    [false, ['x'], []],
+    [false, ['x'], ['y', 'Trip']],
+    [false, ['x', 'Trip'], ['y']],
+    [true, ['x'], []],
+    [true, ['x'], ['Trip']],
+    [true, ['Trip'], []],
+    [true, ['x', 'y'], []],
+    [true, [], ['x']],
+    [false, ['x'], [], ['rome']],
+    [true, ['x'], [], ['rome']],
+    [true, [], [], ['rome']],
+    [true, [], [], ['rome', 'bus']]
+  ] as const) {
+    const rule: Rule = { all, include: labels(...include), exclude: labels(...exclude), words: [...words], order: [], strict: true }
+    const { drive, a, b } = await twoWith((doc) => void (allocView(doc, 'Trip').rule = structuredClone(rule)))
+    // One that knows the words, and one from before those.
+    for (const write of [(): void => rewrite(drive, (content) => withoutOrder(content.replace(',"strict":true', ''))), (): void => writeAsOlder(drive)]) {
+      write()
+      assert.doesNotMatch(stateOn(drive).content, /strict/)
+      for (const { sync } of [a, b, a]) await sync.run(true)
+      assert.deepEqual(
+        [a, b].map(({ store }) => view(store.doc, 'Trip').rule),
+        [rule, rule],
+        JSON.stringify(rule)
+      )
+      const { content } = stateOn(drive)
+      for (const { sync } of [b, a]) await sync.run(true)
+      assert.equal(stateOn(drive).content, content, 'then nothing more goes there')
+    }
+  }
 })
 
 test('an older FireDial changes a rule: the order goes on with the chips that are left', async () => {
@@ -1460,13 +1488,13 @@ test('an older FireDial changes a rule: the order goes on with the chips that ar
     [words, order],
     [
       ['new', 'bus'],
-      ['text bus', 'text new']
+      ['text bus', 'label trip', 'text new']
     ]
   )
 })
 
 test('without an order of its own a rule is the same to an older FireDial: nothing goes back', async () => {
-  const { drive, a, b } = await twoWith((doc) => void Object.assign(allocView(doc, 'Trip').rule, { words: ['rome'], order: ['text rome'] }))
+  const { drive, a, b } = await twoWith((doc) => void Object.assign(allocView(doc, 'Trip').rule, { words: ['rome'], order: ['label trip', 'text rome'] }))
   assert.deepEqual(view(b.store.doc, 'Trip').rule.order, [])
   rewrite(drive, withoutOrder)
   const { content } = stateOn(drive)

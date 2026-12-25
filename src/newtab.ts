@@ -70,6 +70,7 @@ import {
   renameLabel,
   toLabelName,
   renameView,
+  ruleFor,
   sameLabel,
   searchUrl,
   shownName,
@@ -1694,7 +1695,7 @@ async function merge(held: Marks): Promise<void> {
   }
   const views = viewsTitled(names)
   const wasOpen = views.some((view) => view.id === active)
-  const dropped = droppedFilters(views)
+  const dropped = droppedFilters(store.doc, others, first)
   let left: View | undefined
   const isSaved = await change((doc) => {
     left = joinLabels(doc, others, first)
@@ -1885,7 +1886,7 @@ async function nameView(text: string, sparks: readonly SparkId[], opens: boolean
   await change((doc) => {
     const there = viewTitled(doc.views, text)
     const view = there ?? allocView(doc, knownLabels(doc).find((label) => sameLabel(label, text)) ?? text)
-    if (rule && !there) view.rule = rule
+    if (rule && !there) view.rule = ruleFor(view.title, rule)
     addTo(
       doc.sparks.filter((spark) => ids.has(spark.id)),
       view
@@ -1910,7 +1911,7 @@ function tellMerged(count: number, dropped: number): void {
 function joinedBy(from: LabelName, text: string): number | null {
   const to = knownLabels(store.doc).find((label) => sameLabel(label, text.trim()))
   if (to === undefined || sameLabel(to, from)) return null
-  return droppedFilters(viewsTitled([to, from]))
+  return droppedFilters(store.doc, [from], to)
 }
 
 // The view that's left.
@@ -4753,7 +4754,7 @@ function previewRule(): void {
   if (!view || !ruleBefore) return
   const { include, exclude, words } = rulePick.picked
   const picked = { all: matchesAll, include: [...include], exclude: [...exclude], words: [...words], order: [...rulePick.order] }
-  draftRule = { view: view.id, rule: savedRule(store.doc, view, ruleBefore, picked) }
+  draftRule = { view: view.id, rule: savedRule(ruleBefore, picked) }
   renderViews()
   void renderSparks()
 }
@@ -4766,8 +4767,8 @@ async function openRuleModal(view: View): Promise<void> {
   markViewName(null)
   refreshViewNameClear()
   matchesAll = view.rule.all
-  ruleBefore = openedRule(store.doc, view)
-  const { include, exclude, words, order } = ruleBefore
+  ruleBefore = view.rule
+  const { include, exclude, words, order } = openedRule(view.rule)
   rulePick.set({ include, exclude, words }, order)
   ruleView = view.id
   showRule()
