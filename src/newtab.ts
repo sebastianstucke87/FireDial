@@ -26,7 +26,6 @@ import {
   arrange,
   arrangeViews,
   carries,
-  checkTitle,
   clamp,
   defaultPrefs,
   deleteLabels,
@@ -54,6 +53,7 @@ import {
   moveInView,
   moveViews,
   newThumbId,
+  normalViews,
   isBlocked,
   labelProblem,
   nextViewName,
@@ -62,12 +62,13 @@ import {
   plural,
   removeFrom,
   removeLabels,
+  renameLabel,
+  toLabelName,
   renameView,
   sameLabel,
   searchUrl,
   splitLabels,
   splitWords,
-  titleProblem,
   toHexColor,
   toLabel,
   toSparkUrl,
@@ -76,9 +77,26 @@ import {
   viewTitled
 } from './model.ts'
 import type { Doc, LabelName, Prefs, Rule, Sort, Spark, SparkId, ThumbId, View, ViewSort } from './model.ts'
-import { createOrganize, isMixed } from './organize.ts'
-import type { Marks } from './organize.ts'
-import { chipsOf, finds, isSearching, keptChips, noSearch, offersFor, toRule, toggleChip, withChip, withoutChip, withoutLastChip } from './search.ts'
+import { entryOf, isLabelId, isListedId, Lists } from './lists.ts'
+import type { EntryKind, Side } from './lists.ts'
+import { shortUrl } from './contents.ts'
+import {
+  chipsOf,
+  finds,
+  isSearching,
+  keptChips,
+  meant,
+  nameOf,
+  noSearch,
+  offersFor,
+  toRule,
+  toggleChip,
+  withChip,
+  withoutChip,
+  withoutLastChip,
+  withoutWord,
+  withWord
+} from './search.ts'
 import type { Chip, Search } from './search.ts'
 import { browserKeyValue, Store, webLock } from './store.ts'
 import { FRAME_KEY, THEME_KEY } from './theme-key.ts'
@@ -130,7 +148,7 @@ const DENSITIES: readonly (readonly [string, number])[] = [
   ['Roomy', 26],
   ['Airy', 36]
 ]
-const WIDTH_STEP = 10 // px per arrow key, for the sidebar and Organize's list
+const WIDTH_STEP = 10 // px per arrow key, for the sidebar
 const MAX_HITS = 5
 const MAX_LABEL_HITS = 3
 const byLabel = labelOrder() // made once: making a comparer is slow
@@ -140,14 +158,23 @@ const narrow = matchMedia('(max-width: 700px)') // read-only view; the same widt
 const store = new Store(browserKeyValue, webLock)
 const thumbs = new Map<ThumbId, string>() // images never change, so this never goes stale
 const colors = new Map<ThumbId, string>()
+const lists = new Lists()
+
+// What's marked, or held while dragging.
+interface Marks {
+  sparks: SparkId[]
+  views: ViewId[]
+  labels: LabelName[]
+}
+const isMixed = ({ sparks, views, labels }: Marks): boolean => [sparks, views, labels].filter((each) => each.length).length > 1
+
 const selection = new Set<SparkId>()
 const markedViews = new Set<ViewId>()
-const markedLabels = new Set<LabelName>() // in Organize only
+const markedLabels = new Set<LabelName>()
 const selectionTrail = new SelectionTrail<Marks>((a, b) => sameItems(a.sparks, b.sparks) && sameItems(a.views, b.views) && sameItems(a.labels, b.labels))
 
-// type: what's dragged by the browser's own drag, or something in Organize, which drags by itself.
 interface Drag {
-  type: 'spark' | 'view' | 'board'
+  type: 'spark' | 'view' | 'label'
   held: Marks
 }
 
@@ -177,7 +204,8 @@ const viewIdOf = (node: HTMLElement): ViewId | null => {
 }
 
 const sparkById = (id: SparkId | null): Spark | undefined => store.doc.sparks.find((spark) => spark.id === id)
-const viewById = (id: ViewId | null): View | undefined => store.doc.views.find((view) => view.id === id)
+const viewById = (id: ViewId | null): View | undefined =>
+  id !== null && isListedId(id) ? lists.view(store.doc, id) : store.doc.views.find((view) => view.id === id)
 // The empty search box has the focus from the start: that's waiting, not typing. Keys and other tabs' changes go on.
 const isTyping = (): boolean => {
   const active = document.activeElement
@@ -203,32 +231,43 @@ function errorText(error: unknown): string {
   console.warn('FireDial:', error)
   return plain
 }
-// The views the sidebar lists: the built-in ones only when shown; All also when there's no view of
-// the user's own. Organize needs a wide window.
-function listedViews(views: readonly View[]): View[] {
-  const { showAll, showOrganize, viewSort } = store.doc.prefs
-  const shown: Readonly<Record<View['kind'], boolean>> = {
-    normal: true,
-    all: showAll || !views.some((view) => view.kind === 'normal'),
-    organize: showOrganize && !narrow.matches
-  }
-  return arrangeViews(views, viewSort).filter((view) => shown[view.kind])
+// What the sidebar lists: the built-in entries, All also when there's no view of the user's own; below
+// them the user's own views, or the labels.
+interface Listing {
+  builtIn: View[]
+  own: View[]
+  labels: View[]
 }
-const isListed = (id: ViewId): boolean => listedViews(store.doc.views).some((view) => view.id === id)
-// Where a view that's gone leads: to sparks, never to Organize.
-const firstViewId = (): ViewId => listedViews(store.doc.views).find((view) => view.kind !== 'organize')?.id ?? active
+let side: Side = 'views'
+let sidedFor: ViewId | null = null // the view the side followed last
+
+function listing(views: readonly View[]): Listing {
+  const { showAll, viewSort } = store.doc.prefs
+  const arranged = arrangeViews(views, viewSort)
+  const { entries, labels } = lists.of(store.doc)
+  const own = normalViews(arranged)
+  return { builtIn: [...arranged.filter((view) => view.kind === 'all' && (showAll || !own.length)), ...entries], own, labels }
+}
+// A view of the user's own.
+const isOwn = (view: View | undefined): boolean => view?.kind === 'normal' && !isListedId(view.id)
+// What may be open: also what the side not shown lists.
+function isListed(id: ViewId): boolean {
+  const view = viewById(id)
+  return view?.kind === 'normal' || listing(store.doc.views).builtIn.some((each) => each.id === id)
+}
+// Where a view that's gone leads.
+function firstViewId(): ViewId {
+  const { builtIn, own } = listing(store.doc.views)
+  return [...builtIn, ...own][0]?.id ?? active
+}
 const activeView = (): View | undefined => viewById(active)
-const inOrganize = (): boolean => activeView()?.kind === 'organize'
-// Organize's own page: a search typed there shows sparks, as everywhere.
-const boardShown = (): boolean => inOrganize() && !searching()
+const isOnEntry = (entry: EntryKind): boolean => entryOf(active) === entry && !searching()
 // Text or chips: the sparks shown are those the search finds.
 const searching = (): boolean => isSearching(search)
-// The label the page stands for: the open view's own one, or the one picked in Organize.
+// The label the page stands for: the open view's own one.
 function pageLabel(): LabelName | null {
   const view = activeView()
-  if (view?.kind === 'normal') return view.title
-  const picked = inOrganize() ? organize.picked() : null
-  return picked?.kind === 'label' ? picked.name : null
+  return view?.kind === 'normal' ? view.title : null
 }
 
 function hostOf(url: string): string {
@@ -384,18 +423,20 @@ function redo(): Promise<void> {
 }
 
 // A sync may give views other ids, and their old ones to others. What's kept of a view while the doc
-// changes finds it again: All and Organize by their kind, the user's own by name, or by id if it's
-// called something else now.
+// changes finds it again: All by its kind, the others by name, or by id if they're called something
+// else now.
 
 const KeptView = z.object({ id: ViewId, kind: z.string(), title: z.string() })
 type KeptView = z.infer<typeof KeptView>
 
 function keptView(id: ViewId): KeptView {
   const { kind, title } = viewById(id) ?? { kind: 'normal', title: '' }
-  return { id, kind, title }
+  return { id, kind: isLabelId(id) ? 'label' : isListedId(id) ? 'entry' : kind, title }
 }
 
 function findView({ id, kind, title }: KeptView, views = store.doc.views): View | undefined {
+  if (kind === 'label') return lists.label(store.doc, title) ?? viewById(id)
+  if (kind === 'entry') return lists.of(store.doc).entries.find((view) => view.title === title)
   if (kind !== 'normal') return views.find((view) => view.kind === kind)
   return viewTitled(views, title) ?? views.find((view) => view.kind === 'normal' && view.id === id)
 }
@@ -417,21 +458,20 @@ function followViews(): void {
 
 // Where a new tab starts.
 function rememberView(): void {
-  void browserKeyValue.set({ activeView: keptView(active) })
+  void browserKeyValue.set({ activeView: keptView(active), side })
 }
 
-// Back and Forward: each view opened is an entry of the tab's history, with where it was scrolled to
-// and what Organize showed. What changes the view by itself (undo, a view that's gone, a narrow
-// window) changes the entry in place, so Back never leads to where the user hasn't been.
+// Back and Forward: each view opened is an entry of the tab's history, with where it was scrolled to.
+// What changes the view by itself (undo, a view that's gone) changes the entry in place, so Back never
+// leads to where the user hasn't been.
 
-const Entry = z.object({ view: KeptView, scroll: z.number(), place: z.optional(z.unknown()) })
+const Entry = z.object({ view: KeptView, scroll: z.number() })
 type Entry = z.infer<typeof Entry>
 
 let arrival: Entry | null = null // the entry opened, until its page is drawn
-let boardPlace: unknown // where Organize was left: out of sight, its lists forget how far they were scrolled
 
 function currentEntry(): Entry {
-  return arrival ?? { view: keptView(active), scroll: searching() ? 0 : main.scrollTop, place: isBoardDrawn() ? organize.place() : undefined }
+  return arrival ?? { view: keptView(active), scroll: searching() ? 0 : main.scrollTop }
 }
 
 function keepEntry(): void {
@@ -446,7 +486,7 @@ function enterView(id: ViewId): void {
     return
   }
   keepEntry()
-  takeMarksTo(id)
+  lastSelected = -1
   active = id
   opened += 1
   arrival = { view: keptView(id), scroll: 0 }
@@ -454,7 +494,7 @@ function enterView(id: ViewId): void {
 }
 
 function swapView(id: ViewId): void {
-  takeMarksTo(id)
+  lastSelected = -1
   active = id
   opened += 1
   arrival = { view: keptView(id), scroll: 0 }
@@ -474,7 +514,7 @@ window.addEventListener('popstate', (event) => {
   if (!entry.success) return
   const view = findView(entry.data.view)
   if (view && isListed(view.id)) {
-    takeMarksTo(view.id)
+    lastSelected = -1
     active = view.id
     opened += 1
     arrival = entry.data
@@ -505,23 +545,19 @@ function render(): Promise<void> {
   renderChips()
   renderViews()
   renderSelection()
-  if (boardShown()) void refreshOffline()
+  void refreshOffline()
   return renderSparks()
 }
 
-// What Organize lists as offline, read for the URLs not read yet; drawn again only if it changed.
+// What Offline lists, read for the URLs not read yet; drawn again only if it changed.
 async function refreshOffline(): Promise<void> {
   const urls = [...new Set(store.doc.sparks.map((spark) => spark.url))]
   await checks.load(urls)
   const [found, checked] = [checks.offline(urls), checks.checked(urls)]
   if (checked === offline.checked && found.size === offline.urls.size && found.isSubsetOf(offline.urls)) return
   offline = { urls: found, checked }
-  await redrawBoard()
-}
-
-async function redrawBoard(): Promise<void> {
-  await clickDone()
-  organize.render()
+  if (!isTyping()) renderViews()
+  if (isOnEntry('offline')) void renderSparks()
 }
 
 function settingValue(prefs: Prefs, name: string | undefined): string {
@@ -532,7 +568,9 @@ function settingValue(prefs: Prefs, name: string | undefined): string {
   if (name === 'color') return prefs.color
   if (name === 'labels') return prefs.showLabels ? prefs.labelColor : 'hide'
   if (name === 'all') return prefs.showAll ? 'on' : 'off'
-  if (name === 'organize') return prefs.showOrganize ? 'on' : 'off'
+  if (name === 'show-duplicates') return prefs.showDuplicates ? 'on' : 'off'
+  if (name === 'show-offline') return prefs.showOffline ? 'on' : 'off'
+  if (name === 'show-unlabeled') return prefs.showUnlabeled ? 'on' : 'off'
   if (name === 'duplicates') return prefs.mergeDuplicates ? 'merge' : 'allow'
   return prefs.layout
 }
@@ -574,7 +612,6 @@ function applyPrefs(): void {
   root.dataset['labelColor'] = prefs.labelColor
   applyDensity(prefs.density)
   applyGroupWidth(prefs.groupWidth)
-  applyOrganizeWidth(prefs.organizeWidth)
   applyColumns(prefs.columns)
   if (document.activeElement !== customInput) customInput.value = prefs.customColor.toUpperCase()
   for (const cell of $$('.Hex', HTMLElement)) cell.setAttribute('aria-pressed', String(prefs.color === 'custom' && cell.dataset['hex'] === prefs.customColor))
@@ -587,16 +624,6 @@ function applyPrefs(): void {
     const name = button.parentElement?.dataset['setting']
     button.setAttribute('aria-pressed', String(settingValue(prefs, name) === button.dataset['value']))
     button.disabled = isBlank(prefs, name, button.dataset['value'])
-  }
-  renderRenamed()
-}
-
-// The settings name the built-in views as they came: a new name shows in the sidebar only.
-const BUILT_IN_NAMES: Readonly<Record<Exclude<View['kind'], 'normal'>, string>> = { all: 'All', organize: 'Organize' }
-function renderRenamed(): void {
-  for (const note of $$('[data-renamed]', HTMLElement)) {
-    const view = store.doc.views.find((each) => each.kind === note.dataset['renamed'])
-    note.hidden = !view || view.kind === 'normal' || view.title === BUILT_IN_NAMES[view.kind]
   }
 }
 
@@ -631,8 +658,6 @@ function applyDensity(density: number): void {
 }
 
 const railResize = html('#railResize')
-const organizeResize = html('#organizeResize')
-const organizeBoard = html('#board')
 
 let groupWidth = defaultPrefs().groupWidth // px, as shown: ahead of the prefs while dragging
 
@@ -641,22 +666,6 @@ function applyGroupWidth(width: number): void {
   document.documentElement.style.setProperty('--rail', `${groupWidth}px`)
   railResize.setAttribute('aria-valuenow', String(groupWidth))
 }
-
-let organizeWidth = defaultPrefs().organizeWidth // px, as set: ahead of the prefs while dragging
-
-// As shown: a narrow window holds it below what's set (.Board in newtab.css).
-const shownOrganizeWidth = (): number => organizeBoard.querySelector('.Board__labels')?.getBoundingClientRect().width || organizeWidth
-
-function applyOrganizeWidth(width: number): void {
-  organizeWidth = clamp(Math.round(width), MIN_COLUMN_WIDTH, MAX_COLUMN_WIDTH)
-  organizeBoard.style.setProperty('--list', `${organizeWidth}px`)
-  tellOrganizeWidth()
-}
-
-function tellOrganizeWidth(): void {
-  organizeResize.setAttribute('aria-valuenow', String(Math.round(shownOrganizeWidth())))
-}
-new ResizeObserver(tellOrganizeWidth).observe(organizeBoard)
 
 function renderHistory(): void {
   $('#undo', HTMLButtonElement).disabled = !store.canUndo && !selectionTrail.canUndo
@@ -716,13 +725,28 @@ function shownDoc(): { views: View[]; sparks: Spark[] } {
 
 function renderViews(): void {
   const shelf = shownDoc()
-  groupsNav.replaceChildren(...listedViews(shelf.views).map((view) => viewItem(view, view.kind === 'organize' ? null : membersOf(shelf, view).length)))
-  viewPick.setParts([part('Views', viewChoices(), active, openView)])
+  followSide()
+  const { builtIn, own, labels } = listing(shelf.views)
+  const row = (view: View): HTMLElement => viewItem(view, isListedId(view.id) ? listedCount(view) : membersOf(shelf, view).length)
+  const listed = side === 'labels' ? labels : own
+  const focused = sideSwitch.contains(document.activeElement) ? document.activeElement : null
+  for (const button of $$('button', HTMLButtonElement, sideSwitch)) button.setAttribute('aria-pressed', String(button.dataset['side'] === side))
+  // the row held stays in the page, out of sight: gone from it, the browser would end the drag
+  const held = dragRow && !listed.some((view) => dragRow && view.id === viewIdOf(dragRow)) ? [dragRow] : []
+  groupsNav.replaceChildren(...builtIn.map(row), sideSwitch, ...listed.map(row), ...held)
+  if (dragRow) dragRow.hidden = lent !== null
+  if (focused instanceof HTMLElement) focused.focus()
+  newGroup.setAttribute('aria-label', side === 'labels' ? 'Add label' : 'Add view')
+  const choices = (views: readonly View[]): Choice<ViewId>[] => views.map((view) => ({ value: view.id, label: view.title }))
+  viewPick.setParts([
+    part('Views', choices([...builtIn, ...own]), active, openView),
+    ...(labels.length ? [part('Labels', choices(labels), active, openView)] : [])
+  ])
   sortPick.setParts([
-    part('Sparks', SORT_CHOICES, inOrganize() ? 'name' : (activeView()?.sort ?? 'manual'), setSort),
+    part('Sparks', SORT_CHOICES, isListedId(active) ? 'name' : (activeView()?.sort ?? 'manual'), setSort),
     part('Views', VIEW_SORT_CHOICES, store.doc.prefs.viewSort, setViewSort)
   ])
-  sortPick.disabled = inOrganize() // always by name
+  sortPick.disabled = isListedId(active) // always by name
   renderGoing()
   viewReveal.redraw()
 }
@@ -755,16 +779,19 @@ const chipRemove = (name: string): HTMLElement =>
   el('button', { type: 'button', class: 'Chip__remove', 'data-remove': name, 'aria-label': `Remove ${name}` }, icon('x'))
 const wordChip = (word: string): HTMLElement => el('span', { class: 'Chip', title: word }, word, chipRemove(word))
 
-const viewChoices = (): Choice<ViewId>[] => listedViews(store.doc.views).map((view) => ({ value: view.id, label: view.title }))
-
-// The built-in views' icons; views of the user's own have none.
-const VIEW_ICONS: Readonly<Record<View['kind'], string>> = { all: 'grid', organize: 'layers', normal: '' }
+// The icons of what's built in; views of the user's own and labels have none.
+const ENTRY_ICONS: Readonly<Record<EntryKind, string>> = { duplicates: 'copy', offline: 'globe-off', unlabeled: 'tag-off' }
+function iconOfView(view: View): string {
+  const entry = entryOf(view.id)
+  return entry ? ENTRY_ICONS[entry] : 'grid'
+}
 
 // Not a link, so Firefox's context menu shows no link items for views. The name is the row's button;
 // the row itself is no button, as it holds the field to rename the view in Edit.
 function viewItem(view: View, count: number | null): HTMLElement {
+  if (view.kind !== 'normal') return builtInItem(view, count)
   const isActive = view.id === active && !searching()
-  const input = nameField(view.title, 'View name', (name) => {
+  const input = nameField(view.title, isLabelId(view.id) ? 'Label name' : 'View name', (name) => {
     if (!name) input.value = view.title
     void (name ? renameViewTo(view.id, name) : Promise.resolve(view.id)).then((id) => {
       if (isByKey()) focusView(id)
@@ -774,48 +801,133 @@ function viewItem(view: View, count: number | null): HTMLElement {
   return el(
     'div',
     {
-      class: `Group${isActive ? ' Group--active' : ''}${markedViews.has(view.id) ? ' Group--marked' : ''}`,
+      class: `Group${isActive ? ' Group--active' : ''}${isMarkedRow(view) ? ' Group--marked' : ''}`,
       'data-id': view.id,
       'data-kind': view.kind
     },
-    // in Edit, the built-in views keep their icon as their handle: renamed, they still show what they are
-    el('span', { class: 'Handle', draggable: true }, icon(VIEW_ICONS[view.kind] || 'grip')),
-    el('span', { class: 'Group__icon', 'aria-hidden': 'true' }, ...(VIEW_ICONS[view.kind] ? [icon(VIEW_ICONS[view.kind])] : [])),
+    el('span', { class: 'Handle', draggable: true }, icon('grip')),
+    el('span', { class: 'Group__icon', 'aria-hidden': 'true' }),
     el('button', { type: 'button', class: 'Name', ...(isActive ? { 'aria-current': 'true' } : {}) }, view.title),
     input,
+    el('small', {}, String(count))
+  )
+}
+
+// All, Duplicates, Offline, Unlabeled: to show or hide in the settings, nothing else to change.
+function builtInItem(view: View, count: number | null): HTMLElement {
+  const isActive = view.id === active && !searching()
+  return el(
+    'div',
+    { class: `Group Group--fixed${isActive ? ' Group--active' : ''}`, 'data-id': view.id, 'data-kind': view.kind },
+    el('span', { class: 'Group__icon', 'aria-hidden': 'true' }, icon(iconOfView(view))),
+    el('button', { type: 'button', class: 'Name', ...(isActive ? { 'aria-current': 'true' } : {}) }, view.title),
     count !== null && el('small', {}, String(count))
   )
 }
 
+const isMarkedRow = (view: View): boolean => (isLabelId(view.id) ? [...markedLabels].some((name) => sameLabel(name, view.title)) : markedViews.has(view.id))
+
+// How many a label or a built-in entry lists; duplicates by group, offline only once checked.
+function listedCount(view: View): number | null {
+  const entry = entryOf(view.id)
+  if (entry === 'offline' && !offline.checked) return null
+  return entry === 'duplicates' ? lists.of(store.doc).similar.length : lists.sparks(store.doc, view, offline.urls).length
+}
+
+// Which list is below the built-in entries.
+const sideButton = (to: Side, text: string): HTMLElement => el('button', { type: 'button', 'data-side': to }, text)
+const sideSwitch = el('div', { class: 'Segmented Side', role: 'group', 'aria-label': 'List' }, sideButton('views', 'Views'), sideButton('labels', 'Labels'))
+
+// The other list: what's marked in the one that goes isn't marked any more.
+function setSide(next: Side): void {
+  if (side === next) return
+  side = next
+  const gone = next === 'labels' ? markedViews : markedLabels
+  if (gone.size) selectionTrail.clear()
+  gone.clear()
+}
+
+// The list goes to where the view just opened is.
+function followSide(): void {
+  if (active === sidedFor) return
+  sidedFor = active
+  if (isLabelId(active)) setSide('labels')
+  else if (isOwn(activeView())) setSide('views')
+}
+
+// The page goes along where the other list has the same name; else only the list changes.
+function flipTo(next: Side): void {
+  if (side === next) return
+  const label = searching() ? null : pageLabel()
+  setSide(next)
+  sidedFor = active
+  const same = label === null ? undefined : next === 'labels' ? lists.label(store.doc, label) : viewTitled(store.doc.views, label)
+  if (same) {
+    openView(same.id)
+    return
+  }
+  rememberView()
+  renderViews()
+  renderSelection()
+}
+
+// Held over the switch, what's dragged opens the other list, until it's dropped.
+let dragRow: HTMLElement | null = null
+let lent: Side | null = null // the side to go back to
+let rest = 0
+const HOLD = 350 // ms
+function sideAt(event: Event): Side | null {
+  const to = closest(event, '[data-side]')?.dataset['side']
+  return to === 'views' || to === 'labels' ? to : null
+}
+sideSwitch.addEventListener('click', (event) => {
+  const to = sideAt(event)
+  if (to) flipTo(to)
+})
+sideSwitch.addEventListener('dragover', (event) => {
+  const to = sideAt(event)
+  if (!drag || rest || !to || to === side || drag.type === 'view') return
+  rest = window.setTimeout(() => {
+    rest = 0
+    if (!drag) return
+    lent ??= side
+    side = to // only until the drop: marks stay
+    renderViews()
+    newGroup.classList.toggle('Skeleton--target', newViewTakes(drag))
+  }, HOLD)
+})
+sideSwitch.addEventListener('dragleave', () => {
+  clearTimeout(rest)
+  rest = 0
+})
+
 function visibleSparks(): Spark[] {
   if (!searching()) {
     const view = activeView()
+    if (view && isListedId(view.id)) return lists.sparks(store.doc, view, offline.urls)
     const shelf = shownDoc()
     const shown = view ? shelf.views.find((each) => each.id === view.id) : undefined
     return shown ? arrange(shelf, shown) : store.doc.sparks
   }
-  return store.doc.sparks.filter((spark) => finds(search, spark))
+  const wanted = meant(search, knownLabels(store.doc))
+  return lists.of(store.doc).sparks.filter((spark) => finds(wanted, spark)) // by name, as the view made from it
 }
 
-// The open view's sparks, or those the search finds; in Organize its board.
+// The open view's sparks, or those the search finds.
 async function renderSparks(): Promise<void> {
   const token = ++renderToken
-  const board = boardShown()
-  if (!board && markedLabels.size) {
-    selectionTrail.clear() // what's out of sight isn't marked
-    setMarks({ ...marks(), labels: [] })
-  }
-  const sparks = board ? [] : visibleSparks()
+  const sparks = visibleSparks()
+  searchCount.textContent = searching() ? plural(sparks.length, 'spark') : ''
   await loadThumbs(sparks)
   await siteIcons.load(originsOf(sparks.filter(wantsIcon)))
   await clickDone()
   if (token !== renderToken) return
   void findIcons(sparks)
-  if (isBoardDrawn() && !board) boardPlace = organize.place()
-  const back = board && !isBoardDrawn()
-  document.body.dataset['view'] = board ? 'organize' : ''
-  const empty = board || sparks.length ? null : emptyMain()
-  grid.replaceChildren(...sparks.map(sparkTile), ...(board || searching() || narrow.matches ? [] : [addTile()]))
+  const hasTile = !searching() && !narrow.matches && !entryOf(active)
+  const empty = sparks.length ? null : emptyMain()
+  grid.replaceChildren(...sparks.map(sparkTile), ...(hasTile ? [addTile()] : []))
+  grid.classList.toggle('Sparks--twins', isOnEntry('duplicates'))
+  if (isOnEntry('duplicates')) showTwins(sparks)
   chipRows = tiles().flatMap((tile, index) => {
     const box = tile.querySelector<HTMLElement>('.Chips')
     const labels = [...(sparks[index]?.labels ?? [])].sort(byLabel)
@@ -827,10 +939,21 @@ async function renderSparks(): Promise<void> {
   fitChips()
   for (const old of $$('#main > .Empty', Element)) old.remove()
   if (empty) grid.after(empty)
-  if (board) organize.render()
-  arrive(back)
+  if (arrival) main.scrollTop = arrival.scroll // shown where it was left
+  arrival = null
   renderBar()
   sparkReveal.redraw()
+}
+
+// Each group starts a row, and shows what tells its sparks apart.
+function showTwins(sparks: readonly Spark[]): void {
+  const starts = new Set(lists.of(store.doc).similar.map(([first]) => first))
+  for (const [at, tile] of tiles().entries()) {
+    const spark = sparks[at]
+    if (!spark) continue
+    if (starts.has(spark)) tile.style.gridColumnStart = '1'
+    html('.Host', tile).textContent = shortUrl(spark.url, true)
+  }
 }
 
 // A spark shows its labels on one line, else the sparks of its row grow and what's in them moves:
@@ -857,19 +980,12 @@ function fitChips(): void {
   }
 }
 
-const isBoardDrawn = (): boolean => document.body.dataset['view'] === 'organize'
-
-// An entry just opened shows where it was left. back: Organize is in sight again.
-function arrive(back: boolean): void {
-  if (back) organize.restore(arrival?.place ?? boardPlace)
-  else if (arrival?.place !== undefined && isBoardDrawn()) organize.restore(arrival.place)
-  if (arrival) main.scrollTop = arrival.scroll
-  arrival = null
-}
-
 // Without a spark, where the + tile isn't there to add one.
 function emptyMain(): HTMLElement | null {
   if (searching()) return emptyPage('No matching sparks')
+  if (isOnEntry('duplicates')) return emptyPage('No duplicate sparks')
+  if (isOnEntry('unlabeled')) return emptyPage('No unlabeled sparks')
+  if (isOnEntry('offline')) return emptyPage(offline.checked ? 'No offline sparks' : 'Not checked yet')
   return narrow.matches ? emptyPage('No sparks') : null
 }
 
@@ -1041,7 +1157,7 @@ async function addSparkFromUrl(text: string, label: LabelName | null): Promise<v
     notify('Not added: the URL is too long')
     return renderSparks()
   }
-  const open = activeView()?.kind === 'normal' ? keptView(active) : null
+  const open = isOwn(activeView()) ? keptView(active) : null
   let known: SparkId | undefined // merging duplicates: the spark with this address, which keeps its name
   let added: SparkId | undefined
   let gone: LabelName | undefined
@@ -1057,9 +1173,7 @@ async function addSparkFromUrl(text: string, label: LabelName | null): Promise<v
   )
   const id = known ?? added
   if (gone !== undefined && sparkById(id ?? null)) notify(`Added without a label: ${gone} is gone`)
-  if (id !== undefined && boardShown())
-    organize.revealSparks([id]) // sorted by name, it can be anywhere
-  else if (known !== undefined) revealSpark(known)
+  if (known !== undefined) revealSpark(known)
 }
 
 // Selection and edit mode
@@ -1073,10 +1187,9 @@ function renderSelection(): void {
     tile.classList.toggle('Spark--selected', id !== null && selection.has(id))
   }
   for (const row of viewRows()) {
-    const id = viewIdOf(row)
-    row.classList.toggle('Group--marked', id !== null && markedViews.has(id))
+    const view = viewById(viewIdOf(row))
+    row.classList.toggle('Group--marked', view !== undefined && isMarkedRow(view))
   }
-  organize.renderMarks()
   renderBar()
   renderHistory()
 }
@@ -1090,9 +1203,8 @@ const nothingElse = (some: Partial<Marks>): Marks => ({ sparks: [], views: [], l
 function renderBar(): void {
   const label = searching() ? null : pageLabel()
   setText(bar['remove-from-view'].button, label === null ? 'Remove' : `Remove from ${label}`)
-  bar['refresh-bulk'].button.hidden = bar['clear-bulk'].button.hidden = boardShown()
   bar['remove-from-view'].button.hidden = label === null
-  bar.check.button.hidden = !boardShown() || organize.picked().kind !== 'offline'
+  bar.check.button.hidden = !isOnEntry('offline')
   setText(bar.check.button, checking ? 'Cancel' : 'Check')
   bar.check.button.querySelector('use')?.setAttribute('href', checking ? '#i-x' : '#i-globe-off')
   for (const { button, isArmed, isPlain, takes } of Object.values<BarPart>(bar)) {
@@ -1104,8 +1216,8 @@ function renderBar(): void {
   // the same place in every view while editing: off where a view has no rule to edit. A search
   // becomes a view with it.
   const viewButton = $('#viewFilter', HTMLButtonElement)
-  viewButton.hidden = !editing
-  viewButton.disabled = activeView()?.kind !== 'normal' && !searching()
+  viewButton.hidden = !editing && !searching()
+  viewButton.disabled = !isOwn(activeView()) && !searching()
   html('span', viewButton).textContent = searching() ? 'Add view' : 'Edit view'
   viewButton.querySelector('use')?.setAttribute('href', searching() ? '#i-plus' : '#i-funnel')
   renderGoing()
@@ -1119,7 +1231,6 @@ function setText(button: HTMLElement, text: string): void {
 }
 
 // What Delete and Merge would take away: dimmed while one of them is pointed at or dragged over.
-// Organize does it for its rows.
 function renderGoing(): void {
   const held = editing ? (drag?.held ?? marks()) : nothingElse({})
   const sparks = new Set(held.sparks)
@@ -1127,8 +1238,9 @@ function renderGoing(): void {
   const doomed = [...ownViews().filter((view) => held.views.includes(view.id)), ...viewsTitled(held.labels)]
   for (const row of viewRows()) {
     const view = viewById(viewIdOf(row))
-    row.classList.toggle('Goes', view !== undefined && joined.indexOf(view) > 0)
-    row.classList.toggle('Doomed', view !== undefined && doomed.includes(view))
+    const at = view && isLabelId(view.id) ? held.labels.findIndex((name) => sameLabel(name, view.title)) : -1
+    row.classList.toggle('Goes', (view !== undefined && joined.indexOf(view) > 0) || (at > 0 && mergeNames(held).length > 1))
+    row.classList.toggle('Doomed', at >= 0 || (view !== undefined && doomed.includes(view)))
   }
   for (const tile of tiles()) {
     const id = sparkIdOf(tile)
@@ -1165,15 +1277,6 @@ function markAlso(some: Partial<Marks>): void {
   changeMarks({ ...marks(), ...some })
 }
 
-// Another view opens: what's marked stays, so sparks can be marked across views. Only Organize has
-// marks of its own.
-function takeMarksTo(id: ViewId): void {
-  lastSelected = -1
-  if (id === active || ![active, id].some((each) => viewById(each)?.kind === 'organize')) return
-  selectionTrail.clear()
-  clearMarks()
-}
-
 // A click on a marked one always takes its mark away; Shift marks a range.
 function toggleTile(tile: HTMLElement, range: boolean): void {
   const all = tiles()
@@ -1193,6 +1296,10 @@ function toggleTile(tile: HTMLElement, range: boolean): void {
 // manager, the open one counts as marked first. A click on a marked one takes its mark away; on
 // any other it opens the view.
 function clickView(view: View, event: MouseEvent): void {
+  if (isLabelId(view.id)) {
+    clickLabel(view, event)
+    return
+  }
   if (markedViews.has(view.id)) {
     markAlso({ views: [...markedViews].filter((id) => id !== view.id) })
     return
@@ -1201,11 +1308,27 @@ function clickView(view: View, event: MouseEvent): void {
     openView(view.id)
     return
   }
-  const own = listedViews(store.doc.views).filter((each) => each.kind === 'normal')
+  const { own } = listing(store.doc.views)
   const ids = own.map((each) => each.id)
   const before = markCount() ? [...markedViews] : ids.filter((id) => id === active)
   const [from, to] = [ids.indexOf(before.at(-1) ?? view.id), ids.indexOf(view.id)]
   markAlso({ views: [...before, ...(event.shiftKey ? ids.slice(Math.min(from, to), Math.max(from, to) + 1) : [view.id])] })
+}
+
+// As a view.
+function clickLabel(view: View, event: MouseEvent): void {
+  if (isMarkedRow(view)) {
+    markAlso({ labels: [...markedLabels].filter((name) => !sameLabel(name, view.title)) })
+    return
+  }
+  if (!editing || !withMarkKey(event)) {
+    openView(view.id)
+    return
+  }
+  const names = lists.of(store.doc).labels.map((each) => each.title)
+  const before = markCount() ? [...markedLabels] : names.filter((name) => isLabelId(active) && name === activeView()?.title)
+  const [from, to] = [names.indexOf(before.at(-1) ?? view.title), names.indexOf(view.title)]
+  markAlso({ labels: [...before, ...(event.shiftKey ? names.slice(Math.min(from, to), Math.max(from, to) + 1) : [view.title])] })
 }
 
 const withMarkKey = (event: MouseEvent): boolean => event.ctrlKey || event.metaKey || event.shiftKey
@@ -1257,15 +1380,16 @@ async function deleteItems(held: Marks): Promise<void> {
   if (isSaved && count) tell(`${count} deleted`)
 }
 
-// In Organize a label stays when its last spark goes, or loses it: it goes only by itself (gone).
+// While the labels are listed, one stays when its last spark goes, or loses it: it goes only by itself
+// (gone).
 function keepingLabels(doc: Doc, gone: readonly LabelName[], edit: () => void): void {
-  const before = inOrganize() ? knownLabels(doc).filter((label) => !gone.some((each) => sameLabel(each, label))) : []
+  const before = side === 'labels' ? knownLabels(doc).filter((label) => !gone.some((each) => sameLabel(each, label))) : []
   edit()
   if (before.length) keepLabels(doc, before)
 }
 
 const deleteSpark = (spark: Spark): Promise<void> => deleteItems(nothingElse({ sparks: [spark.id] }))
-const deleteOneView = (view: View): Promise<void> => deleteItems(nothingElse({ views: [view.id] }))
+const deleteOneView = (view: View): Promise<void> => deleteItems(nothingElse(isLabelId(view.id) ? { labels: [view.title] } : { views: [view.id] }))
 
 const ownViews = (): View[] => store.doc.views.filter((view) => view.kind === 'normal')
 
@@ -1284,7 +1408,13 @@ function mergeNames(held: Marks): LabelName[] {
   const titles = held.views.flatMap((id) => ownViews().find((view) => view.id === id)?.title ?? [])
   return [titles, held.labels].find((names) => names.length > 1) ?? []
 }
-const mergeGroups = (held: Marks): SparkId[][] => (boardShown() && !isMixed(held) ? organize.mergeableSparks(held.sparks) : [])
+const mergeGroups = (held: Marks): SparkId[][] =>
+  isOnEntry('duplicates') && !isMixed(held)
+    ? lists
+        .of(store.doc)
+        .similar.map((group) => held.sparks.filter((id) => group.some((spark) => spark.id === id)))
+        .filter((group) => group.length > 1)
+    : []
 const canMerge = (held: Marks): boolean => mergeNames(held).length > 0 || mergeGroups(held).length > 0
 
 // The first of what's held stays, with what the others have; it lights up. Undo brings them back.
@@ -1298,13 +1428,11 @@ async function merge(held: Marks): Promise<void> {
   const wasOpen = viewsTitled(names).some((view) => view.id === active)
   let left: View | undefined
   const isSaved = await change((doc) => {
-    if (names.some((name) => viewTitled(doc.views, name))) checkTitle(doc.views, 'normal', first)
     left = joinLabels(doc, others, first)
     return wasOpen ? left?.id : undefined
   })
   clearMarks()
   if (left) revealViews([first])
-  if (boardShown()) organize.revealLabels([first])
   if (isSaved) tell(`${names.length} merged`)
 }
 
@@ -1315,7 +1443,6 @@ async function mergeHeldSparks(groups: readonly SparkId[][]): Promise<void> {
     return undefined
   })
   clearMarks()
-  organize.revealSparks(groups.flatMap((group) => group.slice(0, 1)))
   if (isSaved) tell(`${groups.flat().length} merged`)
 }
 
@@ -1339,7 +1466,7 @@ async function addSparksTo(sparks: readonly SparkId[], viewId: ViewId): Promise<
   const ids = new Set(sparks)
   let count = 0
   const isSaved = await change((doc) => {
-    const target = doc.views.find((each) => each.id === viewId)
+    const target = isLabelId(viewId) ? view : doc.views.find((each) => each.id === viewId)
     if (target)
       count = addTo(
         doc.sparks.filter((spark) => ids.has(spark.id)),
@@ -1361,7 +1488,10 @@ async function includeIn(viewId: ViewId, labels: readonly LabelName[]): Promise<
     return undefined
   })
   clearMarks()
-  if (title !== undefined) revealViews([title])
+  if (title !== undefined) {
+    revealViews([title])
+    tell(`${labels.length} added`, `${labels.join(', ')} added to ${title}`)
+  }
 }
 
 // Each label becomes a view, unless it is one already.
@@ -1369,7 +1499,6 @@ async function makeViews(labels: readonly LabelName[]): Promise<void> {
   let made: readonly LabelName[] = []
   await change((doc) => {
     for (const label of labels) {
-      checkTitle(doc.views, 'normal', label)
       if (!viewTitled(doc.views, label)) allocView(doc, label)
     }
     made = labels
@@ -1429,19 +1558,14 @@ async function reorderSparks(ids: readonly SparkId[], targetId: SparkId | null, 
 }
 
 // A view called this gets the sparks: the one there is, or a new one. It lights up; a new one opens
-// only if opens says so. Its id. A new one takes over what's searched for, too, as its rule; the one
-// there is gets the sparks found.
-async function nameView(text: string, sparks: readonly SparkId[], opens: boolean, from = noSearch()): Promise<ViewId | undefined> {
+// only if opens says so. Its id. rule: what a new one shows besides.
+async function nameView(text: string, sparks: readonly SparkId[], opens: boolean, rule?: Rule): Promise<ViewId | undefined> {
   const ids = new Set(sparks)
   let named: View | undefined
   await change((doc) => {
-    checkTitle(doc.views, 'normal', text)
     const there = viewTitled(doc.views, text)
     const view = there ?? allocView(doc, knownLabels(doc).find((label) => sameLabel(label, text)) ?? text)
-    if (isSearching(from)) {
-      if (!there) view.rule = toRule(from)
-      else for (const spark of doc.sparks) if (finds(from, spark)) ids.add(spark.id)
-    }
+    if (rule && !there) view.rule = rule
     addTo(
       doc.sparks.filter((spark) => ids.has(spark.id)),
       view
@@ -1451,25 +1575,61 @@ async function nameView(text: string, sparks: readonly SparkId[], opens: boolean
   })
   if (!named) return undefined
   if (ids.size) clearMarks()
-  revealNamed(named.title)
+  revealViews([named.title])
   return named.id
 }
 
 // The view that's left.
 async function renameViewTo(id: ViewId, text: string): Promise<ViewId> {
+  if (isLabelId(id)) return renameLabelTo(id, text)
   let leftId = id
   let title: LabelName | undefined
   await change((doc) => {
     const view = doc.views.find((item) => item.id === id)
     if (!view) return undefined
-    checkTitle(doc.views, view.kind, text)
     const left = renameView(doc, view, text)
     title = left.title
     leftId = left.id
     return id === active ? left.id : undefined
   })
-  if (title !== undefined) revealNamed(title)
+  if (title !== undefined) revealViews([title])
   return leftId
+}
+
+async function renameLabelTo(id: ViewId, text: string): Promise<ViewId> {
+  const from = viewById(id)?.title
+  if (from === undefined) return id
+  let to: LabelName | undefined
+  await change((doc) => {
+    const name = renameLabel(doc, from, text)
+    to = name
+    return id === active ? lists.idOf(name) : undefined
+  })
+  if (to === undefined) return id
+  revealViews([to])
+  return lists.idOf(to)
+}
+
+// A label without a spark, or with those dropped on the +.
+async function nameLabel(text: string, sparks: readonly SparkId[]): Promise<void> {
+  const ids = new Set(sparks)
+  let named: LabelName | undefined
+  await change((doc) => {
+    const typed = toLabelName(text)
+    if (!typed) throw new LimitError(labelProblem(text) ?? 'A label needs a name')
+    const name = knownLabels(doc).find((label) => sameLabel(label, typed)) ?? typed
+    addLabels(
+      doc.sparks.filter((spark) => ids.has(spark.id)),
+      [name]
+    )
+    keepLabels(doc, [name])
+    named = name
+    return undefined
+  })
+  if (named === undefined) return
+  if (ids.size) clearMarks()
+  else openView(lists.idOf(named))
+  revealViews([named])
 }
 
 async function reorderViews(ids: readonly ViewId[], targetId: ViewId, after: boolean): Promise<void> {
@@ -1515,12 +1675,6 @@ function revealViews(names: readonly LabelName[]): void {
   viewReveal.show(() => [{ list: groupsNav, rows: viewRows().filter((row) => isNamed(viewById(viewIdOf(row)))) }])
 }
 
-// A view just named, in Organize its label too.
-function revealNamed(name: LabelName): void {
-  revealViews([name])
-  if (boardShown()) organize.revealLabels([name])
-}
-
 // Views in the rail: rename inline (edit mode), new view
 
 function focusViewName(id: ViewId): void {
@@ -1546,12 +1700,46 @@ const sortPick = new Dropdown(html('#viewSort'), 'Sort', 'sort')
 
 const newGroup = html('#newGroup')
 
-// The + asks for a name. The sparks dropped on it get the view; the page stays as it is then, as it
-// does in Organize. Without any, the new view shows what the search does.
+// A search becomes a view at once: named by itself, opened, lit up, its name ready to type over.
+async function viewFromSearch(): Promise<void> {
+  const from = meant(search, knownLabels(store.doc))
+  const wanted = nameOf(from) || nextViewName(store.doc.views)
+  // For one label only, it's that label's own view, called as the label is: nothing to type. Any other
+  // name isn't a label's, or the view would show the sparks of that one too.
+  const [only] = from.include
+  const isLabelOnly = only !== undefined && sameLabel(only, wanted) && !viewTitled(store.doc.views, wanted)
+  const taken = (name: string): boolean =>
+    viewTitled(store.doc.views, name) !== undefined || (!isLabelOnly && knownLabels(store.doc).some((label) => sameLabel(label, name)))
+  let name = wanted
+  for (let count = 2; taken(name); count++) name = `${wanted} ${count}`
+  clearSearch(false)
+  const id = await nameView(name, [], true, toRule(from))
+  if (id !== undefined && !isLabelOnly) nameNow(id)
+}
+
+// Outside Edit too: the row shows its field until it's left.
+function nameNow(id: ViewId): void {
+  const row = viewRows().find((each) => viewIdOf(each) === id)
+  const input = row?.querySelector('.NameInput')
+  if (!row || !(input instanceof HTMLInputElement)) return
+  row.classList.add('Group--naming')
+  input.addEventListener('blur', () => row.classList.remove('Group--naming'), { once: true })
+  row.scrollIntoView({ block: 'nearest' })
+  input.focus()
+  input.setSelectionRange(0, input.value.length, 'backward') // a long name shows its start
+}
+
+// The + asks for a name. The sparks dropped on it get the view or the label; the page stays as it is
+// then. Without any, the new one opens.
 function startNewGroup(sparks: readonly SparkId[] = []): void {
   if (!newGroup.isConnected) return
-  const from = sparks.length ? noSearch() : search
-  const input = el('input', { class: 'NewGroupInput', placeholder: 'Add name', maxlength: LIMITS.label, 'aria-label': 'View name' })
+  const to = side // as it is now: a drop on the + of the list lent gives it back
+  const input = el('input', {
+    class: 'NewGroupInput',
+    placeholder: 'Add name',
+    maxlength: LIMITS.label,
+    'aria-label': to === 'labels' ? 'Label name' : 'View name'
+  })
   newGroup.replaceWith(input)
   input.focus()
   editable(
@@ -1559,9 +1747,8 @@ function startNewGroup(sparks: readonly SparkId[] = []): void {
     () => {
       input.replaceWith(newGroup)
       if (!input.value.trim()) return
-      const opens = !sparks.length && !boardShown()
-      if (opens && !viewTitled(store.doc.views, input.value)) clearSearch(false)
-      void nameView(input.value, sparks, opens, from)
+      if (to === 'labels') void nameLabel(input.value, sparks)
+      else void nameView(input.value, sparks, !sparks.length)
     },
     () => {
       input.value = ''
@@ -1644,6 +1831,17 @@ function searchChip({ label, excluded }: Chip): HTMLElement {
   )
 }
 
+// A text taken over: Del or Backspace removes it.
+const searchWord = (word: string): HTMLElement =>
+  el(
+    'button',
+    { type: 'button', class: 'Chip SearchChip SearchChip--word', 'data-word': word, title: word, 'aria-label': `Text ${word}` },
+    icon('search'),
+    el('span', {}, word)
+  )
+const searchCount = el('small', { class: 'SearchCount', role: 'status' })
+searchInput.after(searchCount)
+
 const chipButtons = (): HTMLElement[] => $$('.SearchChip', HTMLElement, searchChips)
 const chipOf = (event: Event): Chip | undefined => {
   const label = closest(event, '.SearchChip')?.dataset['label']
@@ -1656,8 +1854,8 @@ const chipButton = (label: string): HTMLElement | undefined => chipButtons().fin
 function renderChips(): void {
   const focused = chipButtons().findIndex((button) => button === document.activeElement)
   const chips = chipsOf(search)
-  searchChips.replaceChildren(...chips.map(searchChip))
-  searchInput.placeholder = chips.length ? '' : narrow.matches ? 'Search' : 'Search or enter URL'
+  searchChips.replaceChildren(...chips.map(searchChip), ...search.words.map(searchWord))
+  searchInput.placeholder = chips.length + search.words.length ? '' : narrow.matches ? 'Search' : 'Search or enter URL'
   refreshSearchClear()
   if (focused >= 0) (chipButtons()[focused] ?? searchInput).focus()
 }
@@ -1690,6 +1888,13 @@ searchChips.addEventListener('click', (event) => {
   chipButton(chip.label)?.focus()
 })
 searchChips.addEventListener('keydown', (event) => {
+  const word = closest(event, '.SearchChip--word')?.dataset['word']
+  if (word !== undefined && (event.key === 'Delete' || event.key === 'Backspace')) {
+    event.preventDefault()
+    event.stopPropagation()
+    searchFor(withoutWord(search, word))
+    return
+  }
   const chip = chipOf(event)
   if (!chip || event.ctrlKey || event.metaKey || event.altKey) return
   if (event.key === 'Delete' || event.key === 'Backspace') searchFor(withoutChip(search, chip.label))
@@ -1725,7 +1930,7 @@ function renderSuggest(): void {
   const hits = parsed.explicit ? [] : visibleSparks().slice(0, MAX_HITS)
   const labelHits = parsed.explicit ? [] : offersFor(search, knownLabels(store.doc), MAX_LABEL_HITS)
   const url = searchUrl(text)
-  const items = !url
+  const goTo = !url
     ? []
     : [
         el(
@@ -1736,46 +1941,59 @@ function renderSuggest(): void {
           el('kbd', {}, 'Enter')
         )
       ]
-  items.push(
-    ...labelHits.map(({ label, excluded }) =>
-      el(
-        'div',
-        {
-          class: 'SuggestItem',
-          role: 'option',
-          'data-label': label,
-          'data-exclude': excluded ? '' : undefined,
-          title: excluded ? `Exclude ${label}` : undefined,
-          'aria-label': excluded ? `Exclude ${label}` : undefined
-        },
-        icon(excluded ? 'minus' : 'plus'),
-        el('span', {}, label),
-        el('small', {}, plural(store.doc.sparks.filter((spark) => carries(spark, label)).length, 'spark')),
-        el('kbd', {}, 'Enter')
-      )
-    ),
-    ...hits.map((spark) => {
-      const host = hostOf(spark.url)
-      const title = spark.title || host
-      return el(
-        'div',
-        { class: 'SuggestItem', role: 'option', 'data-id': spark.id },
-        icon('flame'),
-        el('span', {}, title),
-        host !== title && el('small', {}, host),
-        el('kbd', {}, 'Enter')
-      )
-    })
-  )
-  items.push(
+  const labelItems = labelHits.map(({ label, excluded }) =>
     el(
       'div',
-      { class: 'SuggestItem', role: 'option' },
-      icon('globe'),
-      el('span', {}, parsed.engine?.name ? `${parsed.engine.name}: ${parsed.terms}` : parsed.terms),
+      {
+        class: 'SuggestItem',
+        role: 'option',
+        'data-label': label,
+        'data-exclude': excluded ? '' : undefined,
+        title: excluded ? `Exclude ${label}` : undefined,
+        'aria-label': excluded ? `Exclude ${label}` : undefined
+      },
+      icon(excluded ? 'minus' : 'plus'),
+      el('span', {}, label),
+      el('small', {}, plural(store.doc.sparks.filter((spark) => carries(spark, label)).length, 'spark')),
       el('kbd', {}, 'Enter')
     )
   )
+  const sparkItems = hits.map((spark) => {
+    const host = hostOf(spark.url)
+    const title = spark.title || host
+    return el(
+      'div',
+      { class: 'SuggestItem', role: 'option', 'data-id': spark.id },
+      icon('flame'),
+      el('span', {}, title),
+      host !== title && el('small', {}, host),
+      el('kbd', {}, 'Enter')
+    )
+  })
+  const found = parsed.explicit ? 0 : visibleSparks().length
+  const wordItem = el(
+    'div',
+    { class: 'SuggestItem', role: 'option', 'data-word': text },
+    icon('search'),
+    el('span', {}, text),
+    el('small', {}, plural(found, 'spark')),
+    el('kbd', {}, 'Enter')
+  )
+  const webItem = el(
+    'div',
+    { class: 'SuggestItem', role: 'option' },
+    icon('globe'),
+    el('span', {}, parsed.engine?.name ? `${parsed.engine.name}: ${parsed.terms}` : parsed.terms),
+    el('kbd', {}, 'Enter')
+  )
+  // What Enter does comes first: a label that starts as typed, else the text itself. Only a text
+  // FireDial has nothing for goes to the web, and never within a search.
+  const within = chipsOf(search).length + search.words.length > 0
+  const isSigned = /^[-+]/.test(text) && labelItems.length > 0 // the start of a label, not a text
+  const typed = text.replace(/^[-+]/, '').toLocaleLowerCase()
+  const starts = labelItems.filter((_, at) => labelHits[at]?.label.toLocaleLowerCase().startsWith(typed))
+  const others = labelItems.filter((item) => !starts.includes(item))
+  const items = parsed.explicit ? [webItem] : [...goTo, ...starts, ...((found || within) && !isSigned ? [wordItem] : []), ...others, ...sparkItems, webItem]
   suggestBox.replaceChildren(...items)
   suggestBox.hidden = false
   highlight(0)
@@ -1805,6 +2023,10 @@ function runSuggestion(item: HTMLElement | null | undefined, newTab: boolean): v
   const known = label === undefined ? undefined : knownLabels(store.doc).find((each) => sameLabel(each, label))
   if (known) {
     addChip(known, item.dataset['exclude'] !== undefined, search)
+  } else if (item.dataset['word'] !== undefined) {
+    searchInput.value = ''
+    searchFor(withWord(search, item.dataset['word']))
+    searchChips.scrollLeft = searchChips.scrollWidth
   } else if (url) {
     openUrl(url, newTab)
   } else if (id) {
@@ -1934,7 +2156,9 @@ function applySetting(prefs: Prefs, name: string, value: string): void {
     prefs.showLabels = true
     prefs.labelColor = value
   } else if (name === 'all') prefs.showAll = value === 'on'
-  else if (name === 'organize') prefs.showOrganize = value === 'on'
+  else if (name === 'show-duplicates') prefs.showDuplicates = value === 'on'
+  else if (name === 'show-offline') prefs.showOffline = value === 'on'
+  else if (name === 'show-unlabeled') prefs.showUnlabeled = value === 'on'
   else if (name === 'duplicates') prefs.mergeDuplicates = value === 'merge'
   if (prefs.layout === 'list' && !prefs.showTitle && !prefs.showLabels) prefs.showTitle = true // into the list with both hidden
 }
@@ -1971,12 +2195,12 @@ densityInput.addEventListener('change', () => {
   })
 })
 
-// In Edit, the sidebar's right edge and the line between Organize's lists are dragged.
+// In Edit, the sidebar's right edge is dragged.
 resizable(railResize, {
   size: () => groupWidth,
   set: () => groupWidth,
   step: WIDTH_STEP,
-  names: () => $$('#groups .NameInput', HTMLElement),
+  names: () => $$('#groups .NameInput, #groups .Group--fixed .Name', HTMLElement),
   show: (width) => {
     applyGroupWidth(width)
     applyColumns(store.doc.prefs.columns)
@@ -1986,21 +2210,6 @@ resizable(railResize, {
     if (width === store.doc.prefs.groupWidth) return
     void changePrefs((prefs) => {
       prefs.groupWidth = width
-    })
-  }
-})
-
-resizable(organizeResize, {
-  size: shownOrganizeWidth,
-  set: () => organizeWidth,
-  step: WIDTH_STEP,
-  names: () => $$('.Board__labels .NameFrame, .Board__special > span:last-of-type', HTMLElement),
-  show: applyOrganizeWidth,
-  save: () => {
-    const width = organizeWidth
-    if (width === store.doc.prefs.organizeWidth) return
-    void changePrefs((prefs) => {
-      prefs.organizeWidth = width
     })
   }
 })
@@ -2262,7 +2471,7 @@ async function copyUrl(spark: Spark): Promise<void> {
 const MANY_TABS = 15 // from here on, opening (or refreshing) that many pages asks first
 
 async function openAll(view: View): Promise<void> {
-  const urls = arrange(shownDoc(), view).map((spark) => spark.url)
+  const urls = (isListedId(view.id) ? lists.sparks(store.doc, view, offline.urls) : arrange(shownDoc(), view)).map((spark) => spark.url)
   if (!urls.length) {
     notify(`${view.title} has no sparks`)
     return
@@ -2279,8 +2488,8 @@ async function openUrls(urls: readonly string[], title = 'Open'): Promise<void> 
 // A new view with the marked sparks, or this one; named automatically, ready to rename.
 async function newViewFrom(spark: Spark): Promise<void> {
   const ids = selection.has(spark.id) ? [...selection] : [spark.id]
-  const id = await nameView(nextViewName(store.doc.views), ids, !inOrganize())
-  if (id !== undefined) focusViewName(id)
+  const id = await nameView(nextViewName(store.doc.views), ids, true)
+  if (id !== undefined) nameNow(id)
 }
 
 // Like a file manager: a right-click on a marked spark acts on all marked ones; on any other spark,
@@ -2339,14 +2548,11 @@ function markedMenu(sparks: readonly Spark[]): MenuEntry[] {
 }
 
 function viewMenu(view: View): MenuEntry[] {
-  const own =
-    view.kind === 'normal'
-      ? [
-          { icon: 'funnel', label: 'Edit view', run: () => void openRuleModal(view) },
-          { icon: 'trash', label: 'Delete', run: () => void deleteOneView(view) }
-        ]
-      : []
-  return view.kind === 'organize' ? [] : [{ icon: 'open', label: 'Open all', run: () => void openAll(view) }, ...own]
+  return [
+    { icon: 'open', label: 'Open all', run: () => void openAll(view) },
+    ...(isOwn(view) ? [{ icon: 'funnel', label: 'Edit view', run: () => void openRuleModal(view) }] : []),
+    ...(view.kind === 'normal' ? [{ icon: 'trash', label: 'Delete', run: () => void deleteOneView(view) }] : [])
+  ]
 }
 
 function pageMenu(): MenuEntry[] {
@@ -2355,12 +2561,13 @@ function pageMenu(): MenuEntry[] {
     { icon: 'plus', label: 'Add spark', run: () => void openSparkModal() },
     {
       icon: 'plus',
-      label: 'Add view',
+      label: side === 'labels' && !searching() ? 'Add label' : 'Add view',
       run: () => {
-        startNewGroup()
+        if (searching()) void viewFromSearch()
+        else startNewGroup()
       }
     },
-    ...(editing && view?.kind === 'normal' && !searching() ? [{ icon: 'funnel', label: 'Edit view', run: () => void openRuleModal(view) }] : []),
+    ...(editing && view && isOwn(view) && !searching() ? [{ icon: 'funnel', label: 'Edit view', run: () => void openRuleModal(view) }] : []),
     {
       icon: 'edit',
       label: editing ? 'Done' : 'Edit',
@@ -2374,7 +2581,7 @@ function pageMenu(): MenuEntry[] {
 const menu = html('.ContextMenu')
 
 function menuFor(node: Element): MenuEntry[] | null {
-  const tile = node.closest('#sparks .Spark[data-id], .Board .Line[data-id]')
+  const tile = node.closest('#sparks .Spark[data-id]')
   if (tile instanceof HTMLElement) {
     const spark = sparkById(sparkIdOf(tile))
     return spark ? sparkMenu(spark) : null
@@ -2420,8 +2627,7 @@ document.addEventListener('contextmenu', (event) => {
     return
   }
   const entries = menuFor(target)
-  if (entries?.length) openMenu(event, entries)
-  else if (entries) event.preventDefault() // Organize's row: nothing to do with it
+  if (entries) openMenu(event, entries)
 })
 
 document.addEventListener('mousedown', (event) => {
@@ -2455,7 +2661,7 @@ const sparkLabels: ChipField<LabelName> = new ChipField(html('#sparkLabels'), {
   split: splitLabels,
   known: knownNow,
   chip: (label, remove) =>
-    labelChip(label, remove, viewsOfLabel(listedViews(store.doc.views), { title: titleField.value, url: urlField.value, labels: sparkLabels.values }, label)),
+    labelChip(label, remove, viewsOfLabel(listing(store.doc.views).own, { title: titleField.value, url: urlField.value, labels: sparkLabels.values }, label)),
   label: 'Labels',
   onChange: () => {
     sparkLabelError.textContent = tooMany() ? `A spark has at most ${LIMITS.labelsPerSpark} labels` : ''
@@ -2585,7 +2791,6 @@ async function openSparkModal(spark?: Spark): Promise<void> {
     },
     { ...(newThumb ? { thumbs: { [newThumb]: src } } : {}), keep: () => edited }
   )
-  if (edited !== undefined && !spark && boardShown()) organize.revealSparks([edited])
 }
 
 // A URL that can't be saved: the field marked, and why in words under it.
@@ -2677,14 +2882,19 @@ function startDrag(next: Drag): void {
 
 // The + makes a view of sparks, or of labels that have none yet.
 function newViewTakes({ type, held }: Drag): boolean {
+  if (side === 'labels') return held.sparks.length > 0
   return type !== 'view' && (held.sparks.length > 0 || held.labels.some((label) => !viewTitled(store.doc.views, label)))
 }
 
 // What's dragged is one, or all that's marked if it is.
 const heldSpark = (id: SparkId): Marks => (selection.has(id) ? marks() : nothingElse({ sparks: [id] }))
-const heldView = (id: ViewId): Marks => (markedViews.has(id) ? marks() : nothingElse({ views: [id] }))
+function heldView(id: ViewId): Marks {
+  const view = viewById(id)
+  if (view && isMarkedRow(view)) return marks()
+  return nothingElse(view && isLabelId(id) ? { labels: [view.title] } : { views: [id] })
+}
 
-const DROP_MARKS = ['Spark--drop', 'Spark--dropAfter', 'Group--drop', 'Group--dropBefore', 'Group--dropAfter']
+const DROP_MARKS = ['Spark--drop', 'Spark--twin', 'Spark--dropAfter', 'Group--drop', 'Group--dropBefore', 'Group--dropAfter']
 
 function clearDropMarks(): void {
   for (const node of $$(DROP_MARKS.map((mark) => `.${mark}`).join(', '), Element)) node.classList.remove(...DROP_MARKS)
@@ -2730,6 +2940,14 @@ grid.addEventListener('dragover', (event) => {
   if (!over) return
   const overId = sparkIdOf(over)
   if (overId !== null && drag.held.sparks.includes(overId)) return
+  if (isListedId(active)) {
+    // labels have no order of their own; a duplicate dropped on its twin becomes one with it
+    if (overId === null || !mergeGroups(nothingElse({ sparks: [overId, ...drag.held.sparks] })).some((group) => group[0] === overId)) return
+    event.preventDefault()
+    clearDropMarks()
+    over.classList.add('Spark--twin')
+    return
+  }
   event.preventDefault()
   const after = overId !== null && afterHalf(over, event, false)
   clearDropMarks()
@@ -2744,6 +2962,10 @@ grid.addEventListener('drop', (event) => {
   const targetId = sparkIdOf(over)
   const after = targetId !== null && afterHalf(over, event, false)
   endDrag()
+  if (isListedId(active)) {
+    if (targetId !== null) void mergeHeldSparks(mergeGroups(nothingElse({ sparks: [targetId, ...sparks] })))
+    return
+  }
   void reorderSparks(sparks, targetId, after)
 })
 
@@ -2754,7 +2976,12 @@ groupsNav.addEventListener('dragstart', (event) => {
     event.preventDefault()
     return
   }
-  startDrag({ type: 'view', held: heldView(id) })
+  if (viewById(id)?.kind !== 'normal') {
+    event.preventDefault()
+    return
+  }
+  startDrag({ type: isLabelId(id) ? 'label' : 'view', held: heldView(id) })
+  dragRow = viewEl
   if (event.dataTransfer) {
     event.dataTransfer.effectAllowed = 'move'
     event.dataTransfer.setData('text/plain', viewById(id)?.title ?? '')
@@ -2762,18 +2989,31 @@ groupsNav.addEventListener('dragstart', (event) => {
   }
   requestAnimationFrame(() => {
     viewEl.classList.add('Group--dragging')
-    if (markedViews.has(id)) for (const row of $$('.Group--marked', Element)) row.classList.add('Group--dragging')
+    if (viewEl.matches('.Group--marked')) for (const row of $$('.Group--marked', Element)) row.classList.add('Group--dragging')
   })
 })
+
+// Views are put in order; sparks go into views and labels; a label becomes one with another, or a
+// view shows it too.
+function takesHeld(target: View, { type, held }: Drag): boolean {
+  if (target.kind !== 'normal') return false
+  if (type === 'view') return !isLabelId(target.id) && !held.views.includes(target.id)
+  if (type === 'spark') return true
+  return !held.labels.some((name) => sameLabel(name, target.title))
+}
 
 groupsNav.addEventListener('dragover', (event) => {
   const over = closest(event, '.Group')
   const overId = over ? viewIdOf(over) : null
   if (!drag || !over || overId === null) return
-  if (drag.type === 'view' ? drag.held.views.includes(overId) : viewById(overId)?.kind === 'organize') return
+  const target = viewById(overId)
+  if (!target || !takesHeld(target, drag)) {
+    clearDropMarks()
+    return
+  }
   event.preventDefault()
   clearDropMarks()
-  if (drag.type === 'spark') over.classList.add('Group--drop')
+  if (drag.type !== 'view') over.classList.add('Group--drop')
   else over.classList.add(afterHalf(over, event, true) ? 'Group--dropAfter' : 'Group--dropBefore')
 })
 
@@ -2788,7 +3028,14 @@ groupsNav.addEventListener('drop', (event) => {
   event.preventDefault()
   const current = drag
   const after = afterHalf(over, event, true)
+  const onto = viewById(target)
   endDrag()
+  if (!onto || !takesHeld(onto, current)) return
+  if (current.type === 'label') {
+    if (isLabelId(target)) void merge(nothingElse({ labels: [onto.title, ...current.held.labels] }))
+    else void includeIn(target, current.held.labels)
+    return
+  }
   if (current.type === 'spark') {
     clearMarks()
     void addSparksTo(current.held.sparks, target)
@@ -2799,6 +3046,14 @@ groupsNav.addEventListener('drop', (event) => {
 
 function endDrag(): void {
   drag = null
+  dragRow = null
+  clearTimeout(rest)
+  rest = 0
+  if (lent) {
+    side = lent
+    lent = null
+    setTimeout(renderViews) // once the browser is done with the drag: it still needs the row held
+  }
   clearDropMarks()
   document.body.classList.remove('dragging')
   newGroup.classList.remove('Skeleton--target')
@@ -2811,7 +3066,7 @@ function endDrag(): void {
 
 document.addEventListener('dragend', endDrag)
 
-// Sparks dropped on the + get a view of their own: only its name is missing.
+// Sparks dropped on the + get a view or a label of their own: only its name is missing.
 
 newGroup.addEventListener('dragover', (event) => {
   if (!drag || !newViewTakes(drag)) return
@@ -2824,9 +3079,11 @@ newGroup.addEventListener('dragleave', clearDropMarks)
 newGroup.addEventListener('drop', (event) => {
   if (!drag || !newViewTakes(drag)) return
   event.preventDefault()
-  const { sparks } = drag.held
+  const { sparks, labels } = drag.held
+  const isLabels = drag.type === 'label'
+  if (!isLabels) startNewGroup(sparks) // before the list lent goes back
   endDrag()
-  startNewGroup(sparks)
+  if (isLabels) void makeViews(labels)
 })
 
 // A button of the row at the bottom: armed when a click would do something, else the click says what
@@ -2849,14 +3106,19 @@ const bar = {
     button: $('#trash', HTMLButtonElement),
     isArmed: () => markCount() > 0,
     run: deleteItems,
-    hint: () => (boardShown() ? 'Drag sparks, labels or views here to delete them' : 'Drag sparks or views here to delete them'),
+    hint: () => (side === 'labels' ? 'Drag sparks or labels here to delete them' : 'Drag sparks or views here to delete them'),
     takes: ({ sparks, views, labels }) => sparks.length > 0 || labels.length > 0 || ownViews().some((view) => views.includes(view.id))
   },
   merge: {
     button: $('#merge', HTMLButtonElement),
     isArmed: () => canMerge(marks()),
     run: merge,
-    hint: () => (boardShown() ? 'Drag duplicated sparks, labels or views here to merge them' : 'Drag views here to merge them'),
+    hint: () =>
+      isOnEntry('duplicates')
+        ? 'Drag duplicated sparks here to merge them'
+        : side === 'labels'
+          ? 'Drag labels here to merge them'
+          : 'Drag views here to merge them',
     takes: canMerge
   },
   'label-bulk': {
@@ -2947,8 +3209,13 @@ function startBox(event: PointerEvent): void {
     const views = viewRows()
       .filter(touches)
       .map((row) => viewById(viewIdOf(row)))
-      .flatMap((view) => (view?.kind === 'normal' ? view.id : []))
-    setMarks({ sparks: [...added.sparks, ...sparks], views: [...added.views, ...views], labels: added.labels })
+      .filter((view) => view?.kind === 'normal')
+      .filter((view) => view !== undefined)
+    setMarks({
+      sparks: [...added.sparks, ...sparks],
+      views: [...added.views, ...views.filter((view) => !isLabelId(view.id)).map((view) => view.id)],
+      labels: [...added.labels, ...views.filter((view) => isLabelId(view.id)).map((view) => view.title)]
+    })
   }
   drawBox(event, paint, (isKept) => {
     if (isKept) selectionTrail.record(before, marks())
@@ -2960,8 +3227,7 @@ function startBox(event: PointerEvent): void {
 main.addEventListener('pointerdown', (event) => {
   if (!editing || event.button !== 0 || closest(event, '.Spark')) return
   event.preventDefault()
-  if (boardShown()) organize.startBox(event)
-  else startBox(event)
+  startBox(event)
   if (!event.shiftKey) clearMarks()
 })
 
@@ -2969,13 +3235,12 @@ main.addEventListener('pointerdown', (event) => {
 html('.Top').addEventListener('pointerdown', (event) => {
   if (!editing || event.button !== 0 || closest(event, 'input, button, label, a, [role], .Suggest')) return
   event.preventDefault()
-  if (boardShown()) organize.startBox(event)
-  else startBox(event)
+  startBox(event)
   if (!event.shiftKey) clearMarks()
 })
 
 html('.Rail').addEventListener('pointerdown', (event) => {
-  if (!editing || event.button !== 0 || closest(event, '.Handle, .NameInput, .NewGroup, .NewGroupInput')) return
+  if (!editing || event.button !== 0 || closest(event, '.Handle, .NameInput, .NewGroup, .NewGroupInput, .Side')) return
   startBox(event)
 })
 
@@ -2996,7 +3261,8 @@ const actions: Readonly<Record<string, (event: Event) => void>> = {
     setEditing(!editing)
   },
   'new-group': () => {
-    startNewGroup()
+    if (searching()) void viewFromSearch()
+    else startNewGroup()
   },
   'cancel-refresh': () => {
     refreshing?.abort()
@@ -3023,7 +3289,7 @@ const actions: Readonly<Record<string, (event: Event) => void>> = {
   'load-examples': () => void loadExamples(false),
   'filter-view': () => {
     const view = activeView()
-    if (searching()) startNewGroup()
+    if (searching()) void viewFromSearch()
     else if (view) void openRuleModal(view)
   },
   reload: () => {
@@ -3119,7 +3385,7 @@ document.addEventListener('auxclick', (event) => {
   if (viewEl) {
     event.preventDefault()
     const view = viewById(viewIdOf(viewEl))
-    if (view && view.kind !== 'organize' && !closest(event, '.NameInput')) void openAll(view)
+    if (view && !closest(event, '.NameInput')) void openAll(view)
     return
   }
   const tile = closest(event, '#sparks .Spark[data-id]')
@@ -3151,7 +3417,7 @@ document.addEventListener('keydown', (event) => {
   }
   if (mod && key === 'a' && editing) {
     event.preventDefault()
-    markAlso({ sparks: [...selection, ...(boardShown() ? organize.shownSparks() : visibleSparks().map((spark) => spark.id))] })
+    markAlso({ sparks: [...selection, ...visibleSparks().map((spark) => spark.id)] })
     return
   }
 
@@ -3360,47 +3626,15 @@ function iconOf(spark: Spark): string {
   return origin ? siteIcons.get(origin) : ''
 }
 
-// Organize shows every spark's site icon, whatever Previews is set to. The boxes are kept: a row
-// drawn anew shows its icon at once. Empty until it's known whether there's an icon.
-const rowIcons = new Map<SparkId, { shows: string; box: HTMLElement }>()
-const iconsRead = new Set<string>() // the sites it's known of
-
-function rowIcon(spark: Spark): HTMLElement {
-  const origin = originOf(spark.url)
-  const src = origin ? siteIcons.get(origin) : ''
-  const shows = src || (origin && !iconsRead.has(origin) ? '' : letterOf(spark))
-  const kept = rowIcons.get(spark.id)
-  if (kept?.shows === shows) return kept.box
-  const box = shows ? thumbBox(spark, src, null) : el('div', { class: 'Thumb' })
-  box.classList.add('Line__icon')
-  box.setAttribute('aria-hidden', 'true')
-  rowIcons.set(spark.id, { shows, box })
-  return box
-}
-
-// Missing ones are looked for as for the tiles. A spark whose tile shows a preview asks no site,
-// only the browser for its copy. Each site once: picking a label again costs nothing.
-async function loadRowIcons(sparks: readonly Spark[]): Promise<void> {
-  const unread = sparks.filter(({ url }) => !iconsRead.has(originOf(url) ?? ''))
-  const origins = originsOf(unread)
-  if (!origins.length) return
-  await siteIcons.load(origins)
-  for (const origin of origins) iconsRead.add(origin)
-  organize.renderIcons()
-  const others = unread.filter((spark) => !wantsIcon(spark))
-  await findIcons(others, 'browser', () => true)
-  await findIcons(unread)
-}
-
 // The sites to look for: those never looked for, or found without an icon a while ago ('due'); all
 // without an icon ('all': site access was just allowed, say); or all without one, in the browser's
 // copies only ('browser': cheap, for sites just visited). With site access, a small icon the site
 // itself wasn't asked for is looked for too: the browser's copies are small (Chrome's are 32 px).
 // Found icons show as they come in; a look at the sites themselves shows its progress.
-async function findIcons(sparks: readonly Spark[], which: 'due' | 'all' | 'browser' = 'due', wants = wantsIcon): Promise<void> {
+async function findIcons(sparks: readonly Spark[], which: 'due' | 'all' | 'browser' = 'due'): Promise<void> {
   const pages = new Map<string, string>() // a page of each site, for the browser's copy
   for (const spark of sparks) {
-    const origin = wants(spark) ? originOf(spark.url) : null
+    const origin = wantsIcon(spark) ? originOf(spark.url) : null
     if (origin && !pages.has(origin)) pages.set(origin, spark.url)
   }
   const origins = [...pages.keys()]
@@ -3459,13 +3693,7 @@ const ICON_BATCH = 300 // ms of found icons shown together
 async function keepIcons(found: ReadonlyMap<string, string>): Promise<void> {
   if (!found.size) return
   await siteIcons.save([...found.keys()], found)
-  await showIcons()
-}
-
-// The tiles are drawn anew, Organize's rows stay.
-async function showIcons(): Promise<void> {
-  if (isBoardDrawn()) organize.renderIcons()
-  else await renderSparks()
+  await renderSparks()
 }
 
 // Icons the browser has no copy of come from the sites, which takes access to them. Asked for by the
@@ -3488,8 +3716,8 @@ function showIconCard(done: number, total: number): void {
   iconCard.hidden = false
 }
 
-// Check, in Organize: every spark's URL, to find the offline ones. Results show as they come in;
-// the end says how many are offline, unless Organize shows them.
+// Check: every spark's URL, to find the offline ones. Results show as they come in;
+// the end says how many are offline, unless they're shown.
 const checkCard = html('#checkCard')
 const checkBar = $('#checkBar', HTMLProgressElement)
 
@@ -3531,7 +3759,7 @@ async function checkOffline(): Promise<void> {
     const count = store.doc.sparks.filter((spark) => offline.urls.has(spark.url)).length
     if (signal.aborted) return
     if (urls.length && !connected) notify('No connection')
-    else if (!boardShown() || organize.picked().kind !== 'offline') notify(count ? plural(count, 'offline spark') : 'No offline sparks')
+    else if (!isOnEntry('offline')) notify(count ? plural(count, 'offline spark') : 'No offline sparks')
     if (isSyncing()) void browser.runtime.sendMessage({ sync: 'now' }).catch(() => undefined)
   } finally {
     clearInterval(timer)
@@ -3547,12 +3775,12 @@ function showCheckCard(done: number, total: number): void {
   checkCard.hidden = false
 }
 
-// Checks another tab made, or sync brought: read again, for Organize.
+// Checks another tab made, or sync brought: read again.
 browserKeyValue.onChanged((keys) => {
   const urls = [...keys].map(urlOfKey).filter((url) => url !== null)
   if (!urls.length) return
   checks.forget(urls)
-  if (boardShown()) void refreshOffline()
+  void refreshOffline()
 })
 
 // Back from another tab: sites visited meanwhile may be in the browser's copies now.
@@ -3569,7 +3797,7 @@ browserKeyValue.onChanged((keys) => {
   if (!origins.length) return
   const before = origins.map((origin) => siteIcons.get(origin))
   siteIcons.forget(origins)
-  void siteIcons.load(origins).then(() => (origins.some((origin, index) => siteIcons.get(origin) !== before[index]) ? showIcons() : undefined))
+  void siteIcons.load(origins).then(() => (origins.some((origin, index) => siteIcons.get(origin) !== before[index]) ? renderSparks() : undefined))
 })
 
 // Previews, taken again: each page opens in a tab of its own, is captured once it has loaded, and
@@ -3777,13 +4005,13 @@ async function openLabelModal(): Promise<void> {
 
 // A view's filter: it starts with all sparks or with its own (those with its label, which always
 // show), includes the sparks with some labels or words and excludes those with other labels. The grid shows the
-// result while the dialog is open. In Organize, the page behind it stays as it is.
+// result while the dialog is open.
 const ruleModal = new Modal($('#ruleModal', HTMLDialogElement), 'Edit view')
 const ruleAll = html('#ruleAll')
 const viewNameField = $('[name=title]', HTMLInputElement, ruleModal.form)
 const refreshViewNameClear = clearable(viewNameField)
 const viewNameError = html('#viewNameError')
-const viewNameProblem = (text: string): string | null => (text.trim() ? (labelProblem(text) ?? titleProblem(store.doc.views, 'normal', text)) : 'Add a name')
+const viewNameProblem = (text: string): string | null => (text.trim() ? labelProblem(text) : 'Add a name')
 
 // A name that can't be saved: the field marked, and why in words under it.
 function markViewName(problem: string | null): void {
@@ -3844,14 +4072,13 @@ function renderRuleAll(on: boolean): void {
 function previewRule(): void {
   if (ruleView === null) return
   draftRule = { view: ruleView, rule: { all: ruleBaseAll(), include: [...ruleInclude.values], exclude: [...ruleExclude.values], words: [...ruleWords.values] } }
-  if (inOrganize()) return
   renderViews()
   void renderSparks()
 }
 
 async function openRuleModal(view: View): Promise<void> {
   if (view.kind !== 'normal') return
-  if (!inOrganize() && (view.id !== active || searching())) openView(view.id)
+  if (view.id !== active || searching()) openView(view.id)
   ruleView = null // no preview while the fields are filled
   viewNameField.value = view.title
   markViewName(null)
@@ -3885,7 +4112,7 @@ async function openRuleModal(view: View): Promise<void> {
     left = text.trim() === target.title ? target : renameView(doc, target, text)
     return target.id === active ? left.id : undefined
   })
-  if (left && (inOrganize() || left.title !== view.title)) revealNamed(left.title)
+  if (left && left.title !== view.title) revealViews([left.title])
 }
 
 // No usable name, no save: mark the field instead of a browser tooltip. Registered before the modal's listener.
@@ -4078,37 +4305,6 @@ async function loadExamples(fromWelcome: boolean): Promise<boolean> {
   return true
 }
 
-const organize = createOrganize(organizeBoard, {
-  doc: () => store.doc,
-  isEditing: () => editing,
-  change,
-  marks,
-  mark: (some, record = true) => {
-    if (record) changeMarks(some)
-    else setMarks(nothingElse(some))
-  },
-  openUrls: (urls) => void openUrls(urls),
-  openBlocked: (url) => void copyBlocked(url),
-  labelChip,
-  ruler,
-  icon: rowIcon,
-  loadIcons: (sparks) => void loadRowIcons(sparks),
-  addSpark: (label, url) => void addSparkFromUrl(url, label),
-  tellAdded,
-  nameView: startNewGroup,
-  makeViews: (labels) => void makeViews(labels),
-  dropOnView: (view, held) => void (held.labels.length ? includeIn(view, held.labels) : addSparksTo(held.sparks, view)),
-  throwAway: (held) => void deleteItems(held),
-  merge: (held) => void merge(held),
-  canMerge,
-  holding: (held) => {
-    if (held) startDrag({ type: 'board', held })
-    else endDrag()
-  },
-  offline: () => offline,
-  picked: renderBar
-})
-
 // The view list, the Edit panel and every dialog show when they scroll on; the view list without
 // the chevron: always in sight, it would keep nudging.
 scrollHints(html('#groups'))
@@ -4119,7 +4315,11 @@ addScrollbar($('.Options__body', HTMLElement))
 
 async function start(): Promise<void> {
   if (!('browser' in globalThis)) throw new Error('browser API missing')
-  const [, { activeView: last, reveal }, stored] = await Promise.all([store.load(), browserKeyValue.get(['activeView', 'reveal']), store.colors()])
+  const [, { activeView: last, reveal, side: lastSide }, stored] = await Promise.all([
+    store.load(),
+    browserKeyValue.get(['activeView', 'reveal', 'side']),
+    store.colors()
+  ])
   revealing = isSparkId(reveal) ? reveal : null
   // Back from a site: this tab's own view, not the one last opened anywhere.
   const back = Entry.safeParse(history.state)
@@ -4128,6 +4328,7 @@ async function start(): Promise<void> {
   const listed = [here?.view, lastOpen].map((kept) => kept && findView(kept)?.id).map((id) => (id !== undefined && isListed(id) ? id : undefined))
   active = listed.find((id) => id !== undefined) ?? firstViewId()
   arrival = here && listed[0] === active ? here : { view: keptView(active), scroll: 0 }
+  if (lastSide === 'labels') side = 'labels'
   seenViews = store.doc.views
   keepEntry()
   for (const [id, color] of stored) colors.set(id, color)

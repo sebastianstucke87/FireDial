@@ -1,12 +1,12 @@
-// What Organize works out before it draws anything: its lists, URLs as people read them, the range
-// Shift marks, and the place Back returns to.
+// What the page works out from the sparks before it draws anything: which there are by label, those
+// alike, URLs as people read them, and how many label chips fit.
 
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
 
 import { emptyDoc, LabelName, makeView, SparkId, SparkUrl, toLabel, ViewId } from './model.ts'
 import type { Doc, Spark } from './model.ts'
-import { chipsThatFit, contentsOf, nameOf, rangeOf, shortUrl, toPlace } from './contents.ts'
+import { chipsThatFit, contentsOf, shortUrl } from './contents.ts'
 
 const name = (text: string): LabelName => LabelName.parse(text)
 
@@ -36,10 +36,8 @@ test('contents: the sparks by the name they show, the older first when it is the
   )
   doc.sparks.reverse()
   const before = [...doc.sparks]
-  const { sparks, byId } = contentsOf(doc)
+  const { sparks } = contentsOf(doc)
   assert.deepEqual(ids(sparks), [1, 5, 3, 2, 0, 4])
-  assert.equal(byId.size, 6)
-  for (const spark of doc.sparks) assert.equal(byId.get(spark.id), spark)
   assert.deepEqual(doc.sparks, before, 'the doc keeps its own order')
 })
 
@@ -47,9 +45,12 @@ test('contents: every label A to Z, also a view’s and one without a spark', ()
   const doc = docWith(['a', 'https://a.example/', ['news', 'Art']])
   doc.views.push(makeView(ViewId.parse(5), 'normal', name('Music')))
   doc.labels = [name('Zebra'), name('NEWS')]
-  const { labels, byLabel } = contentsOf(doc)
-  assert.deepEqual([...labels.keys()], ['art', 'music', 'news', 'zebra'])
-  assert.deepEqual([labels.get('art'), labels.get('music'), labels.get('zebra')], ['Art', 'Music', 'Zebra'])
+  const { names, byLabel } = contentsOf(doc)
+  assert.deepEqual(
+    names.map((each) => each.toLowerCase()),
+    ['art', 'music', 'news', 'zebra']
+  )
+  assert.deepEqual([names[0], names[1], names[3]], ['Art', 'Music', 'Zebra'])
   assert.deepEqual([...byLabel.keys()].sort(), ['art', 'news'], 'only those a spark has')
 })
 
@@ -69,7 +70,7 @@ test('contents: the sparks of a label by name, whatever its case, each once; tho
 test('contents: the groups of duplicates', () => {
   const doc = docWith(['b', 'https://a.example/'], ['c', 'https://c.example/'], ['a', 'https://a.example/?x=1'])
   assert.deepEqual(contentsOf(doc).similar.map(ids), [[2, 0]])
-  assert.deepEqual(contentsOf(emptyDoc()), { labels: new Map(), sparks: [], byId: new Map(), byLabel: new Map(), unlabeled: [], similar: [] })
+  assert.deepEqual(contentsOf(emptyDoc()), { names: [], sparks: [], byLabel: new Map(), unlabeled: [], similar: [] })
 })
 
 test('a URL as people read it: without https, www and the slash at the end', () => {
@@ -102,32 +103,6 @@ test('a URL as people read it: letters instead of their codes, where they are an
   assert.equal(shortUrl('not a url/'), 'not a url/')
 })
 
-test('a range: from one to the other, whichever comes first', () => {
-  const items = ['a', 'b', 'c', 'd']
-  assert.deepEqual(rangeOf(items, 'b', 'd'), ['b', 'c', 'd'])
-  assert.deepEqual(rangeOf(items, 'a', 'c'), ['a', 'b', 'c'])
-  assert.deepEqual(rangeOf(items, 'c', 'a'), ['a', 'b', 'c'])
-  assert.deepEqual(rangeOf(items, 'b', 'b'), ['b'])
-})
-
-test('a range: without the first only the other, without the other nothing', () => {
-  const items = ['a', 'b', 'c']
-  assert.deepEqual(rangeOf(items, null, 'b'), ['b'])
-  assert.deepEqual(rangeOf(items, 'gone', 'b'), ['b'])
-  assert.deepEqual(rangeOf(items, 'a', 'gone'), [])
-  assert.deepEqual(rangeOf(items, null, 'gone'), [])
-  assert.deepEqual(rangeOf([], 'a', 'b'), [])
-})
-
-test('a place from the browser’s history', () => {
-  for (const kind of ['all', 'duplicates', 'offline', 'unlabeled']) {
-    assert.deepEqual(toPlace({ picked: { kind }, at: [0, 120.5] }), { picked: { kind }, at: [0, 120.5] })
-  }
-  const label = { picked: { kind: 'label', name: 'News' }, at: [10, 0] }
-  assert.deepEqual(toPlace(label), label)
-  assert.deepEqual(toPlace({ ...label, more: 1 }), label, 'anything else in it is left out')
-})
-
 test('chips are shown while they fit, with room for the count of the others', () => {
   assert.equal(chipsThatFit([], 20, 100), 0)
   assert.equal(chipsThatFit([48, 48], 20, 100), 2, 'exactly full, with the gap between them')
@@ -145,32 +120,4 @@ test('a chip wider than the room is cut short, not left out, while enough of it 
   assert.equal(chipsThatFit([500, 20], 20, 64), 1, '64 - 20 - 4 = 40')
   assert.equal(chipsThatFit([500, 20], 20, 63), 0)
   assert.equal(chipsThatFit([20, 500], 20, 100), 1, 'only the first is')
-})
-
-test('what is no place is none', () => {
-  const picked = { kind: 'offline' }
-  for (const value of [
-    null,
-    undefined,
-    'offline',
-    {},
-    { picked },
-    { at: [0, 0] },
-    { picked, at: [0] },
-    { picked, at: [0, 0, 0] },
-    { picked, at: [0, '1'] },
-    { picked, at: [NaN, 0] },
-    { picked: { kind: 'label' }, at: [0, 0] },
-    { picked: { kind: 'label', name: 1 }, at: [0, 0] },
-    { picked: { kind: 'other', name: 'News' }, at: [0, 0] }
-  ]) {
-    assert.equal(toPlace(value), null, JSON.stringify(value))
-  }
-})
-
-test('the name a spark shows: its title, without one its URL as people read it', () => {
-  const [titled, bare] = docWith(['News', 'https://www.a.example/'], ['', 'https://www.b.example/']).sparks
-  assert.ok(titled && bare)
-  assert.equal(nameOf(titled), 'News')
-  assert.equal(nameOf(bare), 'b.example')
 })

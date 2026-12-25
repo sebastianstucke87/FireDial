@@ -85,17 +85,17 @@ async function contextMenu(selector: string, entry: string): Promise<void> {
   await js("[...document.querySelectorAll('.ContextMenu__item')].find((item) => item.textContent === arguments[0]).click()", entry)
 }
 
-// Organize's Unlabeled: the titles it lists.
+// The sidebar's Unlabeled: the titles it lists.
 async function unlabeled(): Promise<string[]> {
-  await showView('Organize')
-  await js(
-    "[...document.querySelectorAll('.Board__special')].find((entry) => entry.querySelector('span:not(.Group__icon)').textContent === 'Unlabeled').click()"
-  )
-  return js("return [...document.querySelectorAll('.Board .Line b')].map((title) => title.textContent)")
+  await showView('Unlabeled')
+  return (await sparkTitles()).sort()
 }
 
 // A spot on the view row with this name, for the context menu.
-const row = async (name: string): Promise<string> => `#groups .Group:nth-child(${(await viewNames()).indexOf(name) + 1}) small` // not the name: in Edit it is a text field
+const row = async (name: string): Promise<string> => {
+  const id = await js<string>('return document.querySelectorAll("#groups .Group")[arguments[0]].dataset.id', (await viewNames()).indexOf(name))
+  return `#groups .Group[data-id="${id}"] small` // not the name: in Edit it is a text field
+}
 
 before(async () => {
   driver = startFirefox()
@@ -103,7 +103,7 @@ before(async () => {
   await driver.manage().window().setRect({ width: 1400, height: 900 })
   await driver.get(NEWTAB)
   await until('the page', () => js("return document.querySelector('#sparks .AddSpark') !== null"))
-  assert.deepEqual(await viewNames(), ['All', 'Organize'], 'a fresh FireDial has its two views')
+  assert.deepEqual(await viewNames(), ['All', 'Duplicates', 'Offline', 'Unlabeled'], 'a fresh FireDial has its fixed entries only')
   await addSpark('https://alpha.example/')
   await addSpark('https://beta.example/')
   await edit()
@@ -121,7 +121,7 @@ after(async () => {
   await driver.quit()
 })
 
-test('a spark added in a view carries its label, and Organize lists the others as Unlabeled', async () => {
+test('a spark added in a view carries its label, and Unlabeled lists the others', async () => {
   await until('all three', async () => (await tileLabels()).length === 3)
   assert.deepEqual(await tileLabels(), [[], [], ['Work']])
   assert.deepEqual(await unlabeled(), ['alpha.example', 'beta.example'])
@@ -251,9 +251,9 @@ test('Edit view renames the view with its filter; no name, no save', async () =>
   await click('#ruleModal .Button--primary')
   assert.equal(await js("return document.querySelector('#viewNameError').textContent"), 'Add a name')
   assert.deepEqual(await openDialogs(), ['Edit view'], 'still open')
-  await driver.findElement(By.css(nameField)).sendKeys('organize')
+  await driver.findElement(By.css(nameField)).sendKeys('a,b')
   await click('#ruleModal .Button--primary')
-  assert.equal(await js("return document.querySelector('#viewNameError').textContent"), 'A view can’t be called Organize')
+  assert.equal(await js("return document.querySelector('#viewNameError').textContent"), 'A label has no comma')
   assert.deepEqual(await openDialogs(), ['Edit view'], 'not saved')
   assert.ok((await viewNames()).includes('Homeoffice'), 'the name kept')
   await driver.findElement(By.css(nameField)).clear()
@@ -392,12 +392,12 @@ test('in the list, titles and labels are never both hidden', async () => {
 
 test('a click on a chip opens the view of that name, or shows its sparks in the search', async () => {
   await edit()
-  assert.equal(await js("return getComputedStyle(document.querySelector('#viewSort')).visibility"), 'hidden', 'the sort is for Edit')
+  assert.equal(await js("return document.querySelector('#viewSort').checkVisibility()"), false, 'the sort is for Edit')
   await showView('All')
   await js("[...document.querySelectorAll('#sparks .Chip')].find((chip) => chip.dataset.label === 'Work').click()")
   await until('Work', async () => (await js<string>("return document.querySelector('#groups .Group--active .Name').textContent")) === 'Work')
   await js("[...document.querySelectorAll('#sparks .Chip')].find((chip) => chip.dataset.label === 'web').click()")
-  await until("the sparks with web, in All's order", async () => (await sparkTitles()).join() === 'gamma.example,beta.example')
+  await until('the sparks with web, by name', async () => (await sparkTitles()).join() === 'beta.example,gamma.example')
   assert.deepEqual(await searchChips(), ['web'])
   assert.equal(await searchText(), '')
   await press(Key.ESCAPE)
@@ -415,7 +415,7 @@ test('the search finds sparks by their labels, and a label picked shows exactly 
     )
   )
   await press(Key.ENTER)
-  await until('the sparks with web', async () => (await sparkTitles()).join() === 'gamma.example,beta.example')
+  await until('the sparks with web', async () => (await sparkTitles()).join() === 'beta.example,gamma.example')
   await press(Key.ESCAPE)
   await until('the search cleared', async () => (await searchText()) === '' && (await searchChips()).length === 0)
   await showView('All')
@@ -461,6 +461,7 @@ test('the search takes included labels, excluded ones and text together', async 
   assert.ok(await js("return document.querySelector('#suggest').hidden"), 'no list without text')
   await press('-work')
   assert.deepEqual(await offered(), ['not Work'])
+  await titlesAre('already what Enter would do', 'beta.example')
   await press(Key.ENTER)
   await chipsAre('Work excluded', 'web', 'not Work')
   await titlesAre('web without Work', 'beta.example')
@@ -526,6 +527,8 @@ test('Add view takes over the search, labels and text, and Edit view shows both'
   assert.deepEqual(await button(), ['Add view', false, width], 'nothing beside it moves')
   await titlesAre('without web', 'alpha.example')
   await click('#viewFilter')
+  await until('its name to type over', () => js("return document.activeElement.matches('.Group--naming .NameInput')"))
+  assert.equal(await js('return document.activeElement.value'), 'Without web')
   await press('Offline web', Key.ENTER)
   await until('the view opens', async () => (await js("return document.querySelector('#groups .Group--active .Name')?.textContent")) === 'Offline web')
   await chipsAre('the search is over')
@@ -536,6 +539,7 @@ test('Add view takes over the search, labels and text, and Edit view shows both'
   await press('gamma')
   await titlesAre('both', 'gamma.example')
   await contextMenu('#main', 'Add view')
+  await until('its name to type over', () => js("return document.activeElement.matches('.Group--naming .NameInput')"))
   await press('Gammas', Key.ENTER)
   await until('the second view', async () => (await js("return document.querySelector('#groups .Group--active .Name')?.textContent")) === 'Gammas')
   await titlesAre('the spark found', 'gamma.example')
@@ -563,6 +567,112 @@ test('Add view takes over the search, labels and text, and Edit view shows both'
   await click('#undo')
   await titlesAre('as before', 'gamma.example')
 
+  for (let step = 0; step < 4; step++) await click('#undo') // each view was made, then renamed
+  await until('the views as before', async () => (await viewNames()).join() === before.join())
+  await showView('All')
+})
+
+// The rows of the search list, by what each does; and the one Enter runs.
+const rows = (which = ''): Promise<string[]> =>
+  js(
+    `return [...document.querySelectorAll('#suggest .SuggestItem' + arguments[0])].map((item) => {
+      const { label, word, url, id } = item.dataset
+      return label !== undefined ? 'label' : word !== undefined ? 'word' : url !== undefined ? 'url' : id !== undefined ? 'spark' : 'web'
+    })`,
+    which
+  )
+const enterRuns = async (): Promise<string> => (await rows('.SuggestItem--active')).join()
+const wordChips = (): Promise<string[]> => js("return [...document.querySelectorAll('#searchChips .SearchChip--word')].map((chip) => chip.dataset.word)")
+const found = (): Promise<string> => js("return document.querySelector('.SearchCount').textContent")
+
+test('Enter keeps what is typed: the label that starts so, else the text as a chip of its own', async () => {
+  await typeSearch('+we', Key.ENTER)
+  await chipsAre('the label', 'web')
+  await press('amm', Key.ENTER)
+  await until('the text', async () => (await wordChips()).join() === 'amm')
+  assert.equal(await searchText(), '')
+  await titlesAre('both', 'gamma.example')
+  await press(Key.BACK_SPACE)
+  await until('the word goes first', async () => (await wordChips()).length === 0)
+  await chipsAre('the label stays', 'web')
+  await clearSearch()
+})
+
+test('the web row is last, and what Enter does only when there is nothing else and no chip', async () => {
+  await typeSearch('nothing like it')
+  assert.deepEqual(await rows(), ['web'])
+  assert.equal(await enterRuns(), 'web')
+  await clearSearch()
+  await typeSearch('web', Key.ENTER)
+  await press('nothing like it')
+  assert.deepEqual(await rows(), ['word', 'web'], 'within a search the text is kept')
+  assert.equal(await enterRuns(), 'word')
+  await clearSearch()
+  await typeSearch('alpha')
+  assert.deepEqual(await rows(), ['word', 'spark', 'web'])
+  assert.equal(await enterRuns(), 'word')
+  await clearSearch()
+  await typeSearch('alpha.example')
+  assert.equal(await enterRuns(), 'url', 'an address still opens')
+  assert.equal((await rows()).at(-1), 'web')
+  await clearSearch()
+})
+
+test('the field says how many sparks are found, listed by name', async () => {
+  assert.equal(await found(), '')
+  await typeSearch('example')
+  await until('all by name', async () => (await sparkTitles()).join() === 'alpha.example,beta.example,gamma.example')
+  assert.equal(await found(), '3 sparks')
+  await press(Key.ENTER)
+  await press('-we')
+  await until('one left', async () => (await found()) === '1 spark')
+  await clearSearch()
+  assert.equal(await found(), '')
+})
+
+const activeName = (): Promise<string> => js("return document.querySelector('#groups .Group--active .Name')?.textContent")
+const naming = (): Promise<boolean> => js("return document.querySelector('.Group--naming') !== null")
+// The name field has the focus, all of its text selected.
+const nameReady = (): Promise<[string, boolean]> =>
+  js(
+    "const input = document.activeElement; return [input.value, input.matches('.Group--naming .NameInput') && input.selectionStart === 0 && input.selectionEnd === input.value.length]"
+  )
+
+test('outside Edit too, Add view makes the view at once, named after the search, ready to rename', async () => {
+  await edit()
+  const shown = (): Promise<boolean> => js("return document.querySelector('#viewFilter').checkVisibility()")
+  const field = (): Promise<number[]> => js("const { left, top, width } = document.querySelector('.Search').getBoundingClientRect(); return [left, top, width]")
+  assert.equal(await shown(), false)
+  const still = await field()
+  await typeSearch('amm', Key.ENTER)
+  await press('-work')
+  await press(Key.ENTER)
+  await until('Add view', shown)
+  assert.deepEqual(await field(), still, 'the field stays put')
+  await click('#viewFilter')
+  await until('the view', async () => (await activeName()) === 'amm without Work')
+  assert.deepEqual(await nameReady(), ['amm without Work', true])
+  await chipsAre('the search is over')
+  await press(Key.TAB) // left: the name is kept
+  await until('the field gone', async () => !(await naming()))
+  assert.equal(await activeName(), 'amm without Work')
+  await click('#undo')
+  await until('the view gone', async () => !(await viewNames()).includes('amm without Work'))
+  await edit()
+})
+
+test('a view from a search never takes a name in use; one label alone gives the view its name', async () => {
+  const before = await viewNames()
+  await typeSearch('web', Key.ENTER)
+  await click('#viewFilter')
+  await until('called as the label', async () => (await activeName()) === 'web')
+  assert.equal(await naming(), false, 'nothing to type')
+  await typeSearch('work', Key.ENTER)
+  await click('#viewFilter')
+  await until('a view has that name', async () => (await activeName()) === 'Work 2')
+  assert.deepEqual(await nameReady(), ['Work 2', true])
+  await press(Key.ENTER)
+  await until('the name kept', async () => !(await naming()))
   await click('#undo')
   await click('#undo')
   await until('the views as before', async () => (await viewNames()).join() === before.join())
@@ -626,6 +736,20 @@ test('the search field keeps its size with any number of chips, at any width', a
     assert.ok(await js("return new Set([...document.querySelectorAll('.SearchChip')].map((chip) => chip.offsetTop)).size === 1"), 'one line')
     await clearSearch()
   }
+  // outside Edit, Add view has its room beside the field, not the chip's
+  for (const width of [900, 760]) {
+    await driver.manage().window().setRect({ width, height: 900 })
+    await until('the width', () => js('return Math.abs(innerWidth - arguments[0]) < 40', width))
+    if (await editing()) await edit()
+    await typeSearch('one', Key.ENTER)
+    await until('the chip', async () => (await searchChips()).length === 1)
+    const [chip = 0, strip = 0] = await js<number[]>(
+      "return ['.SearchChip', '.SearchChips'].map((selector) => document.querySelector(selector).getBoundingClientRect().width)"
+    )
+    assert.ok(chip > 0 && strip >= chip, `the whole chip at ${width}: ${strip} of ${chip}`)
+    assert.ok((await room())[1], `the clear button inside at ${width}`)
+    await clearSearch()
+  }
   await driver.manage().window().setRect({ width: 1400, height: 900 })
   await until('wide again', () => js('return innerWidth > 1000'))
   if (!(await editing())) await edit() // the narrow window left Edit
@@ -633,18 +757,15 @@ test('the search field keeps its size with any number of chips, at any width', a
   await until('labels as before', async () => !(await tileLabels()).flat().includes('one'))
 })
 
-test('All and Organize can each be hidden from the sidebar', async () => {
+test('All can be hidden from the sidebar', async () => {
   const shows = (what: string, ...names: string[]): Promise<void> => until(what, async () => (await viewNames()).join() === names.join())
-  await shows('all views', 'All', 'Organize', 'Work', 'Homeoffice')
-  await click('[data-setting="organize"] [data-value="off"]')
-  await shows('All without Organize', 'All', 'Work', 'Homeoffice')
+  const rest = ['Duplicates', 'Offline', 'Unlabeled', 'Work', 'Homeoffice']
+  await shows('all views', 'All', ...rest)
   await click('[data-setting="all"] [data-value="off"]')
-  await shows('only the own views', 'Work', 'Homeoffice')
-  assert.equal(await js("return document.querySelector('#groups .Group--active .Name').textContent"), 'Work', 'the first one listed instead')
-  await click('[data-setting="organize"] [data-value="on"]')
-  await shows('Organize without All', 'Organize', 'Work', 'Homeoffice')
+  await shows('without All', ...rest)
+  assert.notEqual(await js("return document.querySelector('#groups .Group--active .Name')?.textContent"), undefined, 'another one open instead')
   await click('[data-setting="all"] [data-value="on"]')
-  await shows('All back', 'All', 'Organize', 'Work', 'Homeoffice')
+  await shows('All back', 'All', ...rest)
   await showView('All')
 })
 

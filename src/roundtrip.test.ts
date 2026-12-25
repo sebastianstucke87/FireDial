@@ -45,7 +45,6 @@ const PREFS: { readonly [Name in keyof Prefs]: readonly Prefs[Name][] } = {
   columns: [3, 5, 8],
   density: [1, 3, 5],
   groupWidth: [180, 236, 400],
-  organizeWidth: [180, 300, 400],
   theme: ['light', 'dark', 'system'],
   color: ['firedial', 'rose', 'berry', 'violet', 'ocean', 'teal', 'forest', 'custom'],
   customColor: ['#12ab3f', '#000000'],
@@ -55,7 +54,9 @@ const PREFS: { readonly [Name in keyof Prefs]: readonly Prefs[Name][] } = {
   layout: ['wide', 'tiles', 'square', 'list'],
   showLabels: BOTH,
   showAll: BOTH,
-  showOrganize: BOTH,
+  showDuplicates: BOTH,
+  showOffline: BOTH,
+  showUnlabeled: BOTH,
   viewSort: VIEW_SORTS,
   labelColor: ['monochrome', 'solid', 'colorful'],
   mergeDuplicates: BOTH
@@ -138,7 +139,7 @@ function sample(seed: number, merge: boolean): Sample {
 type Seen = Record<string, unknown>
 
 // All that shows, by what it is: the settings, the sidebar in every sort, every view in every sort
-// with its sparks, and what Organize lists. Ids are left out: they may change.
+// with its sparks, and the duplicates. Ids are left out: they may change.
 function seen(doc: Doc, images: ReadonlyMap<ThumbId, string>): Seen {
   const shown = ({ title, url, labels, thumb }: Spark): unknown[] => [title, url, labels, thumb ? images.get(thumb) : null]
   const sidebar = (sort: ViewSort): unknown[] => arrangeViews(doc.views, sort).map((view) => [view.kind, view.title, view.sort, view.rule])

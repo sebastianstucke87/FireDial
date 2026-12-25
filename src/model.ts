@@ -26,7 +26,7 @@ const LABEL_COLORS = ['monochrome', 'solid', 'colorful'] as const
 export const MIN_COLUMNS = 3
 export const MAX_COLUMNS = 8
 const DENSITY_STEPS = 5
-export const MIN_COLUMN_WIDTH = 180 // px: the sidebar and Organize's list
+export const MIN_COLUMN_WIDTH = 180 // px: the sidebar
 export const MAX_COLUMN_WIDTH = 400 // px
 
 type Theme = (typeof THEMES)[number]
@@ -71,7 +71,7 @@ export function labelTextSchema() {
 
 // A label as people write it: free text, spaces and capitals stay. Case doesn't tell two labels
 // apart. A label exists while a spark carries it, a view is called by it or a rule names it, and one
-// made or emptied in Organize until it's deleted.
+// made or emptied in the sidebar's list of labels until it's deleted.
 export const LabelName = z.string().brand<'LabelName'>()
 export type LabelName = z.infer<typeof LabelName>
 
@@ -85,23 +85,12 @@ export function sameLabel(a: string, b: string): boolean {
   return labelKey(a) === labelKey(b)
 }
 
-// Tells Organize apart from every other view: its rule excludes this label. A FireDial from before
-// Organize takes it for a normal view, but keeps the rule and hands it back. Another one says that
-// Organize is hidden: such a FireDial drops that setting. No label may be called so.
-function organizeMark(isShown: boolean): LabelName {
-  return LabelName.parse(isShown ? 'FireDial: Organize' : 'FireDial: Organize hidden')
-}
-function organizeMarks(): LabelName[] {
-  return [organizeMark(true), organizeMark(false)]
-}
-
 // What's wrong with a label as typed, in words for the user; null when it's fine.
 export function labelProblem(text: string): string | null {
   const name = tidy(text)
   if (!name) return 'A label needs a name'
   if (name.includes(',')) return 'A label has no comma'
   if (name.length > LIMITS.label) return `A label has at most ${LIMITS.label} characters`
-  if (isOneOf(organizeMarks(), name)) return `A label can’t be called ${name}`
   return null
 }
 
@@ -142,9 +131,10 @@ export function labelListSchema() {
 }
 
 const SORTS = ['manual', 'name', 'address', 'date'] as const
-const KINDS = ['all', 'organize', 'normal'] as const
-// Views FireDial once came with: Organize lists their sparks now. Unlabeled was Unsorted before.
-const GONE_KINDS = ['unsorted', 'unlabeled', 'offline'] as const
+const KINDS = ['all', 'normal'] as const
+// Views FireDial once came with: the sidebar lists their sparks without a view now (lists.ts).
+// Unlabeled was Unsorted before; Organize was never released.
+const GONE_KINDS = ['unsorted', 'unlabeled', 'offline', 'organize'] as const
 export type Sort = (typeof SORTS)[number]
 const VIEW_SORTS = ['manual', 'name', 'date'] as const // as the sparks' sorts: a view has no URL
 export type ViewSort = (typeof VIEW_SORTS)[number]
@@ -171,17 +161,18 @@ export function splitWords(text: string): string[] {
 }
 
 // all: the base. With it a spark needs every included label and all words, without it any one of
-// them. A rule names as many labels as it likes: Organize puts any number of them into a view.
+// them. A rule names as many labels as it likes.
 function ruleSchema() {
   const words = z.pipe(
     z.array(z.unknown()),
     z.transform((items: unknown[]) => toWords(items.filter((item) => typeof item === 'string')))
   )
-  const exclude = z.pipe(
-    z.array(z.unknown()),
-    z.transform((items: unknown[]) => [...validLabels(items), ...organizeMarks().filter((mark) => items.includes(mark))])
-  )
-  return z.object({ all: z.catch(z.boolean(), false), include: z.catch(labelListSchema(), []), exclude: z.catch(exclude, []), words: z.catch(words, []) })
+  return z.object({
+    all: z.catch(z.boolean(), false),
+    include: z.catch(labelListSchema(), []),
+    exclude: z.catch(labelListSchema(), []),
+    words: z.catch(words, [])
+  })
 }
 export type Rule = z.infer<ReturnType<typeof ruleSchema>>
 function noRule(): Rule {
@@ -226,7 +217,6 @@ export interface Prefs {
   columns: number
   density: number
   groupWidth: number // px
-  organizeWidth: number // px, the list on the left in Organize
   theme: Theme
   color: Color
   customColor: string // #rrggbb, kept while another color is chosen
@@ -236,14 +226,16 @@ export interface Prefs {
   layout: Layout
   showLabels: boolean // chips on the sparks
   showAll: boolean // All in the sidebar
-  showOrganize: boolean // Organize in the sidebar
+  showDuplicates: boolean // these three as well
+  showOffline: boolean
+  showUnlabeled: boolean
   viewSort: ViewSort // of the views in the sidebar
   labelColor: LabelColor
   mergeDuplicates: boolean // sparks with the same address become one
 }
 
 // views in the sidebar's own order; sparks in All's own order. labels: those made or emptied in
-// Organize, which stay without a spark until they're deleted.
+// the sidebar, which stay without a spark until they're deleted.
 export interface Doc {
   views: View[]
   sparks: Spark[]
@@ -259,7 +251,6 @@ export function defaultPrefs(): Prefs {
     columns: 5,
     density: 3,
     groupWidth: 236,
-    organizeWidth: 300,
     theme: 'system',
     color: 'firedial',
     customColor: '#3f3f46',
@@ -269,7 +260,9 @@ export function defaultPrefs(): Prefs {
     layout: 'wide',
     showLabels: true,
     showAll: true,
-    showOrganize: true,
+    showDuplicates: true,
+    showOffline: true,
+    showUnlabeled: true,
     viewSort: 'manual',
     labelColor: 'monochrome',
     mergeDuplicates: true
@@ -406,14 +399,6 @@ function prefsSchema() {
         ),
         fallback.groupWidth
       ),
-      // out of range is no width (it was once a share in %): the default
-      organizeWidth: z.catch(
-        z.pipe(
-          z.coerce.number(),
-          z.transform((value: number) => (value >= MIN_COLUMN_WIDTH && value <= MAX_COLUMN_WIDTH ? Math.round(value) : fallback.organizeWidth))
-        ),
-        fallback.organizeWidth
-      ),
       theme: z.catch(z.enum(THEMES), fallback.theme),
       color: z.catch(
         z.pipe(
@@ -432,7 +417,9 @@ function prefsSchema() {
       layout: z.catch(z.enum(LAYOUTS), fallback.layout),
       showLabels: z.catch(z.boolean(), fallback.showLabels),
       showAll: z.catch(z.boolean(), fallback.showAll),
-      showOrganize: z.catch(z.boolean(), fallback.showOrganize),
+      showDuplicates: z.catch(z.boolean(), fallback.showDuplicates),
+      showOffline: z.catch(z.boolean(), fallback.showOffline),
+      showUnlabeled: z.catch(z.boolean(), fallback.showUnlabeled),
       viewSort: z.catch(z.enum(VIEW_SORTS), fallback.viewSort),
       labelColor: z.catch(z.enum(LABEL_COLORS), fallback.labelColor),
       mergeDuplicates: z.catch(z.boolean(), false) // on for new installs; those from before it came stay as they were
@@ -454,8 +441,7 @@ export function normalizePrefs(raw: unknown): Prefs {
 }
 
 // Views: what the sidebar lists. A view shows the sparks that carry its own label (its title),
-// plus those its rule picks by their labels and by words. All shows every spark. Organize is a page of its own,
-// for tidying up: it's a view to have a place in the sidebar, and shows no sparks as one.
+// plus those its rule picks by their labels and by words. All shows every spark.
 // Rules never look at other views, so views can't nest or loop.
 
 export interface Item {
@@ -482,14 +468,7 @@ export function mentions(spark: Omit<Item, 'id'>, text: string): boolean {
 }
 
 export function makeView(id: ViewId, kind: Kind, title: LabelName): View {
-  return { id, kind, title, sort: 'name', order: [], rule: ruleOf(kind, noRule(), true) }
-}
-
-// The rule a view of this kind has. That of Organize shows nothing here, but what an older FireDial
-// put into it stays there.
-function ruleOf(kind: Kind, rule: Rule, isShown: boolean): Rule {
-  if (kind === 'all') return { ...noRule(), all: true }
-  return kind === 'organize' ? { ...rule, exclude: [...without(rule.exclude, organizeMarks()), organizeMark(isShown)] } : rule
+  return { id, kind, title, sort: 'name', order: [], rule: { ...noRule(), all: kind === 'all' } }
 }
 
 // Own sparks always show, whatever the rule says. Base All: the sparks with every included label and
@@ -504,7 +483,7 @@ function inNormal(spark: Omit<Item, 'id'>, view: View): boolean {
 }
 
 function shows(view: View, spark: Item): boolean {
-  return view.kind === 'all' || (view.kind === 'normal' && inNormal(spark, view))
+  return view.kind === 'all' || inNormal(spark, view)
 }
 
 // The sparks a view shows, in All's order.
@@ -547,17 +526,12 @@ export function arrange<S extends Item>(shelf: Shelf<S>, view: View): S[] {
 }
 
 // Each view's own order holds exactly what it shows: what left drops out, what's new goes to the
-// end, in All's order. All's own order is the order of the sparks. Organize shows none of its own: its
-// order is what an older FireDial has there, less the sparks that are gone.
+// end, in All's order. All's own order is the order of the sparks.
 export function normalizeOrders<S extends Item>(shelf: Shelf<S>): void {
   const ids = new Set(shelf.sparks.map((spark) => spark.id))
   for (const view of shelf.views) {
     if (view.kind === 'all') {
       view.order = [...ids]
-      continue
-    }
-    if (view.kind === 'organize') {
-      view.order = view.order.filter((id) => ids.has(id))
       continue
     }
     const members = new Set(membersOf(shelf, view).map((spark) => spark.id))
@@ -612,7 +586,7 @@ export function removeLabels(sparks: readonly Item[], names: readonly string[]):
   return relabel(sparks, (labels) => labels.filter((label) => !names.some((name) => sameLabel(label, name))))
 }
 
-// Adding to a view gives its own label. All and Organize have none: nothing changes.
+// Adding to a view gives its own label. All has none: nothing changes.
 export function addTo(sparks: readonly Item[], view: View): number {
   return view.kind === 'normal' ? addLabels(sparks, [view.title]) : 0
 }
@@ -736,24 +710,9 @@ const titleOf = (text: string): LabelName => {
 // The view that's left.
 export function renameView<S extends Item>(shelf: Shelf<S>, view: View, text: string): View {
   const title = titleOf(text)
-  if (view.kind !== 'normal') {
-    view.title = title
-    return view
-  }
+  if (view.kind !== 'normal') return view
   const other = viewTitled(shelf.views, title)
   return joinLabels(shelf, [view.title], other && other !== view ? other.title : title) ?? view
-}
-
-// Whether a view may be called this, in words for the user if not. Organize shares its name with no
-// other view: one of them would get another name (see freeTitle).
-export function titleProblem(views: readonly View[], kind: Kind, text: string): string | null {
-  const taken = views.find((view) => (view.kind === 'organize') !== (kind === 'organize') && sameLabel(view.title, text))
-  return taken ? `A view can’t be called ${taken.title}` : null
-}
-
-export function checkTitle(views: readonly View[], kind: Kind, text: string): void {
-  const problem = titleProblem(views, kind, text)
-  if (problem !== null) throw new LimitError(problem)
 }
 
 // A new normal view, at the end; an error when the title is taken.
@@ -777,13 +736,14 @@ export function deleteView<S extends Item>(shelf: Shelf<S>, view: View, withSpar
   return gone
 }
 
-// The views as the sidebar lists them: in their own order, or sorted as sparks are, with the newest
-// first by date. Sorted, All and Organize come first, in their own order.
+// The views as the sidebar lists them: All first, then the user's own in their order, or sorted as
+// sparks are, with the newest first by date.
 export function arrangeViews(views: readonly View[], sort: ViewSort): View[] {
-  if (sort === 'manual') return [...views]
+  const [all, own] = [views.filter((view) => view.kind === 'all'), normalViews(views)]
   const order = labelOrder()
-  const sorted = normalViews(views).toSorted((a, b) => (sort === 'name' ? order(a.title, b.title) : b.id - a.id))
-  return [...views.filter((view) => view.kind !== 'normal'), ...sorted]
+  if (sort === 'name') own.sort((a, b) => order(a.title, b.title))
+  if (sort === 'date') own.sort((a, b) => b.id - a.id)
+  return [...all, ...own]
 }
 
 // Moves views before or after another one in the sidebar, together and in their order. In a sorted
@@ -838,56 +798,20 @@ export function isVanilla(doc: Doc): boolean {
   return !doc.sparks.length && !doc.labels.length && shape(doc) === shape(fresh) && JSON.stringify(normalizePrefs(doc.prefs)) === JSON.stringify(fresh.prefs)
 }
 
-// Every doc has All and Organize once each, and normal views with titles of their own: what undo or
+// Every doc has All once, and normal views with titles of their own: what undo or
 // sync bring in otherwise is put right. Then each view's order follows what it shows.
 export function canonicalize(doc: Doc): void {
-  restoreOrganize(doc.views, doc.sparks)
-  const organize = doc.views.filter((view) => view.kind === 'organize')
-  const kept = organize.find((view) => !sameLabel(view.title, 'Organize')) ?? organize[0] // the one with a name given to it
   const seen = new Set<string>()
   doc.views = doc.views.filter((view) => {
-    if (view.kind === 'organize' && view !== kept) return false
     const key = view.kind === 'normal' ? `normal:${labelKey(view.title)}` : view.kind
     if (seen.has(key)) return false
     seen.add(key)
     return true
   })
-  const add = (kind: Kind, title: string, at: number): void => {
-    if (seen.has(kind)) return
-    doc.views.splice(at, 0, makeView(allocViewId(doc), kind, LabelName.parse(title)))
-  }
-  add('all', 'All', 0)
-  add('organize', 'Organize', doc.views.findIndex((view) => view.kind === 'all') + 1)
+  if (!seen.has('all')) doc.views.unshift(makeView(allocViewId(doc), 'all', LabelName.parse('All')))
   doc.labels = onceEach(doc.labels)
-  for (const view of doc.views) {
-    view.rule = ruleOf(view.kind, view.rule, doc.prefs.showOrganize)
-    if (view.kind === 'organize') view.title = freeTitle(doc.views, view.title)
-  }
+  for (const view of doc.views) if (view.kind === 'all') Object.assign(view, { title: LabelName.parse('All'), rule: { ...noRule(), all: true } })
   normalizeOrders(doc)
-}
-
-// The title, or the next one with a number no normal view has: of two views with one title an older
-// FireDial would drop one, with all that's the user's in it.
-function freeTitle(views: readonly View[], title: LabelName): LabelName {
-  let free = title
-  for (let number = 2; viewTitled(views, free); number++) free = LabelName.parse(`${title.slice(0, LIMITS.label - 5).trim()} ${number}`)
-  return free
-}
-
-function isMarked(view: Pick<View, 'rule'>, marks = organizeMarks()): boolean {
-  return marks.some((mark) => view.rule.exclude.includes(mark))
-}
-
-// A view to compare with another: the mark of Organize only follows the settings, so a change to it
-// is none to the view.
-export function unmarked(view: View): View {
-  return view.kind === 'organize' ? { ...view, rule: { ...view.rule, exclude: without(view.rule.exclude, organizeMarks()) } } : view
-}
-
-// Whether Organize is shown, where the settings come from a FireDial that doesn't know: its mark tells.
-export function readShown(prefs: Prefs, stored: unknown, views: readonly Pick<View, 'rule'>[]): void {
-  if (typeof stored === 'object' && stored !== null && 'showOrganize' in stored) return
-  prefs.showOrganize = !views.some((view) => isMarked(view, [organizeMark(false)]))
 }
 
 // A FireDial from before the words drops them from every view it writes. Whether what's stored
@@ -906,56 +830,6 @@ export function keepWords(doc: Doc, own: Doc): void {
     const words = normalViews(own.views).find((each) => each.id === view.id)?.rule.words
     if (words) view.rule = { ...view.rule, words: [...words] }
   }
-}
-
-// Organize, once a doc is in order.
-function organizeIn(doc: Doc): View[] {
-  return doc.views.filter((view) => view.kind === 'organize')
-}
-
-// How many views are Organize by their mark: as stored, before any doc is made of them.
-export function countMarked(stored: readonly Pick<View, 'rule'>[]): number {
-  return stored.filter((view) => isMarked(view)).length
-}
-
-// Organize deleted by a FireDial that doesn't know it: it gets back the id it has here, where that's
-// free. An older one may still have a change to it, which would make a second one beside a new id.
-export function keepOrganizeId(doc: Doc, own: Doc): void {
-  for (const { id } of organizeIn(own)) {
-    if (doc.views.some((view) => view.id === id)) continue
-    for (const organize of organizeIn(doc)) organize.id = id
-    doc.nextViewId = Math.max(doc.nextViewId, id + 1)
-  }
-}
-
-// A doc from the cloud, last written by a FireDial that doesn't know Organize. Deleted there, or
-// never seen, it keeps the name it has here. The mark tells whether it's shown only where the view
-// is otherwise as in the base: an older FireDial that changed the view wrote its whole copy, with a
-// mark that may be out of date. Then that stays as it is here.
-export function keepOrganize(doc: Doc, isThere: boolean, own: Doc, base: Doc | null): void {
-  const content = (each: Doc): string => JSON.stringify(organizeIn(each).map((view) => ({ ...unmarked(view), id: 0 })))
-  if (!isThere || (base && content(base) !== content(doc))) doc.prefs.showOrganize = own.prefs.showOrganize
-  if (!isThere) for (const { title } of organizeIn(own)) for (const organize of organizeIn(doc)) organize.title = title
-  canonicalize(doc)
-}
-
-// A FireDial from before Organize reads it as a normal view, and sync may bring that back: its mark
-// tells, whatever became of its title. Without one, a normal view called Organize that shows nothing
-// of its own turns into it.
-export function restoreOrganize(views: readonly Pick<View, 'kind' | 'title' | 'rule'>[], sparks: readonly Pick<Item, 'labels'>[]): void {
-  for (const view of views) if (isMarked(view)) view.kind = 'organize'
-  if (views.some((view) => view.kind === 'organize')) return
-  const old = views.find(
-    (view) =>
-      view.kind === 'normal' &&
-      sameLabel(view.title, 'Organize') &&
-      !view.rule.all &&
-      !view.rule.include.length &&
-      !view.rule.exclude.length &&
-      !view.rule.words.length &&
-      !sparks.some((spark) => carries(spark, view.title))
-  )
-  if (old) old.kind = 'organize'
 }
 
 // Duplicates: sparks whose addresses are the same, compared as Firefox stores them and nothing
@@ -1088,11 +962,11 @@ export function newThumbId(): ThumbId {
 
 export function emptyDoc(): Doc {
   return {
-    views: [makeView(ViewId.parse(0), 'all', LabelName.parse('All')), makeView(ViewId.parse(1), 'organize', LabelName.parse('Organize'))],
+    views: [makeView(ViewId.parse(0), 'all', LabelName.parse('All'))],
     sparks: [],
     labels: [],
     prefs: defaultPrefs(),
-    nextViewId: 2,
+    nextViewId: 1,
     nextSparkId: 0
   }
 }

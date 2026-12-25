@@ -1,6 +1,6 @@
 // A select whose open list is one shape with its button: <select> can't do that. The list is fixed
 // to the window, so a dialog doesn't cut it off, and opens upward when only there is room. The list
-// may have several parts, each with a head and a choice of its own; the button shows the first's.
+// may have several parts, each with a head; the button shows the first choice made among them.
 
 import { $$, closest, el, icon, targetOf } from './dom.ts'
 import { addScrollbar } from './scrollbar.ts'
@@ -95,7 +95,7 @@ export class Dropdown {
 
   setParts(parts: readonly Part[]): void {
     this.parts = parts
-    this.text.textContent = parts[0]?.options.find((option) => option.selected)?.label ?? ''
+    this.text.textContent = parts.flatMap((each) => each.options).find((option) => option.selected)?.label ?? ''
     // The name says the choice too, as the button shows it: "Sort: Name".
     this.button.setAttribute('aria-label', this.text.textContent ? `${this.label}: ${this.text.textContent}` : this.label)
     const optionsOf = (each: Part): HTMLElement[] =>

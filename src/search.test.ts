@@ -1,15 +1,36 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
 
-import { LabelName } from './model.ts'
-import { chipsOf, finds, isSearching, keptChips, noSearch, offersFor, toRule, toggleChip, withChip, withoutChip, withoutLastChip } from './search.ts'
+import { LabelName, LIMITS } from './model.ts'
+import {
+  chipsOf,
+  finds,
+  isSearching,
+  keptChips,
+  meant,
+  nameOf,
+  noSearch,
+  offersFor,
+  toRule,
+  toggleChip,
+  withChip,
+  withoutChip,
+  withoutLastChip,
+  withoutWord,
+  withWord
+} from './search.ts'
 import type { Chip, Search } from './search.ts'
 
 const names = (...labels: string[]): LabelName[] => labels.map((label) => LabelName.parse(label))
 const [web, news, work] = names('web', 'news', 'work')
 assert.ok(web && news && work)
 
-const search = (text = '', include: string[] = [], exclude: string[] = []): Search => ({ text, include: names(...include), exclude: names(...exclude) })
+const search = (text = '', include: string[] = [], exclude: string[] = [], words: string[] = []): Search => ({
+  text,
+  include: names(...include),
+  exclude: names(...exclude),
+  words
+})
 const spark = { title: 'The Times', url: 'https://paper.example/today', labels: names('News', 'Daily read') }
 
 test('a search is on with text or any chip', () => {
@@ -18,6 +39,7 @@ test('a search is on with text or any chip', () => {
   assert.equal(isSearching(search('a')), true)
   assert.equal(isSearching(search('', ['a'])), true)
   assert.equal(isSearching(search('', [], ['a'])), true)
+  assert.equal(isSearching(search('', [], [], ['a'])), true)
 })
 
 test('the text is found in the title, the URL or a label, whatever the case', () => {
@@ -134,4 +156,56 @@ test('a label that is a chip already is not offered for the same again', () => {
   assert.deepEqual(offers(search('-we', [], ['web']), ['web']), [])
   assert.deepEqual(offers(search('we', [], ['web']), ['web']), ['web'])
   assert.deepEqual(offers(search('-e', [], ['web']), ['web', 'news', 'x-e']), ['not news', 'not x-e', 'x-e'])
+})
+
+test('the text typed becomes a chip of its own, once, and can go again', () => {
+  assert.deepEqual(withWord(search('by bus', ['web'], [], ['rome']), 'by bus'), search('', ['web'], [], ['rome', 'by bus']))
+  assert.deepEqual(withWord(search('rome', [], [], ['rome']), 'rome'), search('', [], [], ['rome']))
+  assert.deepEqual(withoutWord(search('t', ['web'], ['news'], ['a', 'b']), 'a'), search('t', ['web'], ['news'], ['b']))
+  assert.deepEqual(withoutWord(search('t', [], [], ['a']), 'x'), search('t', [], [], ['a']))
+})
+
+test('every word is needed, and the text too', () => {
+  assert.equal(finds(search('', [], [], ['times', 'paper']), spark), true)
+  assert.equal(finds(search('daily', [], [], ['times']), spark), true)
+  assert.equal(finds(search('', [], [], ['times', 'nothing']), spark), false)
+  assert.equal(finds(search('nothing', [], [], ['times']), spark), false)
+  assert.equal(finds(search('times', [], [], ['nothing']), spark), false)
+})
+
+test('the rule of a view has the words before the text', () => {
+  assert.deepEqual(toRule(search('bus', [], [], ['rome', 'by'])), { all: true, include: [], exclude: [], words: ['rome', 'by', 'bus'] })
+  assert.deepEqual(toRule(search('', [], [], ['rome'])).words, ['rome'])
+})
+
+test('a word goes before a label chip does', () => {
+  assert.deepEqual(withoutLastChip(search('t', ['web'], ['zoo'], ['a', 'b'])), search('t', ['web'], ['zoo'], ['a']))
+  assert.deepEqual(withoutLastChip(search('t', ['web'], [], ['a'])), search('t', ['web']))
+})
+
+test('after + or - the search means what Enter would do', () => {
+  const labels = names('news', 'travel', 'trains')
+  assert.deepEqual(meant(search('-tra', ['news'], [], ['w']), labels), search('', ['news'], ['travel'], ['w']))
+  assert.deepEqual(meant(search('+tra'), labels), search('', ['travel']))
+  assert.deepEqual(meant(search('-', ['news']), labels), search('', ['news']))
+  assert.deepEqual(meant(search('+'), labels), search(''))
+  assert.deepEqual(meant(search('-zzz'), labels), search('-zzz'))
+  assert.deepEqual(meant(search('tra'), labels), search('tra'))
+  assert.deepEqual(meant(search('x-tra'), labels), search('x-tra'))
+})
+
+test('a view made from a search is called what it asks for, then what it leaves out', () => {
+  assert.equal(nameOf(search('box', [], [], ['Cooking'])), 'Cooking box')
+  assert.equal(nameOf(search('', ['Food'], [], ['Cooking'])), 'Food Cooking')
+  assert.equal(nameOf(search('box', [], ['Travel'])), 'box without Travel')
+  assert.equal(nameOf(search('', [], ['Travel', 'Work'])), 'Without Travel Work')
+  assert.equal(nameOf(search('Rome,by  bus,')), 'Rome by bus')
+  assert.equal(nameOf(noSearch()), '')
+  assert.equal(nameOf(search(' , ')), '')
+})
+
+test('a long name is cut so that a number still fits', () => {
+  const room = LIMITS.label - 10
+  assert.equal(nameOf(search('x'.repeat(LIMITS.label))), 'x'.repeat(room))
+  assert.equal(nameOf(search(`${'x'.repeat(room - 1)} yz`)), 'x'.repeat(room - 1))
 })

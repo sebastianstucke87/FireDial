@@ -1,5 +1,5 @@
 // Offline sparks: whether each spark's URL still answers. Only Check asks, for all sparks at once,
-// and what it found is kept. Nothing is deleted: Organize lists them, and the user decides.
+// and what it found is kept. Nothing is deleted: the sidebar's Offline lists them, and the user decides.
 //
 // Offline means a clear answer only: the page is gone (404, 410), or the site doesn't answer at
 // all (no such name, refused, a broken certificate: fetch tells these apart no further). A slow

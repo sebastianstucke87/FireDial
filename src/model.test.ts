@@ -26,19 +26,14 @@ import {
   ThumbId,
   emptyDoc,
   isVanilla,
-  keepOrganize,
-  keepOrganizeId,
   keepWords,
   knowsWords,
-  knownLabels,
   labelProblem,
   LimitError,
   LIMITS,
   listOf,
   makeView,
   nextViewName,
-  restoreOrganize,
-  readShown,
   normalizePrefs,
   normalizeUrl,
   removeLabels,
@@ -53,9 +48,7 @@ import {
   toHexColor,
   toLabel,
   toLabelName,
-  toLabelNames,
   toSparkUrl,
-  unmarked,
   validItems,
   viewSchema,
   ViewId
@@ -148,21 +141,6 @@ test('the group sidebar width is in pixels, and the old three steps become their
   assert.equal(normalizePrefs({ groupWidth: 'wide' }).groupWidth, 236)
 })
 
-test('the list in Organize is a whole number of px, from 180 to 400, and the default otherwise', () => {
-  for (const [raw, expected] of [
-    [undefined, 300],
-    ['wide', 300],
-    [35, 300],
-    [242.4, 242],
-    [180, 180],
-    [179, 300],
-    [400, 400],
-    [401, 300]
-  ] as const) {
-    assert.equal(normalizePrefs({ organizeWidth: raw }).organizeWidth, expected, String(raw))
-  }
-})
-
 test('text from outside: numbers count, labels and addresses are trimmed', () => {
   assert.equal(textSchema().parse(5), '5')
   assert.equal(textSchema().parse({}), '')
@@ -196,7 +174,6 @@ test('the default settings, and the accent of each color', () => {
     columns: 5,
     density: 3,
     groupWidth: 236,
-    organizeWidth: 300,
     theme: 'system',
     color: 'firedial',
     customColor: '#3f3f46',
@@ -206,7 +183,9 @@ test('the default settings, and the accent of each color', () => {
     layout: 'wide',
     showLabels: true,
     showAll: true,
-    showOrganize: true,
+    showDuplicates: true,
+    showOffline: true,
+    showUnlabeled: true,
     viewSort: 'manual',
     labelColor: 'monochrome',
     mergeDuplicates: true
@@ -228,174 +207,12 @@ test('views keep their own order unless a sort that views have is set', () => {
   for (const raw of [{ columns: 5 }, { viewSort: 'address' }, { viewSort: 1 }]) assert.equal(normalizePrefs(raw).viewSort, 'manual')
 })
 
-test('Organize shows unless it was hidden, also for settings from before it; the views gone leave no setting', () => {
-  assert.equal(normalizePrefs({ columns: 5 }).showOrganize, true)
-  assert.equal(normalizePrefs({ showOrganize: 'x' }).showOrganize, true)
-  assert.equal(normalizePrefs({ showOrganize: false }).showOrganize, false)
-  const old = normalizePrefs({ showUnlabeled: false, showOffline: false })
-  assert.deepEqual(old, normalizePrefs({}))
-  assert.equal(Object.keys(old).filter((key) => /unlabeled|offline/i.test(key)).length, 0)
-})
-
-test('an Organize that an older FireDial made a normal view turns back into Organize', () => {
-  const shape = (doc: Doc): [number, string, string][] => doc.views.map((view) => [view.id, view.kind, view.title])
-  const fresh = (): Doc => {
-    const doc = emptyDoc()
-    const old = doc.views[1]
-    assert.ok(old)
-    old.kind = 'normal'
-    old.title = name('ORGANIZE')
-    old.rule.exclude = []
-    return doc
+test('Duplicates, Offline and Unlabeled show unless hidden, also with a broken value', () => {
+  for (const key of ['showDuplicates', 'showOffline', 'showUnlabeled'] as const) {
+    assert.equal(normalizePrefs({ columns: 5 })[key], true, key)
+    assert.equal(normalizePrefs({ [key]: 'x' })[key], true, key)
+    assert.equal(normalizePrefs({ [key]: false })[key], false, key)
   }
-  const doc = fresh()
-  canonicalize(doc)
-  assert.deepEqual(shape(doc), [
-    [0, 'all', 'All'],
-    [1, 'organize', 'ORGANIZE']
-  ])
-  assert.equal(doc.nextViewId, 2)
-  // One the user made stays: it has a rule, or sparks of its own.
-  for (const change of [
-    (each: Doc) => {
-      if (each.views[1]) each.views[1].rule.all = true
-    },
-    (each: Doc) => {
-      if (each.views[1]) each.views[1].rule.include = [name('x')]
-    },
-    (each: Doc) => {
-      if (each.views[1]) each.views[1].rule.exclude = [name('x')]
-    },
-    (each: Doc) => void allocSpark(each, { title: toLabel('a'), url: SparkUrl.parse('https://a.example'), thumb: null, labels: [name('organize')] })
-  ]) {
-    const kept = fresh()
-    change(kept)
-    canonicalize(kept)
-    assert.deepEqual(shape(kept), [
-      [0, 'all', 'All'],
-      [4, 'organize', 'Organize 2'],
-      [1, 'normal', 'ORGANIZE']
-    ])
-  }
-  // All stays All, whatever it's called and whatever its rule says.
-  const everything = emptyDoc()
-  const [all] = everything.views
-  assert.ok(all)
-  all.title = name('Organize')
-  all.rule.all = false
-  everything.views = [all]
-  canonicalize(everything)
-  assert.deepEqual(shape(everything), [
-    [0, 'all', 'Organize'],
-    [4, 'organize', 'Organize']
-  ])
-  // Another title is another view.
-  const other = fresh()
-  if (other.views[1]) other.views[1].title = name('Gone')
-  if (other.views[1]) other.views[1].rule.exclude = []
-  canonicalize(other)
-  assert.deepEqual(
-    other.views.map((view) => view.kind),
-    ['all', 'organize', 'normal']
-  )
-  // Where Organize is, a normal view called so is another one.
-  const both = emptyDoc()
-  both.views.push(makeView(ViewId.parse(7), 'normal', name('Organize')))
-  canonicalize(both)
-  assert.deepEqual(shape(both), [
-    [0, 'all', 'All'],
-    [1, 'organize', 'Organize 2'],
-    [7, 'normal', 'Organize']
-  ])
-})
-
-const MARK = 'FireDial: Organize'
-const HIDDEN = 'FireDial: Organize hidden'
-const readView = (view: object): View => viewSchema().parse({ id: 9, kind: 'normal', title: 'Tidy', ...view })
-
-test('a view with the mark is Organize, whatever its id, title and rule, and keeps what an older FireDial put there', () => {
-  for (const mark of [MARK, HIDDEN]) {
-    const doc = emptyDoc()
-    const theirs = allocSpark(doc, { title: toLabel('a'), url: SparkUrl.parse('https://a.example/'), thumb: null, labels: [name('Tidy')] })
-    const rule = { all: true, include: ['web'], exclude: [mark, 'old'], words: [] }
-    doc.views = [...doc.views.slice(0, 1), readView({ sort: 'date', order: [theirs.id, 77], rule })]
-    canonicalize(doc)
-    const [, organize, ...others] = doc.views
-    assert.ok(organize)
-    assert.deepEqual(others, [])
-    assert.deepEqual([organize.id, organize.kind, organize.title, organize.sort, organize.order], [9, 'organize', 'Tidy', 'date', [theirs.id]])
-    assert.deepEqual(organize.rule, { all: true, include: ['web'], exclude: ['old', MARK], words: [] })
-    assert.deepEqual(theirs.labels, ['Tidy'])
-    assert.deepEqual(knownLabels(doc), ['Tidy'])
-  }
-})
-
-test('two views that are Organize become one: the first, or the first with a name of its own', () => {
-  const titles = (...views: View[]): string[] => {
-    const doc = { ...emptyDoc(), views }
-    canonicalize(doc)
-    return doc.views.filter((view) => view.kind === 'organize').map((view) => `${view.id} ${view.title}`)
-  }
-  const organize = (id: number, title: string): View => makeView(ViewId.parse(id), 'organize', name(title))
-  const marked = readView({ rule: { exclude: [MARK] } })
-  assert.deepEqual(titles(organize(1, 'Organize'), marked), ['9 Tidy'])
-  assert.deepEqual(titles(marked, organize(1, 'Organize')), ['9 Tidy'])
-  assert.deepEqual(titles(organize(1, 'Neat'), marked), ['1 Neat'])
-  assert.deepEqual(titles(organize(1, 'organize'), organize(2, 'Organize')), ['1 organize'])
-})
-
-test('the mark says whether Organize is hidden, as long as the settings don’t', () => {
-  const doc = emptyDoc()
-  for (const isShown of [false, true]) {
-    doc.prefs.showOrganize = isShown
-    canonicalize(doc)
-    assert.deepEqual(doc.views[1]?.rule.exclude, [isShown ? MARK : HIDDEN])
-    for (const [stored, expected] of [
-      [undefined, isShown],
-      [null, isShown],
-      ['x', isShown],
-      [{ columns: 4 }, isShown],
-      [{ showOrganize: false }, true],
-      [{ showOrganize: true }, true]
-    ] as const) {
-      const prefs = defaultPrefs()
-      readShown(prefs, stored, doc.views)
-      assert.equal(prefs.showOrganize, expected, JSON.stringify(stored))
-    }
-  }
-})
-
-test('Organize never has the title of a normal view: it gets the next free number', () => {
-  const doc = emptyDoc()
-  const long = 'x'.repeat(LIMITS.label)
-  for (const title of ['Work', 'work 2', long]) allocView(doc, title)
-  const organize = doc.views[1]
-  assert.ok(organize)
-  for (const [title, expected] of [
-    ['WORK', 'WORK 3'],
-    ['Free', 'Free'],
-    [long, `${'x'.repeat(LIMITS.label - 5)} 2`]
-  ] as const) {
-    organize.title = name(title)
-    canonicalize(doc)
-    assert.equal(organize.title, expected)
-    assert.equal(labelProblem(organize.title), null)
-  }
-})
-
-test('no label is called as the marks, and none in a list of labels', () => {
-  assert.equal(labelProblem(' firedial:  organize '), 'A label can’t be called firedial: organize')
-  assert.equal(labelProblem(HIDDEN), `A label can’t be called ${HIDDEN}`)
-  assert.equal(labelProblem(`${MARK} it`), null)
-  assert.equal(readView({ title: MARK }).title, 'View')
-  assert.deepEqual(readView({ rule: { include: [MARK, 'a'], exclude: ['a', 'firedial: organize', 5], words: [] } }).rule, {
-    all: false,
-    include: ['a'],
-    exclude: ['a'],
-    words: []
-  })
-  assert.deepEqual(readView({ rule: { exclude: [MARK, 'A', 'a'] } }).rule.exclude, ['A', MARK])
-  assert.deepEqual(toLabelNames([MARK, HIDDEN, 'a']), ['a'])
 })
 
 const at = (text: string): SparkUrl => SparkUrl.parse(text)
@@ -688,7 +505,7 @@ test('fewer than two sparks to become one change nothing, nor do more labels tha
 test('new views get the next ids an older FireDial leaves free', () => {
   const doc = emptyDoc()
   // Two are left out each time: an older FireDial gives them to its Unlabeled and Offline.
-  assert.deepEqual([allocView(doc, 'a').id, allocView(doc, 'b').id, doc.nextViewId], [4, 7, 8])
+  assert.deepEqual([allocView(doc, 'a').id, allocView(doc, 'b').id, doc.nextViewId], [3, 6, 7])
 })
 
 test('a new view is numbered one above the highest "New View #n"', () => {
@@ -700,49 +517,39 @@ test('a new view is numbered one above the highest "New View #n"', () => {
   assert.equal(nextViewName(views), 'New View #13')
 })
 
-test('a doc always has All and Organize once, and each normal title and kept label once', () => {
+test('a doc always has All once, and each normal title and kept label once', () => {
   const doc: Doc = { ...emptyDoc(), views: [], labels: [name('a'), name('b'), name('A')], nextViewId: 5 }
   canonicalize(doc)
   assert.deepEqual(
     doc.views.map((view) => [view.id, view.kind, view.title]),
-    [
-      [7, 'all', 'All'],
-      [10, 'organize', 'Organize']
-    ]
+    [[7, 'all', 'All']]
   )
-  assert.equal(doc.nextViewId, 11)
+  assert.equal(doc.nextViewId, 8)
   assert.deepEqual(doc.labels, ['a', 'b'])
   const work = name('Work')
-  doc.views.push(
-    makeView(ViewId.parse(20), 'normal', work),
-    makeView(ViewId.parse(21), 'normal', name('work')),
-    makeView(ViewId.parse(22), 'all', work),
-    makeView(ViewId.parse(23), 'organize', work)
-  )
+  doc.views.push(makeView(ViewId.parse(20), 'normal', work), makeView(ViewId.parse(21), 'normal', name('work')), makeView(ViewId.parse(22), 'all', work))
   canonicalize(doc)
   assert.deepEqual(
     doc.views.map((view) => [view.id, view.title]),
     [
       [7, 'All'],
-      [20, 'Work'],
-      [23, 'Work 2']
-    ],
-    'of two Organize the one with a name of its own, which no normal view has'
+      [20, 'Work']
+    ]
   )
 })
 
-test('a missing Organize comes right after All, wherever that is; a missing All comes first', () => {
+test('a missing All comes first; one that is there stays where it is', () => {
   const kinds = (doc: Doc): string[] => doc.views.map((view) => view.kind)
   const moved = emptyDoc()
   const work = allocView(moved, 'Work')
-  const [all, organize] = moved.views
-  assert.ok(all && organize)
+  const [all] = moved.views
+  assert.ok(all)
   moved.views = [work, all]
   canonicalize(moved)
-  assert.deepEqual(kinds(moved), ['normal', 'all', 'organize'])
-  moved.views = [work, organize]
+  assert.deepEqual(kinds(moved), ['normal', 'all'])
+  moved.views = [work]
   canonicalize(moved)
-  assert.deepEqual(kinds(moved), ['all', 'normal', 'organize'])
+  assert.deepEqual(kinds(moved), ['all', 'normal'])
 })
 
 test('the limits themselves are allowed, one more is not', () => {
@@ -818,41 +625,37 @@ test('label settings fall back to their defaults', () => {
   assert.equal(normalizePrefs({}).showLabels, true)
   assert.equal(normalizePrefs({}).showAll, true)
   assert.equal(normalizePrefs({ showAll: false }).showAll, false)
-  assert.equal(normalizePrefs({ showAll: false }).showOrganize, true, 'each on its own')
+  assert.equal(normalizePrefs({ showAll: false }).showDuplicates, true, 'each on its own')
   assert.equal(normalizePrefs({ showAll: 'no' }).showAll, true)
   assert.equal(normalizePrefs({ labelColor: 'colorful' }).labelColor, 'colorful')
   assert.equal(normalizePrefs({ labelColor: 'rainbow' }).labelColor, defaultPrefs().labelColor)
 })
 
-test('the one setting for the built-in views from an older FireDial carries over to All, not to Organize', () => {
+test('the one setting for the built-in views from an older FireDial carries over to All, not to the other entries', () => {
   const old = normalizePrefs({ showBuiltIn: false })
   assert.equal(old.showAll, false)
-  assert.equal(old.showOrganize, true)
+  assert.equal(old.showDuplicates, true)
   assert.equal('showBuiltIn' in old, false, 'and goes')
   assert.equal(normalizePrefs({ showBuiltIn: true }).showAll, true)
   assert.equal(normalizePrefs({ showBuiltIn: false, showAll: true }).showAll, true, 'a newer one wins')
   assert.deepEqual(normalizePrefs(null), defaultPrefs())
 })
 
-test('All and Organize get back their own rules', () => {
+test('All is called All and has its own rule again, whatever was stored', () => {
   const doc = emptyDoc()
   const word = name('x')
-  for (const view of doc.views) view.rule = { all: view.kind === 'organize', include: [word], exclude: [word], words: [] }
+  const [all] = doc.views
+  assert.ok(all)
+  all.title = name('Everything')
+  all.rule = { all: false, include: [word], exclude: [word], words: [word] }
   canonicalize(doc)
-  assert.deepEqual(
-    doc.views.map((view) => view.rule),
-    [
-      { all: true, include: [], exclude: [], words: [] },
-      { all: true, include: ['x'], exclude: ['x', MARK], words: [] }
-    ],
-    'that of Organize keeps what an older FireDial has in it'
-  )
+  assert.deepEqual([all.title, all.rule], ['All', { all: true, include: [], exclude: [], words: [] }])
 })
 
 test('a list leaves out views of a kind that is gone; one without a kind, or an unknown one, is normal', () => {
   const read = (view: object): string[] => validItems(viewSchema(), [{ id: 3, title: 'x', ...view }]).map((each) => each.kind)
-  for (const kind of ['unsorted', 'unlabeled', 'offline']) assert.deepEqual(read({ kind }), [], kind)
-  for (const kind of ['all', 'organize', 'normal']) assert.deepEqual(read({ kind }), [kind], kind)
+  for (const kind of ['unsorted', 'unlabeled', 'offline', 'organize']) assert.deepEqual(read({ kind }), [], kind)
+  for (const kind of ['all', 'normal']) assert.deepEqual(read({ kind }), [kind], kind)
   for (const view of [{}, { kind: undefined }, { kind: null }, { kind: 'odd' }, { kind: 5 }]) assert.deepEqual(read(view), ['normal'], JSON.stringify(view))
   assert.deepEqual(
     listOf(viewSchema())
@@ -867,13 +670,6 @@ test('the words of a rule: any text, each once and tidied; typed, a comma separa
   assert.deepEqual(read([' by  bus', 'By Bus', 'a, b', '', ' ', 5, 'x'.repeat(LIMITS.label + 1)]), ['by bus', 'a, b', 'x'.repeat(LIMITS.label)])
   assert.deepEqual(read('rome'), [])
   assert.deepEqual(splitWords(' rome, by  bus,, Rome'), ['rome', 'by bus'])
-})
-
-test('a normal view called Organize that searches for words is the user’s own', () => {
-  const rule = { all: false, include: [], exclude: [], words: ['x'] }
-  const views = [{ kind: 'normal' as const, title: name('Organize'), rule }]
-  restoreOrganize(views, [])
-  assert.equal(views[0]?.kind, 'normal')
 })
 
 test('a rule names as many labels as it likes', () => {
@@ -925,43 +721,10 @@ test('a progress text is in whole percent, rounded down, and without a total jus
   assert.equal(percent('Deleting', 0, 0), 'Deleting')
 })
 
-test('Organize gone from the cloud gets back its id where that’s free, and no view after it gets that id', () => {
-  const ids = (nextViewId: number, own: number, taken?: number): number[] => {
-    const doc = { ...emptyDoc(), nextViewId }
-    if (taken !== undefined) doc.views.push(makeView(ViewId.parse(taken), 'normal', name('Theirs')))
-    keepOrganizeId(doc, { ...emptyDoc(), views: [makeView(ViewId.parse(own), 'organize', name('Organize'))] })
-    return [...doc.views.map((view) => view.id), doc.nextViewId]
-  }
-  assert.deepEqual(ids(5, 9), [0, 9, 10])
-  assert.deepEqual(ids(20, 9), [0, 9, 20])
-  assert.deepEqual(ids(20, 9, 9), [0, 1, 9, 20])
-})
-
-test('Organize gone from the cloud keeps its name and stays hidden; the name gives way to a view called so', () => {
-  const own = emptyDoc()
-  own.prefs.showOrganize = false
-  for (const view of own.views) if (view.kind === 'organize') view.title = name('Tidy')
-  for (const [isThere, expected, mark] of [
-    [false, 'Tidy 2', HIDDEN],
-    [true, 'Organize', MARK]
-  ] as const) {
-    const doc = emptyDoc()
-    allocView(doc, 'Tidy')
-    keepOrganize(doc, isThere, own, null)
-    assert.deepEqual([doc.views[1]?.title, doc.views[1]?.rule.exclude], [expected, [mark]])
-  }
-})
-
 test('without a title, only the scheme and a leading www. drop from the shown address', () => {
   const shown = (url: string): string => shownName({ id: SparkId.parse(0), title: '', url, labels: [] })
   assert.equal(shown('https://a.example/www.b'), 'a.example/www.b')
   assert.equal(shown('a.example/re:x'), 'a.example/re:x')
-})
-
-test('a normal view compares as it is, even with the mark excluded', () => {
-  const view = makeView(ViewId.parse(1), 'normal', LabelName.parse('a'))
-  view.rule = { ...view.rule, exclude: [LabelName.parse(MARK)] }
-  assert.deepEqual(unmarked(view).rule.exclude, [MARK])
 })
 
 test('what is stored knows words if any of its views has them', () => {
@@ -983,11 +746,4 @@ test('each view keeps its own words here, one that is not here keeps those it ca
     doc.views.map((each) => each.rule.words),
     [['a'], ['b'], ['new']]
   )
-})
-
-test('a numbered title at the length limit has no space before the number', () => {
-  const long = LabelName.parse(`${'a'.repeat(LIMITS.label - 6)} bbbbb`)
-  const doc = { ...emptyDoc(), views: [makeView(ViewId.parse(1), 'normal', long), makeView(ViewId.parse(2), 'organize', long)] }
-  canonicalize(doc)
-  assert.equal(doc.views.find((view) => view.kind === 'organize')?.title, `${'a'.repeat(LIMITS.label - 6)} 2`)
 })

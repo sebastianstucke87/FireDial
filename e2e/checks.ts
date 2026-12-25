@@ -116,7 +116,7 @@ export async function checkViewSort(driver: WebDriver, until: Until): Promise<vo
 
   await js(`
     const dataTransfer = new DataTransfer()
-    const rows = [...document.querySelectorAll('#groups .Group')]
+    const rows = [...document.querySelectorAll('#groups .Group:not(.Group--fixed)')]
     const handle = rows[0].querySelector('.Handle')
     const target = rows.at(-1)
     const fire = (node, type, more = {}) => node.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer, ...more }))
@@ -125,7 +125,8 @@ export async function checkViewSort(driver: WebDriver, until: Until): Promise<vo
     fire(target, 'dragover', { clientY })
     fire(target, 'drop', { clientY })
     fire(handle, 'dragend')`)
-  await shows('the first at the end, the others as shown', [...byName.slice(1), ...byName.slice(0, 1)])
+  const shown = byName.slice(builtIn.length)
+  await shows('the first at the end, the others as shown', [...builtIn, ...shown.slice(1), ...shown.slice(0, 1)])
   assert.equal(await chosen(), 'Custom')
   await click('#undo')
   await shows('by name again', byName)
@@ -268,7 +269,7 @@ export function mouseOf(driver: WebDriver) {
     return driver.executeScript(
       `const [selector, name, part, end] = arguments
       let node = [...document.querySelectorAll(selector)].find(
-        (each) => name === null || (each.querySelector('b') ?? each.querySelector('.Name') ?? each.querySelector('span:not(.Group__icon)'))?.textContent === name)
+        (each) => name === null || each.querySelector('.Name, .Title')?.textContent === name)
       if (part) node = node.querySelector(part)
       node.scrollIntoView({ block: 'nearest' })
       const box = node.getBoundingClientRect()
@@ -286,39 +287,32 @@ export function mouseOf(driver: WebDriver) {
     await driver.actions().move(point).click().perform()
     if (key) await driver.actions().keyUp(key).perform()
   }
-  // A row of Organize is dragged by its text: beside it, a press draws the marking box.
-  const grip = async (target: Target): Promise<{ x: number; y: number }> => {
-    const point = await spot(target) // and scrolls it into sight
-    const [selector, name] = typeof target === 'string' ? [target, null] : target
-    const start = await driver.executeScript<number | null>(
-      `const [selector, name] = arguments
-      const node = [...document.querySelectorAll(selector)].find(
-        (each) => name === null || (each.querySelector('b') ?? each.querySelector('.Name'))?.textContent === name)
-      const text = node.matches('.Line, .Group[data-label]') && node.querySelector('b, .Name')
-      if (!text) return null
-      const range = document.createRange()
-      range.selectNodeContents(text)
-      return Math.ceil(range.getBoundingClientRect().left) + 3`,
-      selector,
-      name
-    )
-    return start !== null ? { x: start, y: point.y } : point
-  }
-  // Pressed on a thing and moved off it, still held. What takes a drop may show only now.
+  // The browser's own drag and drop: a move onto another element, even an icon's edge, only enters
+  // it, and the next one within it is the dragover that can take the drop. So two more small moves.
+  type Actions = ReturnType<WebDriver['actions']>
+  const onto = (actions: Actions, point: { x: number; y: number }): Actions =>
+    actions
+      .move({ ...at(point), duration: 250 })
+      .pause(300)
+      .move({ ...at({ x: point.x + 3, y: point.y + 2 }), duration: 50 })
+      .pause(100)
+      .move({ ...at({ x: point.x + 4, y: point.y + 2 }), duration: 50 })
+      .pause(300)
+  const over = async (to: Target): Promise<void> => onto(driver.actions({ async: true }), await spot(to)).perform()
+  // Pressed on a thing (a row: its .Handle) and moved off it, still held: all in one go, or Chrome
+  // loses the drag.
   const hold = async (from: Target, to: Target): Promise<void> => {
-    const start = await grip(from)
-    await driver
-      .actions()
+    const end = await spot(to)
+    const start = await spot(from)
+    const pressed = driver
+      .actions({ async: true })
       .move(at(start))
       .press()
-      .move(at({ x: start.x + 12, y: start.y + 10 }))
-      .perform()
-    await driver
-      .actions()
-      .move(at(await spot(to)))
-      .perform()
+      .pause(100)
+      .move({ ...at({ x: start.x + 6, y: start.y + 6 }), duration: 100 })
+    await onto(pressed, end).perform()
   }
-  const release = (): Promise<void> => driver.actions().release().perform()
+  const release = (): Promise<void> => driver.actions({ async: true }).release().perform()
   const pull = async (from: Target, to: Target): Promise<void> => {
     await hold(from, to)
     await release()
@@ -327,7 +321,7 @@ export function mouseOf(driver: WebDriver) {
     const point = at(await spot(target))
     await driver.actions().move(point).press(Button.MIDDLE).release(Button.MIDDLE).perform()
   }
-  return { spot, click, hold, release, pull, wheelClick }
+  return { spot, click, hold, over, release, pull, wheelClick }
 }
 
 // Restores a backup with this in it, in the page as it is, and loads the page anew.
@@ -347,10 +341,11 @@ export async function restore(driver: WebDriver, until: Until, backup: object): 
   }
 }
 
-// FireDial is open, with site access. The most important parts of Organize, with the mouse: it
-// opens, one label is dragged onto another, two duplicates become one, Check finds the gone page,
-// Back returns, and an entry without sparks says so. base: a local site whose page /gone is gone.
-export async function checkOrganize(driver: WebDriver, until: Until, base: string): Promise<void> {
+// FireDial is open, with site access. The most important parts of the sidebar's lists, with the
+// mouse: one label is dragged onto another and then, over Views, onto the +; two duplicates become
+// one, Check finds the gone page, Back returns, and an entry without sparks says so. For Chrome and
+// Edge: Selenium can't drop in Firefox. base: a local site whose page /gone is gone.
+export async function checkSidebar(driver: WebDriver, until: Until, base: string): Promise<void> {
   const js = <T>(code: string, ...args: unknown[]): Promise<T> => driver.executeScript<T>(code, ...args)
   const mouse = mouseOf(driver)
   await restore(driver, until, {
@@ -362,56 +357,68 @@ export async function checkOrganize(driver: WebDriver, until: Until, base: strin
       { id: 2, title: 'Gone', url: `${base}/gone`, labels: [] }
     ]
   })
-  const labels = (): Promise<string[]> => js("return [...document.querySelectorAll('.Board .Group[data-label]')].map((row) => row.dataset.label)")
-  const lines = (): Promise<string[]> => js("return [...document.querySelectorAll('.Board .Line b')].map((title) => title.textContent)")
+  // The sidebar's rows below the switch: the views, or the labels.
+  const rows = (): Promise<string[]> =>
+    js(
+      "return [...document.querySelectorAll('#groups .Group:not(.Group--fixed)')].filter((row) => !row.hidden).map((row) => row.querySelector('.Name').textContent)"
+    )
+  const list = (): Promise<string> => js("return document.querySelector('.Side [aria-pressed=true]').textContent")
+  const titles = (): Promise<string[]> => js("return [...document.querySelectorAll('#sparks .Spark[data-id] .Title')].map((title) => title.textContent)")
   const open = (): Promise<string> => js("return document.querySelector('#groups .Group--active .Name').textContent")
-  const picked = (): Promise<string> =>
-    js("return document.querySelector('.Board .Group--active span:not(.Group__icon), .Board .Group--active .Name').textContent")
   const stored = (): Promise<number> =>
     driver.executeAsyncScript("const done = arguments[0]; browser.storage.local.get('sparks').then(({ sparks }) => done(sparks.length))")
-  const entry = (name: string): Promise<void> => mouse.click(['.Board__special', name])
+  const entry = (name: string): Promise<void> => mouse.click(['#groups .Group', name], { end: true })
+  const handle = (label: string): Target => ['#groups .Group', label, '.Handle']
 
-  await mouse.click(['#groups .Group', 'All'], { end: true })
+  await entry('All')
   await js("document.querySelector('#editToggle').click()")
   const row = await barRow(driver)
   assert.deepEqual(barIds(row), ['trash', 'merge', 'labelBulk', 'refreshBulk', 'clearBulk'])
   await js("document.querySelector('#sparks .Spark[data-id]').click()")
   assert.deepEqual(await barRow(driver), row, 'nothing moves with a spark marked')
   await js("document.querySelector('#sparks .Spark[data-id]').click()")
-  await mouse.click(['#groups .Group', 'Organize'], { end: true })
-  await until('Organize', () => js("return document.querySelector('.Board')?.checkVisibility() === true"))
-  assert.deepEqual(await js("return [...document.querySelectorAll('.Board__special span:not(.Group__icon)')].map((name) => name.textContent)"), [
+  assert.deepEqual(await js("return [...document.querySelectorAll('#groups .Group--fixed .Name')].map((name) => name.textContent)"), [
     'All',
     'Duplicates',
     'Offline',
     'Unlabeled'
   ])
-  assert.deepEqual(await labels(), ['wiki', 'wikis'])
+  await js("document.querySelector('.Side [data-side=labels]').click()")
+  await until('the labels', async () => (await rows()).join() === 'wiki,wikis')
 
-  await mouse.pull('.Board .Group[data-label="wikis"]', '.Board .Group[data-label="wiki"]')
-  await until('the labels as one', async () => (await labels()).join() === 'wiki')
+  await mouse.pull(handle('wikis'), ['#groups .Group', 'wiki'])
+  await until('the labels as one', async () => (await rows()).join() === 'wiki')
+
+  await mouse.hold(handle('wiki'), '.Side [data-side=views]')
+  await until('the views, while held', async () => (await list()) === 'Views')
+  await mouse.over('#newGroup')
+  await mouse.release()
+  await until('the labels again', async () => (await list()) === 'Labels')
+  await js("document.querySelector('.Side [data-side=views]').click()")
+  await until('the label as a view', async () => (await list()) === 'Views' && (await rows()).join() === 'wiki')
+  await js("document.querySelector('.Side [data-side=labels]').click()")
 
   await entry('Duplicates')
-  await until('the duplicates', async () => (await lines()).join() === 'Docs,Docs')
-  await mouse.pull('.Board__twins .Line:nth-child(2)', '.Board__twins .Line:nth-child(1)')
+  await until('the duplicates', async () => (await titles()).join() === 'Docs,Docs')
+  await mouse.pull('#sparks .Spark[data-id]:nth-child(2)', '#sparks .Spark[data-id]:nth-child(1)')
   await until('one spark of them', async () => (await stored()) === 2)
 
   await entry('Offline')
   const offline = await barRow(driver)
-  assert.deepEqual(barIds(offline), ['trash', 'merge', 'labelBulk', 'checkOffline'])
-  await mouse.click('.Board .Group[data-label="wiki"]')
+  assert.equal(barIds(offline).at(-1), 'checkOffline')
+  await entry('wiki')
   const label = await barRow(driver)
-  assert.deepEqual(barIds(label), ['trash', 'merge', 'labelBulk', 'removeFromView'])
-  assert.deepEqual(label.slice(0, 3), offline.slice(0, 3), 'the same places')
-  assert.equal(label[3]?.split(' ')[1], offline[3]?.split(' ')[1], 'one last slot')
+  assert.equal(barIds(label).at(-1), 'removeFromView')
+  assert.deepEqual(label.slice(0, -1), offline.slice(0, -1), 'the same places')
+  assert.equal(label.at(-1)?.split(' ')[1], offline.at(-1)?.split(' ')[1], 'one last slot')
   await entry('Offline')
   await driver.findElement(By.id('checkOffline')).click() // a real click: it may ask for site access
-  await until('the gone page', async () => (await lines()).join() === 'Gone')
+  await until('the gone page', async () => (await titles()).join() === 'Gone')
 
-  await mouse.click(['#groups .Group', 'All'], { end: true })
+  await entry('All')
   await until('All', async () => (await open()) === 'All')
   await driver.navigate().back()
-  await until('back in Organize, at Offline', async () => (await open()) === 'Organize' && (await picked()) === 'Offline')
+  await until('back at Offline', async () => (await open()) === 'Offline')
 
   await entry('Duplicates')
   await until('the placeholder', () => js("return document.querySelector('.Empty')?.textContent === 'No duplicate sparks'"))

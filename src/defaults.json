@@ -17,18 +17,6 @@
       }
     },
     {
-      "kind": "organize",
-      "title": "Organize",
-      "sort": "name",
-      "order": [],
-      "rule": {
-        "all": false,
-        "include": [],
-        "alsoIn": [],
-        "exclude": []
-      }
-    },
-    {
       "kind": "normal",
       "title": "Open Web",
       "sort": "name",

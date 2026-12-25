@@ -9,7 +9,6 @@
     "!src/browser/*.test.ts",
     "!src/background.ts",
     "!src/newtab.ts",
-    "!src/organize.ts",
     "!src/theme.ts",
     "!src/upscaler.ts",
     "!src/theme-key.ts",

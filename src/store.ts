@@ -23,7 +23,6 @@ import {
   mergeDuplicates,
   newThumbId,
   prefsReader,
-  readShown,
   sparkSchema,
   textSchema,
   ThumbId,
@@ -96,7 +95,7 @@ interface State {
   doc: Doc
   rev: number
   history: HistoryMeta
-  newViews: boolean // All or Organize wasn't stored yet: the next change stores it, so it keeps its id
+  newViews: boolean // All wasn't stored yet: the next change stores it, so it keeps its id
 }
 
 // A view from outside: its order by the sparks' keys. Keys are the old ids,
@@ -174,7 +173,6 @@ function stateReader(): (data: Record<string, unknown>) => State {
       nextSparkId: ids.spark || fallback.nextSparkId
     }
     const { nextViewId } = doc
-    readShown(doc.prefs, data['prefs'], doc.views)
     canonicalize(doc)
     return { doc, rev: Revision.parse(data['rev']), history: history.parse(data['history']), newViews: doc.nextViewId > nextViewId }
   }
@@ -192,11 +190,10 @@ export function docItems(doc: Doc): Record<string, unknown> {
 }
 
 // The parts of the doc a step touched: the others stay out of the write and out of onChanged.
-// Hiding Organize also marks its view, for an older FireDial that reads this.
-function changedItems(doc: Doc, { before, after }: Step, newViews: boolean): Record<string, unknown> {
+function changedItems(doc: Doc, { after }: Step, newViews: boolean): Record<string, unknown> {
   const { views, sparks, labels, prefs, nextIds } = docItems(doc)
   return {
-    ...(after.views.length || after.viewOrder || newViews || before.prefs?.showOrganize !== after.prefs?.showOrganize ? { views } : {}),
+    ...(after.views.length || after.viewOrder || newViews ? { views } : {}),
     ...(after.sparks.length || after.sparkOrder ? { sparks } : {}),
     ...(after.labels ? { labels } : {}),
     ...(after.prefs ? { prefs } : {}),
@@ -385,7 +382,7 @@ export class Store {
         return { ...view, sort, rule, order: order.flatMap((key) => sparkIds.get(key) ?? []) }
       })
       await this.merge(doc, Object.fromEntries(thumbs))
-      canonicalize(doc) // a title twice: the first one stays; All and Organize get their own rules
+      canonicalize(doc) // a title twice: the first one stays; All gets its own rule
       const used = new Set(doc.sparks.map((spark) => spark.thumb))
       for (const id of [...thumbs.keys()]) if (!used.has(id)) thumbs.delete(id) // a merged copy's image isn't stored
       checkLimits(doc)

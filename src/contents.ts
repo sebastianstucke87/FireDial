@@ -1,23 +1,12 @@
-// What Organize works out before it draws anything (organize.ts): its lists, URLs as people read
-// them, the range Shift marks, and the place Back returns to.
+// What the page works out from the sparks before it draws anything: which there are by label, those
+// alike, URLs as people read them, and how many label chips fit.
 
-import * as z from 'zod/mini'
-import { knownLabels, LabelName, labelKey, labelOrder, shownName, similarGroups } from './model.ts'
-import type { Doc, Spark, SparkId } from './model.ts'
+import { knownLabels, labelKey, labelOrder, shownName, similarGroups } from './model.ts'
+import type { Doc, LabelName, Spark } from './model.ts'
 
-// Which entry is shown, and how far both lists are scrolled: what Back returns to.
-export interface Place {
-  picked: Picked
-  at: [number, number]
-}
-
-export type Picked = { kind: 'all' | 'duplicates' | 'offline' | 'unlabeled' } | { kind: 'label'; name: LabelName }
-
-// What the board lists, worked out once for each doc: every click draws from it.
 export interface Contents {
-  labels: Map<string, LabelName> // every label by its key, A to Z
+  names: LabelName[] // every label, A to Z
   sparks: Spark[] // by the name they show
-  byId: Map<SparkId, Spark>
   byLabel: Map<string, Spark[]> // by the label's key; labels without a spark aren't in it
   unlabeled: Spark[]
   similar: Spark[][]
@@ -36,9 +25,8 @@ export function contentsOf(doc: Doc): Contents {
     }
   }
   return {
-    labels: new Map(knownLabels(doc).map((name) => [labelKey(name), name])),
+    names: knownLabels(doc),
     sparks,
-    byId: new Map(sparks.map((spark) => [spark.id, spark])),
     byLabel,
     unlabeled: sparks.filter((spark) => !spark.labels.length),
     similar: similarGroups(doc.sparks)
@@ -62,19 +50,6 @@ function decoded(text: string): string {
   }
 }
 
-// The name a spark shows: without a title, its URL.
-export function nameOf(spark: Spark): string {
-  return spark.title || shortUrl(spark.url)
-}
-
-// The items from one to the other, whichever comes first; without the first, only the other.
-export function rangeOf<T>(items: readonly T[], from: T | null, to: T): T[] {
-  const end = items.indexOf(to)
-  const start = from === null ? end : items.indexOf(from)
-  if (end < 0) return []
-  return start < 0 ? [to] : items.slice(Math.min(start, end), Math.max(start, end) + 1)
-}
-
 const CHIP_GAP = 4 // px, as in newtab.css
 const LEAST_CHIP = 40 // px: narrower, a label cut short says nothing
 
@@ -90,14 +65,4 @@ export function chipsThatFit(widths: readonly number[], more: number, room: numb
   }
   if (shown || !widths.length) return shown
   return widths.length === 1 || room - more - CHIP_GAP >= LEAST_CHIP ? 1 : 0
-}
-
-// A place as it comes back from the browser's history; null when it isn't one.
-export function toPlace(value: unknown): Place | null {
-  const schema = z.object({
-    picked: z.union([z.object({ kind: z.enum(['all', 'duplicates', 'offline', 'unlabeled']) }), z.object({ kind: z.literal('label'), name: LabelName })]),
-    at: z.tuple([z.number(), z.number()])
-  })
-  const result = schema.safeParse(value)
-  return result.success ? result.data : null
 }

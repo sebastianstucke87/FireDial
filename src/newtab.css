@@ -45,9 +45,9 @@
   --columns: 5;
   --gap: 18px;
   --first-row: 140px;
-  --row: 40px; /* a view, and an entry or label in Organize */
+  --row: 40px; /* a view, a label or a built-in entry */
   --row-gap: 2px; /* between them, and in lists to choose from */
-  --side: 16px; /* from a column's line to its rows: the sidebar's, the page's and Organize's sparks */
+  --side: 16px; /* from a column's line to its rows: the sidebar's and the page's */
   --rail: 236px;
   --part: min(calc(84px / 63), calc((var(--rail) - 1px) / 235)); /* of the logo, see .Rail */
   --slot: min(40px, calc(var(--part) * 76 - 36px)); /* the icon column, see .Rail */
@@ -195,7 +195,7 @@ html:has(.App--options) {
    flame and name, and right of the name, so the space is the same everywhere. It grows up to a
    84px flame, with 28px above and below it; in a wider sidebar it stays in the middle.
    --slot: the views' icon column, which puts their names under FireDial's (part 76; theirs start
-   36px after the column's width), up to the default width. Organize's columns have the same. */
+   36px after the column's width), up to the default width. */
 .Rail {
   display: flex;
   flex-direction: column;
@@ -277,9 +277,8 @@ html:has(.App--options) {
 
 /* ---------- groups ---------- */
 
-/* the views, and both lists in Organize: the padding leaves room for the focus ring */
-.Groups,
-.Board__list {
+/* the padding leaves room for the focus ring */
+.Groups {
   display: flex;
   flex-direction: column;
   gap: var(--row-gap);
@@ -410,8 +409,8 @@ html:has(.App--options) {
   opacity: 0.4;
 }
 
-/* All and Organize have an icon a view's name can't copy; every view keeps its place,
-   so all names start in one line, under FireDial */
+/* the built-in entries have an icon a view's name can't copy; every row keeps its place, so all
+   names start in one line, under FireDial */
 .Group__icon {
   display: flex;
   flex: none;
@@ -442,12 +441,6 @@ html:has(.App--options) {
   cursor: grab;
 }
 
-/* a built-in view's icon as its handle: as large as outside Edit */
-.Group:not([data-kind='normal']) .Handle .icon {
-  width: 16px;
-  height: 16px;
-}
-
 .editing .Group--active .Handle {
   color: inherit;
 }
@@ -470,9 +463,8 @@ html:has(.App--options) {
   display: block;
 }
 
-/* The frame around a name that a click renames, and the field that takes its place: the same for
-   views, labels and sparks. As wide as the column, whatever the name. */
-.NameFrame {
+/* the field a click on the open row's name renames it in: as wide as the column, whatever the name */
+.NameInput {
   --behind: var(--accent);
 
   flex: 1;
@@ -490,13 +482,9 @@ html:has(.App--options) {
   text-align: left;
   white-space: nowrap;
   text-overflow: ellipsis;
-  cursor: inherit;
-  outline: 0;
-}
-
-.NameInput {
-  display: none;
   cursor: text;
+  outline: 0;
+  display: none;
 }
 
 .editing .NameInput {
@@ -507,8 +495,7 @@ html:has(.App--options) {
 .editing .Group--marked .NameInput {
   pointer-events: none;
 } /* a click switches to the group, or unmarks it; the next one renames */
-.editing .Group--active .NameFrame,
-.Line--only .NameFrame {
+.editing .Group--active .NameInput {
   border-color: color-mix(in srgb, currentcolor 45%, var(--behind));
   cursor: text;
 }
@@ -518,6 +505,53 @@ html:has(.App--options) {
   background: var(--surface);
   color: var(--text);
   text-overflow: clip;
+}
+
+/* which list is below: in sight however far it's scrolled, and not under the shade there */
+.Side {
+  position: sticky;
+  z-index: 4;
+  top: 0;
+  flex-shrink: 0;
+  margin: 8px 0;
+  box-shadow: 0 0 0 6px var(--bg);
+}
+
+/* what's dragged can be held over the other list to open it */
+.dragging .Side button[aria-pressed='false'] {
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+/* a row held while the other list is open */
+.Group[hidden] {
+  display: none;
+}
+
+/* the built-in entries are the same in Edit: nothing to rename, drag or mark */
+.editing .Rail .Group--fixed .Name {
+  display: block;
+}
+
+.editing .Rail:not(:has(> .Resize--held)) .Group--fixed .Group__icon {
+  display: flex;
+}
+
+.editing .Rail .Group--fixed,
+.editing .Rail .Group--fixed .Name {
+  cursor: pointer;
+}
+
+/* a view just made from the search: its name can be typed over, outside Edit too */
+.Rail .Group--naming .Name {
+  display: none;
+}
+
+.Group--naming .NameInput.NameInput {
+  display: block;
+  border-color: var(--accent-mark);
+  background: var(--surface);
+  color: var(--text);
+  pointer-events: auto;
 }
 
 .NewGroup {
@@ -556,15 +590,27 @@ input::placeholder {
   container-type: inline-size;
 }
 
-/* the bar in the middle of the space above --first-row; below it, .Main's padding comes on top */
+/* the bar in the middle of the space above --first-row; below it, .Main's padding comes on top.
+   Beside the search there's room for Add view from the start: the field never moves */
 .Top {
   container: top / inline-size; /* Edit view and the sort follow its width */
   display: grid;
-  grid-template-columns: 1fr minmax(0, 600px) 1fr;
+  grid-template-columns: minmax(132px, 1fr) minmax(0, 600px) minmax(132px, 1fr);
   justify-content: center;
   align-items: center;
   gap: 16px;
   padding: calc((var(--first-row) - 48px) / 2) var(--scrollbar) calc((var(--first-row) - 48px) / 2 - 20px) var(--side);
+}
+
+/* too narrow for a middle: the search takes all but the room for Add view */
+@container (width < 700px) {
+  .Top {
+    grid-template-columns: minmax(0, 1fr) 132px;
+  }
+
+  .Top .SearchWrap {
+    grid-column: 1;
+  }
 }
 
 .GroupPick {
@@ -573,14 +619,14 @@ input::placeholder {
 
 /* the open view's sort, in Edit only: as tall as the search, beside it, which stays in the middle */
 .ViewSort {
-  visibility: hidden;
+  display: none;
   flex: none;
   width: 170px;
   max-width: 100%;
 }
 
 .editing .ViewSort {
-  visibility: visible;
+  display: block;
 }
 
 /* in Edit the search makes room: it and Edit view and the sort sit together in the middle.
@@ -624,7 +670,7 @@ input::placeholder {
   }
 }
 
-/* Edit view, in Edit only, before the sort */
+/* Edit view, before the sort; while searching, Add view */
 .TopEnd {
   display: flex;
   align-items: center;
@@ -654,7 +700,7 @@ input::placeholder {
   background: var(--surface-2);
 }
 
-/* All and Organize have no rule: the button stays where it is, off */
+/* what's built in and labels have no rule: the button stays where it is, off */
 .Button.ViewFilter:disabled {
   border-color: var(--border);
   background: var(--surface);
@@ -801,6 +847,32 @@ input::placeholder {
 
 .Search .Clear {
   width: 44px;
+}
+
+/* how many sparks it finds */
+.SearchCount {
+  flex: none;
+  padding: 0 14px;
+  font-size: 13px;
+}
+
+.SearchCount:empty {
+  display: none;
+}
+
+.SearchCount:has(+ .Clear:not([hidden])) {
+  padding-right: 4px;
+}
+
+/* hardly any room beside Add view: it's the chips'. In Edit the field has a line of its own */
+@container top (width < 460px) {
+  body:not(.editing) .Search input {
+    flex-basis: 60px;
+  }
+
+  body:not(.editing) .SearchCount {
+    display: none;
+  }
 }
 
 .SearchWrap:has(.Suggest:not([hidden])) .Search {
@@ -1134,7 +1206,7 @@ body.editing .Sparks .Spark {
   }
 }
 
-/* the same, for a row: a view, or a label or spark in Organize */
+/* the same, for a row of the sidebar */
 .Reveal {
   animation: reveal-row 1s ease-in-out 3;
 }
@@ -1490,8 +1562,7 @@ body.editing .Sparks .Spark {
   min-width: 0;
 }
 
-/* where the longest row doesn't fit in one line: icons only, on every page of tiles the same.
-   Organize has fewer buttons, and keeps the words for longer */
+/* where the longest row doesn't fit in one line: icons only, on every page the same */
 @container (width < 1180px) {
   .Bars {
     --bar-wrap: wrap-reverse;
@@ -1500,17 +1571,6 @@ body.editing .Sparks .Spark {
     --bar-width: 40px;
     --bar-end: 0px;
     --bar-text: none;
-  }
-}
-
-@container (width >= 840px) {
-  [data-view='organize'] .Bars {
-    --bar-wrap: initial;
-    --bar-columns: initial;
-    --bar-place: initial;
-    --bar-width: initial;
-    --bar-end: initial;
-    --bar-text: initial;
   }
 }
 
@@ -1854,16 +1914,12 @@ body:has(#trash:is(:hover, :focus-visible, .BarButton--over)) .Doomed {
   font-weight: 500;
 }
 
-/* A built-in view: its icon and name as it came, as in the sidebar */
+/* a built-in entry: its icon and name, as in the sidebar */
 .ViewName .icon {
   width: 16px;
   height: 16px;
   margin-right: 6px;
   vertical-align: -3px;
-}
-
-.Renamed {
-  font-weight: 400;
 }
 
 .Segmented {
@@ -2760,6 +2816,10 @@ kbd {
     height: 44px;
   }
 
+  .SearchCount {
+    display: none; /* its room is the chips' */
+  }
+
   .GroupPick {
     display: block;
   }
@@ -2995,7 +3055,7 @@ kbd {
 /* in its upper third, where the eye is; clicks, drops and the menu go through to the page */
 .Empty {
   position: absolute;
-  inset: 0;
+  inset: 20px 0 0;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -3015,11 +3075,6 @@ kbd {
   }
 }
 
-/* level with the one in Organize */
-.Main > .Empty {
-  top: 20px;
-}
-
 /* the welcome says what to do, and would cover half of it */
 body:has(#welcomeModal[open]) .Empty {
   visibility: hidden;
@@ -3028,321 +3083,6 @@ body:has(#welcomeModal[open]) .Empty {
 .Empty .icon {
   width: 128px;
   height: 128px;
-}
-
-/* ---------- organize ---------- */
-
-/* its entries and the labels on the left, the sparks of the one picked on the right; each side
-   scrolls by itself, the page doesn't */
-.Board {
-  display: none;
-
-  /* the list as wide as set, as long as the sparks beside it keep their least width. The gap is the
-     same however wide the page is: the sparks stay in place when the settings open */
-  grid-template-columns: minmax(180px, var(--list)) calc(13px + var(--side)) minmax(min(360px, 45%), 1fr);
-  grid-template-rows: minmax(0, 1fr);
-  width: 100%;
-  height: 100%;
-}
-
-[data-view='organize'] .Board {
-  display: grid;
-}
-
-[data-view='organize'] .Sparks {
-  display: none;
-}
-
-[data-view='organize'] .Main {
-  overflow: hidden;
-}
-
-/* the line in the middle between the rows; in Edit its handle lies on it, as on the sidebar's */
-.Board__edge {
-  position: relative;
-  grid-area: 1 / 2;
-  justify-self: end;
-  margin-right: var(--side);
-  border-right: 1px solid var(--border);
-}
-
-.Board__labels,
-.Board__side {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-}
-
-.Board__labels {
-  grid-area: 1 / 1;
-  gap: 12px;
-  margin-top: -2px; /* the list's padding: its first row is level with the first view */
-}
-
-/* the rows end at their column's edge, on both sides; the bar stands beside them */
-.Board__list {
-  margin-right: calc(-1 * var(--scrollbar));
-  padding-right: var(--scrollbar);
-}
-
-.Board__side .Board__list {
-  flex: 1;
-}
-
-/* its heading is level with the first entry on the left, the first spark with the second,
-   whatever is picked */
-.Board__side {
-  --line: 64px; /* a spark's row */
-
-  container: sparks / inline-size;
-  grid-area: 1 / 3;
-}
-
-.Board .Section__head {
-  flex: none;
-  gap: 8px;
-  height: var(--row);
-  padding: 0 12px;
-}
-
-/* over the sparks: its icon over theirs, its words over their titles */
-.Board__side .Section__head {
-  gap: 12px;
-  padding-left: 16px;
-}
-
-.Board__side .Section__head .Group__icon {
-  width: 32px;
-}
-
-.Section__head .Group__icon .icon {
-  width: 18px;
-  height: 18px;
-}
-
-.Board__line {
-  flex: none;
-  width: 100%;
-  height: 1px;
-  margin: 8px 0;
-  border: 0;
-  background: var(--border);
-}
-
-.Board__sparks,
-.Board__twins {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-/* groups of duplicates: four times as far apart as their rows */
-.Board__twins + .Board__twins {
-  margin-top: 24px; /* and the gap */
-}
-
-/* an entry or a label: its name starts where the heading's text does, as far in as in the sidebar */
-.Board .Group {
-  padding-right: 0; /* the arrow goes up to the edge */
-  cursor: pointer;
-}
-
-.Board .Group:not(.Group--active, .Group--marked) {
-  color: var(--text);
-}
-
-.Board .Board__special {
-  padding-right: 66px;
-}
-
-/* cut like a label's name */
-.Board__special > span:last-of-type {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.Board .Group--drop,
-.Board .Group--drop:hover {
-  background: var(--accent-soft);
-  box-shadow: inset 0 0 0 2px var(--accent-mark);
-}
-
-/* the counts: one column, left of the arrows */
-.Board .Group small {
-  margin-left: auto;
-  font-weight: 400;
-}
-
-.Board .Group:not(.Group--active) small,
-.Board__special:not(.Group--active) .Group__icon {
-  color: var(--muted);
-}
-
-.Board .Group small:last-child {
-  margin-right: 66px;
-}
-
-.Board .Board__special small:last-child {
-  margin-right: 0;
-}
-
-/* a spark, as a line. Out of sight the browser skips what's in it: a label can have thousands.
-   That cuts off what stands out, so a margin leaves room for the focus ring and the arrow's corners */
-.Line {
-  display: flex;
-  flex: none;
-  align-items: center;
-  content-visibility: auto;
-  contain-intrinsic-height: var(--line);
-  overflow-clip-margin: 12px;
-  min-height: var(--line);
-  padding-left: 16px;
-  border-radius: 12px;
-  color: var(--text);
-  font-weight: 500;
-  text-decoration: none;
-  cursor: pointer;
-}
-
-.Line:hover {
-  background: var(--surface-2);
-}
-
-/* its site's icon */
-.Line__icon {
-  --letter: 16px;
-
-  width: 32px;
-  height: 32px;
-  margin-right: 12px;
-  border-radius: 8px;
-}
-
-.Line__icon:not([style]) {
-  background: none; /* until it's loaded */
-}
-
-.Line__icon.Thumb--small img {
-  width: 100%;
-  height: 100%;
-}
-
-.Line__icon .Letter {
-  width: 100%;
-  height: 100%;
-  background: color-mix(in srgb, var(--muted) 16%, transparent);
-}
-
-.Line__text {
-  display: flex;
-  flex: 1 1 0;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 50%;
-  padding: 5px 0 9px; /* the title as far down as an entry's name */
-}
-
-.Line__text .NameFrame {
-  --behind: var(--surface);
-
-  flex: none;
-}
-
-.Line__text small {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 400;
-  line-height: 16px;
-}
-
-.Line__labels {
-  display: flex;
-  flex: 0 1 auto;
-  gap: 4px;
-  min-width: 0;
-  margin-left: 12px;
-  overflow: hidden;
-}
-
-.Line__labels .Chip {
-  flex: none;
-  cursor: inherit; /* a click on it is one on the line */
-}
-
-/* wider than the room there is, it's cut short */
-.Line__labels .Chip:first-child:not(.Chip--more) {
-  flex: 0 1 auto;
-}
-
-.Chip--more {
-  border: 0;
-}
-
-.Line__labels .Chip--more {
-  cursor: pointer;
-}
-
-.Line__labels .Chip--more:hover {
-  color: var(--text);
-}
-
-.Line__labels .Chip--more:focus-visible {
-  outline-offset: -2px; /* the box cuts off what stands out */
-}
-
-.Chip--fewer .icon {
-  width: 11px;
-  height: 11px;
-  vertical-align: -1px;
-  rotate: 180deg;
-}
-
-/* all labels: the row grows downwards, what was in it stays where it was */
-.Line--unfolded {
-  align-items: flex-start;
-  content-visibility: visible; /* out of sight it would be one line high again */
-}
-
-.Line--unfolded .Line__icon {
-  margin-top: calc(var(--line) / 2);
-  translate: 0 -50%;
-}
-
-.Line--unfolded .Line__text {
-  justify-content: center;
-  height: var(--line);
-}
-
-.Line--unfolded .Line__labels {
-  flex-wrap: wrap;
-  place-content: flex-start flex-end;
-  padding: calc((var(--line) - 1.5 * 11px - 2px) / 2) 0;
-}
-
-.Line--unfolded .Open .icon {
-  position: absolute;
-  top: calc(var(--line) / 2);
-  left: 50%;
-  translate: -50% -50%;
-}
-
-[data-labels='off'] .Line__labels {
-  display: none;
-}
-
-/* no room even for +N: the title takes it all */
-@container sparks (width < 280px) {
-  .Line__labels {
-    display: none;
-  }
 }
 
 /* where chips are measured, out of sight */
@@ -3359,112 +3099,17 @@ body:has(#welcomeModal[open]) .Empty {
   flex: none;
 }
 
-/* the + for a spark, as high and as wide as one, and the field it turns into */
-.AddLine {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  height: var(--line);
-  border-radius: 12px;
+/* duplicates differ in their URL only, so it always shows */
+.Sparks--twins.Sparks .Spark .Host {
+  display: -webkit-box;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
 }
 
-.AddLine--editing {
-  padding: 0 16px;
-  border: 1px solid var(--accent-mark);
-  background: var(--surface);
-  color: var(--text);
-  font-size: 15px;
-  text-align: center;
-  outline: 0;
-}
-
-.Line--marked,
-.Line--marked:hover {
-  background: color-mix(in srgb, var(--accent-mark) 14%, var(--surface));
-  box-shadow: inset 0 0 0 2px var(--accent-mark);
-}
-
-/* a duplicate is held: those it can join, and the others */
-.Line--target {
-  box-shadow: inset 0 0 0 1px var(--accent-mark);
-}
-
-.Line--dim {
-  opacity: 0.3;
-}
-
-.Line.Group--drop,
-.Line.Group--drop:hover {
-  background: var(--accent-soft);
-  box-shadow: inset 0 0 0 2px var(--accent-mark);
-}
-
-/* the arrow: the whole end of the row, up to its edges and corners */
-.Open {
-  position: relative;
-  flex: none;
-  align-self: stretch;
-  width: 52px;
-  height: auto;
-  margin-left: 6px;
-  border-radius: 0;
-  color: var(--muted);
-}
-
-.Open::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: 0 12px 12px 0;
-}
-
-.Open .icon {
-  position: relative;
-}
-
-.Open:hover {
-  background: none;
-  color: var(--text);
-}
-
-.Open:hover::before {
-  background: color-mix(in srgb, currentcolor 14%, transparent);
-}
-
-.Group--active .Open {
-  color: inherit;
-}
-
-[data-counts='off'] .Group .Open {
-  margin-left: auto;
-}
-
-/* what hangs on the pointer while dragging, and where it was */
-.Held {
-  position: fixed;
-  top: 0;
-  left: 0;
-  z-index: 80;
-  max-width: 260px;
-  padding: 7px 14px;
-  overflow: hidden;
-  border: 1px solid var(--accent-mark);
-  border-radius: 12px;
-  background: var(--surface-2);
-  color: var(--text);
-  font-weight: 500;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  box-shadow: 0 8px 24px rgb(0 0 0 / 40%);
-  pointer-events: none;
-}
-
-.holding,
-.holding * {
-  cursor: grabbing !important;
-}
-
-.Dragged {
-  opacity: 0.4;
+.Spark--twin {
+  outline: 2px solid var(--accent-mark);
+  outline-offset: 3px;
 }

@@ -7,7 +7,6 @@ import {
   arrange,
   arrangeViews,
   carries,
-  checkTitle,
   deleteView,
   knownLabels,
   LabelName,
@@ -20,7 +19,6 @@ import {
   removeFrom,
   renameView,
   splitLabels,
-  titleProblem,
   ViewId,
   viewsOfLabel
 } from './model.ts'
@@ -43,7 +41,7 @@ function view(title: string, rule: Partial<Record<keyof Rule, string[] | boolean
   return made
 }
 
-const builtIns = (): View[] => [makeView(ViewId.parse(nextView++), 'all', name('All')), makeView(ViewId.parse(nextView++), 'organize', name('Organize'))]
+const builtIns = (): View[] => [makeView(ViewId.parse(nextView++), 'all', name('All'))]
 
 const titles = (sparks: readonly Item[]): string[] => sparks.map((each) => each.title)
 
@@ -152,17 +150,10 @@ test('a spark put into a view shows there even when the rule leaves it out', () 
   assert.deepEqual(shown(of, 'Home'), ['GitHub', 'Jira', 'Netflix', 'Shop', 'Recipe'])
 })
 
-test('All shows everything, Organize no sparks as a view', () => {
+test('All shows every spark', () => {
   const of = shelf(view('Work'))
   of.sparks.push(spark(6, 'Blank'))
   assert.deepEqual(shown(of, 'All'), ['GitHub', 'Jira', 'Netflix', 'Shop', 'Docs', 'Recipe', 'Blank'])
-  of.sparks.push(spark(7, 'Labeled', ['Organize']))
-  assert.deepEqual(shown(of, 'Organize'), [], 'not even those with a label called so')
-  const organize = of.views[1]
-  assert.ok(organize)
-  organize.order = [SparkId.parse(99), SparkId.parse(1)]
-  normalizeOrders(of)
-  assert.deepEqual(organize.order, [1], 'as an older FireDial has it, less what is gone')
 })
 
 test('a view sorts by name, address or newest first, and keeps its own order for later', () => {
@@ -232,15 +223,14 @@ test('removing from a view takes its label and counts the sparks its rule still 
   assert.deepEqual(shown(of, 'Work'), ['GitHub'])
 })
 
-test('All and Organize give and take no label', () => {
+test('All gives and takes no label', () => {
   const of = shelf()
-  const [all, organize] = of.views
-  assert.ok(all && organize)
+  const [all] = of.views
+  assert.ok(all)
   assert.equal(addTo(of.sparks, all), 0)
-  assert.equal(addTo(of.sparks, organize), 0)
-  assert.equal(removeFrom(organize, of.sparks).changed, 0)
+  assert.equal(removeFrom(all, of.sparks).changed, 0)
   assert.deepEqual(deleteView(of, all, true), [])
-  assert.equal(of.views.length, 2)
+  assert.equal(of.views.length, 1)
 })
 
 test('renaming a view renames its label on sparks and in rules', () => {
@@ -320,18 +310,19 @@ test.for(['manual', 'name'] as const)('views move before or after another in the
   assert.ok(a && b && c)
   const order = (): string[] => doc.views.map((each) => each.title)
   moveViews(doc, [c.id], a.id, false)
-  assert.deepEqual(order(), ['All', 'Organize', 'C', 'A', 'B'])
+  assert.deepEqual(order(), ['All', 'C', 'A', 'B'])
   moveViews(doc, [c.id], b.id, true)
-  assert.deepEqual(order(), ['All', 'Organize', 'A', 'B', 'C'])
+  assert.deepEqual(order(), ['All', 'A', 'B', 'C'])
   moveViews(doc, [a.id], ViewId.parse(0), false)
-  assert.deepEqual(order(), ['A', 'All', 'Organize', 'B', 'C'])
+  const listed = (): string[] => arrangeViews(doc.views, 'manual').map((each) => each.title)
+  assert.deepEqual(listed(), ['All', 'A', 'B', 'C'], 'All stays first, wherever one is put')
   for (const [id, target] of [
     [a.id, a.id],
     [ViewId.parse(99), b.id],
     [b.id, ViewId.parse(99)]
   ] as const)
     moveViews(doc, [id], target, true)
-  assert.deepEqual(order(), ['A', 'All', 'Organize', 'B', 'C'])
+  assert.deepEqual(listed(), ['All', 'A', 'B', 'C'])
 })
 
 test.for(['manual', 'name'] as const)('marked views move together, in their order, wherever they were (%s)', (sort) => {
@@ -341,25 +332,25 @@ test.for(['manual', 'name'] as const)('marked views move together, in their orde
   assert.ok(a && b && c && d)
   const order = (): string[] => doc.views.map((each) => each.title)
   moveViews(doc, [d.id, b.id], a.id, false)
-  assert.deepEqual(order(), ['All', 'Organize', 'B', 'D', 'A', 'C'])
+  assert.deepEqual(order(), ['All', 'B', 'D', 'A', 'C'])
   moveViews(doc, [b.id, d.id], c.id, true)
-  assert.deepEqual(order(), ['All', 'Organize', 'A', 'C', 'B', 'D'])
+  assert.deepEqual(order(), ['All', 'A', 'C', 'B', 'D'])
   moveViews(doc, [a.id, c.id], c.id, true)
-  assert.deepEqual(order(), ['All', 'Organize', 'A', 'C', 'B', 'D'], 'onto a moving one: nothing')
+  assert.deepEqual(order(), ['All', 'A', 'C', 'B', 'D'], 'onto a moving one: nothing')
 })
 
-test('views sort by name or with the newest first, after All and Organize', () => {
+test('views sort by name or with the newest first, All always first', () => {
   const doc = emptyDoc()
   const made = ['View 10', 'beta', 'view 9', 'Alpha'].map((title) => allocView(doc, title))
   const [ten] = made
   const all = doc.views.find((each) => each.kind === 'all')
   assert.ok(ten && all)
   moveViews(doc, [all.id], ten.id, true)
-  const own = ['Organize', 'View 10', 'All', 'beta', 'view 9', 'Alpha']
+  const own = ['All', 'View 10', 'beta', 'view 9', 'Alpha']
   const shown = (sort: ViewSort): string[] => arrangeViews(doc.views, sort).map((each) => each.title)
   assert.deepEqual(shown('manual'), own)
-  assert.deepEqual(shown('name'), ['Organize', 'All', 'Alpha', 'beta', 'view 9', 'View 10'])
-  assert.deepEqual(shown('date'), ['Organize', 'All', 'Alpha', 'view 9', 'beta', 'View 10'])
+  assert.deepEqual(shown('name'), ['All', 'Alpha', 'beta', 'view 9', 'View 10'])
+  assert.deepEqual(shown('date'), ['All', 'Alpha', 'view 9', 'beta', 'View 10'])
   assert.deepEqual(shown('manual'), own, 'the own order is kept')
 })
 
@@ -372,7 +363,7 @@ test('a move in a sorted sidebar starts from what is shown, and the views keep t
   assert.equal(doc.prefs.viewSort, 'manual')
   assert.deepEqual(
     doc.views.map((each) => each.title),
-    ['All', 'Organize', 'C', 'A', 'B']
+    ['All', 'C', 'A', 'B']
   )
 })
 
@@ -419,7 +410,7 @@ test('a view in its own order stays so when dragged, and sorts by address withou
   assert.deepEqual(titles(arrange(of, work)), ['c', 'b', 'a'])
 })
 
-test('All and Organize rename without touching labels; a merge keeps the other view', () => {
+test('All keeps its name; a view renames to its own title in another case; a merge keeps the other view', () => {
   const work = view('Work')
   const job = view('Job', { include: ['jira'] })
   const of = shelf(work, job)
@@ -427,24 +418,12 @@ test('All and Organize rename without touching labels; a merge keeps the other v
   const [all] = of.views
   assert.ok(all)
   assert.equal(renameView(of, all, 'Everything'), all)
-  assert.equal(all.title, 'Everything')
+  assert.equal(all.title, 'All')
   assert.deepEqual(of.sparks[6]?.labels, ['All'], 'a label called All is just a label')
   assert.equal(renameView(of, job, 'JOB'), job, 'its own title, another case')
   assert.equal(job.title, 'JOB')
   assert.throws(() => renameView(of, work, ' '), { message: 'A label needs a name' })
   assert.throws(() => newView(of, ViewId.parse(98), 'job'), { message: 'There is a view called job already' })
-})
-
-test('no view of the user is called what Organize is called, nor the other way round', () => {
-  const { views } = shelf(view('Work'))
-  assert.equal(titleProblem(views, 'normal', ' organize '), 'A view can’t be called Organize')
-  assert.equal(titleProblem(views, 'organize', 'WORK'), 'A view can’t be called Work')
-  assert.equal(titleProblem(views, 'organize', 'organize'), null, 'its own name, another case')
-  assert.equal(titleProblem(views, 'normal', 'Work'), null, 'two of the user become one')
-  assert.throws(() => {
-    checkTitle(views, 'normal', 'Organize')
-  }, new LimitError('A view can’t be called Organize'))
-  checkTitle(views, 'normal', 'Tidy')
 })
 
 test('removing from All takes nothing and counts every spark as still shown', () => {
@@ -461,7 +440,7 @@ test('deleting a view takes only it; without its sparks it returns none', () => 
   assert.deepEqual(deleteView(of, work, false), [])
   assert.deepEqual(
     of.views.map((each) => each.title),
-    ['All', 'Organize', 'Fun']
+    ['All', 'Fun']
   )
   assert.equal(of.sparks.length, 6)
 })

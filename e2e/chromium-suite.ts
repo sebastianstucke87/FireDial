@@ -12,7 +12,7 @@ import { By, Key } from 'selenium-webdriver'
 import type chromium from 'selenium-webdriver/chromium.js'
 import * as z from 'zod/mini'
 
-import { checkHighlightOutlivesRedraw, checkNoticeAboveWelcome, checkOrganize, checkViewChips, checkViewSort } from './checks.ts'
+import { checkHighlightOutlivesRedraw, checkNoticeAboveWelcome, checkSidebar, checkViewChips, checkViewSort } from './checks.ts'
 import { startChromium, until as untilIn } from './chromium.ts'
 import type { Chromium } from './chromium.ts'
 
@@ -152,14 +152,14 @@ export function chromiumTests(browser: Chromium, name: string): void {
     await checkViewChips(driver, until)
   })
 
-  test(`Organize merges a label and duplicates, checks for gone pages and goes Back in ${name}`, async () => {
+  test(`the sidebar merges labels and duplicates by drag and drop, checks for gone pages and goes Back in ${name}`, async () => {
     const own = await startChromium(browser, { access: true })
     try {
       await own.driver.manage().window().setRect({ width: 1400, height: 900 })
       await own.driver.get(own.newtab)
       const shown = (what: string, check: () => Promise<boolean>): Promise<void> => untilIn(own.driver, what, check)
       await shown('the page', () => own.driver.executeScript("return document.querySelector('#sparks .AddSpark') !== null"))
-      await checkOrganize(own.driver, shown, base)
+      await checkSidebar(own.driver, shown, base)
     } finally {
       await own.quit()
     }

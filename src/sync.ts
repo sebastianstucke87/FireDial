@@ -19,21 +19,7 @@ import { addIcons, iconsFrom, readIcons, sitesOf } from './icons.ts'
 import { addChecks, checksFrom, readChecks } from './offline.ts'
 import type { Check } from './offline.ts'
 import { isStoredImage } from './images.ts'
-import {
-  allocViewId,
-  countMarked,
-  keepOrganize,
-  keepOrganizeId,
-  keepWords,
-  knowsWords,
-  LEFT_OUT,
-  LimitError,
-  LIMITS,
-  normalViews,
-  SparkId,
-  validItems,
-  viewSchema
-} from './model.ts'
+import { allocViewId, keepWords, knowsWords, LEFT_OUT, LimitError, LIMITS, normalViews, SparkId } from './model.ts'
 import type { Doc, LabelName, ThumbId, ViewId } from './model.ts'
 import { docItems, parseDoc } from './store.ts'
 import type { KeyValue, Store } from './store.ts'
@@ -113,8 +99,7 @@ interface Remote {
   version: number
   stamp: Stamp
   doc: Doc
-  written: Doc // as it is on Drive, where Organize may not be what doc says: the next push puts that right
-  isDouble: boolean // Organize is on Drive twice: a push puts that right, too
+  written: Doc // as it is on Drive, where the words of rules may be missing: the next push puts that right
   files: readonly DriveFile[] // all on Drive, as listed with it
 }
 
@@ -133,8 +118,7 @@ function thumbsOf(doc: Doc): Set<ThumbId> {
 
 // The change from base to local, made again on the newer remote doc. Sparks and views made here
 // may have got ids the remote doc gave to others meanwhile: those get new ones, in the order they
-// were made, so Date added stays as it was. All and Organize are the same ones whatever their ids:
-// a doc from before Organize gives it the next free id, which may be another view's elsewhere.
+// were made, so Date added stays as it was. All is the same one whatever its id.
 export function rebase(base: Doc, local: Doc, remote: Doc): Doc {
   const doc = structuredClone(remote)
   doc.nextSparkId = Math.max(remote.nextSparkId, local.nextSparkId)
@@ -161,7 +145,7 @@ export function rebase(base: Doc, local: Doc, remote: Doc): Doc {
   return doc
 }
 
-// The remote doc's ids of All and Organize, by the ids they have in this one.
+// The remote doc's id of All, by the one it has in this one.
 function builtInIds(doc: Doc, remote: Doc): Map<ViewId, ViewId> {
   const ids = new Map<ViewId, ViewId>()
   for (const { id, kind } of doc.views) {
@@ -396,27 +380,19 @@ export class Sync {
     if (!file) return null
     const data = remoteSchema().parse(JSON.parse(await this.drive.read(file.id)))
     const doc = parseDoc(data.doc)
-    // A FireDial from before Organize says nothing about the labels kept without a spark, nor how
-    // wide its list is: both stay as they are here.
+    // An older FireDial says nothing about the labels kept without a spark, nor whether Duplicates is
+    // shown: both stay as they are here.
     await this.store.load()
     const own = this.store.doc
     if (!('labels' in data.doc)) doc.labels = own.labels
     const prefs = StoredDoc.safeParse(data.doc['prefs']).data ?? {}
-    if (!prefs['organizeWidth']) doc.prefs.organizeWidth = own.prefs.organizeWidth
+    if (!('showDuplicates' in prefs)) doc.prefs.showDuplicates = own.prefs.showDuplicates
     let written = doc
-    let isDouble = false
-    if (!('showOrganize' in prefs)) {
-      const marked = countMarked(validItems(viewSchema(), z.catch(z.array(z.unknown()), []).parse(data.doc['views'])))
-      isDouble = marked > 1
-      if (!marked) keepOrganizeId(doc, own)
-      written = structuredClone(doc)
-      keepOrganize(doc, marked > 0, own, await this.base())
-    }
     if (!knowsWords(data.doc['views'])) {
-      if (written === doc) written = structuredClone(doc)
+      written = structuredClone(doc)
       keepWords(doc, own)
     }
-    return { file, version: data.version, stamp: { device: data.device, at: data.savedAt }, doc, written, isDouble, files }
+    return { file, version: data.version, stamp: { device: data.device, at: data.savedAt }, doc, written, files }
   }
 
   // The Drive doc becomes this browser's, as it is.
@@ -546,13 +522,12 @@ export class Sync {
   }
 
   private async cycle(pull: boolean): Promise<void> {
-    let isDue = false
     for (let round = 0; round < ROUNDS; round++) {
       await this.store.load()
       const local = this.store.doc
       const revision = this.store.revision
       const base = await this.base()
-      const changed = isDue || !base || !same(base, local)
+      const changed = !base || !same(base, local)
       if (!changed && !pull) return
       const state = await this.state()
       if (state.status !== 'ok') await this.update({ status: 'syncing' })
@@ -564,7 +539,6 @@ export class Sync {
         const target = changed && base ? rebase(base, local, remote.doc) : remote.doc
         if (!(await this.commit(target, revision))) continue
         await this.synced(remote)
-        isDue = remote.isDouble
         pull = false // what's left is pushing what was made again on top
         continue
       }

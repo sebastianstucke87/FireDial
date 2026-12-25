@@ -14,8 +14,6 @@ import {
   listOf,
   normalizePrefs,
   plural,
-  readShown,
-  restoreOrganize,
   textSchema,
   toLabelNames,
   toSparkUrl,
@@ -113,7 +111,6 @@ export function parseBackup(data: unknown, merge?: boolean): Parsed {
     const { kind, title, sort, rule, order } = view.data
     views.push({ key, kind, title, sort, rule, order })
   }
-  restoreOrganize(views, sparks) // for the import to count the user's own views only
   if (views.length > LIMITS.views) throw new LimitError(`The file has ${views.length} views, FireDial holds at most ${LIMITS.views}`)
   if (sparks.length > LIMITS.sparks) throw new LimitError(`The file has ${sparks.length} sparks, FireDial holds at most ${LIMITS.sparks}`)
   if (raw.labels.length > LIMITS.labels)
@@ -122,7 +119,6 @@ export function parseBackup(data: unknown, merge?: boolean): Parsed {
   const icons = iconsFrom(raw.icons, sitesOf(sparks.map((spark) => spark.url)))
   const checks = checksFrom(raw.checks, new Set(sparks.map((spark) => spark.url)))
   const prefs = normalizePrefs(raw.prefs)
-  readShown(prefs, raw.prefs, views)
   if (merge !== undefined && !('mergeDuplicates' in raw.prefs)) prefs.mergeDuplicates = merge
   return { views, sparks, labels: raw.labels, prefs, skipped: raw.sparks.length - sparks.length, icons, checks }
 }

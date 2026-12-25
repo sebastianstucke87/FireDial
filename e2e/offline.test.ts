@@ -1,4 +1,4 @@
-// Offline in a real Firefox, listed in Organize: Check asks for site access in its click and finds
+// Offline in a real Firefox, an entry on top of the sidebar: Check asks for site access in its click and finds
 // the sparks whose page is gone or whose site doesn't answer; opening a spark checks nothing;
 // without a connection nothing is marked. The tests build on each other.
 
@@ -61,11 +61,11 @@ async function waitFor(what: string, check: () => Promise<boolean>, ms = 30_000)
 }
 const click = (selector: string): Promise<void> => js('document.querySelector(arguments[0]).click()', selector)
 const sparkCount = (): Promise<number> => js("return document.querySelectorAll('#sparks .Spark[data-id]').length")
-const listedUrls = (): Promise<string[]> => js("return [...document.querySelectorAll('.Board .Line')].map((line) => line.href)")
+const listedUrls = (): Promise<string[]> => js("return [...document.querySelectorAll('#sparks .Spark[data-id]')].map((tile) => tile.href)")
 const viewNames = (): Promise<string[]> => js("return [...document.querySelectorAll('#groups .Group .Name')].map((name) => name.textContent)")
 const countOf = (): Promise<string> =>
   js(
-    "return [...document.querySelectorAll('.Board__special')].find((entry) => entry.querySelector('span:not(.Group__icon)').textContent === 'Offline').querySelector('small')?.textContent ?? ''"
+    "return [...document.querySelectorAll('#groups .Group')].find((row) => row.querySelector('.Name').textContent === 'Offline').querySelector('small')?.textContent ?? ''"
   )
 // The placeholder: its words, and whether they're a link.
 const note = (): Promise<string> =>
@@ -100,10 +100,7 @@ async function showView(name: string): Promise<void> {
   await until(name, () => js("return document.querySelector('#groups .Group--active .Name').textContent === arguments[0]", name))
 }
 
-async function showOffline(): Promise<void> {
-  await showView('Organize')
-  await js("[...document.querySelectorAll('.Board__special')].find((entry) => entry.querySelector('span:not(.Group__icon)').textContent === 'Offline').click()")
-}
+const showOffline = (): Promise<void> => showView('Offline')
 
 async function setEditing(on: boolean): Promise<void> {
   if ((await editing()) !== on) await click('#editToggle')
@@ -148,8 +145,8 @@ after(async () => {
   server.close(() => undefined) // closed already by the last test
 })
 
-test('a fresh FireDial lists Offline in Organize, empty and without a count, the same in Edit and outside', async () => {
-  assert.deepEqual(await viewNames(), ['All', 'Organize'])
+test('a fresh FireDial lists Offline, empty and without a count, the same in Edit and outside', async () => {
+  assert.deepEqual(await viewNames(), ['All', 'Duplicates', 'Offline', 'Unlabeled'])
   await showOffline()
   assert.equal(await countOf(), '')
   assert.deepEqual(await listedUrls(), [])
@@ -238,7 +235,7 @@ test('an Offline emptied says so, in Edit and outside', async () => {
   await setEditing(true)
   await showOffline()
   for (let left = (await listedUrls()).length; left; left--) {
-    await js("document.querySelector('.Board .Line').click()")
+    await click('#sparks .Spark[data-id]')
     await click('#trash')
     await until('one less', async () => (await listedUrls()).length === left - 1)
   }

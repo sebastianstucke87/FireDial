@@ -43,7 +43,7 @@ async function buildMenu(): Promise<void> {
   await store.load().catch((error: unknown) => {
     console.error('FireDial menu:', error)
   })
-  const views = arrangeViews(store.doc.views, store.doc.prefs.viewSort).filter((view) => view.kind !== 'organize')
+  const views = arrangeViews(store.doc.views, store.doc.prefs.viewSort)
   browser.menus.create({ contexts, id: 'add-root', title: 'Add to FireDial' }) // Browsers allow an extension one entry here, with the manifest's icon
   browser.menus.create({ contexts, id: NEW_VIEW, parentId: 'add-root', title: 'New view' })
   browser.menus.create({ contexts, id: REMOVE, parentId: 'add-root', title: 'Remove from FireDial' })

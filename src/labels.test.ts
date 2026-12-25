@@ -1,4 +1,4 @@
-// What Organize does to labels: views, rules, sparks and the labels kept without a spark follow.
+// What changes to labels do: views, rules, sparks and the labels kept without a spark follow.
 
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
@@ -33,7 +33,6 @@ function shelf(views: Record<string, Partial<Record<keyof Rule, string[] | boole
   return {
     views: [
       makeView(ViewId.parse(100), 'all', name('All')),
-      makeView(ViewId.parse(101), 'organize', name('Organize')),
       ...Object.entries(views).map(([title, { all, include, exclude, words }], id) => ({
         ...makeView(ViewId.parse(id), 'normal', name(title)),
         rule: { all: all === true, include: list(include), exclude: list(exclude), words: list(words) }
@@ -156,14 +155,13 @@ test('joined views: the one that stays keeps its order, the sparks that came go 
   )
 })
 
-test('the built-in views are no part of a join, even when labels are called like them', () => {
+test('All is no part of a join, even when a label is called like it', () => {
   const of = shelf({ Work: {} }, ['All', 'Work'])
-  joinLabels(of, ['all', 'organize'], name('Work'))
+  joinLabels(of, ['all'], name('Work'))
   assert.deepEqual(
     of.views.map((view) => [view.kind, view.title]),
     [
       ['all', 'All'],
-      ['organize', 'Organize'],
       ['normal', 'Work']
     ]
   )
@@ -232,11 +230,11 @@ test('deleted labels go from sparks, rules, views and the kept ones; the sparks 
   assert.deepEqual(viewIn(of, 'Work').rule, { all: false, include: ['x'], exclude: ['y'], words: [] })
   assert.deepEqual(labels(of), ['', 'Work', ''])
   assert.deepEqual(of.labels, ['kept'])
-  deleteLabels(of, ['all', 'organize'])
+  deleteLabels(of, ['all'])
   assert.deepEqual(
     of.views.map((view) => view.kind),
-    ['all', 'organize', 'normal'],
-    'the built-in views have no label'
+    ['all', 'normal'],
+    'All has no label'
   )
 })
 

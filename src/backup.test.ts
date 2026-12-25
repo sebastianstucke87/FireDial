@@ -3,7 +3,7 @@ import { test } from 'vitest'
 import * as z from 'zod/mini'
 
 import { backupName, exportParts, importSummary, parseBackup, readBackup } from './backup.ts'
-import { addTo, allocView, canonicalize, emptyDoc, LabelName, LimitError, LIMITS, SparkId, ThumbId, toLabel, toSparkUrl } from './model.ts'
+import { addTo, allocView, emptyDoc, LabelName, LimitError, LIMITS, SparkId, ThumbId, toLabel, toSparkUrl } from './model.ts'
 import type { Doc, Prefs, Rule, Spark, View } from './model.ts'
 import type { ImportedSpark, ImportedView } from './store.ts'
 
@@ -34,7 +34,6 @@ test('an export imports back, views with their rule, sort and order', () => {
     parsed.views.map(({ kind, title, sort, rule, order }) => [kind, title, sort, rule.include, order]),
     [
       ['all', 'All', 'name', [], []],
-      ['organize', 'Organize', 'name', [], []],
       ['normal', 'Work', 'name', ['Docs'], [0]]
     ]
   )
@@ -224,7 +223,7 @@ test('merging duplicates: a file says whether, one from before keeps what is set
 test('a file without settings reads like one from before all of them', () => {
   const sparks = [{ title: 'A', url: 'https://a.example/' }]
   const { prefs } = parseBackup({ format: 'firedial', views: [], sparks, prefs: {} })
-  assert.equal(prefs.showOrganize, true)
+  assert.equal(prefs.showDuplicates, true)
   assert.deepEqual(parseBackup(file([], sparks)).prefs, prefs)
   for (const odd of [null, 'x', 5, [], [1]]) assert.deepEqual(parseBackup({ format: 'firedial', views: [], sparks, prefs: odd }).prefs, prefs)
 })
@@ -243,7 +242,6 @@ const SAVED: Prefs = {
   columns: 7,
   density: 1,
   groupWidth: 300,
-  organizeWidth: 350,
   theme: 'dark',
   color: 'custom',
   customColor: '#12ab3f',
@@ -253,7 +251,9 @@ const SAVED: Prefs = {
   layout: 'list',
   showLabels: false,
   showAll: false,
-  showOrganize: false,
+  showDuplicates: false,
+  showOffline: false,
+  showUnlabeled: false,
   viewSort: 'name',
   labelColor: 'solid',
   mergeDuplicates: true
@@ -280,7 +280,6 @@ test('a backup whose settings lack one, or have it broken: that one takes its de
     columns: { broken: 'x', becomes: 5 },
     density: { broken: {}, becomes: 3 },
     groupWidth: { broken: 'x', becomes: 236 },
-    organizeWidth: { broken: 'x', becomes: 300 },
     theme: { broken: 'pink', becomes: 'system' },
     color: { broken: 5, becomes: 'firedial' },
     customColor: { broken: 'red', becomes: '#3f3f46' },
@@ -290,7 +289,9 @@ test('a backup whose settings lack one, or have it broken: that one takes its de
     layout: { broken: 'round', becomes: 'wide' },
     showLabels: { broken: 'x', becomes: true },
     showAll: { broken: 'x', becomes: true },
-    showOrganize: { broken: 'x', becomes: true },
+    showDuplicates: { broken: 'x', becomes: true },
+    showOffline: { broken: 1, becomes: true },
+    showUnlabeled: { broken: null, becomes: true },
     viewSort: { broken: 'address', becomes: 'manual' },
     labelColor: { broken: 'x', becomes: 'monochrome' },
     mergeDuplicates: { broken: 'x', becomes: false }
@@ -394,13 +395,13 @@ test('labels kept without a spark go into a backup and come back, each valid one
   )
 })
 
-test('a file from before Organize: the views gone and their settings are left out', () => {
+test('a file from an older FireDial: the views gone are left out, their settings count', () => {
   const old = (kind: string, title: string): unknown => ({ id: 1, kind, title, sort: 'name', order: [], rule: {} })
   const { labels: _, ...file } = FILE
   const parsed = parseBackup({
     ...file,
-    prefs: { ...SAVED, showUnlabeled: false, showOffline: true },
-    views: [old('all', 'All'), old('unlabeled', 'Unlabeled'), old('unsorted', 'Unsorted'), old('offline', 'Offline'), VIEW]
+    prefs: { ...SAVED, showOffline: true },
+    views: [old('all', 'All'), old('unlabeled', 'Unlabeled'), old('unsorted', 'Unsorted'), old('offline', 'Offline'), old('organize', 'Organize'), VIEW]
   })
   assert.deepEqual(
     parsed.views.map((view) => [view.kind, view.title]),
@@ -409,29 +410,8 @@ test('a file from before Organize: the views gone and their settings are left ou
       ['normal', 'Work']
     ]
   )
-  assert.deepEqual(parsed.prefs, SAVED)
+  assert.deepEqual(parsed.prefs, { ...SAVED, showOffline: true })
   assert.deepEqual(parsed.labels, [])
-})
-
-test('a backup an older FireDial made of Organize has one Organize, hidden if it was', () => {
-  for (const isShown of [true, false]) {
-    const doc = sampleDoc()
-    doc.prefs.showOrganize = isShown
-    canonicalize(doc)
-    const { showOrganize: _, ...prefs } = doc.prefs
-    const views = doc.views.map((view) => (view.kind === 'organize' ? { ...view, kind: 'normal', title: 'Tidy' } : view))
-    const made = z.looseObject({}).parse(JSON.parse(exportParts(doc, new Map()).join('')))
-    const parsed = parseBackup({ ...made, prefs, views })
-    assert.deepEqual(
-      parsed.views.map((view) => [view.kind, view.title]),
-      [
-        ['all', 'All'],
-        ['organize', 'Tidy'],
-        ['normal', 'Work']
-      ]
-    )
-    assert.equal(parsed.prefs.showOrganize, isShown)
-  }
 })
 
 test('the import summary counts merged duplicates', () => {

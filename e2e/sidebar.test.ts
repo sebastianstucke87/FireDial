@@ -1,0 +1,379 @@
+// The sidebar in a real Firefox: marked views, names being typed, the bottom row beside it, another
+// window changing it, its width, the slim page and counts.
+
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { By, Key } from 'selenium-webdriver'
+import { armedButtons, barIds, barRow } from './checks.ts'
+import {
+  base,
+  click,
+  count,
+  drag,
+  driver,
+  edit,
+  home,
+  is,
+  js,
+  marked,
+  mouse,
+  node,
+  open,
+  openView,
+  press,
+  retype,
+  row,
+  rows,
+  seed,
+  stored,
+  switchTo,
+  texts,
+  tile,
+  tiles,
+  type,
+  undo,
+  until,
+  view,
+  visible
+} from './seeded.ts'
+import type { Seed } from './seeded.ts'
+
+// Opens a label or a view and waits for it.
+async function show(name: string): Promise<void> {
+  await open(name)
+  await until(name, async () => (await openView()) === name)
+}
+
+const nameField = (): Promise<unknown> => js("return document.activeElement?.matches('#groups .NameInput') === true")
+async function startRename(name: string): Promise<void> {
+  await mouse.click(['#groups .Group', name, '.NameInput'])
+  await until('the field', async () => (await nameField()) === true)
+}
+
+const mark = (title: string): Promise<void> => js(`${tile(title)}.click()`)
+
+const labelsOf = async (path: string): Promise<string[] | undefined> =>
+  (await stored<{ url: string; labels: string[] }[]>('sparks')).find((spark) => spark.url === `${base}/${path}`)?.labels
+
+async function toasts(): Promise<string> {
+  const found: string[] = []
+  for (const host of await driver.findElements(By.css('#firedial-toasts > *'))) {
+    const root = await host.getShadowRoot()
+    found.push(await (await root.findElement(By.css('span'))).getText())
+  }
+  return found.join()
+}
+const told = (text: string): Promise<void> => until(text, async () => (await toasts()).includes(text))
+
+// Opens the field of the + tile, types an address, and does something in another window before Enter.
+async function addMeanwhile(path: string, meanwhile: () => Promise<void>): Promise<void> {
+  await mouse.click('#sparks .AddSpark')
+  await until('the field', () => js("return document.activeElement?.matches('input[aria-label=URL]') === true"))
+  await press(`${base}/${path}`)
+  const current = await driver.getWindowHandle()
+  await driver.switchTo().newWindow('window')
+  try {
+    await driver.manage().window().setRect({ width: 1400, height: 900 })
+    await home()
+    await meanwhile()
+  } finally {
+    await driver.close()
+    await driver.switchTo().window(current)
+  }
+}
+
+async function narrow(run: () => Promise<void>): Promise<void> {
+  await driver.manage().window().setRect({ width: 640, height: 700 })
+  try {
+    await until('the slim page', () => js("return getComputedStyle(document.querySelector('#groupPick')).display !== 'none'"))
+    await run()
+  } finally {
+    await driver.manage().window().setRect({ width: 1400, height: 900 })
+  }
+}
+
+test('views marked in the sidebar become one with Merge', async () => {
+  await seed({ views: ['news', 'web'] })
+  await switchTo('Views')
+  await edit()
+  await show('news')
+  await open('web', Key.CONTROL)
+  await is('both marked, the open one too', marked, ['news', 'web'])
+  assert.equal(await openView(), 'news')
+  await open('web')
+  await is('a click unmarks', marked, ['news'])
+  await open('web', Key.CONTROL)
+  await mouse.click('#merge')
+  await is('one view', rows, ['news'])
+  await is('with the sparks of both', tiles, ['Alpha', 'Beta', 'Gamma'])
+  await undo()
+  await is('undone', rows, ['news', 'web'])
+})
+
+test('a name being typed is kept when something else is clicked, and the click counts too', async () => {
+  await seed({ views: ['Work'] })
+  await switchTo('Labels')
+  await edit()
+  await show('news')
+  await startRename('news')
+  await retype('press')
+  await mouse.click(view('web'), { end: true })
+  await is('the label renamed', rows, ['help', 'press', 'web', 'wiki'])
+  await is('and the other open', openView, 'web')
+
+  await switchTo('Views')
+  await show('Work')
+  await startRename('Work')
+  await retype('Job')
+  await mouse.click(view('Unlabeled'))
+  await is('the view renamed', rows, ['Job'])
+  await is('and the entry open', openView, 'Unlabeled')
+  await is('its sparks', tiles, ['Delta'])
+})
+
+test('the bottom row keeps every button in place, armed only when a click acts', async () => {
+  const twelve: NonNullable<Seed['sparks']> = Array.from({ length: 12 }, (_, index) => {
+    const name = `s${String(index).padStart(2, '0')}`
+    return [name, name, 'Work']
+  })
+  await seed({ views: ['Work', 'Other'], sparks: twelve, previews: true })
+  await switchTo('Views')
+  await edit()
+  const bar = await barRow(driver)
+  assert.deepEqual(barIds(bar), ['trash', 'merge', 'labelBulk', 'refreshBulk', 'clearBulk'])
+  const armed = async (what: string, wanted: string[]): Promise<void> => {
+    await is(`${what}: armed`, () => armedButtons(driver), wanted)
+    assert.deepEqual(
+      await js("return arguments[0].filter((id) => document.getElementById(id).getAttribute('aria-disabled') !== 'true')", barIds(bar)),
+      wanted,
+      `${what}: aria-disabled on the others`
+    )
+    assert.deepEqual(await barRow(driver), bar, `${what}: nothing moved`)
+  }
+  // A click on one that can't act says why.
+  const says = async (id: string): Promise<void> => {
+    await js("document.querySelector('#firedial-toasts')?.remove()")
+    await mouse.click(`#${id}`)
+    await until(`${id} says why`, () => js("return document.querySelector('#firedial-toasts') !== null"))
+    await js("document.querySelector('#firedial-toasts').remove()")
+  }
+  const forSparks = ['trash', 'labelBulk', 'refreshBulk', 'clearBulk']
+  await armed('nothing marked', [])
+  for (const id of barIds(bar)) await says(id)
+  await mark('s00')
+  await armed('one spark', forSparks)
+  await says('merge')
+  await mark('s01')
+  await armed('two sparks', forSparks)
+  await js(`${tile('s00')}.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: new DataTransfer() }))`)
+  assert.deepEqual(await barRow(driver), bar, 'while dragging')
+  await js("document.dispatchEvent(new DragEvent('dragend', { bubbles: true }))")
+  await press(Key.ESCAPE)
+  await driver.actions().keyDown(Key.CONTROL).sendKeys('a').keyUp(Key.CONTROL).perform()
+  await armed('twelve sparks', forSparks)
+  await press(Key.ESCAPE)
+  await open('Work', Key.CONTROL)
+  await open('Other', Key.CONTROL)
+  await until('two views', async () => (await armedButtons(driver)).includes('merge'))
+  assert.ok((await armedButtons(driver)).includes('trash'))
+  assert.deepEqual(await barRow(driver), bar, 'views marked')
+
+  await press(Key.ESCAPE)
+  await show('Work')
+  const own = await barRow(driver)
+  assert.deepEqual(barIds(own), [...barIds(bar), 'removeFromView'])
+  assert.deepEqual(own.slice(0, bar.length), bar, 'the others stay where they were')
+  await says('removeFromView')
+  await mark('s00')
+  await is('a spark of the view', () => armedButtons(driver), [...forSparks, 'removeFromView'])
+  assert.deepEqual(await barRow(driver), own)
+})
+
+test('sparks are as high with many labels as with one, in every layout, and Labels Hide hides the chips', async () => {
+  const many = Array.from({ length: 30 }, (_, index) => `topic ${index + 1}`)
+  await seed({
+    sparks: [
+      ['Many', 'many', ...many],
+      ['One', 'one', 'news'],
+      ['Two', 'two', 'news', 'web']
+    ],
+    previews: true
+  })
+  const chips = (): Promise<string[]> =>
+    js(
+      `return [...${tile('Many')}.querySelector('.Chips').children].map((chip) => chip.matches('.Chip--more') ? chip.textContent + ' ' + chip.title.split(', ').length : 'label')`
+    )
+  await until('the chips', () => js("return document.querySelector('#sparks .Spark[data-id] .Chip') !== null"))
+  for (const layout of ['wide', 'tiles', 'square', 'list']) {
+    await click(`[data-setting="layout"] [data-value="${layout}"]`)
+    await until(layout, () => js('return document.documentElement.dataset.layout === arguments[0]', layout))
+    await until(`${layout}: the rest in one chip`, async () => (await chips()).at(-1)?.startsWith('+') === true)
+    const heights = await js<number[]>("return [...document.querySelectorAll('#sparks .Spark[data-id]')].map((each) => each.offsetHeight)")
+    assert.equal(new Set(heights).size, 1, `${layout}: ${heights.join()}`)
+    const shown = await chips()
+    const left = many.length - shown.filter((chip) => chip === 'label').length
+    assert.equal(shown.at(-1), `+${left} ${left}`, layout)
+    assert.ok(shown.length > 1, `${layout}: a label shows`)
+    assert.ok(await js(`const box = ${tile('Many')}.querySelector('.Chips'); return box.scrollWidth <= box.clientWidth`), `${layout}: none is cut off`)
+  }
+  await click('[data-setting="layout"] [data-value="wide"]')
+  const showing = (): Promise<number> => js("return [...document.querySelectorAll('#sparks .Chip')].filter((chip) => chip.checkVisibility()).length")
+  await click('[data-setting="labels"] [data-value="hide"]')
+  await is('no chips', showing, 0)
+  await click('[data-setting="labels"] [data-value="monochrome"]')
+  await until('the chips back', async () => (await showing()) > 0)
+})
+
+test('a view renamed in another window while the URL field of its + tile is open: the spark gets the new name', async () => {
+  await seed({ views: ['Work'] })
+  await switchTo('Views')
+  await show('Work')
+  await addMeanwhile('new', async () => {
+    await switchTo('Views')
+    await edit()
+    await show('Work')
+    await startRename('Work')
+    await type('Job')
+    await is('renamed', rows, ['Job'])
+  })
+  await press(Key.ENTER)
+  await is('labelled', () => labelsOf('new'), ['Job'])
+  await is('the new name here', openView, 'Job')
+})
+
+test('a view deleted in another window while the URL field of its + tile is open: the spark is added without its label', async () => {
+  await seed({ views: ['Work'] })
+  await switchTo('Views')
+  await show('Work')
+  await addMeanwhile('new', async () => {
+    await switchTo('Views')
+    await edit()
+    await show('Work')
+    await open('Work', Key.CONTROL)
+    await press(Key.DELETE)
+    await until('the question', () => visible('dialog[open]'))
+    await js("[...document.querySelectorAll('dialog[open] button')].findLast((button) => button.textContent.includes('Delete')).click()")
+    await is('deleted', rows, [])
+  })
+  await press(Key.ENTER)
+  await told('Added without a label: Work is gone')
+  await is('no label', () => labelsOf('new'), [])
+  await is('no view', rows, [])
+})
+
+test('a label deleted in another window while the URL field of its + tile is open: the spark is added without it', async () => {
+  await seed({ labels: ['kept'] })
+  await switchTo('Labels')
+  await show('kept')
+  await addMeanwhile('new', async () => {
+    await switchTo('Labels')
+    await edit()
+    await drag(row('kept'), node('#trash'))
+    await is('gone', rows, ['help', 'news', 'web', 'wiki'])
+  })
+  await press(Key.ENTER)
+  await told('Added without a label: kept is gone')
+  await is('no label', () => labelsOf('new'), [])
+  await is('not back', rows, ['help', 'news', 'web', 'wiki'])
+})
+
+test('Escape while the resize handle of the sidebar is held puts the width back and saves nothing', async () => {
+  await seed({ views: ['news', 'web'] })
+  await switchTo('Views')
+  await edit()
+  await show('news')
+  await open('web', Key.CONTROL)
+  await is('marked', marked, ['news', 'web'])
+  const saved = async (): Promise<number> => (await stored<{ groupWidth: number }>('prefs')).groupWidth
+  const shown = (): Promise<string> => js("return document.querySelector('#railResize').getAttribute('aria-valuenow')")
+  const resizing = (): Promise<boolean> => js("return document.body.classList.contains('resizing')")
+  const [was, width] = [await saved(), await shown()]
+  const { x, y } = await mouse.spot('#railResize')
+  await driver
+    .actions()
+    .move({ x, y })
+    .press()
+    .move({ x: x + 60, y })
+    .perform()
+  await until('wider', async () => (await shown()) !== width)
+  assert.ok(await resizing())
+  await press(Key.ESCAPE)
+  await is('back', shown, width)
+  assert.equal(await resizing(), false)
+  await driver
+    .actions()
+    .move({ x: x + 90, y })
+    .release()
+    .perform()
+  await driver.sleep(200) // nothing to wait for: what must not happen
+  assert.deepEqual([await saved(), await shown()], [was, width])
+  assert.deepEqual(await marked(), ['news', 'web'], 'marks stay')
+})
+
+test('a double click on the resize handle fits the sidebar to its longest name, as one step', async () => {
+  const long = 'a rather long name to fit in'
+  await seed({ views: [long] })
+  await switchTo('Views')
+  await edit()
+  const saved = async (): Promise<number> => (await stored<{ groupWidth: number }>('prefs')).groupWidth
+  const cut = (): Promise<number> =>
+    js("return [...document.querySelectorAll('#groups .NameInput')].filter((name) => name.scrollWidth > name.clientWidth).length")
+  const was = await saved()
+  await js("document.querySelector('#railResize').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))")
+  await until('fitted', async () => (await saved()) !== was)
+  const fitted = await saved()
+  assert.ok(fitted > 180 && fitted < 400, String(fitted))
+  await is('nothing cut', cut, 0)
+  // no wider than needed: two px less cut the long name (scrollWidth is whole px)
+  const set = (px: number): Promise<void> => js("document.documentElement.style.setProperty('--rail', arguments[0] + 'px')", px)
+  await set(fitted - 2)
+  assert.ok((await cut()) > 0, `${fitted} is wider than needed`)
+  await set(fitted)
+  await undo()
+  await until('one step back', async () => (await saved()) === was)
+})
+
+test('a narrow window has no sidebar: its dropdown has the views and the labels, and both open', async () => {
+  await seed({ views: ['Work'] })
+  await narrow(async () => {
+    assert.equal(await visible('#groups'), false)
+    assert.deepEqual(await texts('#groupPick .Dropdown__head'), ['Views', 'Labels'])
+    const pick = async (part: string, name: string): Promise<void> => {
+      await click('#groupPick .Dropdown__button')
+      await js(
+        '[...document.querySelectorAll(`#groupPick [aria-label=${arguments[0]}] .Dropdown__option`)].find((each) => each.textContent === arguments[1]).click()',
+        part,
+        name
+      )
+    }
+    await pick('Labels', 'web')
+    await is('the label', tiles, ['Beta', 'Gamma'])
+    await pick('Views', 'Work')
+    await is('the view, empty', tiles, [])
+    await is('open', openView, 'Work')
+    await pick('Views', 'All')
+    await until('all again', async () => (await count('#sparks .Spark[data-id]')) === 6)
+  })
+})
+
+test('one setting shows and hides the counts of the entries, views and labels', async () => {
+  await seed({ views: ['news'] })
+  await edit()
+  const counts = (): Promise<number[]> =>
+    js(`return ['.Group--fixed', ':not(.Group--fixed)'].map((kind) =>
+      [...document.querySelectorAll('#groups .Group' + kind + ' small')].filter((each) => each.textContent && each.checkVisibility()).length)`)
+  for (const [list, listed] of [
+    ['Views', 1],
+    ['Labels', 4]
+  ] as const) {
+    await switchTo(list)
+    await click('[data-setting="counts"] [data-value="on"]')
+    await until(`${list}: counted`, async () => {
+      const [entries = 0, own] = await counts()
+      return entries > 1 && own === listed
+    })
+    await click('[data-setting="counts"] [data-value="off"]')
+    await is(`${list}: no counts`, counts, [0, 0])
+  }
+  await click('[data-setting="counts"] [data-value="on"]')
+})

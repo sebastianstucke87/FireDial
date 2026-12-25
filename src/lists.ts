@@ -1,0 +1,98 @@
+// What the sidebar lists besides the user's own views: the built-in entries, and the labels. Each
+// is a view to the rest of the page, with an id of its own far above those of the stored ones, but
+// is never stored: what it shows follows from the sparks alone.
+
+import { contentsOf } from './contents.ts'
+import type { Contents } from './contents.ts'
+import { labelKey, LabelName, makeView, sameLabel, ViewId, viewTitled } from './model.ts'
+import type { Doc, Prefs, Spark, View } from './model.ts'
+
+// The two lists the sidebar switches between.
+export type Side = 'views' | 'labels'
+
+const ENTRIES = ['duplicates', 'offline', 'unlabeled'] as const // A to Z, as listed
+export type EntryKind = (typeof ENTRIES)[number]
+
+const FIRST_ENTRY = 900_000_000
+const FIRST_LABEL = 900_000_100
+
+// A label's id follows from its name alone: undo opens the label it was made in, also after a reload.
+const HASH_BASE = 1_114_129n // above every character's code
+const HASH_SIZE = 4_503_599_627_370_449n // below 2 ** 52: a safe integer with FIRST_LABEL too
+function idOfKey(key: string): ViewId {
+  let hash = 0n
+  for (const char of key) hash = (hash * HASH_BASE + BigInt(char.codePointAt(0) ?? 0)) % HASH_SIZE
+  return ViewId.parse(FIRST_LABEL + Number(hash))
+}
+
+export const isLabelId = (id: ViewId): boolean => id >= FIRST_LABEL
+// Not stored: an entry or a label.
+export const isListedId = (id: ViewId): boolean => id >= FIRST_ENTRY
+export const entryOf = (id: ViewId): EntryKind | undefined => ENTRIES[id - FIRST_ENTRY]
+
+function nameOfEntry(entry: EntryKind): LabelName {
+  return LabelName.parse(entry.slice(0, 1).toUpperCase() + entry.slice(1))
+}
+
+function shownEntries({ showDuplicates, showOffline, showUnlabeled }: Prefs): EntryKind[] {
+  const shown: Readonly<Record<EntryKind, boolean>> = { duplicates: showDuplicates, offline: showOffline, unlabeled: showUnlabeled }
+  return ENTRIES.filter((entry) => shown[entry])
+}
+
+// What's worked out once for each doc: every click draws from it.
+interface Listed extends Contents {
+  entries: View[]
+  labels: View[] // A to Z
+}
+
+export class Lists {
+  private readonly ids = new Map<string, ViewId>() // of the labels, by key
+  private last: { doc: Doc; listed: Listed } | undefined
+
+  // The doc is never changed in place, but by a new one.
+  of(doc: Doc): Listed {
+    if (this.last?.doc === doc) return this.last.listed
+    const contents = contentsOf(doc)
+    // a view's name is a label too, but until a spark carries it there's nothing to list
+    const isUsed = (name: LabelName): boolean =>
+      contents.byLabel.has(labelKey(name)) || doc.labels.some((each) => sameLabel(each, name)) || !viewTitled(doc.views, name)
+    const listed = {
+      ...contents,
+      entries: shownEntries(doc.prefs).map((entry) => makeView(ViewId.parse(FIRST_ENTRY + ENTRIES.indexOf(entry)), 'all', nameOfEntry(entry))),
+      labels: contents.names.filter(isUsed).map((name) => makeView(this.idOf(name), 'normal', name))
+    }
+    this.last = { doc, listed }
+    return listed
+  }
+
+  view(doc: Doc, id: ViewId): View | undefined {
+    const { entries, labels } = this.of(doc)
+    return (isLabelId(id) ? labels : entries).find((view) => view.id === id)
+  }
+
+  label(doc: Doc, name: string): View | undefined {
+    return this.of(doc).labels.find((view) => sameLabel(view.title, name))
+  }
+
+  idOf(label: LabelName): ViewId {
+    const key = labelKey(label)
+    const id = this.ids.get(key) ?? idOfKey(key)
+    this.ids.set(key, id)
+    return id
+  }
+
+  // By name; duplicates group by group.
+  sparks(doc: Doc, view: View, offline: ReadonlySet<string>): Spark[] {
+    const { byLabel, similar, sparks, unlabeled } = this.of(doc)
+    switch (entryOf(view.id)) {
+      case 'duplicates':
+        return similar.flat()
+      case 'offline':
+        return sparks.filter((spark) => offline.has(spark.url))
+      case 'unlabeled':
+        return unlabeled
+      default:
+        return byLabel.get(labelKey(view.title)) ?? []
+    }
+  }
+}

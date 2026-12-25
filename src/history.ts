@@ -5,7 +5,7 @@
 
 import * as z from 'zod/mini'
 
-import { canonicalize, labelListSchema, listOf, prefsReader, SparkId, sparkSchema, unmarked, ViewId, viewSchema } from './model.ts'
+import { canonicalize, labelListSchema, listOf, prefsReader, SparkId, sparkSchema, ViewId, viewSchema } from './model.ts'
 import type { Doc, LabelName, Prefs, Spark, ThumbId, View } from './model.ts'
 
 interface SparkChange {
@@ -37,17 +37,12 @@ function same(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b)
 }
 
-// compared: what of an item counts as a change.
-function changes<Item extends { id: number }>(
-  from: readonly Item[],
-  to: readonly Item[],
-  compared: (item: Item) => Item = (item) => item
-): { id: Item['id']; before: Item | null; after: Item | null }[] {
+function changes<Item extends { id: number }>(from: readonly Item[], to: readonly Item[]): { id: Item['id']; before: Item | null; after: Item | null }[] {
   const old = new Map<Item['id'], Item>(from.map((item) => [item.id, item]))
   const result: { id: Item['id']; before: Item | null; after: Item | null }[] = []
   for (const item of to) {
     const previous = old.get(item.id)
-    if (!previous || !same(compared(previous), compared(item))) result.push({ id: item.id, before: previous ?? null, after: item })
+    if (!previous || !same(previous, item)) result.push({ id: item.id, before: previous ?? null, after: item })
     old.delete(item.id)
   }
   for (const item of old.values()) result.push({ id: item.id, before: item, after: null })
@@ -61,7 +56,7 @@ function ids(items: readonly { id: number }[]): number[] {
 // null when nothing changed.
 export function diff(before: Doc, after: Doc, activeBefore: ViewId | null, activeAfter: ViewId | null): Step | null {
   const sparks = changes(before.sparks, after.sparks)
-  const views = changes(before.views, after.views, unmarked)
+  const views = changes(before.views, after.views)
   const sparkOrderChanged = !same(ids(before.sparks), ids(after.sparks))
   const viewOrderChanged = !same(ids(before.views), ids(after.views))
   const labelsChanged = !same(before.labels, after.labels)
@@ -104,21 +99,13 @@ function sortBy(items: { id: number }[], order: readonly number[]): void {
   items.sort((a, b) => (rank.get(a.id) ?? order.length) - (rank.get(b.id) ?? order.length))
 }
 
-// A step from before Organize doesn't know its place: right after All, or first without All.
-function withOrganize(order: readonly ViewId[], views: readonly View[]): readonly ViewId[] {
-  const idOf = (kind: View['kind']): ViewId | undefined => views.find((view) => view.kind === kind)?.id
-  const [all, organize] = [idOf('all'), idOf('organize')]
-  if (organize === undefined || order.includes(organize)) return order
-  return order.toSpliced(order.findIndex((id) => id === all) + 1, 0, organize)
-}
-
 // Sets the doc to this side of a step. Things changed by others since then stay as they are.
 export function applySide(doc: Doc, side: Side): void {
   doc.sparks = applyChanges(doc.sparks, side.sparks)
   doc.views = applyChanges(doc.views, side.views)
   if (side.labels) doc.labels = side.labels
   if (side.prefs) doc.prefs = side.prefs
-  if (side.viewOrder) sortBy(doc.views, withOrganize(side.viewOrder, doc.views))
+  if (side.viewOrder) sortBy(doc.views, side.viewOrder)
   if (side.sparkOrder) sortBy(doc.sparks, side.sparkOrder)
   canonicalize(doc)
 }

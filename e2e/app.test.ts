@@ -95,6 +95,7 @@ async function answerDelete(choice: 'view' | 'sparks'): Promise<void> {
 
 const edit = (): Promise<void> => click('#editToggle')
 
+// The user's own views: what's built in has no name to type.
 const viewNames = (): Promise<string[]> => js("return [...document.querySelectorAll('#groups .Group .NameInput')].map((input) => input.value)")
 const marked = (): Promise<number> => js("return document.querySelectorAll('#groups .Group--marked').length")
 
@@ -102,7 +103,7 @@ const marked = (): Promise<number> => js("return document.querySelectorAll('#gro
 async function sweep(from: number, to = from): Promise<void> {
   const points = await js<number[]>(
     `
-    const rows = document.querySelectorAll('#groups .Group')
+    const rows = document.querySelectorAll('#groups .Group:not(.Group--fixed)')
     const [start, end] = [rows[arguments[0]], rows[arguments[1]]].map((row) => row.getBoundingClientRect())
     return [start.right - 3, start.top + 3, end.right - 3, end.bottom - 3].map(Math.round)`,
     from,
@@ -203,7 +204,20 @@ test('the sidebar is called Settings, with an icon and a title per section', asy
   await home()
   await edit()
   const labels = await js<string[]>("return [...document.querySelectorAll('.Options .Setting > label')].map((label) => label.innerText)")
-  assert.deepEqual(labels, ['Counts', 'All', 'Organize', 'Previews', 'Titles', 'Layout', 'Columns', 'Spacing', 'Duplicates', 'On sparks'])
+  assert.deepEqual(labels, [
+    'Counts',
+    'All',
+    'Duplicates',
+    'Offline',
+    'Unlabeled',
+    'Previews',
+    'Titles',
+    'Layout',
+    'Columns',
+    'Spacing',
+    'Duplicates',
+    'On sparks'
+  ])
   assert.equal(await text('.Options h2'), 'Settings')
   assert.deepEqual(
     await js(
@@ -592,39 +606,16 @@ test('Esc takes back what was typed in place', async () => {
   assert.equal(await js("return document.querySelector('.NewGroupInput').placeholder"), 'Add name')
   await press('Nothing', Key.ESCAPE)
   await until('the button again', () => js("return document.querySelector('#newGroup') !== null"))
-  assert.equal(await js("return document.querySelectorAll('#groups .Group').length"), 2)
+  assert.equal(await js("return document.querySelectorAll('#groups .Group').length"), 4)
+  await addView('Kept')
   await edit()
   await driver.findElement(By.css('#groups .Group .NameInput')).click()
   await press('Renamed', Key.ESCAPE)
-  assert.equal(await js("return document.querySelector('#groups .Group .NameInput').value"), 'All')
-  assert.equal((await stored<{ title: string }[]>('views'))[0]?.title, 'All')
-})
-
-test('the settings name a renamed built-in view as it came, and say it is renamed', async () => {
-  await home()
+  assert.equal(await js("return document.querySelector('#groups .Group .NameInput').value"), 'Kept')
+  assert.equal((await stored<{ title: string }[]>('views'))[1]?.title, 'Kept')
+  await click('#undo')
+  await until('the view to go', async () => (await viewNames()).length === 0)
   await edit()
-  const label = (): Promise<string> =>
-    js(`
-      const label = document.querySelector('[data-setting="all"]').previousElementSibling
-      const note = label.querySelector('.Renamed')
-      return [label.querySelector('use').getAttribute('href'), label.firstChild.nextSibling.textContent, note.checkVisibility() ? note.textContent.trim() : ''].join(' ').trim()`)
-  assert.equal(await label(), '#i-grid All')
-  const handles = (): Promise<string[]> => js("return [...document.querySelectorAll('#groups .Group .Handle use')].map((use) => use.getAttribute('href'))")
-  assert.deepEqual(await handles(), ['#i-grid', '#i-layers'], 'built-in views keep their icon as their handle')
-  assert.deepEqual(
-    await js("return [...document.querySelectorAll('#groups .Group:not([data-kind=normal]) .Handle .icon')].map((icon) => icon.getBoundingClientRect().width)"),
-    [16, 16],
-    'as large as outside Edit'
-  )
-  await driver.findElement(By.css('#groups .Group .NameInput')).click()
-  await js("document.querySelector('#groups .Group .NameInput').select()")
-  await press('Everything', Key.ENTER)
-  await until('renamed', async () => (await stored<{ title: string }[]>('views'))[0]?.title === 'Everything')
-  await until('marked', async () => (await label()) === '#i-grid All (renamed)')
-  await driver.findElement(By.css('#groups .Group .NameInput')).click()
-  await js("document.querySelector('#groups .Group .NameInput').select()")
-  await press('All', Key.ENTER)
-  await until('the mark gone', async () => (await label()) === '#i-grid All')
 })
 
 test('Reset settings leaves the sparks, and needs no notification: it shows', async () => {
@@ -662,13 +653,13 @@ test('a drop on a view adds the sparks there too, and says so', async () => {
   await edit()
   await js(`
     const dataTransfer = new DataTransfer()
-    const [tile, view] = [document.querySelector('#sparks .Spark[data-id]'), document.querySelectorAll('#groups .Group')[2]]
+    const [tile, view] = [document.querySelector('#sparks .Spark[data-id]'), document.querySelector('#groups .Group:not(.Group--fixed)')]
     tile.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer }))
     view.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer }))
     view.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }))`)
   await until('how many', async () => (await tallyText(driver)) === '1 added')
   assert.equal(await sparkCount(), 2, 'still in All')
-  await js("document.querySelectorAll('#groups .Group')[2].click()")
+  await js("document.querySelector('#groups .Group:not(.Group--fixed)').click()")
   await until('one spark in Elsewhere', async () => (await sparkCount()) === 1)
   await js("document.querySelector('#sparks .EditSpark').click()")
   await until('Edit', async () => (await openDialogs()).join() === 'Edit spark')
@@ -679,7 +670,7 @@ test('a drop on a view adds the sparks there too, and says so', async () => {
 
 test('what the context menu does out of sight gets a notification', async () => {
   await home()
-  await js("document.querySelectorAll('#groups .Group')[2].click()")
+  await js("document.querySelector('#groups .Group:not(.Group--fixed)').click()")
   await until('one spark', async () => (await sparkCount()) === 1)
   const menu = async (selector: string, label: string): Promise<void> => {
     await driver
@@ -690,7 +681,7 @@ test('what the context menu does out of sight gets a notification', async () => 
   }
   await menu('#sparks .Spark[data-id]', 'Copy URL')
   assert.equal(await notification(), 'URL copied')
-  await menu('#groups .Group:nth-child(3)', 'Open all')
+  await menu('#groups .Group:not(.Group--fixed)', 'Open all')
   await until('the tab', async () => (await driver.getAllWindowHandles()).length === 2)
   assert.equal(await notification(), 'Opened 1 tab')
   const [current, ...opened] = await driver.getAllWindowHandles()
@@ -700,26 +691,21 @@ test('what the context menu does out of sight gets a notification', async () => 
     await driver.close()
   }
   await driver.switchTo().window(current)
-  await menu('#groups .Group:nth-child(3)', 'Delete')
+  await menu('#groups .Group:not(.Group--fixed)', 'Delete')
   await answerDelete('view')
-  await until('the view to go', () => js("return document.querySelectorAll('#groups .Group').length === 2"))
+  await until('the view to go', async () => (await viewNames()).length === 0)
   assert.equal(await sparkCount(), 2, 'its spark stays')
 })
 
-test("All and Organize can't be deleted", async () => {
+test("what's built in can only be opened", async () => {
   await home()
-  await driver
-    .actions()
-    .contextClick(driver.findElement(By.css('#groups .Group')))
-    .perform()
-  assert.deepEqual(await js("return [...document.querySelectorAll('.ContextMenu__item')].map((item) => item.textContent)"), ['Open all'])
-  await press(Key.ESCAPE)
-  await driver
-    .actions()
-    .contextClick(driver.findElement(By.css('#groups .Group[data-kind=organize]')))
-    .perform()
-  assert.equal(await js("return [...document.querySelectorAll('.ContextMenu__item')].some((item) => item.textContent === 'Delete')"), false)
-  await press(Key.ESCAPE)
+  await edit()
+  for (const name of ['All', 'Duplicates', 'Offline', 'Unlabeled']) {
+    const row = await driver.findElement(By.xpath(`//*[@id="groups"]//*[contains(@class, "Group--fixed")][.//*[text()="${name}"]]`))
+    await driver.actions().contextClick(row).perform()
+    assert.deepEqual(await js("return [...document.querySelectorAll('.ContextMenu__item')].map((item) => item.textContent)"), ['Open all'], name)
+    await press(Key.ESCAPE)
+  }
   await edit()
 })
 
@@ -894,7 +880,7 @@ test('Import saves a backup first, sums up over the result already shown, and le
   assert.equal(await sparkCount(), 3, 'the sparks before Done')
   await click('#importDone')
   assert.equal(await canUndo(), false)
-  await js("document.querySelectorAll('#groups .Group')[3].click()")
+  await js("document.querySelectorAll('#groups .Group:not(.Group--fixed)')[1].click()")
   await until(
     'B in its own order',
     async () =>
@@ -1133,7 +1119,7 @@ test('a box marks views like sparks, and a click on a view still shows it', asyn
   const gone = (await viewNames()).indexOf('Gone')
   await sweep(gone)
   assert.equal(await marked(), 1)
-  assert.equal(await js("return document.querySelector('#groups .Group--active .NameInput').value"), (await viewNames())[0])
+  assert.equal(await js("return document.querySelector('#groups .Group--active .Name').textContent"), 'All')
   await click('#undo')
   assert.equal(await marked(), 0)
   await click('#redo')
@@ -1142,14 +1128,14 @@ test('a box marks views like sparks, and a click on a view still shows it', asyn
   assert.equal(await marked(), 0)
   assert.ok(await js("return document.body.classList.contains('editing')"))
   await sweep(gone)
-  await js("document.querySelectorAll('#groups .Group')[arguments[0]].click()", (await viewNames()).indexOf('Keep'))
+  await js("document.querySelectorAll('#groups .Group:not(.Group--fixed)')[arguments[0]].click()", (await viewNames()).indexOf('Keep'))
   assert.equal(await marked(), 1, "showing a view keeps what's marked")
   await press(Key.ESCAPE)
   await js("document.querySelector('#groups .Group').click()")
   await edit()
 })
 
-test('Del and the bar delete marked views after asking, and All and Organize stay', async () => {
+test('Del and the bar delete marked views after asking, and what is built in stays', async () => {
   await home()
   await js("document.querySelector('#groups .Group').click()")
   await edit()
@@ -1172,10 +1158,11 @@ test('Del and the bar delete marked views after asking, and All and Organize sta
   await click('#undo')
   await until('the view to return', async () => (await viewNames()).length === all.length)
   await sweep(0, all.length - 1)
-  assert.equal(await marked(), all.length - 2, 'a box marks your own views')
+  assert.equal(await marked(), all.length, 'a box marks your own views')
   await click('#trash')
   await answerDelete('view')
-  await until('All and Organize alone', async () => (await viewNames()).join() === 'All,Organize')
+  await until('no view of your own', async () => (await viewNames()).length === 0)
+  assert.equal(await js("return document.querySelectorAll('#groups .Group--fixed').length"), 4)
   await click('#undo')
   await until('the views to return', async () => (await viewNames()).length === all.length)
   await edit()
@@ -1192,26 +1179,13 @@ test("the trash takes one spark, a selection, one view or all that's marked", as
   assert.equal(await text('#trash'), 'Delete')
   const drag = (selector: string): Promise<void> =>
     js("document.querySelector(arguments[0]).dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: new DataTransfer() }))", selector)
-  // All and Organize stay: Delete takes no drop of theirs.
-  for (const kind of ['all', 'organize']) {
-    await drag(`#groups .Group[data-kind=${kind}] .Handle`)
-    assert.equal(await text('#trash'), 'Delete', kind)
-    assert.equal(
-      await js(
-        "return document.querySelector('#trash').dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: new DataTransfer() }))"
-      ),
-      true,
-      `${kind}: no drop`
-    )
-    await js("document.dispatchEvent(new DragEvent('dragend', { bubbles: true }))")
-  }
   await drag('#groups .Group:last-child .Handle')
   assert.ok(await js("return document.querySelector('#trash').classList.contains('BarButton--takes')"))
   await js("document.dispatchEvent(new DragEvent('dragend', { bubbles: true }))")
   assert.equal(await text('#trash'), 'Delete')
   const all = await viewNames()
   const show = async (name: string, sparks: number): Promise<void> => {
-    await js("document.querySelectorAll('#groups .Group')[arguments[0]].click()", (await viewNames()).indexOf(name))
+    await js("document.querySelectorAll('#groups .Group:not(.Group--fixed)')[arguments[0]].click()", (await viewNames()).indexOf(name))
     await until('the sparks', async () => (await sparkCount()) === sparks)
   }
   await show('Gone', 2)
@@ -1416,7 +1390,7 @@ test("Firefox's menu lists New View, Remove, a line, then the views, and adds a 
     const root = [...document.querySelectorAll('#contentAreaContextMenu > menu')].find((node) => node.label === 'Add to FireDial')
     return [...root.menupopup.children].map((node) => node.localName === 'menuseparator' ? '---' : node.label)`)
   assert.deepEqual(entries.slice(0, 3), ['New view', 'Remove from FireDial', '---'])
-  assert.ok(entries.includes('All') && !['Organize', 'Unlabeled', 'Offline'].some((name) => entries.includes(name)), entries.join())
+  assert.ok(entries.includes('All') && !['Duplicates', 'Unlabeled', 'Offline'].some((name) => entries.includes(name)), entries.join())
   await js(`
     const item = [...document.querySelectorAll('#contentAreaContextMenu [id*="firedial"]')].find((node) => node.id.endsWith('add-to-new-view'))
     item.doCommand()

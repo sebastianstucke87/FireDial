@@ -18,9 +18,7 @@ import {
   labelKey,
   listOf,
   makeView,
-  restoreOrganize,
   sameAddress,
-  sameLabel,
   SparkId,
   toLabel,
   toLabelNames,
@@ -252,14 +250,10 @@ function sparksByAge(synced: readonly SyncedView[]): string[] {
 }
 
 // The views as the bookmarks have them: views keep their ids where kind, or title for a normal
-// view, match. An order names sparks by bookmark id; sparks it doesn't know go to the end. Data from
-// before Organize has none, or a normal view called so: this browser's stays. Whether that has a name
-// the data must get back. hasWords: whether the data is from a FireDial that knows a rule's words;
-// else they stay, too.
-function applyViews(doc: Doc, synced: readonly SyncedView[], sparkIds: ReadonlyMap<string, SparkId>, hasWords: boolean): boolean {
-  restoreOrganize(synced, doc.sparks)
+// view, match. An order names sparks by bookmark id; sparks it doesn't know go to the end.
+// hasWords: whether the data is from a FireDial that knows a rule's words; else this browser's stay.
+function applyViews(doc: Doc, synced: readonly SyncedView[], sparkIds: ReadonlyMap<string, SparkId>, hasWords: boolean): void {
   const views = new Map(doc.views.map((view) => [viewKey(view), view]))
-  const organize = synced.some((view) => view.kind === 'organize') ? undefined : views.get('organize')
   for (const item of inOrder(synced, viewsByAge(synced), viewKey)) {
     if (!views.has(viewKey(item))) views.set(viewKey(item), makeView(allocViewId(doc), item.kind, item.title))
   }
@@ -269,15 +263,11 @@ function applyViews(doc: Doc, synced: readonly SyncedView[], sparkIds: ReadonlyM
     const rule = hasWords ? item.rule : { ...item.rule, words: view.rule.words }
     return { ...view, title: item.title, sort: item.sort, rule, order: item.order.flatMap((id) => sparkIds.get(id) ?? []) }
   })
-  if (!organize) return false
-  doc.views.splice(doc.views.findIndex((view) => view.kind === 'all') + 1, 0, organize)
-  return !sameLabel(organize.title, 'Organize')
 }
 
 // Pull: the doc takes over the folder. New bookmarks become sparks, what's gone from the folder
 // goes from the doc, and the order of the bookmarks is All's order. Sparks a push couldn't map stay.
-// Whether the folder lacks something that only this browser has.
-function applyTree(doc: Doc, root: TreeNode, map: BookmarkMap, tree: BookmarkTree): boolean {
+function applyTree(doc: Doc, root: TreeNode, map: BookmarkMap, tree: BookmarkTree): void {
   const sparkIds = reversed(map.sparks)
   const seen = new Set<SparkId>()
   const position = new Map<number, number>()
@@ -320,7 +310,7 @@ function applyTree(doc: Doc, root: TreeNode, map: BookmarkMap, tree: BookmarkTre
     position
   )
   doc.labels = labels?.get(KEPT) ?? doc.labels
-  return views !== null && applyViews(doc, views, reversed(map.sparks), knowsWords(readData(viewData(), dataOf(tree, root, viewData()))))
+  if (views) applyViews(doc, views, reversed(map.sparks), knowsWords(readData(viewData(), dataOf(tree, root, viewData()))))
 }
 
 // The folder with what's in it; undefined once it's deleted.
@@ -599,10 +589,9 @@ export class BookmarkSync {
       this.wantPush = true
       return
     }
-    const folder: { isLacking?: boolean } = {}
     const applied = await this.store.commit(
       (doc) => {
-        folder.isLacking = applyTree(doc, root, map, this.tree)
+        applyTree(doc, root, map, this.tree)
         return undefined
       },
       { unchecked: true, ifRevision: syncedRev }
@@ -613,11 +602,11 @@ export class BookmarkSync {
       this.wantPull = true
       return
     }
-    // Merged duplicates left bookmarks without a spark: a push takes them out, and it brings back what
-    // the folder lacks. Otherwise the push finds nothing to do.
+    // Merged duplicates left bookmarks without a spark: a push takes them out. Otherwise it finds
+    // nothing to do.
     const ids = new Set(this.store.doc.sparks.map((spark) => spark.id))
     const merged = [...map.sparks.keys()].some((id) => !ids.has(id))
-    await this.kv.set({ bookmarkMap: serializeMap(map), syncedRev: merged || folder.isLacking ? 0 : this.store.revision })
+    await this.kv.set({ bookmarkMap: serializeMap(map), syncedRev: merged ? 0 : this.store.revision })
     this.wantPush = true
   }
 }

@@ -1,0 +1,365 @@
+// The list of labels in the sidebar in a real Firefox: adding, renaming, merging, deleting, marking,
+// dragging onto them and between the two lists.
+
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { By, Key } from 'selenium-webdriver'
+import { armedButtons } from './checks.ts'
+import {
+  base,
+  click,
+  closeTabs,
+  count,
+  counted,
+  drag,
+  dragOver,
+  driver,
+  edit,
+  hold,
+  home,
+  is,
+  js,
+  letGo,
+  list,
+  marked,
+  markedSparks,
+  mouse,
+  node,
+  open,
+  openView,
+  redo,
+  row,
+  rows,
+  seed,
+  sparks,
+  stored,
+  switchTo,
+  texts,
+  tile,
+  tiles,
+  type,
+  undo,
+  until,
+  view,
+  visible
+} from './seeded.ts'
+import type { Seed } from './seeded.ts'
+
+const ALL_LABELS = ['help', 'news', 'web', 'wiki']
+const FIXED = ['All', 'Duplicates', 'Offline', 'Unlabeled']
+const side = (to: 'views' | 'labels'): string => node(`.Side [data-side=${to}]`)
+
+// The labels listed, in Edit unless told otherwise.
+async function labelled(data: Seed = {}, { editing = true } = {}): Promise<void> {
+  await seed(data)
+  await switchTo('Labels')
+  if (editing) await edit()
+}
+
+// Opens a label or a view and waits for it.
+async function show(name: string): Promise<void> {
+  await open(name)
+  await until(name, async () => (await openView()) === name)
+}
+
+// A click into the open row's name: its field.
+async function rename(name: string, to: string): Promise<void> {
+  await mouse.click(['#groups .Group', name, '.NameInput'])
+  await until('the field', () => js("return document.activeElement?.matches('#groups .NameInput') === true"))
+  await type(to)
+}
+
+const mark = (title: string): Promise<void> => js(`${tile(title)}.click()`)
+
+test('a label added with + stays without a spark, also after a reload, and Undo takes it away', async () => {
+  await labelled()
+  assert.equal(await js("return document.querySelector('#newGroup').getAttribute('aria-label')"), 'Add label')
+  await click('#newGroup')
+  await type('Zoo')
+  await is('the new label, open', openView, 'Zoo')
+  await is('listed', counted, ['help 1', 'news 2', 'web 2', 'wiki 1', 'Zoo 0'])
+  await home()
+  await is('still the labels', list, 'Labels')
+  await is('still there', rows, [...ALL_LABELS, 'Zoo'])
+  await edit()
+  await undo()
+  await is('undone', rows, ALL_LABELS)
+  await redo()
+  await is('redone', rows, [...ALL_LABELS, 'Zoo'])
+})
+
+test('a label is renamed in place, its view too, and onto the name of another the two become one', async () => {
+  await labelled({ views: ['news'] })
+  await show('news')
+  await rename('news', 'press')
+  await is('renamed', rows, ['help', 'press', 'web', 'wiki'])
+  await is('on its sparks', sparks, ['Alpha: press', 'Beta: web', 'Gamma: press,web', 'Delta: ', 'Docs: wiki', 'Docs: help'])
+  await switchTo('Views')
+  await is('its view too', rows, ['press'])
+  await switchTo('Labels')
+  await show('press')
+  await rename('press', 'WEB')
+  await is('one of the two', rows, ['help', 'web', 'wiki'])
+  await is('on the sparks of both', counted, ['help 1', 'web 3', 'wiki 1'])
+  await undo()
+  await is('undone', rows, ['help', 'press', 'web', 'wiki'])
+})
+
+test('labels become one with Merge or by dragging one onto another, and their views with them', async () => {
+  await labelled({ views: ['news', 'web'] })
+  await show('news')
+  await open('web', Key.CONTROL)
+  await is('both marked, the open one too', marked, ['news', 'web'])
+  await open('web')
+  await is('a click unmarks', marked, ['news'])
+  assert.ok(!(await armedButtons(driver)).includes('merge'), 'one alone')
+  await open('web', Key.CONTROL)
+  await mouse.click('#merge')
+  await is('the first marked stays', counted, ['help 1', 'news 3', 'wiki 1'])
+  await switchTo('Views')
+  await is('one view', rows, ['news'])
+  await switchTo('Labels')
+  await undo()
+  await is('undone', rows, ALL_LABELS)
+  await switchTo('Views')
+  await is('both views back', rows, ['news', 'web'])
+  await switchTo('Labels')
+  await drag(row('wiki'), row('help'))
+  await is('dragged: the one dropped on stays', counted, ['help 2', 'news 2', 'web 2'])
+  await drag(row('news'), row('web'))
+  await is('into the other', rows, ['help', 'web'])
+  await switchTo('Views')
+  await is('the view of the one gone, too', rows, ['web'])
+})
+
+test('a label deleted takes its view along and leaves the sparks, asks nothing, and Undo brings all back', async () => {
+  await labelled({ views: ['web'] })
+  await drag(row('web'), node('#trash'))
+  await is('gone', rows, ['help', 'news', 'wiki'])
+  assert.equal(await count('dialog[open]'), 0, 'no question')
+  assert.equal((await sparks()).length, 6)
+  assert.ok((await sparks()).includes('Beta: '))
+  await switchTo('Views')
+  await is('its view too', rows, [])
+  await switchTo('Labels')
+  await undo()
+  await is('back', rows, ALL_LABELS)
+  await switchTo('Views')
+  await is('the view back', rows, ['web'])
+  await switchTo('Labels')
+  await open('help', Key.CONTROL)
+  await open('news', Key.CONTROL)
+  await mouse.click('#trash')
+  await is('two at once', rows, ['web', 'wiki'])
+})
+
+test('a label emptied while the labels are listed stays without a spark, through Undo, Redo and a reload', async () => {
+  await labelled()
+  await show('help')
+  await drag(tile('Docs'), node('#trash'))
+  await is('empty', counted, ['help 0', 'news 2', 'web 2', 'wiki 1'])
+  await undo()
+  await is('the spark back', counted, ['help 1', 'news 2', 'web 2', 'wiki 1'])
+  await redo()
+  await is('empty again', counted, ['help 0', 'news 2', 'web 2', 'wiki 1'])
+  await show('wiki')
+  await mark('Docs')
+  await click('#removeFromView')
+  await is('removed from its only spark', counted, ['help 0', 'news 2', 'web 2', 'wiki 0'])
+  await home()
+  await is('after a reload', counted, ['help 0', 'news 2', 'web 2', 'wiki 0'])
+})
+
+test('sparks dragged onto a label, the + or Delete', async () => {
+  await labelled()
+  await show('Unlabeled')
+  await drag(tile('Delta'), row('web'))
+  await is('the label given', tiles, [])
+  assert.ok((await sparks()).includes('Delta: web'))
+  await undo()
+  await is('undone', tiles, ['Delta'])
+
+  await drag(tile('Delta'), node('#newGroup'))
+  await until('the name asked', () => visible('.NewGroupInput'))
+  await type('Fresh')
+  await is('a new label', rows, ['Fresh', ...ALL_LABELS])
+  await is('on the spark', tiles, [])
+  assert.ok((await sparks()).includes('Delta: Fresh'))
+  assert.equal(await openView(), 'Unlabeled', 'still here')
+  await undo()
+  await is('in one step', rows, ALL_LABELS)
+  await is('and the spark unlabeled', tiles, ['Delta'])
+
+  await show('news')
+  await mark('Alpha')
+  await mark('Gamma')
+  await drag(tile('Alpha'), node('#trash'))
+  await is('both deleted', tiles, [])
+  assert.equal((await sparks()).length, 4)
+  await undo()
+  await is('back', tiles, ['Alpha', 'Gamma'])
+})
+
+test("a picked label's sparks end with the + tile, which adds one with that label", async () => {
+  await labelled({ labels: ['empty'] }, { editing: false })
+  const add = async (path: string): Promise<void> => {
+    await driver.findElement(By.css('#sparks .AddSpark')).click()
+    await type(`${base}/${path}`)
+  }
+  await show('empty')
+  await until('the + without a spark', () => visible('#sparks .AddSpark'))
+  await add('one')
+  await is('its spark', counted, ['empty 1', 'help 1', 'news 2', 'web 2', 'wiki 1'])
+  assert.ok((await sparks()).includes('127.0.0.1: empty'))
+  assert.equal(await openView(), 'empty')
+  await edit()
+  await show('news')
+  await until('after its sparks, in Edit too', () => js("return document.querySelector('#sparks').lastElementChild.matches('.AddSpark')"))
+  await add('two')
+  await is('one more', tiles, ['127.0.0.1', 'Alpha', 'Gamma'])
+  assert.ok((await sparks()).includes('127.0.0.1: news'))
+})
+
+test('Remove from X is armed only while a marked spark carries X', async () => {
+  await labelled()
+  await mark('Beta') // in All, without the label news
+  await show('news')
+  const remove = async (): Promise<[armed: boolean, text: string]> => [
+    (await armedButtons(driver)).includes('removeFromView'),
+    await js("return document.querySelector('#removeFromView span').textContent")
+  ]
+  await is('marked elsewhere', remove, [false, 'Remove from news'])
+  assert.ok((await armedButtons(driver)).includes('labelBulk'), 'still marked')
+  await mark('Alpha')
+  await is('one carries it', remove, [true, 'Remove from news'])
+  await mouse.click('#removeFromView')
+  await is('removed', sparks, ['Alpha: ', 'Beta: web', 'Gamma: news,web', 'Delta: ', 'Docs: wiki', 'Docs: help'])
+})
+
+test('Ctrl and Shift mark labels, and the marks go when the list switches to views', async () => {
+  await labelled({ views: ['Work'] })
+  await show('news')
+  await open('wiki', Key.SHIFT)
+  await is('a range from the open one', marked, ['news', 'web', 'wiki'])
+  assert.equal(await openView(), 'news')
+  await open('web')
+  await is('a click unmarks', marked, ['news', 'wiki'])
+  await open('help', Key.CONTROL)
+  await is('one more', marked, ['help', 'news', 'wiki'])
+  await switchTo('Views')
+  assert.equal(await count('#groups .Group--marked'), 0)
+  assert.ok(!(await armedButtons(driver)).includes('trash'), 'nothing marked')
+  await switchTo('Labels')
+  await is('not marked any more', marked, [])
+})
+
+test('sparks and labels marked together go together', async () => {
+  await labelled()
+  await show('news')
+  await mark('Alpha')
+  await open('web', Key.CONTROL)
+  await is('the label', marked, ['web'])
+  await is('and the spark', markedSparks, ['Alpha'])
+  assert.ok(!(await armedButtons(driver)).includes('merge'), 'not merged')
+  await mouse.click('#trash')
+  await is('the label gone', rows, ['help', 'news', 'wiki'])
+  await is('and the spark', tiles, ['Gamma'])
+  await undo()
+  await is('the label back', rows, ALL_LABELS)
+  await is('the spark back', tiles, ['Alpha', 'Gamma'])
+})
+
+test('the open label goes along to the view of its name and back, and Back returns to the label and its list', async () => {
+  await labelled({ views: ['web'] }, { editing: false })
+  const isLabel = (): Promise<boolean> => js("return Number(document.querySelector('#groups .Group--active').dataset.id) >= 900000100")
+  await show('news')
+  await switchTo('Views')
+  assert.equal(await count('#groups .Group--active'), 0, 'no view of that name: the label stays open, unlisted')
+  await is('its sparks', tiles, ['Alpha', 'Gamma'])
+  await switchTo('Labels')
+  await is('still open', openView, 'news')
+
+  await show('web')
+  await switchTo('Views')
+  await is('the view of the name', openView, 'web')
+  assert.equal(await isLabel(), false)
+  await switchTo('Labels')
+  await is('the label again', openView, 'web')
+  assert.equal(await isLabel(), true)
+
+  await switchTo('Views')
+  await driver.navigate().back()
+  await is('the list of the label', list, 'Labels')
+  await is('the label', openView, 'web')
+  assert.equal(await isLabel(), true)
+})
+
+test('the list chosen is the same after a reload, and the built-in entries stay in both', async () => {
+  await seed({ views: ['Work'] })
+  for (const to of ['Labels', 'Views'] as const) {
+    await switchTo(to)
+    assert.deepEqual(await texts('#groups .Group--fixed .Name'), FIXED, to)
+    await home()
+    await is('after a reload', list, to)
+    await is('its rows', rows, to === 'Labels' ? ALL_LABELS : ['Work'])
+  }
+})
+
+test('a label held over Views opens them: dropped on a view it is included, on the + it becomes a view', async () => {
+  await labelled({ views: ['Work'] })
+  const included = async (): Promise<string[] | undefined> =>
+    (await stored<{ title: string; rule: { include: string[] } }[]>('views')).find((each) => each.title === 'Work')?.rule.include
+  await drag(row('news'), row('Work'), side('views'))
+  await is('the view includes it', included, ['news'])
+  await is('the labels again', list, 'Labels')
+  await is('all of them', rows, ALL_LABELS)
+  await switchTo('Views')
+  await show('Work')
+  await is('its sparks', tiles, ['Alpha', 'Gamma'])
+  await switchTo('Labels')
+
+  await drag(row('web'), node('#newGroup'), side('views'))
+  await is('the labels again', list, 'Labels')
+  await is('all of them', rows, ALL_LABELS)
+  await switchTo('Views')
+  await is('a view of it', rows, ['Work', 'web'])
+})
+
+test('a spark held over the switch is dropped on a label of the other list', async () => {
+  await seed({ views: ['Work'] })
+  await switchTo('Views')
+  await edit()
+  await drag(tile('Delta'), row('web'), side('labels'))
+  await until('the label given', async () => (await sparks()).includes('Delta: web'))
+  await is('the views again', list, 'Views')
+  await is('its rows', rows, ['Work'])
+})
+
+test("the built-in entries can't be renamed, dragged or marked in Edit, and take no label", async () => {
+  await labelled()
+  assert.equal(await count('#groups .Group--fixed :is(.NameInput, .Handle, [draggable=true])'), 0)
+  await show('news')
+  for (const name of FIXED) {
+    assert.equal(await hold(row(name)), true, `${name}: no drag`)
+    await letGo()
+  }
+  await hold(row('web'))
+  for (const name of FIXED) assert.equal(await dragOver(row(name)), false, `${name}: takes no label`)
+  await letGo()
+  for (const name of FIXED) await open(name, Key.CONTROL)
+  await is('the last one opened instead', openView, 'Unlabeled')
+  assert.deepEqual(await marked(), [])
+  await mouse.click(view('Unlabeled'))
+  assert.equal(await count('#groups .Group--fixed input'), 0)
+})
+
+test('a wheel click on a label or a view opens all its sparks in tabs, and what is open stays', async () => {
+  await labelled({ views: ['web'] }, { editing: false })
+  await show('help')
+  await mouse.wheelClick(view('news'))
+  await closeTabs("the label's sparks", 2)
+  assert.equal(await openView(), 'help')
+  await switchTo('Views')
+  await mouse.wheelClick(view('web'))
+  await closeTabs("the view's sparks", 2)
+})
