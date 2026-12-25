@@ -480,7 +480,7 @@ test('a fresh install picks up an existing FireDial folder: sparks, labels, view
     home.sort = 'name'
     moveInView(doc, viewOf(doc, 'Linux'), [], null, false)
     const morning = allocView(doc, 'Morning')
-    morning.rule = { all: false, include: [LabelName.parse('linux')], exclude: [LabelName.parse('Home')], words: [] }
+    morning.rule = { all: false, include: [LabelName.parse('linux')], exclude: [LabelName.parse('Home')], words: [], order: [] }
     addLabels(doc.sparks.slice(0, 1), [LabelName.parse('Trip to Rome')])
     return undefined
   })
@@ -984,7 +984,7 @@ test('label data keeps only valid labels, each once', () => {
 })
 
 test('view data reads back, and broken views are left out', () => {
-  const rule = { all: false, include: [LabelName.parse('a')], exclude: [], words: [] }
+  const rule = { all: false, include: [LabelName.parse('a')], exclude: [], words: [], order: [] }
   const urls = viewDataUrls([{ kind: 'normal', title: LabelName.parse('Work'), sort: 'name', rule, order: ['b1', 'b2'] }])
   const nodes: TreeNode[] = urls.map((url, index) => ({ id: `v${index}`, title: 'FireDial views', type: 'bookmark', url }))
   assert.deepEqual(readViewData(nodes), [{ kind: 'normal', title: 'Work', sort: 'name', rule, order: ['b1', 'b2'] }])
@@ -1292,6 +1292,45 @@ test('view data without words, from an older FireDial, leaves them as they are; 
   await search([])
   await second.settle()
   assert.deepEqual(words(second.store), [])
+})
+
+test('view data without an order of the chips, from an older FireDial, leaves it as it is; data with one brings it', async () => {
+  const first = await seeded()
+  const second = await secondDevice(first.api)
+  const setRule = async (words: string[], order: string[]): Promise<void> => {
+    await first.store.commit((doc) => {
+      viewOf(doc, 'Home').rule = { all: false, include: [LabelName.parse('x')], exclude: [], words, order }
+      return undefined
+    })
+    await first.settle()
+  }
+  await setRule(['rome', 'bus'], ['text bus', 'label x', 'text rome'])
+  await second.settle()
+  const rules = (): unknown[] => [first, second].map(({ store }) => viewOf(store.doc, 'Home').rule)
+  const rule = { all: false, include: ['x'], exclude: [], words: ['rome', 'bus'], order: ['text bus', 'label x', 'text rome'] }
+  assert.deepEqual(rules(), [rule, rule])
+  const olderRules = (words: string[]): void => {
+    olderViews(first.api, ({ rule: whole, ...each }) => {
+      const { order: _, ...old } = z.looseObject({}).parse(whole)
+      return [{ ...each, rule: each['title'] === 'Home' ? { ...old, words } : old }]
+    })
+  }
+  olderRules(['rome', 'bus'])
+  await settled(first, second)
+  assert.deepEqual(rules(), [rule, rule])
+  // Words it took off and added: the order goes on with those that are left.
+  olderRules(['new', 'bus'])
+  await first.settle()
+  await second.settle()
+  const changed = { ...rule, words: ['new', 'bus'], order: ['text bus', 'label x', 'text new'] }
+  assert.deepEqual(rules(), [changed, changed])
+  // One that repeats the lists is none, and brings the others back to it.
+  await setRule(['new', 'bus'], ['label x', 'text new', 'text bus'])
+  await second.settle()
+  assert.deepEqual(rules(), [
+    { ...changed, order: [] },
+    { ...changed, order: [] }
+  ])
 })
 
 test('view data without words still brings the rest of a rule', async () => {

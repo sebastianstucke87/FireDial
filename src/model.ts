@@ -21,12 +21,12 @@ export const LIMITS = {
 
 const THEMES = ['light', 'dark', 'system'] as const
 const COLORS = ['firedial', 'rose', 'berry', 'violet', 'ocean', 'teal', 'forest', 'custom'] as const
-const LAYOUTS = ['wide', 'tiles', 'square', 'list'] as const
+const LAYOUTS = ['wide', 'tiles', 'square', 'list', 'rows'] as const
 const LABEL_COLORS = ['monochrome', 'solid', 'colorful'] as const
 export const MIN_COLUMNS = 3
 export const MAX_COLUMNS = 8
 const DENSITY_STEPS = 5
-export const MIN_COLUMN_WIDTH = 180 // px: the sidebar
+export const MIN_COLUMN_WIDTH = 220 // px: the sidebar, with room around Views and Labels in the switch
 export const MAX_COLUMN_WIDTH = 400 // px
 
 type Theme = (typeof THEMES)[number]
@@ -78,11 +78,17 @@ export type LabelName = z.infer<typeof LabelName>
 function tidy(text: string): string {
   return text.trim().replace(/\s+/g, ' ')
 }
+const keys = new Map<string, string>()
 export function labelKey(name: string): string {
-  return tidy(name).toLocaleLowerCase()
+  const known = keys.get(name)
+  if (known !== undefined) return known
+  const key = tidy(name).toLocaleLowerCase()
+  if (keys.size > 10_000) keys.clear() // texts typed in the search pass here too
+  keys.set(name, key)
+  return key
 }
 export function sameLabel(a: string, b: string): boolean {
-  return labelKey(a) === labelKey(b)
+  return a === b || labelKey(a) === labelKey(b)
 }
 
 // What's wrong with a label as typed, in words for the user; null when it's fine.
@@ -138,6 +144,8 @@ const GONE_KINDS = ['unsorted', 'unlabeled', 'offline', 'organize'] as const
 export type Sort = (typeof SORTS)[number]
 const VIEW_SORTS = ['manual', 'name', 'date'] as const // as the sparks' sorts: a view has no URL
 export type ViewSort = (typeof VIEW_SORTS)[number]
+const LABEL_SORTS = ['name', 'address', 'date'] as const // labels have no order of their own
+export type LabelSort = (typeof LABEL_SORTS)[number]
 type Kind = (typeof KINDS)[number]
 
 function sparkLabelsSchema() {
@@ -155,28 +163,58 @@ export function toWords(words: readonly string[]): string[] {
   return onceEach(words.map((word) => tidy(word).slice(0, LIMITS.label)).filter(Boolean))
 }
 
-// Several typed at once: a comma separates them, as it does labels.
-export function splitWords(text: string): string[] {
-  return toWords(text.split(','))
+// all: the base. With it a spark needs every included label and all words, without it any one of
+// them. A rule names as many labels as it likes. order: its chips as they show, by their keys; empty
+// while that's how the lists have them, the labels before the words.
+export interface Rule {
+  all: boolean
+  include: LabelName[]
+  exclude: LabelName[]
+  words: string[]
+  order: string[]
 }
 
-// all: the base. With it a spark needs every included label and all words, without it any one of
-// them. A rule names as many labels as it likes.
+export function chipKey(kind: 'label' | 'text', name: string): string {
+  return `${kind} ${labelKey(name)}`
+}
+
+// Every chip of the rule, once, as the lists have them.
+function chipsIn({ include, exclude, words }: Rule): Set<string> {
+  return new Set([...[...include, ...exclude].map((label) => chipKey('label', label)), ...words.map((word) => chipKey('text', word))])
+}
+
+// The same in the order they show. Those the rule's order doesn't name go last.
+export function chipOrder(rule: Rule): string[] {
+  const keys = chipsIn(rule)
+  return [...new Set([...rule.order.filter((key) => keys.has(key)), ...keys])]
+}
+
+// The order names the rule's chips and nothing else. One that only repeats the lists is none, or two
+// browsers with the same rule would keep telling each other.
+function withOrder(rule: Rule): Rule {
+  const order = chipOrder(rule)
+  const isPlain = [...chipsIn(rule)].every((key, at) => key === order[at])
+  return { ...rule, order: isPlain ? [] : order }
+}
+
 function ruleSchema() {
   const words = z.pipe(
     z.array(z.unknown()),
     z.transform((items: unknown[]) => toWords(items.filter((item) => typeof item === 'string')))
   )
-  return z.object({
-    all: z.catch(z.boolean(), false),
-    include: z.catch(labelListSchema(), []),
-    exclude: z.catch(labelListSchema(), []),
-    words: z.catch(words, [])
-  })
+  return z.pipe(
+    z.object({
+      all: z.catch(z.boolean(), false),
+      include: z.catch(labelListSchema(), []),
+      exclude: z.catch(labelListSchema(), []),
+      words: z.catch(words, []),
+      order: z.catch(listOf(z.string()), []) // none in a rule from before it was kept
+    }),
+    z.transform(withOrder)
+  )
 }
-export type Rule = z.infer<ReturnType<typeof ruleSchema>>
 function noRule(): Rule {
-  return { all: false, include: [], exclude: [], words: [] }
+  return { all: false, include: [], exclude: [], words: [], order: [] }
 }
 
 export function viewSchema() {
@@ -230,6 +268,7 @@ export interface Prefs {
   showOffline: boolean
   showUnlabeled: boolean
   viewSort: ViewSort // of the views in the sidebar
+  labelSort: LabelSort // of the sparks in every label
   labelColor: LabelColor
   mergeDuplicates: boolean // sparks with the same address become one
 }
@@ -264,6 +303,7 @@ export function defaultPrefs(): Prefs {
     showOffline: true,
     showUnlabeled: true,
     viewSort: 'manual',
+    labelSort: 'name',
     labelColor: 'monochrome',
     mergeDuplicates: true
   }
@@ -421,6 +461,7 @@ function prefsSchema() {
       showOffline: z.catch(z.boolean(), fallback.showOffline),
       showUnlabeled: z.catch(z.boolean(), fallback.showUnlabeled),
       viewSort: z.catch(z.enum(VIEW_SORTS), fallback.viewSort),
+      labelSort: z.catch(z.enum(LABEL_SORTS), fallback.labelSort),
       labelColor: z.catch(z.enum(LABEL_COLORS), fallback.labelColor),
       mergeDuplicates: z.catch(z.boolean(), false) // on for new installs; those from before it came stay as they were
     })
@@ -461,10 +502,11 @@ export function carries(spark: Pick<Item, 'labels'>, name: string): boolean {
   return spark.labels.some((label) => sameLabel(label, name))
 }
 
-// The text is in the title, the URL or a label, whatever the case.
+// The text is in the title, the URL or a label, whatever the case. Any white space counts as one
+// space, in both: a page's title may have two of them, or one that doesn't break.
 export function mentions(spark: Omit<Item, 'id'>, text: string): boolean {
-  const needle = text.toLocaleLowerCase()
-  return [spark.title, spark.url, ...spark.labels].some((each) => each.toLocaleLowerCase().includes(needle))
+  const needle = tidy(text).toLocaleLowerCase()
+  return [spark.title, spark.url, ...spark.labels].some((each) => tidy(each).toLocaleLowerCase().includes(needle))
 }
 
 export function makeView(id: ViewId, kind: Kind, title: LabelName): View {
@@ -631,9 +673,25 @@ function setLabels(shelf: Shelf<Item>, labels: LabelName[]): void {
   if (shelf.labels) shelf.labels = onceEach(labels)
 }
 
+// With one thing to match, all of it and any of it are the same.
+const isAnyOf = ({ all, include, words }: Rule): boolean => !all || include.length + words.length === 1
+
+// Whether the first view's rule can take the other's in. One rule can't say "this and that, or
+// something else", nor leave something out for a part of it only: more would show than before.
+const takesIn = (first: View, { rule }: View): boolean => isAnyOf(first.rule) && isAnyOf(rule) && without(rule.exclude, first.rule.exclude).length === 0
+
+// How many of the views lose their filter when they join the first one.
+export function droppedFilters(views: readonly View[]): number {
+  const [first, ...others] = views
+  if (!first) return 0
+  const titles = views.map((view) => view.title)
+  const asks = ({ all, include, words }: Rule): boolean => all || without(include, titles).length + words.length > 0
+  return others.filter((view) => asks(view.rule) && !takesIn(first, view)).length
+}
+
 // Labels become one, called to: on every spark, in every rule, and their views become one view, the
 // one called so already if there is one. That one keeps its rule and also includes what the others
-// do, unless one of them starts with All. No spark drops out: one it wouldn't show any more gets
+// do, as far as one rule can say it. No spark drops out: one it wouldn't show any more gets
 // the label. What a rule includes then it no longer excludes: both at once would show nothing. The
 // view that's left, if any had one.
 export function joinLabels<S extends Item>(shelf: Shelf<S>, from: readonly string[], to: LabelName): View | undefined {
@@ -642,20 +700,24 @@ export function joinLabels<S extends Item>(shelf: Shelf<S>, from: readonly strin
   const joined = normalViews(shelf.views).filter((view) => isOneOf(all, view.title))
   const shown = new Set(joined.flatMap((view) => membersOf(shelf, view)))
   const target = joined.find((view) => sameLabel(view.title, to)) ?? joined[0]
+  const [old, renamed] = [new Set(all.map((name) => chipKey('label', name))), chipKey('label', to)]
   relabel(shelf.sparks, rename)
   setLabels(shelf, rename(shelf.labels ?? []))
   for (const view of shelf.views) {
     const [include, exclude] = [rename(view.rule.include), rename(view.rule.exclude)]
-    view.rule = { ...view.rule, include, exclude: isOneOf(include, to) ? without(exclude, [to]) : exclude }
+    const order = view.rule.order.map((key) => (old.has(key) ? renamed : key))
+    view.rule = withOrder({ ...view.rule, include, exclude: isOneOf(include, to) ? without(exclude, [to]) : exclude, order })
   }
   if (!target) return undefined
   target.title = to
   shelf.views = shelf.views.filter((view) => view === target || !joined.includes(view))
-  if (!joined.some((view) => view.rule.all)) {
-    const words = toWords(joined.flatMap((view) => view.rule.words))
-    target.rule = { ...target.rule, include: without(onceEach(joined.flatMap((view) => view.rule.include)), [to]), words }
+  const simple = joined.filter((view) => view === target || takesIn(target, view))
+  if (isAnyOf(target.rule) && (joined.length > 1 || !target.rule.all)) {
+    const words = toWords(simple.flatMap((view) => view.rule.words))
+    const order = simple.some((view) => view.rule.order.length) ? simple.flatMap((view) => chipOrder(view.rule)) : []
+    target.rule = { all: false, include: without(onceEach(simple.flatMap((view) => view.rule.include)), [to]), exclude: target.rule.exclude, words, order }
   }
-  target.rule = { ...target.rule, exclude: without(target.rule.exclude, [to, ...target.rule.include]) }
+  target.rule = withOrder({ ...target.rule, exclude: without(target.rule.exclude, [to, ...target.rule.include]) })
   addLabels(
     [...shown].filter((spark) => !shows(target, spark)),
     [to]
@@ -680,9 +742,9 @@ export function deleteLabels<S extends Item>(shelf: Shelf<S>, names: readonly st
   setLabels(shelf, without(shelf.labels ?? [], names))
   shelf.views = shelf.views.filter((view) => view.kind !== 'normal' || !isOneOf(names, view.title))
   for (const view of shelf.views) {
-    const { all, include, exclude, words } = view.rule
+    const { all, include, exclude, words, order } = view.rule
     const left = without(include, names)
-    view.rule = { all: all && (!include.length || left.length + words.length > 0), include: left, exclude: without(exclude, names), words }
+    view.rule = withOrder({ all: all && (!include.length || left.length + words.length > 0), include: left, exclude: without(exclude, names), words, order })
   }
 }
 
@@ -694,10 +756,12 @@ export function keepLabels(shelf: Shelf<Item>, before: readonly LabelName[]): vo
 
 // A view shows what has these labels too, so it no longer excludes them. One that starts with All
 // needs every label it includes: another one would only take sparks out, so none is added there.
+// The new ones show last, as they do in Edit view.
 export function includeLabels(view: View, names: readonly LabelName[]): void {
   const { all, include, exclude, words } = view.rule
   const added = all ? [] : names.filter((name) => !sameLabel(name, view.title))
-  view.rule = { all, include: onceEach([...include, ...added]), exclude: without(exclude, names), words }
+  const order = chipOrder(view.rule)
+  view.rule = withOrder({ all, include: onceEach([...include, ...added]), exclude: without(exclude, names), words, order })
 }
 
 const titleOf = (text: string): LabelName => {
@@ -810,25 +874,32 @@ export function canonicalize(doc: Doc): void {
   })
   if (!seen.has('all')) doc.views.unshift(makeView(allocViewId(doc), 'all', LabelName.parse('All')))
   doc.labels = onceEach(doc.labels)
-  for (const view of doc.views) if (view.kind === 'all') Object.assign(view, { title: LabelName.parse('All'), rule: { ...noRule(), all: true } })
+  for (const view of doc.views) {
+    if (view.kind === 'all') Object.assign(view, { title: LabelName.parse('All'), rule: { ...noRule(), all: true } })
+    else view.rule = withOrder(view.rule)
+  }
   normalizeOrders(doc)
 }
 
-// A FireDial from before the words drops them from every view it writes. Whether what's stored
-// comes from one that knows them.
-export function knowsWords(stored: unknown): boolean {
-  const known = z.object({ rule: z.object({ words: z.array(z.unknown()) }) })
+// What a rule got later: its words, then the order of its chips.
+export const RULE_EXTRAS = ['words', 'order'] as const
+type RuleExtra = (typeof RULE_EXTRAS)[number]
+
+// A FireDial from before one of them drops it from every view it writes. Whether what's stored
+// comes from one that knows it.
+export function knowsExtra(stored: unknown, extra: RuleExtra): boolean {
+  const known = z.object({ rule: z.object({ [extra]: z.array(z.unknown()) }) })
   return z
     .catch(z.array(z.unknown()), [])
     .parse(stored)
     .some((view) => known.safeParse(view).success)
 }
 
-// They stay as they are here then.
-export function keepWords(doc: Doc, own: Doc): void {
+// It stays as it is here then.
+export function keepExtra(doc: Doc, own: Doc, extra: RuleExtra): void {
   for (const view of normalViews(doc.views)) {
-    const words = normalViews(own.views).find((each) => each.id === view.id)?.rule.words
-    if (words) view.rule = { ...view.rule, words: [...words] }
+    const kept = normalViews(own.views).find((each) => each.id === view.id)?.rule[extra]
+    if (kept) view.rule = withOrder({ ...view.rule, [extra]: [...kept] })
   }
 }
 
@@ -889,6 +960,13 @@ function pageParts(url: string): { page: string; extras: Set<string> } {
   const site = /^https?:/.test(protocol) ? host.replace(/^www\./, '') : `${protocol}//${host}`
   const params = [...searchParams].map(([name, value]) => `${name}=${value}`)
   return { page: `${site}${pathname.replace(/\/$/, '')}`, extras: new Set(hash ? [...params, hash] : params) }
+}
+
+// Whether these are all the same page, one URL having all the parameters of the others, so merging
+// them loses none.
+export function isOnePage(sparks: readonly Item[]): boolean {
+  const parts = sparks.map((spark) => pageParts(spark.url))
+  return !parts.length || parts.some((most) => parts.every(({ page, extras }) => page === most.page && extras.isSubsetOf(most.extras)))
 }
 
 // Sparks that look like duplicates, for the user to decide: the same title, or the same page, one

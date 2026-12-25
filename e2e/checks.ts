@@ -64,9 +64,10 @@ export async function checkViewSort(driver: WebDriver, until: Until): Promise<vo
   const shows = (what: string, order: string[]): Promise<void> => until(what, async () => (await names()).join() === order.join())
   const places = (): Promise<number[]> =>
     js(
-      "return ['.RailHead .Logo', '#groups .Group', '#newGroup'].flatMap((each) => { const { x, y, width } = document.querySelector(each).getBoundingClientRect(); return [x, y, width] })"
+      "return ['.RailHead .Logo', '#entries .Group', '#newGroup'].flatMap((each) => { const { x, y, width } = document.querySelector(each).getBoundingClientRect(); return [x, y, width] })"
     )
-  const button = (): Promise<string> => js("return document.querySelector('#viewSort .Dropdown__button').textContent")
+  const button = (): Promise<string> => js("return document.querySelector('#viewSort .Dropdown__button').getAttribute('aria-label')")
+  const entries = (): Promise<string[]> => js("return [...document.querySelectorAll('#entries .Name')].map((name) => name.textContent)")
   // The menu's parts, each as its head, its options and the chosen one.
   const menu = (): Promise<string[][]> =>
     js(`return [...document.querySelectorAll('#viewSort .Dropdown__part')].map((part) => [
@@ -86,28 +87,30 @@ export async function checkViewSort(driver: WebDriver, until: Until): Promise<vo
   await click('#editToggle')
   assert.deepEqual(await places(), before, 'nothing in the sidebar moves in Edit')
   const start = await names()
-  for (const name of ['Zeta', 'view 10', 'View 9']) {
+  // by date added and by name must differ, or a step between the two can't be waited for
+  for (const name of ['view 10', 'Zeta', 'View 9']) {
     await click('#newGroup')
     await driver.actions().sendKeys(name, Key.ENTER).perform()
     await until(name, async () => (await names()).includes(name))
   }
   const own = await names()
-  const builtIn = await names(':not([data-kind=normal])')
-  const normal = await names('[data-kind=normal]')
-  const sparks = await button()
+  const builtIn = await entries()
+  const sparks = (await menu())[0]?.[2]
+  assert.equal(await button(), `Sort: Sparks ${sparks}, Views Custom`)
   assert.deepEqual(await menu(), [
     ['Sparks', 'Custom,Date added,Name,URL', sparks],
     ['Views', 'Custom,Date added,Name', 'Custom']
   ])
 
   await sortViews('Date added')
-  await shows('the newest first', [...builtIn, ...normal.toReversed()])
+  await shows('the newest first', own.toReversed())
   await sortViews('Name')
-  const byName = [...builtIn, ...normal.toSorted(new Intl.Collator('en', { numeric: true, sensitivity: 'base' }).compare)]
+  const byName = own.toSorted(new Intl.Collator('en', { numeric: true, sensitivity: 'base' }).compare)
   await shows('by name', byName)
-  assert.equal(await button(), sparks, 'the sparks keep their sort')
+  assert.equal(await button(), `Sort: Sparks ${sparks}, Views Name`, 'the sparks keep their sort')
+  assert.deepEqual(await entries(), builtIn, 'the built-in views stay')
   await click('#undo')
-  await shows('undone', [...builtIn, ...normal.toReversed()])
+  await shows('undone', own.toReversed())
   await click('#redo')
   await shows('redone', byName)
   await driver.navigate().refresh()
@@ -116,7 +119,7 @@ export async function checkViewSort(driver: WebDriver, until: Until): Promise<vo
 
   await js(`
     const dataTransfer = new DataTransfer()
-    const rows = [...document.querySelectorAll('#groups .Group:not(.Group--fixed)')]
+    const rows = [...document.querySelectorAll('#groups .Group')]
     const handle = rows[0].querySelector('.Handle')
     const target = rows.at(-1)
     const fire = (node, type, more = {}) => node.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer, ...more }))
@@ -125,8 +128,7 @@ export async function checkViewSort(driver: WebDriver, until: Until): Promise<vo
     fire(target, 'dragover', { clientY })
     fire(target, 'drop', { clientY })
     fire(handle, 'dragend')`)
-  const shown = byName.slice(builtIn.length)
-  await shows('the first at the end, the others as shown', [...builtIn, ...shown.slice(1), ...shown.slice(0, 1)])
+  await shows('the first at the end, the others as shown', [...byName.slice(1), ...byName.slice(0, 1)])
   assert.equal(await chosen(), 'Custom')
   await click('#undo')
   await shows('by name again', byName)
@@ -145,8 +147,9 @@ export async function checkViewSort(driver: WebDriver, until: Until): Promise<vo
   await click('#editToggle')
 }
 
-// FireDial is open on All, outside Edit. In the spark dialog, a label that puts the spark into views
-// has their icon and names them; it follows the labels in the field and is removed like any other.
+// FireDial is open on All, outside Edit, with a spark or more. In the spark dialog, a label that puts
+// the spark into views has their icon and names them; it follows the labels in the field and is
+// removed like any other.
 // Everything is undone at the end.
 export async function checkViewChips(driver: WebDriver, until: Until): Promise<void> {
   const js = <T>(code: string, ...args: unknown[]): Promise<T> => driver.executeScript<T>(code, ...args)
@@ -160,12 +163,12 @@ export async function checkViewChips(driver: WebDriver, until: Until): Promise<v
   const views = (): Promise<string[]> => js("return [...document.querySelectorAll('#groups .Group .Name')].map((name) => name.textContent)")
   // Each chip: its label, its tooltip, what the icon says.
   const chips = (): Promise<string[]> =>
-    js(`return [...document.querySelectorAll('#sparkLabels .Chip')].map((chip) =>
+    js(`return [...document.querySelectorAll('#sparkPick .RuleChip .SearchChip')].map((chip) =>
       [chip.dataset.label, chip.title, chip.querySelector(':scope > .icon[role=img]')?.getAttribute('aria-label') ?? ''].join(' | '))`)
   const heights = (): Promise<number[]> =>
-    js("return [...new Set([...document.querySelectorAll('#sparkLabels .Chip')].map((chip) => chip.getBoundingClientRect().height))]")
+    js("return [...new Set([...document.querySelectorAll('#sparkPick .RuleChip')].map((chip) => chip.getBoundingClientRect().height))]")
   const type = async (field: string, ...labels: string[]): Promise<void> => {
-    await driver.findElement(By.css(`${field} input`)).click()
+    await driver.findElement(By.css(field)).click()
     for (const label of labels) await press(label, Key.ENTER)
   }
   const editFirst = async (): Promise<void> => {
@@ -176,34 +179,45 @@ export async function checkViewChips(driver: WebDriver, until: Until): Promise<v
     await click('#sparkSave')
     await until('the dialog to close', () => js("return document.querySelector('dialog[open]') === null"))
   }
+  const kept = (): Promise<string> =>
+    driver.executeAsyncScript(
+      "const done = arguments[0]; browser.storage.local.get(['sparks', 'views', 'labels']).then((found) => done(JSON.stringify(found)))"
+    )
 
   await click('#editToggle')
-  await click('#groups .Group[data-kind=all]')
-  const start = await views()
+  await click('#entries .Group[data-kind=all] .Name')
+  const [start, untouched] = [await views(), await kept()]
+  // A label of its own: the view's filter takes what's typed as a label only if there is one.
+  await click('.Side [data-side=labels]')
+  await click('#newGroup')
+  await press('bus', Key.ENTER)
+  await until('the label', async () => (await kept()).includes('bus'))
+  await click('.Side [data-side=views]')
   for (const name of ['Bar chips', 'Foo chips']) {
     await click('#newGroup')
     await press(name, Key.ENTER)
-    await until(name, () => js("return document.querySelector('#groups .Group--active .Name').textContent === arguments[0]", name))
+    await until(name, () => js("return document.querySelector('#groups .Group--active .Name')?.textContent === arguments[0]", name))
   }
   await click('#viewFilter')
   await until('the view dialog', () => open('#ruleModal'))
-  await type('#ruleInclude', 'bus', 'Bar chips')
-  assert.equal(await js("return document.querySelector('#ruleModal .Chip > .icon') === null"), true, 'only the spark dialog marks them')
+  await type('#ruleText', 'bus', 'Bar chips')
+  assert.equal(await js("return document.querySelector('#ruleModal .icon[role=img]') === null"), true, 'only the spark dialog marks them')
   await click('#ruleModal [type=submit]')
   await until('the view saved', async () => !(await open('#ruleModal')))
-  await click('#groups .Group[data-kind=all]')
+  await click('#entries .Group[data-kind=all] .Name')
 
   await editFirst()
   const before = await chips()
   const more = async (): Promise<string[]> => (await chips()).filter((chip) => !before.includes(chip))
-  await type('#sparkLabels', 'bus', 'plain chip')
+  await type('#sparkPick .LabelText', 'bus', 'plain chip')
   assert.deepEqual(await more(), ['bus | View: Foo chips | View: Foo chips', 'plain chip | plain chip | '])
   assert.equal((await heights()).length, 1, 'all chips as high')
-  await type('#sparkLabels', 'bar chips')
+  await type('#sparkPick .LabelText', 'bar chips')
+  // in the order added
   assert.deepEqual(await more(), [
-    'Bar chips | Views: Bar chips, Foo chips | Views: Bar chips, Foo chips',
     'bus | View: Foo chips | View: Foo chips',
-    'plain chip | plain chip | '
+    'plain chip | plain chip | ',
+    'Bar chips | Views: Bar chips, Foo chips | Views: Bar chips, Foo chips'
   ])
   await save()
   // The dialog closes before the change is kept: opened again only once the tile shows it.
@@ -215,22 +229,24 @@ export async function checkViewChips(driver: WebDriver, until: Until): Promise<v
   assert.equal(await js("return document.querySelector('#sparks .Spark[data-id] .Chip > .icon') === null"), true, 'not on the tiles')
 
   await editFirst()
-  await driver.findElement(By.css('#sparkLabels [data-remove="Bar chips"]')).click()
+  await driver.findElement(By.css('#sparkPick [data-remove="Bar chips"]')).click()
   assert.deepEqual(await more(), ['bus | View: Foo chips | View: Foo chips', 'plain chip | plain chip | '])
   await save()
   await until('removed, nothing asked', async () => !(await onTile()).includes('Bar chips'))
 
-  for (let step = 0; step < 8 && (await views()).length > start.length; step++) {
-    const was = await js<string>("return document.querySelector('.App').textContent")
+  for (let step = 0; step < 8 && (await kept()) !== untouched; step++) {
+    const was = await kept()
     await click('#undo')
-    await until('a step back', async () => (await js("return document.querySelector('.App').textContent")) !== was)
+    await until('a step back', async () => (await kept()) !== was)
   }
+  await click('.Side [data-side=views]') // the last step undone was in Labels, so that's what shows
   assert.deepEqual(await views(), start)
+  assert.equal(await kept(), untouched)
   await click('#editToggle')
 }
 
-// The bottom row's buttons in Edit, in their order; the last slot is Remove from X or Check.
-const BAR = ['trash', 'merge', 'labelBulk', 'refreshBulk', 'clearBulk', 'removeFromView', 'checkOffline']
+// The bottom row's buttons in Edit, in their order; the last one is Remove from X.
+const BAR = ['trash', 'merge', 'labelBulk', 'refreshBulk', 'clearBulk', 'removeFromView']
 
 // Those in sight, from the left, each with its place and width.
 export function barRow(driver: WebDriver): Promise<string[]> {
@@ -335,7 +351,7 @@ export async function restore(driver: WebDriver, until: Until, backup: object): 
     assert.equal(await driver.executeScript("return document.querySelector('#importModal').getAttribute('aria-label')"), 'Backup restored')
     await driver.executeScript("document.querySelector('#importDone').click(); history.replaceState(null, '')")
     await driver.navigate().refresh()
-    await until('the page', () => driver.executeScript("return document.querySelector('#groups .Group--active') !== null"))
+    await until('the page', () => driver.executeScript("return document.querySelector('.Rail .Group--active') !== null"))
   } finally {
     rmSync(folder, { recursive: true, force: true })
   }
@@ -364,10 +380,10 @@ export async function checkSidebar(driver: WebDriver, until: Until, base: string
     )
   const list = (): Promise<string> => js("return document.querySelector('.Side [aria-pressed=true]').textContent")
   const titles = (): Promise<string[]> => js("return [...document.querySelectorAll('#sparks .Spark[data-id] .Title')].map((title) => title.textContent)")
-  const open = (): Promise<string> => js("return document.querySelector('#groups .Group--active .Name').textContent")
+  const open = (): Promise<string> => js("return document.querySelector('.Rail .Group--active .Name').textContent")
   const stored = (): Promise<number> =>
     driver.executeAsyncScript("const done = arguments[0]; browser.storage.local.get('sparks').then(({ sparks }) => done(sparks.length))")
-  const entry = (name: string): Promise<void> => mouse.click(['#groups .Group', name], { end: true })
+  const entry = (name: string): Promise<void> => mouse.click(['.Rail .Group', name], { end: true })
   const handle = (label: string): Target => ['#groups .Group', label, '.Handle']
 
   await entry('All')
@@ -377,7 +393,7 @@ export async function checkSidebar(driver: WebDriver, until: Until, base: string
   await js("document.querySelector('#sparks .Spark[data-id]').click()")
   assert.deepEqual(await barRow(driver), row, 'nothing moves with a spark marked')
   await js("document.querySelector('#sparks .Spark[data-id]').click()")
-  assert.deepEqual(await js("return [...document.querySelectorAll('#groups .Group--fixed .Name')].map((name) => name.textContent)"), [
+  assert.deepEqual(await js("return [...document.querySelectorAll('#entries .Name')].map((name) => name.textContent)"), [
     'All',
     'Duplicates',
     'Offline',
@@ -393,8 +409,7 @@ export async function checkSidebar(driver: WebDriver, until: Until, base: string
   await until('the views, while held', async () => (await list()) === 'Views')
   await mouse.over('#newGroup')
   await mouse.release()
-  await until('the labels again', async () => (await list()) === 'Labels')
-  await js("document.querySelector('.Side [data-side=views]').click()")
+  // the list lent stays open: it shows what's made
   await until('the label as a view', async () => (await list()) === 'Views' && (await rows()).join() === 'wiki')
   await js("document.querySelector('.Side [data-side=labels]').click()")
 
@@ -403,16 +418,12 @@ export async function checkSidebar(driver: WebDriver, until: Until, base: string
   await mouse.pull('#sparks .Spark[data-id]:nth-child(2)', '#sparks .Spark[data-id]:nth-child(1)')
   await until('one spark of them', async () => (await stored()) === 2)
 
-  await entry('Offline')
-  const offline = await barRow(driver)
-  assert.equal(barIds(offline).at(-1), 'checkOffline')
   await entry('wiki')
-  const label = await barRow(driver)
-  assert.equal(barIds(label).at(-1), 'removeFromView')
-  assert.deepEqual(label.slice(0, -1), offline.slice(0, -1), 'the same places')
-  assert.equal(label.at(-1)?.split(' ')[1], offline.at(-1)?.split(' ')[1], 'one last slot')
+  assert.deepEqual(barIds(await barRow(driver)), ['trash', 'merge', 'labelBulk', 'refreshBulk', 'clearBulk', 'removeFromView'])
+  // a built-in view has only its own buttons, and what it's there for beside the search
   await entry('Offline')
-  await driver.findElement(By.id('checkOffline')).click() // a real click: it may ask for site access
+  assert.deepEqual(barIds(await barRow(driver)), ['trash'])
+  await driver.findElement(By.id('viewFilter')).click() // a real click: it may ask for site access
   await until('the gone page', async () => (await titles()).join() === 'Gone')
 
   await entry('All')
@@ -422,5 +433,93 @@ export async function checkSidebar(driver: WebDriver, until: Until, base: string
 
   await entry('Duplicates')
   await until('the placeholder', () => js("return document.querySelector('.Empty')?.textContent === 'No duplicate sparks'"))
+  await js("document.querySelector('#editToggle').click()")
+}
+
+// FireDial is open, with site access. What a drop does: a spark or a label onto a view, a spark
+// held over the switch onto the +, two marked labels onto Add view. Chrome and Edge only, as above.
+export async function checkDrops(driver: WebDriver, until: Until, base: string): Promise<void> {
+  const js = <T>(code: string, ...args: unknown[]): Promise<T> => driver.executeScript<T>(code, ...args)
+  const mouse = mouseOf(driver)
+  const rule = (all: boolean): object => ({ all, include: ['news'], exclude: [], words: [] })
+  await restore(driver, until, {
+    prefs: { mergeDuplicates: false },
+    views: [
+      { id: 10, kind: 'normal', title: 'Any', sort: 'name', rule: rule(false) },
+      { id: 11, kind: 'normal', title: 'Strict', sort: 'name', rule: rule(true) }
+    ],
+    sparks: [
+      { id: 0, title: 'Alpha', url: `${base}/alpha`, labels: ['news'] },
+      { id: 1, title: 'Beta', url: `${base}/beta`, labels: ['web'] },
+      { id: 2, title: 'Gamma', url: `${base}/gamma`, labels: ['wiki'] }
+    ]
+  })
+  interface Kept {
+    views: { title: string; order: number[]; rule: { include: string[] } }[]
+    sparks: { id: number; labels: string[] }[]
+  }
+  const kept = (): Promise<Kept> => driver.executeAsyncScript("const done = arguments[0]; browser.storage.local.get(['views', 'sparks']).then(done)")
+  const included = async (title: string): Promise<string> =>
+    (await kept()).views
+      .find((view) => view.title === title)
+      ?.rule.include.toSorted()
+      .join() ?? ''
+  const titles = (): Promise<string[]> => js("return [...document.querySelectorAll('#sparks .Spark[data-id] .Title')].map((title) => title.textContent)")
+  const list = (): Promise<string> => js("return document.querySelector('.Side [aria-pressed=true]').textContent")
+  const row = (name: string): Target => ['#groups .Group', name]
+  const handle = (label: string): Target => ['#groups .Group', label, '.Handle']
+  const entry = (name: string): Promise<void> => mouse.click(['.Rail .Group', name], { end: true })
+  const labels = async (): Promise<void> => {
+    await js("document.querySelector('.Side [data-side=labels]').click()")
+    await until('the labels', async () => (await list()) === 'Labels')
+  }
+  // Held over the switch, what's dragged opens the views.
+  const lend = async (from: Target): Promise<void> => {
+    await mouse.hold(from, '.Side [data-side=views]')
+    await until('the views, while held', async () => (await list()) === 'Views')
+  }
+
+  await entry('All')
+  await js("document.querySelector('#editToggle').click()")
+
+  await mouse.pull('#sparks .Spark[data-id]:nth-child(2)', row('Any'))
+  await entry('Any')
+  await until('the spark in the view', async () => (await titles()).join() === 'Alpha,Beta')
+
+  await entry('All')
+  await labels()
+  await lend(handle('wiki'))
+  await mouse.over(row('Strict'))
+  assert.equal(await js("return document.querySelector('.Group--drop') === null"), true, 'Match all takes no label')
+  await mouse.release()
+  await until('the labels again', async () => (await list()) === 'Labels')
+  assert.equal(await included('Strict'), 'news')
+
+  await lend(handle('wiki'))
+  await mouse.over(row('Any'))
+  await mouse.release()
+  await until('the label in the filter', async () => (await included('Any')) === 'news,wiki')
+  await until('the labels again', async () => (await list()) === 'Labels')
+
+  await lend('#sparks .Spark[data-id]:nth-child(3)')
+  await mouse.over('#newGroup')
+  await mouse.release()
+  await until('the name field', () => js("return document.activeElement.matches('.NewGroupInput')"))
+  await driver.actions().sendKeys('Dropped', Key.ENTER).perform()
+  await until('the new view', async () => (await kept()).views.some((view) => view.title === 'Dropped'))
+  assert.equal(await list(), 'Views', 'the list lent stays open')
+  await entry('Dropped')
+  await until('its spark', async () => (await titles()).join() === 'Gamma')
+
+  await entry('All')
+  await labels()
+  await mouse.click(row('web'), { end: true, key: Key.CONTROL })
+  await mouse.click(row('wiki'), { end: true, key: Key.CONTROL })
+  const views = (await kept()).views.length
+  // onto its word: at the edge of the icon the last small move would only enter, and drop nothing
+  await mouse.pull(handle('web'), '#viewFilter span')
+  await until('one view of both', async () => (await kept()).views.length === views + 1)
+  const made = (await kept()).views.find((view) => !['Any', 'Strict', 'Dropped'].includes(view.title) && view.rule.include.length === 2)
+  assert.deepEqual(made?.rule.include.toSorted(), ['web', 'wiki'])
   await js("document.querySelector('#editToggle').click()")
 }

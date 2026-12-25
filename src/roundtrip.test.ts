@@ -14,6 +14,7 @@ import {
   arrange,
   arrangeViews,
   canonicalize,
+  chipOrder,
   defaultPrefs,
   emptyDoc,
   knownLabels,
@@ -23,7 +24,7 @@ import {
   SparkUrl,
   toLabel
 } from './model.ts'
-import type { Doc, Prefs, Sort, Spark, ThumbId, ViewSort } from './model.ts'
+import type { Doc, LabelSort, Prefs, Rule, Sort, Spark, ThumbId, ViewSort } from './model.ts'
 import type { Check } from './offline.ts'
 import { docItems, parseDoc, Store } from './store.ts'
 import type { KeyValue } from './store.ts'
@@ -40,24 +41,26 @@ function namesIn<Name extends string>(all: Readonly<Record<Name, true>>): Name[]
 // Every sort and every setting: a new one doesn't compile until it's here.
 const SORTS = namesIn<Sort>({ manual: true, name: true, address: true, date: true })
 const VIEW_SORTS = namesIn<ViewSort>({ manual: true, name: true, date: true })
+const LABEL_SORTS = namesIn<LabelSort>({ name: true, address: true, date: true })
 const BOTH = [false, true]
 const PREFS: { readonly [Name in keyof Prefs]: readonly Prefs[Name][] } = {
   columns: [3, 5, 8],
   density: [1, 3, 5],
-  groupWidth: [180, 236, 400],
+  groupWidth: [220, 236, 400],
   theme: ['light', 'dark', 'system'],
   color: ['firedial', 'rose', 'berry', 'violet', 'ocean', 'teal', 'forest', 'custom'],
   customColor: ['#12ab3f', '#000000'],
   showTitle: BOTH,
   showIcons: BOTH,
   showCounts: BOTH,
-  layout: ['wide', 'tiles', 'square', 'list'],
+  layout: ['wide', 'tiles', 'square', 'list', 'rows'],
   showLabels: BOTH,
   showAll: BOTH,
   showDuplicates: BOTH,
   showOffline: BOTH,
   showUnlabeled: BOTH,
   viewSort: VIEW_SORTS,
+  labelSort: LABEL_SORTS,
   labelColor: ['monochrome', 'solid', 'colorful'],
   mergeDuplicates: BOTH
 }
@@ -121,8 +124,10 @@ function sample(seed: number, merge: boolean): Sample {
   for (const view of doc.views) {
     view.sort = random.pick(SORTS)
     view.order = random.shuffled(doc.sparks.map((spark) => spark.id))
-    if (view.kind === 'normal')
-      view.rule = { all: random.pick(BOTH), include: random.some(LABELS, 2), exclude: random.some(LABELS, 1), words: random.some(['rome', 'a, b'], 2) }
+    if (view.kind !== 'normal') continue
+    const [include, exclude, words] = [random.some(LABELS, 2), random.some(LABELS, 1), random.some(['rome', 'a, b'], 2)]
+    const rule: Rule = { all: random.pick(BOTH), include, exclude, words, order: [] }
+    view.rule = { ...rule, order: random.shuffled(chipOrder(rule)) }
   }
   doc.prefs = {
     ...defaultPrefs(),

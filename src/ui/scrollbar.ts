@@ -49,8 +49,10 @@ export function addScrollbar(list: HTMLElement): void {
   list.after(bar)
 
   // px the bar stays off the list's ends, where those are round
-  const inset = (): number => Number.parseFloat(getComputedStyle(bar).getPropertyValue('--inset')) || 0
-  const sizes = (): Sizes => ({ view: list.clientHeight, content: list.scrollHeight, track: list.clientHeight - 2 * (END + inset()) })
+  const px = (name: string): number => Number.parseFloat(getComputedStyle(bar).getPropertyValue(name)) || 0
+  const inset = (): number => px('--inset')
+  const start = (): number => inset() + px('--head') // below what stays on top of the list
+  const sizes = (): Sizes => ({ view: list.clientHeight, content: list.scrollHeight, track: list.clientHeight - start() - inset() - 2 * END })
 
   let frame = 0
   const place = (): void => {
@@ -64,8 +66,8 @@ export function addScrollbar(list: HTMLElement): void {
     const x = base && at ? at.left + base.clientLeft - base.scrollLeft : 0
     const y = base && at ? at.top + base.clientTop - base.scrollTop : 0
     bar.style.left = `${box.left - x + list.clientLeft + list.clientWidth - bar.offsetWidth}px`
-    bar.style.top = `${box.top - y + list.clientTop + inset()}px`
-    bar.style.height = `${now.view - 2 * inset()}px`
+    bar.style.top = `${box.top - y + list.clientTop + start()}px`
+    bar.style.height = `${now.view - start() - inset()}px`
     const shown = thumbOf(now, list.scrollTop)
     thumb.style.height = `${shown.size}px`
     thumb.style.transform = `translateY(${END + shown.at}px)`

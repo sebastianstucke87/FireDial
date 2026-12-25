@@ -109,7 +109,7 @@ export async function startChromium(browser: Chromium, { defaults = false, hosts
   const driver = launch.start(options)
   const quit = async (): Promise<void> => {
     await driver.quit()
-    for (const folder of [dir, profile]) rmSync(folder, { recursive: true, force: true, maxRetries: 5 })
+    for (const folder of [dir, profile]) rmSync(folder, { recursive: true, force: true, maxRetries: 20 }) // the browser lets go late
   }
   const newtab = `chrome-extension://${id}/newtab.html`
   await driver.manage().setTimeouts({ pageLoad: PAGE_LOAD })

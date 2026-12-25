@@ -38,7 +38,7 @@ const VIEW: Required<Omit<View, 'id' | 'kind'>> = {
   title: LabelName.parse('Trip'),
   sort: 'date',
   order: [SparkId.parse(1), SparkId.parse(0)],
-  rule: { all: true, include: [LabelName.parse('Work')], exclude: [LabelName.parse('Home')], words: ['rome'] }
+  rule: { all: true, include: [LabelName.parse('Work')], exclude: [LabelName.parse('Home')], words: ['rome'], order: ['text rome', 'label home', 'label work'] }
 }
 const SPARK: Required<Omit<Spark, 'id'>> = {
   title: toLabel('Changed'),
@@ -63,6 +63,7 @@ const PREFS: Required<Prefs> = {
   showOffline: false,
   showUnlabeled: false,
   viewSort: 'date',
+  labelSort: 'address',
   labelColor: 'solid',
   mergeDuplicates: false
 }
@@ -108,6 +109,7 @@ const HERE_ONLY: Readonly<Record<string, string>> = {
   thumbColors: 'worked out from the previews',
   activeView: 'the view last shown here',
   side: 'which list the sidebar shows here',
+  listScroll: 'how far its lists are scrolled here',
   reveal: 'the spark to point out once',
   cleanedAt: 'when unused previews were last removed',
   nudged: 'the lists scrolled here, which need no hint any more',

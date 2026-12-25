@@ -1,0 +1,384 @@
+// Edit view's filter and the search's chips in a real Firefox, and what goes with them: a view from
+// labels that has one, the sort button, the layouts and URLs that aren't any.
+
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { By, Key } from 'selenium-webdriver'
+import { ICON } from './checks.ts'
+import { base, click, count, driver, edit, home, is, js, open, openView, press, rows, seed, stored, switchTo, texts, tiles, until, visible } from './seeded.ts'
+
+const realClick = (selector: string): Promise<void> => driver.findElement(By.css(selector)).click()
+
+// A chip as +label, -label or ?text.
+const chipsIn = (selector: string): Promise<string[]> =>
+  js(
+    `return [...document.querySelectorAll(arguments[0])].map((chip) => {
+      const { label, word } = chip.dataset
+      if (word !== undefined) return '?' + word
+      return (chip.querySelector('use').getAttribute('href') === '#i-minus' ? '-' : '+') + label
+    })`,
+    selector
+  )
+const filterChips = (): Promise<string[]> => chipsIn('#ruleBox .SearchChip, #ruleBox .RuleChip [data-word]')
+const searchChips = (): Promise<string[]> => chipsIn('#searchChips .SearchChip')
+
+// The filter's rows with their counts; > marks the one Enter takes.
+const filterRows = (): Promise<string[]> =>
+  js(
+    "return [...document.querySelectorAll('.RuleRow')].map((row) => `${row.matches('.RuleRow--lit') ? '>' : ''}${row.dataset.word !== undefined ? '?' + row.dataset.word : row.dataset.label} ${row.querySelector('small').textContent}`)"
+  )
+const found = (): Promise<string> => js("return document.querySelector('#ruleCount').textContent")
+const field = (): Promise<string> => js("return document.querySelector('#ruleText').value")
+const pressed = (): Promise<string[]> => texts('#ruleMatch [aria-pressed=true]')
+const sign = (label: string, which: 'plus' | 'minus'): Promise<void> => realClick(`.RuleRow[data-label="${label}"] [data-sign=${which}]`)
+const row = (label: string): Promise<void> => realClick(`.RuleRow[data-label="${label}"] > span`)
+const isOpen = (): Promise<boolean> => visible('#ruleModal')
+
+async function show(name: string): Promise<void> {
+  await open(name)
+  await until(name, async () => (await openView()) === name)
+}
+
+async function openFilter(): Promise<void> {
+  await click('#viewFilter')
+  await until('Edit view', isOpen)
+  await realClick('#ruleText')
+}
+
+// A view with an empty filter, in Edit, with the filter open.
+async function filtering(): Promise<void> {
+  await seed({ views: ['Mix'] })
+  await show('Mix')
+  await edit()
+  await openFilter()
+}
+
+async function save(): Promise<void> {
+  await realClick('#ruleModal [type=submit]')
+  await until('closed', async () => !(await isOpen()))
+  // stored a moment after the dialog is gone
+  await until('saved', async () => (await stored<{ rule: { words: string[] } }[]>('views')).some((view) => view.rule.words.length > 0))
+}
+
+test("+ and - on a label's row include and exclude, a click on the row includes or takes out", async () => {
+  await filtering()
+  await is('an empty filter', filterChips, [])
+  await is('every label to pick', filterRows, ['help 1', 'news 2', 'web 2', 'wiki 1'])
+  await is('Match any', pressed, ['Match any'])
+  await sign('news', 'plus')
+  await is('included', filterChips, ['+news'])
+  await is('its sparks', found, '2 sparks')
+  await sign('web', 'plus')
+  await is('any of them', found, '3 sparks')
+  await click('#ruleMatch [data-value=on]')
+  await is('all of them', found, '1 spark')
+  await is('the grid follows', tiles, ['Gamma'])
+  await click('#ruleMatch [data-value=off]')
+  await is('any again', found, '3 sparks')
+  await sign('web', 'minus')
+  await is('excluded', filterChips, ['+news', '-web'])
+  await is('without web', tiles, ['Alpha'])
+  await row('web')
+  await is('a click on the row of an excluded one takes it out', filterChips, ['+news'])
+  await row('web')
+  await is('and then includes it', filterChips, ['+news', '+web'])
+  await row('web')
+  await is('and takes it out', filterChips, ['+news'])
+  await sign('web', 'plus')
+  await sign('web', 'plus')
+  await is('+ twice: neither', filterChips, ['+news'])
+})
+
+test('typed text has a row of its own, and Enter takes the row lit', async () => {
+  await filtering()
+  await sign('news', 'plus')
+  await realClick('#ruleText')
+  await press('lph')
+  await is('the text, with its count', filterRows, ['>?lph 1'])
+  assert.equal(await js("return document.querySelector('.RuleRow--lit kbd').textContent"), 'Enter')
+  await press(Key.ENTER)
+  await is('a text chip', filterChips, ['+news', '?lph'])
+  assert.equal(await field(), '')
+
+  await press('w')
+  const lit = async (): Promise<string> => (await filterRows()).find((each) => each.startsWith('>'))?.split(' ')[0] ?? ''
+  await is('the label that starts so', lit, '>web')
+  await press(Key.ARROW_UP)
+  await is('up', lit, '>news')
+  await press(Key.ARROW_UP)
+  await is('up to the text', lit, '>?w')
+  await press(Key.ARROW_UP)
+  await is('round to the end', lit, '>wiki')
+  await press(Key.ARROW_DOWN)
+  await is('round to the top', lit, '>?w')
+  await press(Key.ARROW_DOWN, Key.ARROW_DOWN, Key.ARROW_DOWN)
+  await is('down', lit, '>wiki')
+  assert.equal(await count('.RuleRow kbd'), 1)
+  await press(Key.ENTER)
+  await is('that one taken', filterChips, ['+news', '?lph', '+wiki'])
+
+  await press('-he', Key.ENTER)
+  await is('excluded by its -', filterChips, ['+news', '?lph', '+wiki', '-help'])
+
+  await press('wik')
+  await is('one picked already is not taken: the text is', lit, '>?wik')
+  await press(Key.ESCAPE)
+  await is('Esc empties the text', field, '')
+  assert.ok(await isOpen(), 'and the dialog stays')
+
+  await press('ne')
+  await sign('news', 'minus')
+  await is('a click takes the text too, or Save would add it', field, '')
+  await sign('news', 'plus')
+  await is('all as before', filterChips, ['+news', '?lph', '+wiki', '-help'])
+
+  await press('   ', Key.ENTER)
+  await is('only spaces: emptied', field, '')
+  assert.ok(await isOpen(), 'not saved')
+  await is('no chip', filterChips, ['+news', '?lph', '+wiki', '-help'])
+  await press(Key.ESCAPE)
+  await until('Esc then closes', async () => !(await isOpen()))
+  await openFilter()
+  await is('nothing was saved', filterChips, [])
+})
+
+test('chips stay in the order added, also saved, and ✕ and Backspace take them off', async () => {
+  await filtering()
+  await sign('news', 'plus')
+  await sign('wiki', 'plus')
+  await realClick('#ruleText')
+  await press('lph', Key.ENTER)
+  await sign('help', 'minus')
+  await sign('web', 'plus')
+  await realClick('#ruleText')
+  const added = ['+news', '+wiki', '?lph', '-help', '+web']
+  await is('as added', filterChips, added)
+  await save()
+  await openFilter()
+  await is('as added, after saving', filterChips, added)
+  await home()
+  await show('Mix')
+  await edit()
+  await openFilter()
+  await is('and in a new tab', filterChips, added)
+
+  const remove = async (at: number): Promise<void> => {
+    const buttons = await driver.findElements(By.css('#ruleBox .Chip__remove'))
+    await buttons[at]?.click()
+  }
+  await remove(2)
+  await is('✕ on the text', filterChips, ['+news', '+wiki', '-help', '+web'])
+  await remove(1)
+  await is('✕ on a label', filterChips, ['+news', '-help', '+web'])
+  await realClick('#ruleText')
+  await press(Key.BACK_SPACE)
+  await is('Backspace: the last', filterChips, ['+news', '-help'])
+  await press('x', Key.BACK_SPACE)
+  await is('the typed text first', filterChips, ['+news', '-help'])
+  await press(Key.BACK_SPACE)
+  await is('then the next chip', filterChips, ['+news'])
+})
+
+// The search's rows: what each does.
+const offers = (): Promise<string[]> =>
+  js(
+    `return [...document.querySelectorAll('#suggest .SuggestItem')].map((item) => {
+      const { label, word, url, id, exclude } = item.dataset
+      if (word !== undefined) return 'text ' + word
+      if (label !== undefined) return (exclude === undefined ? 'include ' : 'exclude ') + label
+      return url !== undefined ? 'url' : id !== undefined ? 'spark' : 'web'
+    })`
+  )
+const searchFor = async (text: string): Promise<void> => {
+  await realClick('#search')
+  await press(text)
+}
+const clearSearch = async (): Promise<void> => {
+  await click('.Search .Clear')
+  await is('no chips', searchChips, [])
+}
+
+test('typed text can always be added as a chip, also with nothing found or like a URL', async () => {
+  await seed()
+  for (const text of ['zzz', 'github.com', 'https://example.org/a']) {
+    await searchFor(text)
+    await until(`${text}: its row`, async () => (await offers()).includes(`text ${text}`))
+    assert.equal(await js("return document.querySelector('#suggest [data-word] small').textContent"), '0 sparks')
+    await realClick('#suggest [data-word]')
+    await is(`${text}: a chip`, searchChips, [`?${text}`])
+    await is('nothing found', tiles, [])
+    await clearSearch()
+  }
+  await searchFor('+zzz')
+  await is('+ first of all', async () => (await offers())[0], 'text zzz')
+  await press(Key.ENTER)
+  await is('without the +', searchChips, ['?zzz'])
+  await clearSearch()
+
+  await searchFor('-zzz')
+  await is('no label to leave out: no text either', offers, ['web'])
+  await press(Key.ESCAPE, Key.ESCAPE)
+  await searchFor('-web')
+  await is('a label to leave out', async () => (await offers())[0], 'exclude web')
+  await press(Key.ENTER)
+  await is('excluded', searchChips, ['-web'])
+  await clearSearch()
+})
+
+test("the search's chips stay in the order added, and a click turns a label's + into - and back", async () => {
+  await seed()
+  await searchFor('web')
+  await press(Key.ENTER)
+  await press('+lph', Key.ARROW_DOWN)
+  await press(Key.ARROW_UP, Key.ENTER)
+  await is('a label, a text', searchChips, ['+web', '?lph'])
+  await press('-help', Key.ENTER)
+  await is('and a label left out', searchChips, ['+web', '?lph', '-help'])
+  const first = '#searchChips .SearchChip[data-label=web]'
+  await realClick(first)
+  await is('left out, in its place', searchChips, ['-web', '?lph', '-help'])
+  await realClick(first)
+  await is('included again', searchChips, ['+web', '?lph', '-help'])
+})
+
+test('Add view from one label that has a view opens it; from two labels, one view', async () => {
+  await seed({ views: ['web'] })
+  await searchFor('web')
+  await press(Key.ENTER)
+  await click('#viewFilter')
+  await is('the view there is', openView, 'web')
+  await is('no other', rows, ['web'])
+  await is('the search is over', searchChips, [])
+
+  await searchFor('news')
+  await press(Key.ENTER)
+  await press('web', Key.ENTER)
+  await click('#viewFilter')
+  await is('one view of both', rows, ['web', 'news web'])
+  await is('open', openView, 'news web')
+  await is('the sparks of the search', tiles, ['Gamma'])
+})
+
+const sortName = (): Promise<string> => js("return document.querySelector('#viewSort button').getAttribute('aria-label')")
+const sortText = (): Promise<string> => js("return document.querySelector('#viewSort button').textContent")
+
+test('the sort button always says Sort, its name says the choices, and the sort of labels is kept', async () => {
+  await seed({
+    views: ['x'],
+    sparks: [
+      ['Zed', 'a-path', 'x'],
+      ['Abe', 'z-path', 'x']
+    ]
+  })
+  await show('x')
+  await is('the text', sortText, 'Sort')
+  await is('the name', sortName, 'Sort: Sparks Name, Views Custom')
+  await click('#viewSort button')
+  await is('two parts', () => texts('#viewSort .Dropdown__head'), ['Sparks', 'Views'])
+  await press(Key.ESCAPE)
+
+  await switchTo('Labels')
+  await show('x')
+  await is('the sparks only', sortName, 'Sort: Sparks Name')
+  await is('still Sort', sortText, 'Sort')
+  await click('#viewSort button')
+  await is('with its heading', () => texts('#viewSort .Dropdown__head'), ['Sparks'])
+  await js("[...document.querySelectorAll('#viewSort .Dropdown__option')].find((each) => each.textContent === 'URL').click()")
+  await is('sorted by URL', tiles, ['Zed', 'Abe'])
+  await home()
+  await show('x')
+  await is('kept', sortName, 'Sort: Sparks URL')
+  await is('and applied', tiles, ['Zed', 'Abe'])
+})
+
+const layout = async (name: string): Promise<void> => {
+  await click('#layoutPick button')
+  await js("[...document.querySelectorAll('#layoutPick .Dropdown__option')].find((each) => each.textContent === arguments[0]).click()", name)
+  await until(name, () => js('return document.documentElement.dataset.layout === arguments[0]', name.toLowerCase()))
+  await is('its name', () => js("return document.querySelector('#layoutPick button').getAttribute('aria-label')"), `Layout: ${name}`)
+}
+
+interface Box {
+  left: number
+  right: number
+  top: number
+  bottom: number
+}
+const box = (part: string): Promise<Box> =>
+  js('return document.querySelector(`#sparks .Spark[data-id] ${arguments[0]}`).getBoundingClientRect().toJSON()', part)
+
+test("Rows shows icon, title, whole URL and labels, and the pencil stands on the preview's corner or at the end", async () => {
+  await seed({ sparks: [['Alpha', 'some/long/path?q=1', 'news', 'web']], previews: true, icons: { [base]: ICON } })
+  await edit()
+  for (const name of ['Tiles', 'Square']) {
+    await layout(name)
+    await until(`${name}: on the corner`, async () => {
+      const [pen, thumb] = [await box('.EditSpark'), await box('.Thumb')]
+      return pen.right <= thumb.right && pen.right > thumb.right - 20 && pen.top >= thumb.top && pen.top < thumb.top + 20 && pen.bottom < thumb.bottom
+    })
+  }
+  await layout('Rows')
+  const shown = (part: string): Promise<boolean> => visible(`#sparks .Spark[data-id] ${part}`)
+  for (const part of ['.Thumb img', '.Title', '.Host', '.Chips']) assert.ok(await shown(part), part)
+  await is('the whole URL', () => texts('#sparks .Spark[data-id] .Host'), [`${base}/some/long/path?q=1`])
+  await is('the labels', () => texts('#sparks .Spark[data-id] .Chip'), ['news', 'web'])
+  const [pen, tileBox, chips] = [
+    await box('.EditSpark'),
+    await js<Box>("return document.querySelector('#sparks .Spark[data-id]').getBoundingClientRect().toJSON()"),
+    await box('.Chips')
+  ]
+  assert.ok(Math.abs(tileBox.right - pen.right) < 2, 'at the end')
+  assert.ok(pen.left >= chips.right, 'after the labels')
+  await layout('Wide')
+})
+
+const sparkUrls = async (): Promise<string[]> => (await stored<{ url: string }[]>('sparks')).map((spark) => spark.url)
+const errorIn = (id: string): Promise<string> =>
+  js('const error = document.getElementById(arguments[0]); return error && !error.hidden ? error.textContent : ""', id)
+
+test('what is not a URL is refused in the + tile and the spark dialog, an old odd one can stay', async () => {
+  const odd = 'https://old odd url'
+  await seed({
+    sparks: [
+      ['Alpha', 'alpha'],
+      ['Odd', odd]
+    ]
+  })
+  for (const text of ['hello world', 'not a url']) {
+    await realClick('#sparks .AddSpark')
+    await press(text, Key.ENTER)
+    await is(`${text}: refused`, () => errorIn('addUrlError'), 'Not a URL')
+    await press(Key.ESCAPE)
+    await until('closed', async () => (await count('.AddSpark input')) === 0)
+  }
+  assert.equal((await sparkUrls()).length, 2)
+
+  await edit()
+  const openSpark = async (title: string): Promise<void> => {
+    await js(
+      "[...document.querySelectorAll('#sparks .Spark[data-id]')].find((each) => each.querySelector('.Title').textContent === arguments[0]).querySelector('.EditSpark').click()",
+      title
+    )
+    await until('the dialog', () => visible('dialog[open] input[name=url]'))
+  }
+  const fill = async (name: 'url' | 'title', text: string): Promise<void> => {
+    const input = await driver.findElement(By.css(`dialog[open] input[name=${name}]`))
+    await input.clear()
+    await input.sendKeys(text, Key.ENTER)
+  }
+  await openSpark('Alpha')
+  for (const text of ['hello world', 'not a url']) {
+    await fill('url', text)
+    await is(`${text}: refused`, () => errorIn('sparkUrlError'), 'Not a URL')
+    assert.equal(await count('dialog[open]'), 1)
+  }
+  await press(Key.ESCAPE)
+  await until('closed', async () => (await count('dialog[open]')) === 0)
+  assert.deepEqual(await sparkUrls(), [`${base}/alpha`, odd])
+
+  await openSpark('Odd')
+  await fill('title', 'Still odd')
+  await until('saved', async () => (await count('dialog[open]')) === 0)
+  await is('renamed', tiles, ['Alpha', 'Still odd'])
+  assert.deepEqual(await sparkUrls(), [`${base}/alpha`, odd])
+})

@@ -46,7 +46,7 @@ import {
 import type { Seed } from './seeded.ts'
 
 const ALL_LABELS = ['help', 'news', 'web', 'wiki']
-const FIXED = ['All', 'Duplicates', 'Offline', 'Unlabeled']
+const FIXED = ['All', 'Duplicates', 'Offline', 'Unlabeled'] // at the bottom of the sidebar
 const side = (to: 'views' | 'labels'): string => node(`.Side [data-side=${to}]`)
 
 // The labels listed, in Edit unless told otherwise.
@@ -132,11 +132,14 @@ test('labels become one with Merge or by dragging one onto another, and their vi
   await is('the view of the one gone, too', rows, ['web'])
 })
 
-test('a label deleted takes its view along and leaves the sparks, asks nothing, and Undo brings all back', async () => {
+test('a label deleted takes its view along and leaves the sparks, asking first when it has a view, and Undo brings all back', async () => {
   await labelled({ views: ['web'] })
   await drag(row('web'), node('#trash'))
+  await until('the question', () => visible('dialog[open]'))
+  assert.equal(await js("return document.querySelector('dialog[open] .Button--primary').textContent"), 'Delete label')
+  await is('still there', rows, ALL_LABELS)
+  await click('dialog[open] .Button--primary')
   await is('gone', rows, ['help', 'news', 'wiki'])
-  assert.equal(await count('dialog[open]'), 0, 'no question')
   assert.equal((await sparks()).length, 6)
   assert.ok((await sparks()).includes('Beta: '))
   await switchTo('Views')
@@ -150,7 +153,8 @@ test('a label deleted takes its view along and leaves the sparks, asks nothing, 
   await open('help', Key.CONTROL)
   await open('news', Key.CONTROL)
   await mouse.click('#trash')
-  await is('two at once', rows, ['web', 'wiki'])
+  await is('two at once, without a view: no question', rows, ['web', 'wiki'])
+  assert.equal(await count('dialog[open]'), 0)
 })
 
 test('a label emptied while the labels are listed stays without a spark, through Undo, Redo and a reload', async () => {
@@ -221,15 +225,19 @@ test("a picked label's sparks end with the + tile, which adds one with that labe
 })
 
 test('Remove from X is armed only while a marked spark carries X', async () => {
-  await labelled()
+  await labelled({ views: ['news'] })
   await mark('Beta') // in All, without the label news
+  await drag(row('web'), row('news'), side('views')) // the view shows web too
+  await switchTo('Views')
   await show('news')
+  assert.deepEqual(await markedSparks(), [], 'the marks go with the view')
   const remove = async (): Promise<[armed: boolean, text: string]> => [
     (await armedButtons(driver)).includes('removeFromView'),
     await js("return document.querySelector('#removeFromView span').textContent")
   ]
-  await is('marked elsewhere', remove, [false, 'Remove from news'])
-  assert.ok((await armedButtons(driver)).includes('labelBulk'), 'still marked')
+  await mark('Beta')
+  await is('one without it', remove, [false, 'Remove from news'])
+  assert.ok((await armedButtons(driver)).includes('labelBulk'), 'marked')
   await mark('Alpha')
   await is('one carries it', remove, [true, 'Remove from news'])
   await mouse.click('#removeFromView')
@@ -298,7 +306,7 @@ test('the list chosen is the same after a reload, and the built-in entries stay 
   await seed({ views: ['Work'] })
   for (const to of ['Labels', 'Views'] as const) {
     await switchTo(to)
-    assert.deepEqual(await texts('#groups .Group--fixed .Name'), FIXED, to)
+    assert.deepEqual(await texts('#entries .Name'), FIXED, to)
     await home()
     await is('after a reload', list, to)
     await is('its rows', rows, to === 'Labels' ? ALL_LABELS : ['Work'])
@@ -319,9 +327,7 @@ test('a label held over Views opens them: dropped on a view it is included, on t
   await switchTo('Labels')
 
   await drag(row('web'), node('#newGroup'), side('views'))
-  await is('the labels again', list, 'Labels')
-  await is('all of them', rows, ALL_LABELS)
-  await switchTo('Views')
+  await is('the views stay, to show what is made', list, 'Views')
   await is('a view of it', rows, ['Work', 'web'])
 })
 
@@ -337,12 +343,8 @@ test('a spark held over the switch is dropped on a label of the other list', asy
 
 test("the built-in entries can't be renamed, dragged or marked in Edit, and take no label", async () => {
   await labelled()
-  assert.equal(await count('#groups .Group--fixed :is(.NameInput, .Handle, [draggable=true])'), 0)
+  assert.equal(await count('#entries :is(.NameInput, .Handle, [draggable=true])'), 0)
   await show('news')
-  for (const name of FIXED) {
-    assert.equal(await hold(row(name)), true, `${name}: no drag`)
-    await letGo()
-  }
   await hold(row('web'))
   for (const name of FIXED) assert.equal(await dragOver(row(name)), false, `${name}: takes no label`)
   await letGo()
@@ -350,7 +352,7 @@ test("the built-in entries can't be renamed, dragged or marked in Edit, and take
   await is('the last one opened instead', openView, 'Unlabeled')
   assert.deepEqual(await marked(), [])
   await mouse.click(view('Unlabeled'))
-  assert.equal(await count('#groups .Group--fixed input'), 0)
+  assert.equal(await count('#entries input'), 0)
 })
 
 test('a wheel click on a label or a view opens all its sparks in tabs, and what is open stays', async () => {

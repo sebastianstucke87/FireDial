@@ -246,6 +246,11 @@ export class Store {
     return this.rev
   }
 
+  // How many steps came before: where Undo and Redo are.
+  get position(): number {
+    return this.history.cursor
+  }
+
   get canUndo(): boolean {
     return this.history.cursor > this.history.first
   }

@@ -37,7 +37,7 @@ function view(title: string, rule: Partial<Record<keyof Rule, string[] | boolean
     const value = rule[key]
     return Array.isArray(value) ? value.map(name) : []
   }
-  made.rule = { all: rule.all === true, include: list('include'), exclude: list('exclude'), words: list('words') }
+  made.rule = { all: rule.all === true, include: list('include'), exclude: list('exclude'), words: list('words'), order: [] }
   return made
 }
 

@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { By, Key } from 'selenium-webdriver'
+import type { WebElement } from 'selenium-webdriver'
 import { armedButtons, barIds, barRow } from './checks.ts'
 import {
   base,
@@ -15,6 +16,7 @@ import {
   home,
   is,
   js,
+  list,
   marked,
   mouse,
   node,
@@ -91,6 +93,12 @@ async function narrow(run: () => Promise<void>): Promise<void> {
     await driver.manage().window().setRect({ width: 1400, height: 900 })
   }
 }
+
+// The wheel's actions, which the typings leave out.
+interface Wheel {
+  scroll(x: number, y: number, deltaX: number, deltaY: number, origin: WebElement): { perform(): Promise<void> }
+}
+const turnsWheel = (actions: object): actions is Wheel => 'scroll' in actions
 
 test('views marked in the sidebar become one with Merge', async () => {
   await seed({ views: ['news', 'web'] })
@@ -204,8 +212,10 @@ test('sparks are as high with many labels as with one, in every layout, and Labe
       `return [...${tile('Many')}.querySelector('.Chips').children].map((chip) => chip.matches('.Chip--more') ? chip.textContent + ' ' + chip.title.split(', ').length : 'label')`
     )
   await until('the chips', () => js("return document.querySelector('#sparks .Spark[data-id] .Chip') !== null"))
-  for (const layout of ['wide', 'tiles', 'square', 'list']) {
-    await click(`[data-setting="layout"] [data-value="${layout}"]`)
+  const pickLayout = (name: string): Promise<void> =>
+    js("[...document.querySelectorAll('#layoutPick .Dropdown__option')].find((each) => each.textContent === arguments[0]).click()", name)
+  for (const layout of ['wide', 'tiles', 'square', 'list', 'rows']) {
+    await pickLayout(layout[0]?.toUpperCase() + layout.slice(1))
     await until(layout, () => js('return document.documentElement.dataset.layout === arguments[0]', layout))
     await until(`${layout}: the rest in one chip`, async () => (await chips()).at(-1)?.startsWith('+') === true)
     const heights = await js<number[]>("return [...document.querySelectorAll('#sparks .Spark[data-id]')].map((each) => each.offsetHeight)")
@@ -216,7 +226,7 @@ test('sparks are as high with many labels as with one, in every layout, and Labe
     assert.ok(shown.length > 1, `${layout}: a label shows`)
     assert.ok(await js(`const box = ${tile('Many')}.querySelector('.Chips'); return box.scrollWidth <= box.clientWidth`), `${layout}: none is cut off`)
   }
-  await click('[data-setting="layout"] [data-value="wide"]')
+  await pickLayout('Wide')
   const showing = (): Promise<number> => js("return [...document.querySelectorAll('#sparks .Chip')].filter((chip) => chip.checkVisibility()).length")
   await click('[data-setting="labels"] [data-value="hide"]')
   await is('no chips', showing, 0)
@@ -361,7 +371,7 @@ test('one setting shows and hides the counts of the entries, views and labels', 
   await edit()
   const counts = (): Promise<number[]> =>
     js(`return ['.Group--fixed', ':not(.Group--fixed)'].map((kind) =>
-      [...document.querySelectorAll('#groups .Group' + kind + ' small')].filter((each) => each.textContent && each.checkVisibility()).length)`)
+      [...document.querySelectorAll('.Rail .Group' + kind + ' small')].filter((each) => each.textContent && each.checkVisibility()).length)`)
   for (const [list, listed] of [
     ['Views', 1],
     ['Labels', 4]
@@ -376,4 +386,45 @@ test('one setting shows and hides the counts of the entries, views and labels', 
     await is(`${list}: no counts`, counts, [0, 0])
   }
   await click('[data-setting="counts"] [data-value="on"]')
+})
+
+test('the wheel over the Views | Labels switch changes the list, and each list keeps its scroll position', async () => {
+  const names = (kind: string): string[] => Array.from({ length: 30 }, (_, index) => `${kind} ${String(index).padStart(2, '0')}`)
+  await seed({ views: names('view'), sparks: [['Alpha', 'alpha', ...names('label')]] })
+  await switchTo('Views')
+  const wheel = async (down: number): Promise<void> => {
+    const over = await driver.findElement(By.css('#groups .Side'))
+    const actions = driver.actions()
+    assert.ok(turnsWheel(actions))
+    await actions.scroll(0, 0, 0, down, over).perform()
+  }
+  const at = (): Promise<number> => js("return document.querySelector('#groups').scrollTop")
+  const scrollTo = async (px: number): Promise<void> => {
+    await js("document.querySelector('#groups').scrollTop = arguments[0]", px)
+    await is('scrolled', at, px)
+  }
+  await scrollTo(200)
+  await wheel(100)
+  await is('down: Labels', list, 'Labels')
+  assert.equal(await at(), 0, 'its own position')
+  await scrollTo(100)
+  await wheel(100)
+  await driver.sleep(200) // nothing to wait for: what must not happen
+  assert.equal(await list(), 'Labels', 'no wrap')
+  // Sent by the page: a real one would zoom.
+  const zooms = (): Promise<boolean> =>
+    js(
+      "return document.querySelector('#groups .Side').dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, ctrlKey: true, deltaY: -100 }))"
+    )
+  assert.ok(await zooms(), 'Ctrl + wheel is left to the browser')
+  assert.equal(await list(), 'Labels')
+  await wheel(-100)
+  await is('up: Views', list, 'Views')
+  assert.equal(await at(), 200)
+  await wheel(-100)
+  await driver.sleep(200)
+  assert.equal(await list(), 'Views', 'no wrap')
+  await wheel(100)
+  await is('Labels again', list, 'Labels')
+  assert.equal(await at(), 100)
 })

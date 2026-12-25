@@ -1,7 +1,7 @@
 // The search: the text typed, matched as it is, and the labels picked as chips. Never one string
 // to parse, so a label may be called anything.
 
-import { carries, labelKey, labelOrder, LIMITS, mentions, sameLabel, toWords } from './model.ts'
+import { carries, chipKey, labelKey, labelOrder, LIMITS, mentions, sameLabel, toWords } from './model.ts'
 import type { LabelName, Rule } from './model.ts'
 
 export interface Search {
@@ -9,6 +9,12 @@ export interface Search {
   include: LabelName[]
   exclude: LabelName[]
   words: string[] // texts that became chips; text is what's being typed
+  among?: Among | undefined // only these sparks: what was just merged
+}
+
+interface Among {
+  name: string
+  ids: ReadonlySet<number>
 }
 
 export interface Chip {
@@ -18,11 +24,13 @@ export interface Chip {
 
 export const noSearch = (): Search => ({ text: '', include: [], exclude: [], words: [] })
 
-export const isSearching = ({ text, include, exclude, words }: Search): boolean => text !== '' || include.length + exclude.length + words.length > 0
+export const isSearching = ({ text, include, exclude, words, among }: Search): boolean =>
+  text !== '' || include.length + exclude.length + words.length > 0 || among !== undefined
 
 // The text is in the title, the URL or a label; every included label is there, no excluded one.
-export function finds({ text, include, exclude, words }: Search, spark: { title: string; url: string; labels: LabelName[] }): boolean {
+export function finds({ text, include, exclude, words, among }: Search, spark: { id?: number; title: string; url: string; labels: LabelName[] }): boolean {
   return (
+    (!among || (spark.id !== undefined && among.ids.has(spark.id))) &&
     mentions(spark, text) &&
     words.every((word) => mentions(spark, word)) &&
     include.every((label) => carries(spark, label)) &&
@@ -30,8 +38,9 @@ export function finds({ text, include, exclude, words }: Search, spark: { title:
   )
 }
 
-// The rule of a view that shows what the search finds, later sparks too.
-export function toRule({ text, include, exclude, words }: Search): Rule {
+// The rule of a view that shows what the search finds, later sparks too. The order of its chips is
+// the search box's to add.
+export function toRule({ text, include, exclude, words }: Search): Omit<Rule, 'order'> {
   return { all: true, include: [...include], exclude: [...exclude], words: toWords([...words, text]) }
 }
 
@@ -67,20 +76,23 @@ export function withoutWord(search: Search, word: string): Search {
   return { ...search, words: search.words.filter((each) => each !== word) }
 }
 
+// The text to look for: a + in front only says that it's to be added.
+export const wordOf = (text: string): string => text.replace(/^\+/, '').trim()
+
 // While a label is typed after a + or -, the sparks show what Enter would do, not the text itself.
 export function meant(search: Search, labels: readonly LabelName[]): Search {
   if (!/^[-+]/.test(search.text)) return search
   if (search.text.length === 1) return { ...search, text: '' }
   const [first] = offersFor(search, labels, 1)
-  return first ? withChip({ ...search, text: '' }, first.label, first.excluded) : search
+  return first ? withChip({ ...search, text: '' }, first.label, first.excluded) : { ...search, text: wordOf(search.text) }
 }
 
 const NAME_ROOM = 10 // characters kept free for the number that tells it from another name
 
 // What a view made from the search is called: what it asks for, then what it leaves out. Empty when
 // there's nothing to call it by.
-export function nameOf({ text, include, exclude, words }: Search): string {
-  const asked = [...include, ...words, text].join(' ').trim()
+export function nameOf({ text, include, exclude, words, among }: Search): string {
+  const asked = [...(among ? [among.name] : []), ...include, ...words, text].join(' ').trim()
   const left = exclude.length ? `${asked ? 'without' : 'Without'} ${exclude.join(' ')}` : ''
   return `${asked} ${left}`
     .replaceAll(',', ' ') // a label has none
@@ -105,21 +117,45 @@ export function keptChips(search: Search, known: readonly LabelName[]): Search {
 }
 
 // The labels the list offers for the text: those with it in their name, to include. After a + or -
-// those matching the rest too, to include or exclude. A label called just as typed comes first.
+// those matching the rest too, to include or exclude, and all of them while there's no rest yet.
+// A label called just as typed comes first, then those that start so.
 export function offersFor(search: Search, labels: readonly LabelName[], max: number): Chip[] {
   const typed = labelKey(search.text)
   const rest = labelKey(search.text.slice(1))
+  const isBare = /^[-+]$/.test(typed)
   const offer = (excluded: boolean, needles: readonly string[]): Chip[] => {
     const chips = excluded ? search.exclude : search.include
     const rank = (label: LabelName): number => {
       const at = needles.indexOf(labelKey(label))
-      return at < 0 ? needles.length : at
+      if (at >= 0) return at
+      return needles.length + (needles.some((needle) => needle && labelKey(label).startsWith(needle)) ? 0 : 1)
     }
     return labels
-      .filter((label) => needles.some((needle) => needle && labelKey(label).includes(needle)) && !chips.some((each) => sameLabel(each, label)))
+      .filter((label) => needles.some((needle) => (needle || isBare) && labelKey(label).includes(needle)) && !chips.some((each) => sameLabel(each, label)))
       .sort((a, b) => rank(a) - rank(b))
       .slice(0, max)
       .map((label) => ({ label, excluded }))
   }
   return [...(typed.startsWith('-') ? offer(true, [rest]) : []), ...offer(false, typed.startsWith('+') ? [rest, typed] : [typed])]
+}
+
+export const hasLabel = (labels: readonly LabelName[], label: string): boolean => labels.some((each) => sameLabel(each, label))
+
+// The chips one after the other as they were added, labels and texts mixed. order: their keys.
+export type ChipItem = { key: string; chip: Chip } | { key: string; word: string } | { key: string; among: string }
+export function inOrder(from: Search, before: readonly string[]): { items: ChipItem[]; order: string[] } {
+  const items: ChipItem[] = [
+    ...(from.among ? [{ key: 'among', among: from.among.name }] : []),
+    ...chipsOf(from).map((chip) => ({ key: chipKey('label', chip.label), chip })),
+    ...from.words.map((word) => ({ key: chipKey('text', word), word }))
+  ]
+  const keys = new Set(items.map(({ key }) => key))
+  const order = [...new Set([...before.filter((key) => keys.has(key)), ...keys])]
+  return { items: items.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key)), order }
+}
+
+export function withoutItem(from: Search, item: ChipItem | undefined): Search {
+  if (!item) return from
+  if ('among' in item) return { ...from, among: undefined }
+  return 'word' in item ? withoutWord(from, item.word) : withoutChip(from, item.chip.label)
 }

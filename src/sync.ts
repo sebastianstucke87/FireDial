@@ -19,7 +19,7 @@ import { addIcons, iconsFrom, readIcons, sitesOf } from './icons.ts'
 import { addChecks, checksFrom, readChecks } from './offline.ts'
 import type { Check } from './offline.ts'
 import { isStoredImage } from './images.ts'
-import { allocViewId, keepWords, knowsWords, LEFT_OUT, LimitError, LIMITS, normalViews, SparkId } from './model.ts'
+import { allocViewId, keepExtra, knowsExtra, LEFT_OUT, LimitError, LIMITS, normalViews, RULE_EXTRAS, SparkId } from './model.ts'
 import type { Doc, LabelName, ThumbId, ViewId } from './model.ts'
 import { docItems, parseDoc } from './store.ts'
 import type { KeyValue, Store } from './store.ts'
@@ -99,7 +99,7 @@ interface Remote {
   version: number
   stamp: Stamp
   doc: Doc
-  written: Doc // as it is on Drive, where the words of rules may be missing: the next push puts that right
+  written: Doc // as it is on Drive, where the words of rules and their order may be missing: the next push puts that right
   files: readonly DriveFile[] // all on Drive, as listed with it
 }
 
@@ -381,16 +381,18 @@ export class Sync {
     const data = remoteSchema().parse(JSON.parse(await this.drive.read(file.id)))
     const doc = parseDoc(data.doc)
     // An older FireDial says nothing about the labels kept without a spark, nor whether Duplicates is
-    // shown: both stay as they are here.
+    // shown, nor about the sort in labels: they stay as they are here.
     await this.store.load()
     const own = this.store.doc
     if (!('labels' in data.doc)) doc.labels = own.labels
     const prefs = StoredDoc.safeParse(data.doc['prefs']).data ?? {}
     if (!('showDuplicates' in prefs)) doc.prefs.showDuplicates = own.prefs.showDuplicates
+    if (!('labelSort' in prefs)) doc.prefs.labelSort = own.prefs.labelSort
     let written = doc
-    if (!knowsWords(data.doc['views'])) {
+    const dropped = RULE_EXTRAS.filter((extra) => !knowsExtra(data.doc['views'], extra))
+    if (dropped.length) {
       written = structuredClone(doc)
-      keepWords(doc, own)
+      for (const extra of dropped) keepExtra(doc, own, extra)
     }
     return { file, version: data.version, stamp: { device: data.device, at: data.savedAt }, doc, written, files }
   }

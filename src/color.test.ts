@@ -84,6 +84,22 @@ test('a line keeps the color unless it would vanish', () => {
   assert.equal(markOn('#000000', ['#222226', '#17171a'], 'text'), 'text')
 })
 
+test('a line needs a contrast of 1.9 to show', () => {
+  assert.equal(markOn('#bbbbbb', ['#ffffff'], 'text'), '#bbbbbb', '1.92:1')
+  assert.equal(markOn('#bcbcbc', ['#ffffff'], 'text'), 'text', '1.89:1')
+})
+
+test('every preset keeps its own color for lines, light and dark; the grey of the honeycomb does not on dark', () => {
+  const pages = [
+    ['#ffffff', '#f4f4f5'],
+    ['#222226', '#17171a']
+  ]
+  for (const preset of ['#c2410c', '#be123c', '#a3307a', '#6d28d9', '#1d4ed8', '#0f766e', '#166534'])
+    for (const page of pages) assert.equal(markOn(preset, page, 'text'), preset, `${preset} on ${page.join()}`)
+  assert.equal(markOn('#3f3f46', ['#222226', '#17171a'], 'text'), 'text')
+  assert.equal(markOn('#3f3f46', ['#ffffff', '#f4f4f5'], 'text'), '#3f3f46')
+})
+
 // A picture from a grid: W white, R red, . see-through.
 const grid = (...rows: string[]): number[] => rows.flatMap((row) => row.split('').flatMap((cell) => (cell === 'W' ? WHITE : cell === 'R' ? RED : CLEAR)))
 

@@ -45,8 +45,8 @@ async function buildMenu(): Promise<void> {
   })
   const views = arrangeViews(store.doc.views, store.doc.prefs.viewSort)
   browser.menus.create({ contexts, id: 'add-root', title: 'Add to FireDial' }) // Browsers allow an extension one entry here, with the manifest's icon
-  browser.menus.create({ contexts, id: NEW_VIEW, parentId: 'add-root', title: 'New view' })
-  browser.menus.create({ contexts, id: REMOVE, parentId: 'add-root', title: 'Remove from FireDial' })
+  browser.menus.create({ contexts, id: NEW_VIEW, parentId: 'add-root', title: 'Add view' })
+  browser.menus.create({ contexts, id: REMOVE, parentId: 'add-root', title: 'Delete from FireDial' })
   browser.menus.create({ contexts, id: 'add-separator', parentId: 'add-root', type: 'separator' })
   for (const view of views) {
     browser.menus.create({ contexts, id: ADD_PREFIX + view.id, parentId: 'add-root', title: view.title })
@@ -144,7 +144,7 @@ async function removeSpark(info: browser.menus.OnClickData, tab: browser.tabs.Ta
     doc.sparks = doc.sparks.filter((spark) => !samePage(spark.url, url))
     return undefined
   })
-  await toast(tab, 'Removed from FireDial')
+  await toast(tab, 'Deleted from FireDial')
 }
 
 browser.menus.onClicked.addListener((info, tab) => {

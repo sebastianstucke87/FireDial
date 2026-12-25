@@ -84,7 +84,7 @@ async function addSpark(path: string): Promise<void> {
 async function addView(name: string): Promise<void> {
   await click('#newGroup')
   await press(name, Key.ENTER)
-  await until('the view', async () => (await text('#groups .Group--active .Name')) === name)
+  await until('the view', async () => (await text('.Rail .Group--active .Name')) === name)
 }
 
 // The question a view's delete asks: the view only, or its sparks too.
@@ -132,6 +132,23 @@ const dropOnTrash = (selector: string): Promise<void> =>
   item.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer }))`,
     selector
   )
+
+// An entry of FireDial's menu, picked on the web page that is open.
+async function pickInMenu(label: string): Promise<void> {
+  await driver
+    .actions()
+    .contextClick(driver.findElement(By.id('text')))
+    .perform()
+  await driver.setContext(firefox.Context.CHROME)
+  const pick = `const root = [...document.querySelectorAll('#contentAreaContextMenu > menu')].find((node) => node.label === 'Add to FireDial')
+    const item = document.getElementById('contentAreaContextMenu').state === 'open' && [...(root?.menupopup.children ?? [])].find((node) => node.label === arguments[0])
+    if (!item) return false
+    item.doCommand()
+    document.getElementById('contentAreaContextMenu').hidePopup()
+    return true`
+  await until(`${label} in the menu`, () => js(pick, label))
+  await driver.setContext(firefox.Context.CONTENT)
+}
 
 async function about(): Promise<void> {
   await click('[data-action="about"]')
@@ -192,11 +209,13 @@ test('all nine modals are built the same', async () => {
   ])
   await edit()
   await about()
-  const about_ = await js<number>("return document.querySelector('#aboutModal').getBoundingClientRect().width")
+  const width = (dialog: string): Promise<number> => js('return document.querySelector(arguments[0]).getBoundingClientRect().width', dialog)
+  const about_ = await width('#aboutModal')
   await click('#aboutModal .Modal__close')
   await js("document.querySelector('#sparks .EditSpark').click()")
   await until('Edit', async () => (await openDialogs()).join() === 'Edit spark')
-  assert.equal(await js("return document.querySelector('#sparkModal').getBoundingClientRect().width"), about_)
+  // the spark dialog alone is wider: its labels have a column of their own
+  assert.deepEqual([about_, await width('#sparkModal')], [560, 920])
   await press(Key.ESCAPE)
 })
 
@@ -204,20 +223,7 @@ test('the sidebar is called Settings, with an icon and a title per section', asy
   await home()
   await edit()
   const labels = await js<string[]>("return [...document.querySelectorAll('.Options .Setting > label')].map((label) => label.innerText)")
-  assert.deepEqual(labels, [
-    'Counts',
-    'All',
-    'Duplicates',
-    'Offline',
-    'Unlabeled',
-    'Previews',
-    'Titles',
-    'Layout',
-    'Columns',
-    'Spacing',
-    'Duplicates',
-    'On sparks'
-  ])
+  assert.deepEqual(labels, ['Counts', 'Labels', 'All', 'Duplicates', 'Offline', 'Unlabeled', 'Previews', 'Names', 'Layout', 'Columns', 'Spacing', 'Duplicates'])
   assert.equal(await text('.Options h2'), 'Settings')
   assert.deepEqual(
     await js(
@@ -227,12 +233,11 @@ test('the sidebar is called Settings, with an icon and a title per section', asy
       'Look #i-droplet',
       'Views #i-sidebar',
       'Sparks #i-grid',
-      'Labels #i-tag',
       'Sync #i-sync',
       'Backup #i-archive',
-      'Import #i-globe',
-      'Permissions #i-globe',
-      'Start fresh #i-undo'
+      'Import #i-download',
+      'Permissions #i-lock',
+      'Start fresh #i-eraser'
     ]
   )
   assert.equal(await js("return document.querySelector('#editToggle use').getAttribute('href')"), '#i-edit')
@@ -242,7 +247,7 @@ test('the sidebar is called Settings, with an icon and a title per section', asy
     return [toggle.top, innerWidth - toggle.right, line.bottom - 1 - toggle.bottom].map(Math.round)`)
   assert.deepEqual(done, [11, 11, 11])
   const count = await js<number[]>(`
-    const [row, number] = ['#groups .Group', '#groups .Group small'].map((selector) => document.querySelector(selector).getBoundingClientRect())
+    const [row, number] = ['#entries .Group', '#entries .Group small'].map((selector) => document.querySelector(selector).getBoundingClientRect())
     return [number.top - row.top, row.bottom - number.bottom, row.right - number.right].map(Math.round)`)
   assert.deepEqual(count, [14, 14, 14])
   assert.equal(await js("const { scrollWidth, clientWidth } = document.querySelector('.Options__body'); return scrollWidth - clientWidth"), 0)
@@ -254,11 +259,11 @@ test('the sidebar is called Settings, with an icon and a title per section', asy
   assert.equal(await js("return document.querySelector('#undo').checkVisibility()"), false)
 })
 
-test('the first group, sparks and setting start on one line, the logo sits level with the search bar', async () => {
+test('the switch, sparks and setting start on one line, the logo sits level with the search bar', async () => {
   await home()
   await edit()
   const tops = await js<number[]>(
-    "return ['#groups .Group', '#sparks .Spark', '[data-setting=\"theme\"]'].map((selector) => Math.round(document.querySelector(selector).getBoundingClientRect().top))"
+    "return ['#groups .Side', '#sparks .Spark', '[data-setting=\"theme\"]'].map((selector) => Math.round(document.querySelector(selector).getBoundingClientRect().top))"
   )
   assert.deepEqual(tops, [140, 140, 140])
   const middles = await js<number[]>(`
@@ -376,14 +381,17 @@ async function assertEvenLogo(grown = false): Promise<void> {
   assert.ok(Math.abs(stretched) < 0.2, 'in proportion')
 }
 
-// The views' names start under FireDial, up to the default width.
-const logoOverNames = (): Promise<boolean> =>
+// The icon of the switch's first part stands over those of the rows below, and every name starts on one line.
+const inOneColumn = (): Promise<boolean> =>
   js(`
-    const logo = document.querySelector('.Rail .Logo').getBoundingClientRect()
-    const range = document.createRange()
-    range.selectNodeContents(document.querySelector('#groups .Group .Name'))
-    const name = document.querySelector('#groups .Group .Name').checkVisibility() ? range.getBoundingClientRect().left : document.querySelector('#groups .Group .NameInput').getBoundingClientRect().left + 9
-    return Math.abs(logo.left + (logo.width * 62) / 207 - name) < 1.5`)
+    const lefts = (selector, of = (node) => node.getBoundingClientRect().left) => [...document.querySelectorAll(selector)].map(of)
+    const icons = lefts('.Side button:first-child .icon, .Rail .Group__icon .icon')
+    const names = lefts('.Rail .Group .Name', (node) => {
+      const range = document.createRange()
+      range.selectNodeContents(node)
+      return range.getBoundingClientRect().left
+    })
+    return icons.length > 1 && [icons, names].every((column) => Math.max(...column) - Math.min(...column) < 1.5)`)
 
 test('in Edit, the group sidebar is resized by dragging its edge or with the arrow keys', async () => {
   await home()
@@ -404,7 +412,7 @@ test('in Edit, the group sidebar is resized by dragging its edge or with the arr
       .perform()
   }
   assert.equal(await width(), 236)
-  assert.ok(await logoOverNames(), 'the names under FireDial')
+  assert.ok(await inOneColumn(), 'icons and names in line')
   await assertEvenLogo()
   assert.equal((await handle())[2], 0, 'no handle outside Edit')
   assert.equal(await js("return document.querySelector('#groupWidth')"), null, 'no Width slider')
@@ -419,9 +427,9 @@ test('in Edit, the group sidebar is resized by dragging its edge or with the arr
   assert.equal(await js("return Math.round(document.querySelector('.Rail .Logo').getBoundingClientRect().height)"), 84, 'as large as it gets')
   await js("document.documentElement.style.setProperty('--rail', '296px')")
   await drag(-200)
-  await until('the narrowest rail', async () => (await width()) === 180)
+  await until('the narrowest rail', async () => (await width()) === 220)
   const [x = 0] = await handle()
-  const top = await js<number>("return Math.round(document.querySelector('#groups .Group').getBoundingClientRect().y + 10)")
+  const top = await js<number>("return Math.round(document.querySelector('#groups .Side').getBoundingClientRect().y + 10)")
   await driver
     .actions()
     .move({ x, y: top })
@@ -432,16 +440,16 @@ test('in Edit, the group sidebar is resized by dragging its edge or with the arr
     .perform()
   assert.equal(await marked(), 0, 'dragging the edge selects no groups')
   await assertEvenLogo()
-  assert.ok(await logoOverNames(), 'the names under FireDial in the narrowest rail too')
+  assert.ok(await inOneColumn(), 'in the narrowest rail too')
   await js("document.querySelector('#railResize').focus()")
   await driver.actions().keyDown(Key.SHIFT).sendKeys(Key.ARROW_RIGHT).keyUp(Key.SHIFT).perform()
-  await until('50px more', async () => (await width()) === 230)
-  await until('the setting', async () => (await stored<{ groupWidth: number }>('prefs')).groupWidth === 230)
+  await until('50px more', async () => (await width()) === 270)
+  await until('the setting', async () => (await stored<{ groupWidth: number }>('prefs')).groupWidth === 270)
   await home()
-  assert.equal(await width(), 230)
+  assert.equal(await width(), 270)
   await edit()
   await js("document.querySelector('#railResize').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))")
-  await until('fitted to the names', async () => (await width()) !== 230)
+  await until('fitted to the names', async () => (await width()) !== 270)
   assert.equal(await js("return [...document.querySelectorAll('#groups .NameInput')].filter((name) => name.scrollWidth > name.clientWidth).length"), 0)
   await edit()
 })
@@ -470,8 +478,7 @@ test('About ends with the version, the address and the licenses, and warns in th
     'Load examples #i-alert',
     'Reset settings #i-alert',
     'Delete all #i-alert',
-    'Start over #i-alert',
-    'View and sparks #i-alert'
+    'Start over #i-alert'
   ])
   assert.ok(
     await js(
@@ -508,8 +515,11 @@ test('About ends with the version, the address and the licenses, and warns in th
     1,
     'the descriptions of both hotkey lists line up'
   )
-  assert.ok(
-    await js("return [...document.querySelectorAll('#aboutModal .Keys dt')].every((dt) => dt.scrollWidth <= dt.clientWidth)"),
+  assert.deepEqual(
+    await js(
+      "return [...document.querySelectorAll('#aboutModal .Keys dt')].filter((dt) => dt.scrollWidth > dt.clientWidth).map((dt) => `${dt.textContent} ${dt.scrollWidth}/${dt.clientWidth}`)"
+    ),
+    [],
     'every key fits its column'
   )
   assert.deepEqual(
@@ -606,7 +616,7 @@ test('Esc takes back what was typed in place', async () => {
   assert.equal(await js("return document.querySelector('.NewGroupInput').placeholder"), 'Add name')
   await press('Nothing', Key.ESCAPE)
   await until('the button again', () => js("return document.querySelector('#newGroup') !== null"))
-  assert.equal(await js("return document.querySelectorAll('#groups .Group').length"), 4)
+  assert.equal(await js("return document.querySelectorAll('.Rail .Group').length"), 4, 'what is built in only')
   await addView('Kept')
   await edit()
   await driver.findElement(By.css('#groups .Group .NameInput')).click()
@@ -648,7 +658,7 @@ test('Export names the file and says where it went', async () => {
 test('a drop on a view adds the sparks there too, and says so', async () => {
   await home()
   await addView('Elsewhere')
-  await js("document.querySelector('#groups .Group').click()")
+  await js("document.querySelector('#entries .Group').click()")
   await until('two sparks', async () => (await sparkCount()) === 2)
   await edit()
   await js(`
@@ -663,7 +673,7 @@ test('a drop on a view adds the sparks there too, and says so', async () => {
   await until('one spark in Elsewhere', async () => (await sparkCount()) === 1)
   await js("document.querySelector('#sparks .EditSpark').click()")
   await until('Edit', async () => (await openDialogs()).join() === 'Edit spark')
-  assert.deepEqual(await js("return [...document.querySelectorAll('#sparkLabels .Chip')].map((chip) => chip.textContent)"), ['Elsewhere'])
+  assert.deepEqual(await js("return [...document.querySelectorAll('#sparkPick .SearchChip')].map((chip) => chip.textContent)"), ['Elsewhere'])
   await press(Key.ESCAPE)
   await edit()
 })
@@ -701,7 +711,7 @@ test("what's built in can only be opened", async () => {
   await home()
   await edit()
   for (const name of ['All', 'Duplicates', 'Offline', 'Unlabeled']) {
-    const row = await driver.findElement(By.xpath(`//*[@id="groups"]//*[contains(@class, "Group--fixed")][.//*[text()="${name}"]]`))
+    const row = await driver.findElement(By.xpath(`//*[@id="entries"]//*[contains(@class, "Group--fixed")][.//*[text()="${name}"]]`))
     await driver.actions().contextClick(row).perform()
     assert.deepEqual(await js("return [...document.querySelectorAll('.ContextMenu__item')].map((item) => item.textContent)"), ['Open all'], name)
     await press(Key.ESCAPE)
@@ -1113,13 +1123,13 @@ test('a box marks views like sparks, and a click on a view still shows it', asyn
   await addView('Gone')
   await addSpark('gone')
   await addSpark('gone-too')
-  await js("document.querySelector('#groups .Group').click()")
+  await js("document.querySelector('#entries .Group').click()")
   await edit()
   assert.equal(await js("return document.querySelectorAll('.GroupDelete').length"), 0)
   const gone = (await viewNames()).indexOf('Gone')
   await sweep(gone)
   assert.equal(await marked(), 1)
-  assert.equal(await js("return document.querySelector('#groups .Group--active .Name').textContent"), 'All')
+  assert.equal(await js("return document.querySelector('.Rail .Group--active .Name').textContent"), 'All')
   await click('#undo')
   assert.equal(await marked(), 0)
   await click('#redo')
@@ -1129,15 +1139,15 @@ test('a box marks views like sparks, and a click on a view still shows it', asyn
   assert.ok(await js("return document.body.classList.contains('editing')"))
   await sweep(gone)
   await js("document.querySelectorAll('#groups .Group:not(.Group--fixed)')[arguments[0]].click()", (await viewNames()).indexOf('Keep'))
-  assert.equal(await marked(), 1, "showing a view keeps what's marked")
-  await press(Key.ESCAPE)
-  await js("document.querySelector('#groups .Group').click()")
+  await until('Keep', async () => (await text('.Rail .Group--active .Name')) === 'Keep')
+  assert.equal(await marked(), 0, "showing another view drops what's marked")
+  await js("document.querySelector('#entries .Group').click()")
   await edit()
 })
 
 test('Del and the bar delete marked views after asking, and what is built in stays', async () => {
   await home()
-  await js("document.querySelector('#groups .Group').click()")
+  await js("document.querySelector('#entries .Group').click()")
   await edit()
   const all = await viewNames()
   const gone = all.indexOf('Gone')
@@ -1162,7 +1172,7 @@ test('Del and the bar delete marked views after asking, and what is built in sta
   await click('#trash')
   await answerDelete('view')
   await until('no view of your own', async () => (await viewNames()).length === 0)
-  assert.equal(await js("return document.querySelectorAll('#groups .Group--fixed').length"), 4)
+  assert.equal(await js("return document.querySelectorAll('#entries .Group--fixed').length"), 4)
   await click('#undo')
   await until('the views to return', async () => (await viewNames()).length === all.length)
   await edit()
@@ -1170,7 +1180,7 @@ test('Del and the bar delete marked views after asking, and what is built in sta
 
 test("the trash takes one spark, a selection, one view or all that's marked", async () => {
   await home()
-  await js("document.querySelector('#groups .Group').click()")
+  await js("document.querySelector('#entries .Group').click()")
   await edit()
   const place = await js<number[]>(`
     const [trash, content] = ['#trash', '.Content'].map((selector) => document.querySelector(selector).getBoundingClientRect())
@@ -1205,7 +1215,7 @@ test("the trash takes one spark, a selection, one view or all that's marked", as
   await until('the unmarked view to go', async () => (await viewNames()).length === all.length - 1)
   await click('#undo')
   await until('the view to return', async () => (await viewNames()).length === all.length)
-  await js("document.querySelector('#groups .Group').click()")
+  await js("document.querySelector('#entries .Group').click()")
   await sweep((await viewNames()).indexOf('Keep'), (await viewNames()).indexOf('Gone'))
   assert.equal(await marked(), 2)
   await dropOnTrash('#groups .Group:last-child .Handle')
@@ -1214,7 +1224,7 @@ test("the trash takes one spark, a selection, one view or all that's marked", as
   await click('#undo')
   await until('both to return', async () => (await viewNames()).length === all.length)
   await click('[data-action="trash"]')
-  assert.equal(await notification(), 'Drag sparks or views here to delete them')
+  assert.equal(await notification(), 'Select sparks or views to delete them')
   await edit()
 })
 
@@ -1265,20 +1275,28 @@ test('the search bar and its list are one shape, like the dropdown', async () =>
   await press(Key.ESCAPE)
 })
 
-test("in Edit the spark's pen is a strip along its right side, in every layout", async () => {
+test("in Edit the spark's pen is a button on the preview's corner in Tiles and Square, else a strip along the right side", async () => {
   await home()
   await addSpark('strip')
   await edit()
-  for (const layout of ['wide', 'tiles', 'square', 'list']) {
-    await click(`[data-setting="layout"] [data-value="${layout}"]`)
-    await until('the layout', () => js('return document.documentElement.dataset.layout === arguments[0]', layout))
+  const choose = async (layout: string): Promise<void> => {
+    await click('#layoutPick .Dropdown__button')
+    await js("[...document.querySelectorAll('#layoutPick .Dropdown__option')].find((option) => option.textContent === arguments[0]).click()", layout)
+  }
+  for (const layout of ['Wide', 'Tiles', 'Square', 'List', 'Rows']) {
+    await choose(layout)
+    await until('the layout', () => js('return document.documentElement.dataset.layout === arguments[0]', layout.toLowerCase()))
+    // from the tile's right, top and bottom; the pen's size; and whether it keeps off the text
     const box = await js<number[]>(`
       const tile = document.querySelector('#sparks .Spark[data-id]')
-      const [outer, strip, text] = [tile, tile.querySelector('.EditSpark'), tile.querySelector('.Text')].map((node) => node.getBoundingClientRect())
-      return [outer.right - strip.right, outer.top - strip.top, outer.bottom - strip.bottom, strip.left >= text.right ? 1 : 0].map(Math.round)`)
-    assert.deepEqual(box, [0, 0, 0, 1], layout)
+      const [outer, pen, text] = [tile, tile.querySelector('.EditSpark'), tile.querySelector('.Text')].map((node) => node.getBoundingClientRect())
+      return [outer.right - pen.right, pen.top - outer.top, outer.bottom - pen.bottom, pen.width, pen.height, pen.left >= text.right || pen.bottom <= text.top ? 1 : 0].map(Math.round)`)
+    const [right, top, bottom, width, height, clear] = box
+    if (layout === 'Tiles' || layout === 'Square') assert.deepEqual([right, top, width, height, clear], [12, 12, 30, 30, 1], layout)
+    else assert.deepEqual([right, top, bottom, width, clear], [0, 0, 0, 32, 1], layout)
   }
-  await click('[data-setting="layout"] [data-value="wide"]')
+  await choose('Wide')
+  await edit()
 })
 
 // Everything with text on it that's too faint, with opacity counted in. Disabled controls don't need to pass.
@@ -1378,7 +1396,7 @@ test('the tab shows the flame', async () => {
   assert.match(image, /svg/) // Firefox hands it on as data
 })
 
-test("Firefox's menu lists New View, Remove, a line, then the views, and adds a spark", async () => {
+test("Firefox's menu lists Add view, Delete from FireDial, a line, then the views, and adds a spark", async () => {
   await driver.get(`${base}/page`)
   await driver
     .actions()
@@ -1389,7 +1407,7 @@ test("Firefox's menu lists New View, Remove, a line, then the views, and adds a 
   const entries = await js<string[]>(`
     const root = [...document.querySelectorAll('#contentAreaContextMenu > menu')].find((node) => node.label === 'Add to FireDial')
     return [...root.menupopup.children].map((node) => node.localName === 'menuseparator' ? '---' : node.label)`)
-  assert.deepEqual(entries.slice(0, 3), ['New view', 'Remove from FireDial', '---'])
+  assert.deepEqual(entries.slice(0, 3), ['Add view', 'Delete from FireDial', '---'])
   assert.ok(entries.includes('All') && !['Duplicates', 'Unlabeled', 'Offline'].some((name) => entries.includes(name)), entries.join())
   await js(`
     const item = [...document.querySelectorAll('#contentAreaContextMenu [id*="firedial"]')].find((node) => node.id.endsWith('add-to-new-view'))
@@ -1424,4 +1442,51 @@ test('About shows the logo as big as the sidebar does, centered, and Undo and Re
   await press(Key.ESCAPE)
   await edit()
   assert.equal(await js("return getComputedStyle(document.querySelector('#history')).columnGap"), '3px')
+})
+
+test('Delete from FireDial in the menu takes the page out and says so there', async () => {
+  await driver.get(`${base}/dropped`)
+  await pickInMenu('All')
+  await until('added', async () => (await notification()) === 'Added to All')
+  await pickInMenu('Delete from FireDial')
+  await until('deleted', async () => (await notification()) === 'Deleted from FireDial')
+  await home()
+  const urls = (await stored<{ url: string }[]>('sparks')).map((spark) => spark.url)
+  assert.ok(!urls.includes(`${base}/dropped`), urls.join())
+})
+
+test('on a web page the same notification again counts up, and only the newest has the accent', async () => {
+  await driver.get(`${base}/twice`)
+  const read = async (): Promise<string[]> => {
+    const hosts = await driver.findElements(By.css('#firedial-toasts > *'))
+    return Promise.all(
+      hosts.map(async (host) => {
+        const root = await host.getShadowRoot()
+        const spans = await root.findElements(By.css('span'))
+        const words = await Promise.all(spans.map((span) => span.getText()))
+        const color = await (await root.findElement(By.css('div'))).getCssValue('background-color')
+        return [...words, color].join(' | ')
+      })
+    )
+  }
+  // none while one is replaced under the reading
+  const shown = (): Promise<string[]> =>
+    read().catch((error: unknown) => {
+      if (error instanceof Error && /ShadowRoot|StaleElement/.test(error.name)) return []
+      throw error
+    })
+  const grey = 'rgb(58, 58, 66)'
+  await pickInMenu('All')
+  await notification()
+  const [first = ''] = await shown()
+  const accent = first.split(' | ').at(-1) ?? ''
+  assert.equal(first, `Added to All | ${accent}`)
+  assert.notEqual(accent, grey)
+  await pickInMenu('All')
+  await until('counted', async () => (await shown()).join() === `Added to All | ×2 | ${accent}`)
+  await pickInMenu('Delete from FireDial')
+  // the older one turns grey, over a short transition
+  await until('the older one grey', async () => (await shown()).join() === `Added to All | ×2 | ${grey},Deleted from FireDial | ${accent}`)
+  await (await inNotification('button')).click()
+  await until('the accent again', async () => (await shown()).join() === `Added to All | ×2 | ${accent}`)
 })

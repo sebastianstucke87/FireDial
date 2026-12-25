@@ -1,4 +1,4 @@
-// The built-in entries on top of the sidebar in a real Firefox: Duplicates, Offline and Unlabeled
+// The built-in entries at the bottom of the sidebar in a real Firefox: Duplicates, Offline and Unlabeled
 // open like a view and show their sparks as tiles. Each test seeds first; only the Offline ones
 // check pages, so they come in this order.
 
@@ -34,8 +34,8 @@ import {
 } from './seeded.ts'
 
 const ENTRIES = ['Duplicates', 'Offline', 'Unlabeled']
-const names = (): Promise<string[]> => texts('#groups .Group .Name')
-const entries = (): Promise<string[]> => texts('#groups .Group--fixed .Name')
+const names = (): Promise<string[]> => texts('.Rail .Group .Name')
+const entries = (): Promise<string[]> => texts('#entries .Name')
 const countOf = (name: string): Promise<string> => js(`return ${row(name)}.querySelector('small')?.textContent ?? ''`)
 const note = (): Promise<string> =>
   js("return [...document.querySelectorAll('.Empty')].filter((each) => each.checkVisibility()).map((each) => each.textContent).join()")
@@ -46,7 +46,7 @@ const opened = async (name: string): Promise<void> => {
 }
 // Where each row and the switch are.
 const places = (): Promise<string[]> =>
-  js(`return [...document.querySelectorAll('#groups .Group, #groups .Side')].map((each) => {
+  js(`return [...document.querySelectorAll('.Rail .Group, .Rail .Side')].map((each) => {
     const { x, y, width, height } = each.getBoundingClientRect()
     return [x, y, width, height].map(Math.round).join()
   })`)
@@ -60,11 +60,11 @@ const TWINS: typeof SPARKS = [
 ]
 const docs = async (): Promise<string[]> => (await sparks()).filter((spark) => spark.startsWith('Docs'))
 
-test('the entries are on top with icon and count, nothing moves in Edit, and opening one does not turn Edit on', async () => {
+test('the entries are at the bottom with icon and count, nothing moves in Edit, and opening one does not turn Edit on', async () => {
   await seed({ views: ['Work'] })
-  await is('the rows', names, ['All', ...ENTRIES, 'Work'])
+  await is('the rows', names, ['Work', 'All', ...ENTRIES])
   assert.deepEqual(await entries(), ['All', ...ENTRIES])
-  assert.equal(await count('#groups .Group--fixed .Group__icon svg'), 4)
+  assert.equal(await count('#entries .Group__icon svg'), 4)
   assert.deepEqual([await countOf('Duplicates'), await countOf('Unlabeled')], ['1', '1'])
   for (const name of ENTRIES) {
     await opened(name)
@@ -135,16 +135,22 @@ test('the entries have no + tile, All and views have one; an empty entry says wh
   assert.equal(await sortOff(), true)
 })
 
-test('Duplicates counts the groups, starts a row with each and shows the URLs', async () => {
+test('Duplicates counts the groups, frames each as rows and shows the URLs', async () => {
   await seed({ sparks: TWINS })
   await opened('Duplicates')
   assert.equal(await countOf('Duplicates'), '2')
   await is('the twins', tiles, ['Docs', 'Docs', 'Mail', 'Mail'])
-  const lefts = await js<number[]>("return [...document.querySelectorAll('#sparks .Spark[data-id]')].map((each) => each.offsetLeft)")
-  assert.equal(lefts[2], lefts[0], 'the second group starts a row')
-  assert.notEqual(lefts[1], lefts[0])
-  const tops = await js<number[]>("return [...document.querySelectorAll('#sparks .Spark[data-id]')].map((each) => each.offsetTop)")
-  assert.ok((tops[2] ?? 0) > (tops[0] ?? 0))
+  assert.deepEqual(await js("return [...document.querySelectorAll('#sparks .Twins')].map((each) => each.querySelectorAll('.Spark').length)"), [2, 2])
+  const boxes = await js<[left: number, top: number][]>(
+    "return [...document.querySelectorAll('#sparks .Spark[data-id]')].map((each) => { const box = each.getBoundingClientRect(); return [box.left, box.top] })"
+  )
+  assert.equal(new Set(boxes.map(([left]) => left)).size, 1, 'one spark to a row')
+  const tops = boxes.map(([, top]) => top)
+  assert.deepEqual(
+    tops,
+    tops.toSorted((a, b) => a - b)
+  )
+  assert.equal(new Set(tops).size, 4)
   const shown = await texts('#sparks .Spark[data-id] .Host')
   assert.ok(shown[1]?.includes('/docs?from=mail'), shown.join())
   assert.ok(shown[3]?.includes('/mail?from=docs'), shown.join())
@@ -189,12 +195,12 @@ test('Offline has no count before the first Check; Check, only there, asks for a
   await edit()
   for (const name of ['All', 'Duplicates', 'Unlabeled']) {
     await opened(name)
-    assert.equal(await visible('#checkOffline'), false, name)
+    assert.notEqual(await js("return document.querySelector('#viewFilter').title"), 'Check', name)
   }
   await opened('Offline')
   assert.equal(await countOf('Offline'), '')
   await is('not checked', note, 'Not checked yet')
-  await driver.findElement(By.css('#checkOffline')).click() // a real click: it asks for site access
+  await driver.findElement(By.css('#viewFilter')).click() // a real click: it asks for site access
   await is('the gone page', tiles, ['Gone'])
   await is('counted', () => countOf('Offline'), '1')
   assert.ok(await js('return browser.permissions.contains({ origins: ["<all_urls>"] })'), 'asked in the click')
@@ -204,24 +210,21 @@ test('Check pressed with Enter turns into Cancel and keeps the focus', async () 
   await seed()
   await edit()
   await opened('Offline')
-  await js(`const check = document.querySelector('#checkOffline')
+  await js(`const check = document.querySelector('#viewFilter')
     check.focus()
     window.seen = []
     new MutationObserver(() => window.seen.push(check.textContent.trim() + ' ' + document.activeElement.id))
       .observe(check, { childList: true, characterData: true, subtree: true })`)
   await press(Key.ENTER)
-  await is('went and came', () => js('return window.seen.filter((each, index) => each !== window.seen[index - 1])'), [
-    'Cancel checkOffline',
-    'Check checkOffline'
-  ])
-  assert.equal(await js('return document.activeElement.id'), 'checkOffline')
+  await is('went and came', () => js('return window.seen.filter((each, index) => each !== window.seen[index - 1])'), ['Cancel viewFilter', 'Check viewFilter'])
+  assert.equal(await js('return document.activeElement.id'), 'viewFilter')
 })
 
 test('no offline sparks: the entry says so', async () => {
   await seed({ sparks: [['Here', 'fine']], checks: {} })
   await edit()
   await opened('Offline')
-  await driver.findElement(By.css('#checkOffline')).click()
+  await driver.findElement(By.css('#viewFilter')).click()
   await is('nothing offline', note, 'No offline sparks')
   await edit()
   await is('the same outside', note, 'No offline sparks')
@@ -281,7 +284,7 @@ test('a page on Offline stays on it, and Back returns to it, when the ids of the
 test('data with the views that are gone loads cleanly, from a backup and from storage', async () => {
   const gone = ['unsorted', 'unlabeled', 'offline', 'organize'].map((kind, index) => ({ id: index + 90, kind, title: `old ${kind}`, sort: 'name', order: [] }))
   const clean = async (): Promise<void> => {
-    await is('the rows', names, ['All', ...ENTRIES, 'web'])
+    await is('the rows', names, ['web', 'All', ...ENTRIES])
     assert.equal(await visible('#bootError'), false)
   }
   await home()

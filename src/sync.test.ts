@@ -1277,6 +1277,16 @@ test('whether Duplicates is shown stays when an older FireDial says nothing abou
   }
 })
 
+test('the sort in labels stays when an older FireDial says nothing about it; a newer one decides', async () => {
+  const drive = new FakeDrive()
+  const a = await synced(drive, 'a')
+  await commit(a.store, (doc) => void (doc.prefs.labelSort = 'date'))
+  await a.sync.run(false)
+  assert.equal((await prefsThere(drive, a, { columns: 4 })).labelSort, 'date')
+  assert.equal(a.store.doc.prefs.columns, 4, 'the rest comes')
+  assert.equal((await prefsThere(drive, a, { labelSort: 'address' })).labelSort, 'address')
+})
+
 test('whether Offline and Unlabeled are shown is taken from Drive as it is', async () => {
   const drive = new FakeDrive()
   const a = await synced(drive, 'a')
@@ -1345,14 +1355,26 @@ const commit = (store: Store, change: (doc: Doc) => void): Promise<boolean> =>
     return undefined
   })
 
-// What an older FireDial writes to Drive: no words in the rules, no setting for Duplicates.
+// What an older FireDial writes to Drive: no words in the rules nor an order of their chips, no
+// setting for Duplicates.
 function writeAsOlder(drive: FakeDrive): void {
   const state = stateOn(drive)
   const { version, doc, ...rest } = z.looseObject({ version: z.number(), doc: z.looseObject({ prefs: z.looseObject({}) }) }).parse(JSON.parse(state.content))
   const { showDuplicates: _, ...prefs } = doc.prefs
   const content = JSON.stringify({ ...rest, version: version + 1, doc: { ...doc, prefs } })
-  state.content = content.replaceAll(/,"words":\[[^\]]*\]/g, '')
+  state.content = withoutOrder(content.replaceAll(/,"words":\[[^\]]*\]/g, ''))
   state.props = { ...state.props, version: String(version + 1) }
+}
+
+// The order of a rule's chips is its last field; that of a view's sparks isn't.
+const withoutOrder = (content: string): string => content.replaceAll(/,"order":\[[^\]]*\]\}/g, '}')
+
+// The next version of the doc on Drive, written by another FireDial.
+function rewrite(drive: FakeDrive, change: (content: string) => string): void {
+  const state = stateOn(drive)
+  const version = Number(state.props['version']) + 1
+  state.content = change(state.content).replace(/"version":\d+/, `"version":${version}`)
+  state.props = { ...state.props, version: String(version) }
 }
 
 // Two browsers with this FireDial, both with the doc as change leaves it.
@@ -1385,6 +1407,53 @@ test('an older FireDial drops the words of a view: they stay here, and the next 
   await b.sync.run(false)
   await a.sync.run(true)
   assert.deepEqual(wordsIn(a), [])
+})
+
+test('an older FireDial drops the order of the chips: it stays here, and comes back to Drive at once', async () => {
+  const order = ['text rome', 'label bus']
+  const rule = { all: true, include: [LabelName.parse('bus')], exclude: [], words: ['rome'], order }
+  const { drive, a, b } = await twoWith((doc) => void (allocView(doc, 'Trip').rule = rule))
+  const rulesHere = (): unknown[] => [a, b].map(({ store }) => view(store.doc, 'Trip').rule)
+  assert.deepEqual(rulesHere(), [rule, rule])
+  // From one that knows the words, and from one before those.
+  for (const write of [(): void => rewrite(drive, withoutOrder), (): void => writeAsOlder(drive)]) {
+    write()
+    assert.doesNotMatch(stateOn(drive).content, /label bus/)
+    await a.sync.run(true)
+    assert.match(stateOn(drive).content, /"words":\["rome"\],"order":\["text rome","label bus"\]/)
+    const { content } = stateOn(drive)
+    for (const { sync } of [b, a, b]) await sync.run(true)
+    assert.equal(stateOn(drive).content, content, 'then nothing more goes there')
+    assert.deepEqual(rulesHere(), [rule, rule])
+  }
+  // One that knows it puts the chips as the lists have them.
+  await commit(b.store, (doc) => void (view(doc, 'Trip').rule.order = []))
+  await b.sync.run(false)
+  await a.sync.run(true)
+  assert.deepEqual(view(a.store.doc, 'Trip').rule.order, [])
+})
+
+test('an older FireDial changes a rule: the order goes on with the chips that are left', async () => {
+  const { drive, a } = await twoWith((doc) => void Object.assign(allocView(doc, 'Trip').rule, { words: ['rome', 'bus'], order: ['text bus', 'text rome'] }))
+  rewrite(drive, (content) => withoutOrder(content).replace('["rome","bus"]', '["new","bus"]'))
+  await a.sync.run(true)
+  const { words, order } = view(a.store.doc, 'Trip').rule
+  assert.deepEqual(
+    [words, order],
+    [
+      ['new', 'bus'],
+      ['text bus', 'text new']
+    ]
+  )
+})
+
+test('without an order of its own a rule is the same to an older FireDial: nothing goes back', async () => {
+  const { drive, a, b } = await twoWith((doc) => void Object.assign(allocView(doc, 'Trip').rule, { words: ['rome'], order: ['text rome'] }))
+  assert.deepEqual(view(b.store.doc, 'Trip').rule.order, [])
+  rewrite(drive, withoutOrder)
+  const { content } = stateOn(drive)
+  for (const { sync } of [a, b, a, b]) await sync.run(true)
+  assert.equal(stateOn(drive).content, content)
 })
 
 test('a status no FireDial knows reads as off', () => {

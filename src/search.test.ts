@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
 
-import { LabelName, LIMITS } from './model.ts'
+import { LabelName, LIMITS, mentions } from './model.ts'
 import {
   chipsOf,
   finds,
@@ -17,7 +17,8 @@ import {
   withoutChip,
   withoutLastChip,
   withoutWord,
-  withWord
+  withWord,
+  wordOf
 } from './search.ts'
 import type { Chip, Search } from './search.ts'
 
@@ -134,14 +135,25 @@ test('after + or - the rest is matched too, to include or exclude', () => {
 
 test('labels called + or -, or starting with them, are found, included and excluded', () => {
   const labels = ['a-b', 'c+d', '-', '+', '-old', '+new']
-  assert.deepEqual(offers(search('-'), labels), ['-', 'a-b', '-old'])
-  assert.deepEqual(offers(search('+'), labels), ['+', 'c+d', '+new'])
-  assert.deepEqual(offers(search('--'), labels), ['not -', 'not a-b', 'not -old'])
-  assert.deepEqual(offers(search('-+'), labels), ['not +', 'not c+d', 'not +new'])
-  assert.deepEqual(offers(search('++'), labels), ['+', 'c+d', '+new'])
-  assert.deepEqual(offers(search('+-'), labels), ['-', 'a-b', '-old'])
+  assert.deepEqual(offers(search('--'), labels), ['not -', 'not -old', 'not a-b'])
+  assert.deepEqual(offers(search('-+'), labels), ['not +', 'not +new', 'not c+d'])
+  assert.deepEqual(offers(search('++'), labels), ['+', '+new', 'c+d'])
+  assert.deepEqual(offers(search('+-'), labels), ['-', '-old', 'a-b'])
   assert.deepEqual(offers(search('-old'), ['old', '-old']), ['not old', 'not -old', '-old'])
   assert.deepEqual(offers(search('+new'), ['new', '+new', 'newer']), ['new', '+new', 'newer'])
+})
+
+test('a bare + or - offers every label, those that are called or start so first', () => {
+  const labels = ['a-b', 'c+d', '-', '+', '-old', '+new']
+  assert.deepEqual(offers(search('-'), labels), ['not a-b', 'not c+d', 'not -', 'not +', 'not -old', 'not +new', '-', '-old', 'a-b'])
+  assert.deepEqual(offers(search('+'), labels), ['+', '+new', 'a-b', 'c+d', '-', '-old'])
+  assert.deepEqual(offers(search('-', [], ['web']), ['web', 'news']), ['not news'])
+})
+
+test('a label called as typed comes first, then those that start so, then the rest', () => {
+  assert.deepEqual(offers(search('web'), ['a web', 'webs', 'web']), ['web', 'webs', 'a web'])
+  assert.deepEqual(offers(search('+web'), ['a web', 'webs', '+webby', '+web', 'web']), ['web', '+web', 'webs', '+webby', 'a web'])
+  assert.deepEqual(offers(search('-web'), ['a web', 'webs']), ['not webs', 'not a web'])
 })
 
 test('a label called as typed comes first, before the list is cut', () => {
@@ -190,8 +202,54 @@ test('after + or - the search means what Enter would do', () => {
   assert.deepEqual(meant(search('-', ['news']), labels), search('', ['news']))
   assert.deepEqual(meant(search('+'), labels), search(''))
   assert.deepEqual(meant(search('-zzz'), labels), search('-zzz'))
+  assert.deepEqual(meant(search('+zzz', ['news']), labels), search('zzz', ['news']))
+  assert.deepEqual(meant(search('+ zzz'), labels), search('zzz'))
   assert.deepEqual(meant(search('tra'), labels), search('tra'))
   assert.deepEqual(meant(search('x-tra'), labels), search('x-tra'))
+})
+
+test('the preview after + takes the label offered first, one that starts so', () => {
+  const labels = names('extra', 'travel', 'trains')
+  const [first] = offersFor(search('+tra'), labels, 9)
+  assert.deepEqual(first, { label: 'travel', excluded: false })
+  assert.deepEqual(meant(search('+tra'), labels), search('', ['travel']))
+})
+
+test('a + in front is no part of the text to look for', () => {
+  assert.equal(wordOf('+rome'), 'rome')
+  assert.equal(wordOf('+ rome '), 'rome')
+  assert.equal(wordOf(' rome '), 'rome')
+  assert.equal(wordOf('++a'), '+a')
+  assert.equal(wordOf('-rome'), '-rome')
+  assert.equal(wordOf('c++'), 'c++')
+  assert.equal(wordOf('+'), '')
+})
+
+test('any white space counts as one space, in the text and in what it is looked for in', () => {
+  const spaced = { title: 'The \u00a0Daily  News', url: 'https://paper.example/', labels: names('Read') }
+  for (const text of ['daily news', 'the daily', 'daily   news', 'daily\u00a0news', ' news ']) assert.equal(mentions(spaced, text), true, text)
+  assert.equal(mentions(spaced, 'dailynews'), false)
+  assert.equal(mentions({ ...spaced, title: 'x', labels: names('to\u00a0 read') }, 'to read'), true)
+  assert.equal(mentions({ ...spaced, title: 'a\tb' }, 'a b'), true)
+  assert.equal(finds(search('daily news'), spaced), true)
+  assert.equal(finds(search('', [], [], ['the  daily']), spaced), true)
+})
+
+const among = (...ids: number[]): Search['among'] => ({ name: 'Merged', ids: new Set(ids) })
+
+test('a search among some sparks finds only those, and only what else it asks for', () => {
+  const merged = { ...search(), among: among(0, 2) }
+  assert.equal(isSearching(merged), true)
+  assert.equal(finds(merged, { ...spark, id: 0 }), true)
+  assert.equal(finds(merged, { ...spark, id: 2 }), true)
+  assert.equal(finds(merged, { ...spark, id: 1 }), false)
+  assert.equal(finds(merged, spark), false, 'a spark without an id is none of them')
+  assert.equal(finds({ ...merged, text: 'nothing' }, { ...spark, id: 0 }), false)
+})
+
+test('a view made from a search among sparks is called after them first', () => {
+  assert.equal(nameOf({ ...search(), among: among(1) }), 'Merged')
+  assert.equal(nameOf({ ...search('box', ['Food'], ['Work']), among: among(1) }), 'Merged Food box without Work')
 })
 
 test('a view made from a search is called what it asks for, then what it leaves out', () => {

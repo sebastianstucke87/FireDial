@@ -14,7 +14,7 @@ import * as z from 'zod/mini'
 import {
   allocSpark,
   allocViewId,
-  knowsWords,
+  knowsExtra,
   labelKey,
   listOf,
   makeView,
@@ -251,8 +251,10 @@ function sparksByAge(synced: readonly SyncedView[]): string[] {
 
 // The views as the bookmarks have them: views keep their ids where kind, or title for a normal
 // view, match. An order names sparks by bookmark id; sparks it doesn't know go to the end.
-// hasWords: whether the data is from a FireDial that knows a rule's words; else this browser's stay.
-function applyViews(doc: Doc, synced: readonly SyncedView[], sparkIds: ReadonlyMap<string, SparkId>, hasWords: boolean): void {
+// stored: the data as it is. Words of a rule, or the order of its chips, that the FireDial it's from
+// doesn't know stay as they are in this browser.
+function applyViews(doc: Doc, synced: readonly SyncedView[], sparkIds: ReadonlyMap<string, SparkId>, stored: unknown): void {
+  const [hasWords, hasOrder] = [knowsExtra(stored, 'words'), knowsExtra(stored, 'order')]
   const views = new Map(doc.views.map((view) => [viewKey(view), view]))
   for (const item of inOrder(synced, viewsByAge(synced), viewKey)) {
     if (!views.has(viewKey(item))) views.set(viewKey(item), makeView(allocViewId(doc), item.kind, item.title))
@@ -260,7 +262,8 @@ function applyViews(doc: Doc, synced: readonly SyncedView[], sparkIds: ReadonlyM
   doc.views = synced.flatMap((item) => {
     const view = views.get(viewKey(item))
     if (!view) return []
-    const rule = hasWords ? item.rule : { ...item.rule, words: view.rule.words }
+    const { words, order } = view.rule
+    const rule = { ...item.rule, ...(hasWords ? {} : { words }), ...(hasOrder ? {} : { order }) }
     return { ...view, title: item.title, sort: item.sort, rule, order: item.order.flatMap((id) => sparkIds.get(id) ?? []) }
   })
 }
@@ -310,7 +313,7 @@ function applyTree(doc: Doc, root: TreeNode, map: BookmarkMap, tree: BookmarkTre
     position
   )
   doc.labels = labels?.get(KEPT) ?? doc.labels
-  if (views) applyViews(doc, views, reversed(map.sparks), knowsWords(readData(viewData(), dataOf(tree, root, viewData()))))
+  if (views) applyViews(doc, views, reversed(map.sparks), readData(viewData(), dataOf(tree, root, viewData())))
 }
 
 // The folder with what's in it; undefined once it's deleted.

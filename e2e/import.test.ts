@@ -30,7 +30,7 @@ let base = ''
 const js = <T>(code: string, ...args: unknown[]): Promise<T> => driver.executeScript<T>(code, ...args)
 const until = (what: string, check: () => Promise<boolean>): Promise<void> => untilIn(driver, what, check)
 const openDialogs = (): Promise<string[]> => js("return [...document.querySelectorAll('dialog[open]')].map((dialog) => dialog.getAttribute('aria-label'))")
-const viewNames = (): Promise<string[]> => js("return [...document.querySelectorAll('#groups .Group .Name')].map((name) => name.textContent)")
+const viewNames = (): Promise<string[]> => js("return [...document.querySelectorAll(':is(#groups, #entries) .Group .Name')].map((name) => name.textContent)")
 
 async function notifications(): Promise<string[]> {
   const hosts = await driver.findElements(By.css('#firedial-toasts > *'))
@@ -80,7 +80,7 @@ test('an import asks with numbers, makes labels and views, then loads the icons 
   await until('the question', async () => (await openDialogs()).join() === 'Import bookmarks')
   assert.match(await js<string>("return document.querySelector('dialog[open] .Confirm').textContent"), /^Import 3 bookmarks from 3 folders\./)
   await driver.findElement(By.css('dialog[open] .Button--primary')).click()
-  await until('the views', async () => (await viewNames()).join() === 'All,Duplicates,Offline,Unlabeled,Work')
+  await until('the views', async () => (await viewNames()).join() === 'Work,All,Duplicates,Offline,Unlabeled')
   await until('the site icon', () =>
     js(
       "return browser.storage.local.get(null).then((data) => Object.entries(data).some(([key, value]) => key.startsWith('icon:') && value.src.startsWith('data:image/')))"
@@ -116,7 +116,7 @@ test('a bookmark added in Firefox after an import is new to the next one', async
   await startImport()
   await until('the question', async () => (await openDialogs()).join() === 'Import bookmarks')
   await driver.findElement(By.css('dialog[open] .Button--primary')).click()
-  await until('the views', async () => (await viewNames()).join() === 'All,Duplicates,Offline,Unlabeled,Work')
+  await until('the views', async () => (await viewNames()).join() === 'Work,All,Duplicates,Offline,Unlabeled')
   await driver.executeAsyncScript(
     `
     const [base, done] = arguments

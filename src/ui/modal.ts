@@ -17,6 +17,20 @@ export function raiseToasts(): void {
   stack.showPopover()
 }
 
+// A notification that says what to do first: one at a time, and only until it's done.
+export function markHint(): void {
+  const host = document.getElementById('firedial-toasts')?.lastElementChild
+  if (host) Object.assign(host, { firedialHint: true })
+}
+// but: the same one again counts on.
+export function dropHints(but?: string): void {
+  for (const host of [...(document.getElementById('firedial-toasts')?.children ?? [])]) {
+    const remove: unknown = Reflect.get(host, 'firedialRemove')
+    if (Reflect.get(host, 'firedialHint') !== true || Reflect.get(host, 'firedialKey') === JSON.stringify([but, null])) continue
+    if (typeof remove === 'function') Reflect.apply(remove, undefined, [])
+  }
+}
+
 export class Modal {
   readonly dialog: HTMLDialogElement
   readonly form: HTMLFormElement
@@ -86,6 +100,7 @@ export class Modal {
       form.addEventListener('submit', onSubmit)
       dialog.addEventListener('close', onClose)
       dialog.returnValue = ''
+      dropHints()
       dialog.showModal()
       opened.push(dialog)
       raiseToasts()

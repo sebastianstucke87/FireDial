@@ -19,7 +19,7 @@ import {
   toLabel,
   ViewId
 } from './model.ts'
-import type { Doc, Spark } from './model.ts'
+import type { Doc, Rule, Spark } from './model.ts'
 import { Store, thumbKey } from './store.ts'
 import type { KeyValue, Lock } from './store.ts'
 
@@ -276,13 +276,13 @@ test('import replaces everything and clears history', async () => {
   await add(store, 'old')
   const before = store.doc.nextSparkId
   await store.replaceAll({
-    views: [
-      { key: 7, kind: 'normal', title: LabelName.parse('Imported'), sort: 'manual', rule: { all: false, include: [], exclude: [], words: [] }, order: [40] }
-    ],
+    views: [{ key: 7, kind: 'normal', title: LabelName.parse('Imported'), sort: 'manual', rule: TRIP, order: [40] }],
     sparks: [{ key: 40, title: toLabel('new'), url: url('https://new.example/'), src: 'data:new', labels: [LabelName.parse('Imported')] }],
     labels: [LabelName.parse('kept')],
-    prefs: store.doc.prefs
+    prefs: { ...store.doc.prefs, labelSort: 'address' }
   })
+  assert.deepEqual(ruleOf(store), TRIP)
+  assert.equal(store.doc.prefs.labelSort, 'address')
   assert.deepEqual(store.doc.labels, ['kept'])
   assert.deepEqual(kv.data.get('labels'), ['kept'])
   assert.deepEqual(kv.data.get('history'), { first: 0, cursor: 0, end: 0 })
@@ -298,7 +298,7 @@ for (const merge of STATES) {
     const [store] = await tabs(1, kv)
     assert.ok(store)
     await merging(kv, store, merge)
-    const rule = { all: false, include: [], exclude: [], words: [] }
+    const rule = { all: false, include: [], exclude: [], words: [], order: [] }
     const view = (key: number, title: string) => ({ key, kind: 'normal' as const, title: LabelName.parse(title), sort: 'manual' as const, rule, order: [] })
     const spark = (key: number) => ({ key, title: toLabel(`s${key}`), url: url(`https://s${key}.example/`), src: '', labels: [] })
     await store.replaceAll({
@@ -648,7 +648,7 @@ for (const merge of STATES) {
     )
     await store.saveColors(new Map([[old, '#000000']]))
     const many = 450
-    const rule = { all: false, include: [], exclude: [], words: [] }
+    const rule = { all: false, include: [], exclude: [], words: [], order: [] }
     const one = LabelName.parse('One')
     const first = await store.replaceAll({
       views: [
@@ -715,7 +715,7 @@ for (const merge of STATES) {
       { thumbs: { [same]: 'data:same', [twice]: 'data:same', [gone]: 'data:gone' } }
     )
     kv.writes.length = 0
-    const rule = { all: false, include: [], exclude: [], words: [] }
+    const rule = { all: false, include: [], exclude: [], words: [], order: [] }
     const spark = (key: number, src: string) => ({ key, title: toLabel(`s${key}`), url: url('https://s.example/'), src, labels: [] })
     await store.replaceAll({
       views: [{ key: 0, kind: 'all', title: LabelName.parse('All'), sort: 'name', rule, order: [] }],
@@ -1034,6 +1034,86 @@ test('the views an older FireDial came with are left out, and undo works', async
   assert.deepEqual(shape(), views)
   await store.redo()
   assert.deepEqual(shape(), views)
+})
+
+// The rule of the one view of the user's own.
+const ruleOf = (store: Store): Rule => store.doc.views.find((view) => view.kind === 'normal')?.rule ?? assert.fail('no view')
+const TRIP: Rule = { all: true, include: [LabelName.parse('bus')], exclude: [], words: ['rome'], order: ['text rome', 'label bus'] }
+
+test('the order of the chips and the sort in labels are undone and redone, also after a reload', async () => {
+  const kv = memory()
+  const [store] = await tabs(1, kv)
+  assert.ok(store)
+  await store.commit((doc) => {
+    allocView(doc, 'Trip').rule = { ...TRIP, order: [] }
+    return undefined
+  })
+  await store.commit((doc) => {
+    Object.assign(doc.views.find((view) => view.kind === 'normal')?.rule ?? {}, { order: TRIP.order })
+    return undefined
+  })
+  await store.commit((doc) => {
+    doc.prefs.labelSort = 'date'
+    return undefined
+  })
+  const [again] = await tabs(1, kv)
+  assert.ok(again)
+  const seen = (): unknown => [ruleOf(again).order, again.doc.prefs.labelSort]
+  assert.deepEqual(seen(), [TRIP.order, 'date'])
+  await again.undo()
+  assert.deepEqual(seen(), [TRIP.order, 'name'])
+  await again.undo()
+  assert.deepEqual(seen(), [[], 'name'])
+  await again.redo()
+  await again.redo()
+  assert.deepEqual(seen(), [TRIP.order, 'date'])
+})
+
+test('an order that only repeats the lists of the rule is no change', async () => {
+  const [store] = await tabs(1)
+  assert.ok(store)
+  await store.commit((doc) => {
+    allocView(doc, 'Trip').rule = { ...TRIP, order: [] }
+    return undefined
+  })
+  const { revision } = store
+  await store.commit((doc) => {
+    Object.assign(doc.views.find((view) => view.kind === 'normal')?.rule ?? {}, { order: ['label bus', 'text rome'] })
+    return undefined
+  })
+  assert.equal(store.revision, revision)
+  assert.deepEqual(ruleOf(store).order, [])
+})
+
+test('what an older FireDial stored has no order of chips, and labels by name; its undo steps work', async () => {
+  const { order: _, ...rule } = TRIP
+  const { labelSort: _sort, ...prefs } = defaultPrefs()
+  const trip = (title: string): object => ({ id: 3, kind: 'normal', title, sort: 'name', order: [], rule })
+  const side = (title: string, columns: number): object => ({
+    sparks: [],
+    views: [{ id: 3, value: trip(title) }],
+    sparkOrder: null,
+    viewOrder: null,
+    prefs: { ...prefs, columns },
+    active: 3
+  })
+  const kv = memory({
+    schema: 4,
+    rev: 9,
+    views: [{ id: 0, kind: 'all', title: 'All', sort: 'name', order: [], rule: { all: true, include: [], exclude: [], words: [] } }, trip('Trip')],
+    sparks: [],
+    labels: [],
+    prefs,
+    nextIds: { view: 4, spark: 0 },
+    history: { first: 0, cursor: 1, end: 1 },
+    'step:0': { before: side('Before', 4), after: side('Trip', 5) }
+  })
+  const [store] = await tabs(1, kv)
+  assert.ok(store)
+  const seen = (): unknown => [store.doc.views[1]?.title, ruleOf(store), store.doc.prefs]
+  assert.deepEqual(seen(), ['Trip', { ...rule, order: [] }, { ...prefs, labelSort: 'name' }])
+  await store.undo()
+  assert.deepEqual(seen(), ['Before', { ...rule, order: [] }, { ...prefs, columns: 4, labelSort: 'name' }])
 })
 
 test('All added to a storage without it keeps its id, whatever is changed first', async () => {

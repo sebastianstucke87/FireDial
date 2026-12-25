@@ -15,8 +15,11 @@ import {
   allocSpark,
   allocView,
   canonicalize,
+  chipKey,
+  chipOrder,
   checkLimits,
   defaultPrefs,
+  deleteLabels,
   duplicateGroups,
   findByAddress,
   LabelName,
@@ -26,8 +29,10 @@ import {
   ThumbId,
   emptyDoc,
   isVanilla,
-  keepWords,
-  knowsWords,
+  includeLabels,
+  joinLabels,
+  keepExtra,
+  knowsExtra,
   labelProblem,
   LimitError,
   LIMITS,
@@ -41,7 +46,6 @@ import {
   shownName,
   similarGroups,
   sparkSchema,
-  splitWords,
   SparkId,
   SparkUrl,
   textSchema,
@@ -132,10 +136,10 @@ test('the group sidebar width is in pixels, and the old three steps become their
   assert.equal(normalizePrefs({}).groupWidth, 236)
   assert.deepEqual(
     [1, 2, 3].map((step) => normalizePrefs({ groupWidth: step }).groupWidth),
-    [196, 236, 296]
+    [220, 236, 296]
   )
   assert.equal(normalizePrefs({ groupWidth: 312.4 }).groupWidth, 312)
-  assert.equal(normalizePrefs({ groupWidth: 20 }).groupWidth, 180)
+  assert.equal(normalizePrefs({ groupWidth: 20 }).groupWidth, 220)
   assert.equal(normalizePrefs({ groupWidth: 5000 }).groupWidth, 400)
   assert.equal(normalizePrefs({ groupWidth: 0 }).groupWidth, 236)
   assert.equal(normalizePrefs({ groupWidth: 'wide' }).groupWidth, 236)
@@ -187,6 +191,7 @@ test('the default settings, and the accent of each color', () => {
     showOffline: true,
     showUnlabeled: true,
     viewSort: 'manual',
+    labelSort: 'name',
     labelColor: 'monochrome',
     mergeDuplicates: true
   })
@@ -205,6 +210,11 @@ test('settings from before merging duplicates came keep duplicates', () => {
 test('views keep their own order unless a sort that views have is set', () => {
   for (const sort of ['manual', 'name', 'date']) assert.equal(normalizePrefs({ viewSort: sort }).viewSort, sort)
   for (const raw of [{ columns: 5 }, { viewSort: 'address' }, { viewSort: 1 }]) assert.equal(normalizePrefs(raw).viewSort, 'manual')
+})
+
+test('the sparks in labels go by name unless a sort that labels have is set', () => {
+  for (const sort of ['name', 'address', 'date']) assert.equal(normalizePrefs({ labelSort: sort }).labelSort, sort)
+  for (const raw of [{ columns: 5 }, { labelSort: 'manual' }, { labelSort: 1 }]) assert.equal(normalizePrefs(raw).labelSort, 'name')
 })
 
 test('Duplicates, Offline and Unlabeled show unless hidden, also with a broken value', () => {
@@ -647,9 +657,9 @@ test('All is called All and has its own rule again, whatever was stored', () => 
   const [all] = doc.views
   assert.ok(all)
   all.title = name('Everything')
-  all.rule = { all: false, include: [word], exclude: [word], words: [word] }
+  all.rule = { all: false, include: [word], exclude: [word], words: [word], order: ['text x', 'label x'] }
   canonicalize(doc)
-  assert.deepEqual([all.title, all.rule], ['All', { all: true, include: [], exclude: [], words: [] }])
+  assert.deepEqual([all.title, all.rule], ['All', { all: true, include: [], exclude: [], words: [], order: [] }])
 })
 
 test('a list leaves out views of a kind that is gone; one without a kind, or an unknown one, is normal', () => {
@@ -665,18 +675,17 @@ test('a list leaves out views of a kind that is gone; one without a kind, or an 
   )
 })
 
-test('the words of a rule: any text, each once and tidied; typed, a comma separates them', () => {
+test('the words of a rule: any text, each once and tidied', () => {
   const read = (words: unknown): string[] => viewSchema().parse({ id: 0, title: 'x', rule: { words } }).rule.words
   assert.deepEqual(read([' by  bus', 'By Bus', 'a, b', '', ' ', 5, 'x'.repeat(LIMITS.label + 1)]), ['by bus', 'a, b', 'x'.repeat(LIMITS.label)])
   assert.deepEqual(read('rome'), [])
-  assert.deepEqual(splitWords(' rome, by  bus,, Rome'), ['rome', 'by bus'])
 })
 
 test('a rule names as many labels as it likes', () => {
   const many = Array.from({ length: LIMITS.labelsPerSpark + 5 }, (_, index) => `l${index}`)
   const { rule } = viewSchema().parse({ id: 0, title: 'x', rule: { all: true, include: [...many, 'L0', 5], exclude: many } })
-  assert.deepEqual(rule, { all: true, include: many, exclude: many, words: [] })
-  assert.deepEqual(viewSchema().parse({ id: 0, title: 'x', rule: { include: 'a' } }).rule, { all: false, include: [], exclude: [], words: [] })
+  assert.deepEqual(rule, { all: true, include: many, exclude: many, words: [], order: [] })
+  assert.deepEqual(viewSchema().parse({ id: 0, title: 'x', rule: { include: 'a' } }).rule, { all: false, include: [], exclude: [], words: [], order: [] })
 })
 
 test('local addresses get http, with the whole IP address', () => {
@@ -708,7 +717,7 @@ test('the checks tell valid ids and choices from anything else', () => {
   const checks = [
     [isTheme, 'dark', 'dim'],
     [isColor, 'teal', 'graphite'],
-    [isLayout, 'list', 'grid'],
+    [isLayout, 'rows', 'grid'],
     [isLabelColor, 'solid', 'rainbow']
   ] as const
   for (const [check, valid, other] of checks) assert.deepEqual([check(valid), check(other), check(undefined)], [true, false, false])
@@ -727,23 +736,138 @@ test('without a title, only the scheme and a leading www. drop from the shown ad
   assert.equal(shown('a.example/re:x'), 'a.example/re:x')
 })
 
-test('what is stored knows words if any of its views has them', () => {
-  assert.equal(knowsWords([{ rule: {} }, { rule: { words: [] } }]), true)
-  assert.equal(knowsWords([{ rule: {} }]), false)
-  assert.equal(knowsWords([]), false)
-  assert.equal(knowsWords('views'), false)
+test('what is stored knows words, or an order, if any of its views has them', () => {
+  assert.equal(knowsExtra([{ rule: {} }, { rule: { words: [] } }], 'words'), true)
+  assert.equal(knowsExtra([{ rule: {} }, { rule: { words: [] } }], 'order'), false)
+  assert.equal(knowsExtra([{ rule: {} }, { rule: { words: [], order: [] } }], 'order'), true)
+  assert.equal(knowsExtra([{ order: [], rule: { order: 'x' } }], 'order'), false, 'the order of the sparks is another one')
+  for (const stored of [[{ rule: {} }], [], 'views']) assert.equal(knowsExtra(stored, 'words'), false)
 })
 
+// A view with this rule.
+const viewWith = (id: number, title: string, rule: Partial<Record<'include' | 'exclude' | 'words' | 'order', string[]> & { all: boolean }>): View => {
+  const { all = false, include = [], exclude = [], words = [], order = [] } = rule
+  return { ...makeView(ViewId.parse(id), 'normal', name(title)), rule: { all, include: include.map(name), exclude: exclude.map(name), words, order } }
+}
+
 test('each view keeps its own words here, one that is not here keeps those it came with', () => {
-  const view = (id: number, word: string): View => {
-    const made = makeView(ViewId.parse(id), 'normal', LabelName.parse(`v${id}`))
-    made.rule = { ...made.rule, words: [word] }
-    return made
-  }
+  const view = (id: number, word: string): View => viewWith(id, `v${id}`, { words: [word] })
   const doc = { ...emptyDoc(), views: [view(1, 'x'), view(2, 'y'), view(3, 'new')] }
-  keepWords(doc, { ...emptyDoc(), views: [view(1, 'a'), view(2, 'b')] })
+  keepExtra(doc, { ...emptyDoc(), views: [view(1, 'a'), view(2, 'b')] }, 'words')
   assert.deepEqual(
     doc.views.map((each) => each.rule.words),
     [['a'], ['b'], ['new']]
   )
+})
+
+test('each view keeps its own order of chips here, for those its rule still has', () => {
+  const doc = {
+    ...emptyDoc(),
+    views: [viewWith(1, 'v1', { include: ['a', 'c'], words: ['x'] }), viewWith(2, 'v2', { include: ['a', 'b'], order: ['label b', 'label a'] })]
+  }
+  const own = { ...emptyDoc(), views: [viewWith(1, 'v1', { include: ['a', 'b'], words: ['x'], order: ['text x', 'label b', 'label a'] })] }
+  keepExtra(doc, own, 'order')
+  assert.deepEqual(
+    doc.views.map((each) => each.rule),
+    [
+      { all: false, include: ['a', 'c'], exclude: [], words: ['x'], order: ['text x', 'label a', 'label c'] },
+      { all: false, include: ['a', 'b'], exclude: [], words: [], order: ['label b', 'label a'] }
+    ]
+  )
+  assert.deepEqual(own.views[0]?.rule.order, ['text x', 'label b', 'label a'], 'what is here stays')
+})
+
+const orderIn = (view: View | undefined): string[] => view?.rule.order ?? assert.fail('no view')
+
+test('a chip is known by what it is and its text, whatever the case', () => {
+  assert.equal(chipKey('label', ' Trip  to Rome'), 'label trip to rome')
+  assert.equal(chipKey('text', 'Rome'), 'text rome')
+})
+
+test('the chips of a rule show in its order, then those it does not name: included, excluded, texts', () => {
+  const chips = (order: string[]): string[] => chipOrder(viewWith(1, 'v', { include: ['B', 'a'], exclude: ['c'], words: ['Rome', 'a'], order }).rule)
+  assert.deepEqual(chips([]), ['label b', 'label a', 'label c', 'text rome', 'text a'])
+  assert.deepEqual(chips(['text a', 'label c', 'label gone', 'text a']), ['text a', 'label c', 'label b', 'label a', 'text rome'])
+})
+
+test('the stored order of a rule names its chips and nothing else; a missing or broken one is none', () => {
+  const read = (order?: unknown): string[] =>
+    viewSchema().parse({ id: 0, title: 'x', rule: { include: ['A', 'b'], exclude: ['c'], words: ['Rome'], order } }).rule.order
+  assert.deepEqual(read(['text rome', 'label b', 7, 'label gone', 'text rome', 'x'.repeat(1000)]), ['text rome', 'label b', 'label a', 'label c'])
+  for (const broken of [undefined, null, 'text rome', {}, [], [7], ['label gone']]) assert.deepEqual(read(broken), [], JSON.stringify(broken))
+  assert.deepEqual(read(['label a', 'label b', 'label c', 'text rome']), [], 'as the lists have them')
+  assert.deepEqual(read(['label a']), [], 'the start of that')
+  assert.deepEqual(read(['label a', 'label b', 'text rome', 'label c']), ['label a', 'label b', 'text rome', 'label c'], 'only the end differs')
+})
+
+test('a changed rule keeps its order without what went, with what came at the end', () => {
+  const doc = emptyDoc()
+  doc.views.push(viewWith(1, 'v', { include: ['a', 'new'], words: ['x'], order: ['text x', 'label gone', 'label a'] }))
+  doc.views.push(viewWith(2, 'plain', { include: ['a', 'b'], order: ['label a', 'label b'] }))
+  canonicalize(doc)
+  assert.deepEqual(doc.views.map(orderIn), [[], ['text x', 'label a', 'label new'], []])
+})
+
+test('a renamed label keeps its place among the chips, one that joins another takes the first of the two', () => {
+  const rule = { include: ['a', 'b'], exclude: ['c'], words: ['A'], order: ['label c', 'label b', 'text a', 'label a'] }
+  const renamed = { views: [viewWith(1, 'v', rule)], sparks: [] }
+  joinLabels(renamed, ['B'], name('Zoo'))
+  joinLabels(renamed, ['c'], name('a new one'))
+  assert.deepEqual(orderIn(renamed.views[0]), ['label a new one', 'label zoo', 'text a', 'label a'])
+  const joined = { views: [viewWith(1, 'v', rule)], sparks: [] }
+  joinLabels(joined, ['b'], name('a'))
+  assert.deepEqual(joined.views[0]?.rule, { all: false, include: ['a'], exclude: ['c'], words: ['A'], order: ['label c', 'label a', 'text a'] })
+  const plain = { views: [viewWith(1, 'v', { ...rule, order: [] })], sparks: [] }
+  joinLabels(plain, ['A'], name('Zoo'))
+  assert.deepEqual(orderIn(plain.views[0]), [])
+})
+
+test('views that become one have the chips of the first, then those of the next', () => {
+  const join = (first: string[], second: string[]): string[] => {
+    const shelf = {
+      views: [
+        viewWith(1, 'A', { include: ['a1', 'B'], exclude: ['no'], words: ['x'], order: first }),
+        viewWith(2, 'B', { include: ['b1', 'b2'], words: ['x', 'y'], order: second })
+      ],
+      sparks: []
+    }
+    return orderIn(joinLabels(shelf, ['B'], name('A')))
+  }
+  assert.deepEqual(join(['text x', 'label b', 'label no', 'label a1'], []), ['text x', 'label no', 'label a1', 'label b1', 'label b2', 'text y'])
+  assert.deepEqual(join([], ['text y', 'label b2']), ['label a1', 'label no', 'text x', 'text y', 'label b2', 'label b1'])
+  assert.deepEqual(join([], []), [], 'none had an order of its own')
+})
+
+test('a view of all sparks keeps the order of its chips when it takes in another one it has no room for', () => {
+  const rest = viewWith(1, 'Rest', { all: true, include: ['a', 'b'], words: ['x'], order: ['text x', 'label b', 'label a'] })
+  const shelf = { views: [rest, viewWith(2, 'Other', { include: ['c'], words: ['y'], order: ['text y', 'label c'] })], sparks: [] }
+  assert.deepEqual(joinLabels(shelf, ['Other'], name('Rest'))?.rule, {
+    all: true,
+    include: ['a', 'b'],
+    exclude: [],
+    words: ['x'],
+    order: ['text x', 'label b', 'label a']
+  })
+})
+
+test('deleted labels leave the order of the other chips', () => {
+  const shelf = {
+    views: [viewWith(1, 'v', { include: ['a', 'b'], exclude: ['c'], words: ['b'], order: ['text b', 'label c', 'label b', 'label a'] })],
+    sparks: []
+  }
+  deleteLabels(shelf, ['B'])
+  assert.deepEqual(orderIn(shelf.views[0]), ['text b', 'label c', 'label a'])
+  deleteLabels(shelf, ['c'])
+  assert.deepEqual(orderIn(shelf.views[0]), ['text b', 'label a'])
+  deleteLabels(shelf, ['a'])
+  assert.deepEqual(orderIn(shelf.views[0]), [])
+})
+
+test('labels a view includes besides show last, one it excluded stays in its place', () => {
+  const view = viewWith(1, 'v', { include: ['a'], exclude: ['b'], words: ['x'] })
+  includeLabels(view, [name('B'), name('c')])
+  assert.deepEqual(view.rule, { all: false, include: ['a', 'B', 'c'], exclude: [], words: ['x'], order: ['label a', 'label b', 'text x', 'label c'] })
+  const all = viewWith(2, 'all', { all: true, include: ['a'], exclude: ['b'], words: ['x'], order: ['text x', 'label b', 'label a'] })
+  includeLabels(all, [name('b'), name('c')])
+  assert.deepEqual(orderIn(all), ['text x', 'label a'])
 })

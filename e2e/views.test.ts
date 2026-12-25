@@ -32,9 +32,9 @@ const tileLabels = (): Promise<string[][]> =>
 const searchText = (): Promise<string> => js("return document.querySelector('#search').value")
 const searchChips = (): Promise<string[]> =>
   js(
-    "return [...document.querySelectorAll('#searchChips .SearchChip')].map((chip) => (chip.querySelector('use').getAttribute('href') === '#i-minus' ? 'not ' : '') + chip.dataset.label)"
+    "return [...document.querySelectorAll('#searchChips .SearchChip[data-label]')].map((chip) => (chip.querySelector('use').getAttribute('href') === '#i-minus' ? 'not ' : '') + chip.dataset.label)"
   )
-const viewNames = (): Promise<string[]> => js("return [...document.querySelectorAll('#groups .Group .Name')].map((name) => name.textContent)")
+const viewNames = (): Promise<string[]> => js("return [...document.querySelectorAll('.Rail .Group .Name')].map((name) => name.textContent)")
 const stored = <T>(key: string): Promise<T> =>
   driver.executeAsyncScript<T>('const [key, done] = arguments; browser.storage.local.get(key).then((found) => done(found[key]))', key)
 
@@ -44,20 +44,15 @@ async function notification(): Promise<string> {
   return (await (await host.getShadowRoot()).findElement(By.css('span'))).getText()
 }
 
-// The labels a chip field suggests, with their counts; picking one is a click on it.
-const suggested = (root: string): Promise<string[]> =>
-  js(
-    "return [...document.querySelectorAll(arguments[0] + ' .SuggestItem')].filter((item) => item.checkVisibility()).map((item) => [item.dataset.label, item.querySelector('small')?.textContent].join(' ').trim())",
-    root
-  )
-async function pick(root: string, label: string): Promise<void> {
-  await driver.findElement(By.css(`${root} input`)).click()
-  await js("[...document.querySelectorAll(arguments[0] + ' .SuggestItem')].find((item) => item.dataset.label === arguments[1]).click()", root, label)
-}
-
 const clearNotifications = (): Promise<void> => js("document.querySelector('#firedial-toasts')?.remove()")
+// The labels a label list offers (the spark dialog, the Labels dialog, Edit view's filter), and the chips picked.
 const suggestions = (root: string): Promise<string[]> =>
-  js("return [...document.querySelectorAll(arguments[0] + ' .SuggestItem')].filter((item) => item.checkVisibility()).map((item) => item.dataset.label)", root)
+  js("return [...document.querySelectorAll(arguments[0] + ' .RuleRow[data-label]')].map((row) => row.dataset.label)", root)
+const picked = (root: string): Promise<string[]> =>
+  js("return [...document.querySelectorAll(arguments[0] + ' .RuleChip > .SearchChip')].map((chip) => chip.dataset.label ?? chip.dataset.word)", root)
+// Edit view's filter: a label included (+) or excluded (-).
+const include = (label: string): Promise<void> => click(`#ruleList [data-label="${label}"] [data-sign=plus]`)
+const exclude = (label: string): Promise<void> => click(`#ruleList [data-label="${label}"] [data-sign=minus]`)
 
 async function addSpark(url: string): Promise<void> {
   const before = await sparkCount()
@@ -69,14 +64,14 @@ async function addSpark(url: string): Promise<void> {
 async function addView(name: string): Promise<void> {
   await click('#newGroup')
   await press(name, Key.ENTER)
-  await until('the view', () => js("return document.querySelector('#groups .Group--active .Name').textContent === arguments[0]", name))
+  await until('the view', () => js("return document.querySelector('.Rail .Group--active .Name').textContent === arguments[0]", name))
 }
 
 const showView = async (name: string): Promise<void> => {
   const index = (await viewNames()).indexOf(name)
   assert.ok(index >= 0, name)
-  await js('document.querySelectorAll("#groups .Group")[arguments[0]].click()', index)
-  await until(name, () => js("return document.querySelector('#groups .Group--active .Name').textContent === arguments[0]", name))
+  await js('document.querySelectorAll(".Rail .Group")[arguments[0]].click()', index)
+  await until(name, () => js("return document.querySelector('.Rail .Group--active .Name').textContent === arguments[0]", name))
 }
 
 async function contextMenu(selector: string, entry: string): Promise<void> {
@@ -93,8 +88,8 @@ async function unlabeled(): Promise<string[]> {
 
 // A spot on the view row with this name, for the context menu.
 const row = async (name: string): Promise<string> => {
-  const id = await js<string>('return document.querySelectorAll("#groups .Group")[arguments[0]].dataset.id', (await viewNames()).indexOf(name))
-  return `#groups .Group[data-id="${id}"] small` // not the name: in Edit it is a text field
+  const id = await js<string>('return document.querySelectorAll(".Rail .Group")[arguments[0]].dataset.id', (await viewNames()).indexOf(name))
+  return `.Rail .Group[data-id="${id}"] small` // not the name: in Edit it is a text field
 }
 
 before(async () => {
@@ -131,16 +126,12 @@ test('a spark added in a view carries its label, and Unlabeled lists the others'
 test('the spark dialog adds labels as chips, split by commas, as written', async () => {
   await js("document.querySelector('#sparks .Spark[data-id] .EditSpark').click()")
   await until('Edit', async () => (await openDialogs()).join() === 'Edit spark')
-  await driver.findElement(By.css('#sparkLabels input')).click()
-  assert.deepEqual(await suggestions('#sparkLabels'), ['Work'], 'the known labels, before typing')
+  await driver.findElement(By.css('#sparkPick input')).click()
+  assert.deepEqual(await suggestions('#sparkPick'), ['Work'], 'the known labels, before typing')
   await press('Trip to Rome, news', Key.ENTER)
   await press('trip TO rome', Key.ENTER)
-  assert.deepEqual(
-    await js("return [...document.querySelectorAll('#sparkLabels .Chip')].map((chip) => chip.dataset.label)"),
-    ['news', 'Trip to Rome'],
-    'A to Z'
-  )
-  await click('#sparkLabels [data-remove="news"]')
+  assert.deepEqual(await picked('#sparkPick'), ['news', 'Trip to Rome'], 'none twice')
+  await click('#sparkPick [data-remove="news"]')
   await click('#sparkSave')
   await until('the dialog to close', async () => (await openDialogs()).length === 0)
   await until('the chip', async () => (await tileLabels())[0]?.join() === 'Trip to Rome')
@@ -150,42 +141,47 @@ test('a new spark in the dialog starts with the open view as its label', async (
   await showView('Work')
   await contextMenu('#main', 'Add spark')
   await until('Add spark', async () => (await openDialogs()).join() === 'Add spark')
-  assert.deepEqual(await js("return [...document.querySelectorAll('#sparkLabels .Chip')].map((chip) => chip.dataset.label)"), ['Work'])
+  assert.deepEqual(await picked('#sparkPick'), ['Work'])
   await press(Key.ESCAPE)
   await showView('All')
 })
 
-test('a selection across two views gets a label at once, and one undo takes it back', async () => {
+test('a selection gets a label at once, one undo takes it back, and another view ends it', async () => {
   assert.ok(await editing())
   await clearNotifications()
   await js("document.querySelectorAll('#sparks .Spark[data-id]')[1].click()")
   await showView('Work')
-  await js("document.querySelectorAll('#sparks .Spark[data-id]')[0].click()")
+  assert.equal(await js("return document.querySelectorAll('#sparks .Spark--selected').length"), 0)
+  assert.ok(!(await armedButtons(driver)).includes('labelBulk'), 'the mark gone with its view')
+  await showView('All')
+  assert.equal(await js("return document.querySelectorAll('#sparks .Spark--selected').length"), 0)
+  await js("[...document.querySelectorAll('#sparks .Spark[data-id]')].slice(1).forEach((tile) => tile.click())")
   assert.ok((await armedButtons(driver)).includes('labelBulk'))
   await click('#labelBulk')
   await until('Labels', async () => (await openDialogs()).join() === 'Labels')
-  await driver.findElement(By.css('#bulkLabels input')).click()
+  await driver.findElement(By.css('#labelPick input')).click()
   await press('we')
-  assert.deepEqual(await suggestions('#bulkLabels'), ['we'], 'a new label to make')
+  assert.equal(await js("return document.querySelector('#labelPick .RuleRow[data-new] span').textContent"), 'New label: we', 'a new label to make')
   await press('b', Key.ENTER)
-  assert.deepEqual(await js("return [...document.querySelectorAll('#bulkLabels .Chip')].map((chip) => chip.dataset.label)"), ['web'])
-  await press(Key.ENTER) // an empty field: the dialog's Add
-  await until('the chip in Work', async () => (await tileLabels())[0]?.join() === 'web,Work')
+  assert.deepEqual(await picked('#labelPick'), ['web'])
+  await press(Key.ENTER) // an empty field: the dialog's Save
+  const labels = async (): Promise<string> => JSON.stringify(await tileLabels())
+  const [before, after] = [JSON.stringify([['Trip to Rome'], [], ['Work']]), JSON.stringify([['Trip to Rome'], ['web'], ['web', 'Work']])]
+  await until('the chips', async () => (await labels()) === after)
   await until('how many', async () => (await tallyText(driver)) === '2 added')
   await click('#undo')
-  await until('the chip gone', async () => (await tileLabels())[0]?.join() === 'Work')
+  await until('the chips gone', async () => (await labels()) === before)
   await click('#redo')
-  await until('the chip back', async () => (await tileLabels())[0]?.join() === 'web,Work')
+  await until('the chips back', async () => (await labels()) === after)
 })
 
 test('removing a label the sparks lack changes nothing, and says so', async () => {
   await click('#labelBulk')
   await until('Labels', async () => (await openDialogs()).join() === 'Labels')
-  await driver.findElement(By.css('#bulkLabels input')).sendKeys('Trip to Rome')
-  assert.ok(await js("return document.querySelector('#bulkLabels .Suggest').checkVisibility()"), 'the list open')
-  await driver.findElement(By.css('#labelModal [value=remove]')).click() // a real click: the list closing mustn't move the button away
+  await driver.findElement(By.css('#labelPick input')).sendKeys('-Trip to Rome')
+  await driver.findElement(By.css('#labelSave')).click() // a real click: what's typed still counts
   await until('the dialog to close', async () => (await openDialogs()).length === 0)
-  assert.equal((await tileLabels())[0]?.join(), 'web,Work')
+  assert.deepEqual(await tileLabels(), [['Trip to Rome'], ['web'], ['web', 'Work']])
   assert.equal(await notification(), '0 removed from Trip to Rome')
   await press(Key.ESCAPE) // the selection; the next Esc would leave Edit
 })
@@ -195,29 +191,32 @@ test("a view's filter shows sparks by their labels, the grid follows while editi
   assert.equal(await sparkCount(), 0)
   await contextMenu('#main', 'Edit view')
   await until('the filter', async () => (await openDialogs()).join() === 'Edit view')
-  await driver.findElement(By.css('#ruleInclude input')).click()
-  assert.deepEqual(await suggested('#ruleInclude'), ['Trip to Rome 1', 'web 2', 'Work 1'], 'each label but its own, with its count')
-  await pick('#ruleInclude', 'web')
+  assert.deepEqual(
+    await js("return [...document.querySelectorAll('#ruleList .RuleRow')].map((row) => row.dataset.label + ' ' + row.querySelector('small').textContent)"),
+    ['Trip to Rome 1', 'web 2', 'Work 1'],
+    'each label but its own, with its count'
+  )
+  const matching = (): Promise<string> => js("return document.querySelector('#ruleMatch [aria-pressed=true]').textContent")
+  assert.equal(await matching(), 'Match any')
+  await include('web')
   await until('the live grid', async () => (await sparkTitles()).join() === 'beta.example,gamma.example')
-  await driver.findElement(By.css('#ruleExclude input')).click()
-  assert.deepEqual(await suggested('#ruleExclude'), ['Trip to Rome 1', 'Work 1'], 'not what it includes')
-  await pick('#ruleExclude', 'Work')
+  await exclude('Work')
   await until('without Work', async () => (await sparkTitles()).join() === 'beta.example')
-  await click('#ruleAll [data-value="on"]')
-  assert.equal(await js("return document.querySelector('#ruleIncludeHead').textContent"), 'Require all of', 'from all sparks, the labels narrow')
-  await pick('#ruleInclude', 'Trip to Rome')
+  await click('#ruleMatch [data-value="on"]')
+  assert.equal(await matching(), 'Match all')
+  await include('Trip to Rome')
   await until('with both: none', async () => (await sparkCount()) === 0)
-  await click('#ruleAll [data-value="off"]')
+  await click('#ruleMatch [data-value="off"]')
   await until('with either', async () => (await sparkTitles()).join() === 'alpha.example,beta.example')
-  await click('#ruleInclude [data-remove="Trip to Rome"]')
+  await click('#ruleBox [data-remove="Trip to Rome"]')
   await until('web alone', async () => (await sparkTitles()).join() === 'beta.example')
   await js("document.querySelector('#ruleModal [data-close]').click()")
   await until('the grid back', async () => (await sparkCount()) === 0)
   await contextMenu(await row('Homeoffice'), 'Edit view')
   await until('the filter', async () => (await openDialogs()).join() === 'Edit view')
-  assert.deepEqual(await js("return [...document.querySelectorAll('#ruleModal .Chip')].length"), 0, 'Cancel kept nothing')
-  await pick('#ruleInclude', 'web')
-  await pick('#ruleExclude', 'Work')
+  assert.deepEqual(await picked('#ruleBox'), [], 'Cancel kept nothing')
+  await include('web')
+  await exclude('Work')
   await click('#ruleModal .Button--primary')
   await until('the saved filter', async () => (await sparkTitles()).join() === 'beta.example')
   // The grid already showed it while editing: the save comes after.
@@ -287,7 +286,7 @@ test('a view sorts by name, and a drag there switches it to its own order from w
     target.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer, clientX: box.left + 2, clientY: box.top + 2 }))
     moving.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer }))`)
   await until('its own order', async () => (await sparkTitles()).join() === 'alpha.example,gamma.example,beta.example')
-  assert.equal(await js("return document.querySelector('#viewSort .Dropdown__button').textContent"), 'Custom')
+  assert.equal(await js("return document.querySelector('#viewSort .Dropdown__part [aria-selected=true]').textContent"), 'Custom')
 })
 
 test('the sort button sorts the views too, on their own; a drag goes back to their own order', async () => {
@@ -315,13 +314,13 @@ test('Remove from a view takes its label, and says what its filter still shows',
   await until('back in Work', async () => (await sparkCount()) === 1)
   await contextMenu(await row('Work'), 'Edit view')
   await until('the filter', async () => (await openDialogs()).join() === 'Edit view')
-  await pick('#ruleInclude', 'web')
+  await include('web')
   await click('#ruleModal .Button--primary')
   await until('web in Work, by name', async () => (await sparkTitles()).join() === 'beta.example,gamma.example')
   await js("[...document.querySelectorAll('#sparks .Spark[data-id]')].find((tile) => tile.querySelector('.Title').textContent === 'gamma.example').click()")
   await clearNotifications()
   await click('#removeFromView')
-  assert.equal(await notification(), '1 spark still shown: the view picks them', 'out of sight: only its label went')
+  assert.equal(await notification(), '1 spark still shown by the filter', 'out of sight: only its label went')
   assert.equal(await sparkCount(), 2)
   await click('#undo')
   await click('#undo')
@@ -377,7 +376,9 @@ test('in the list, titles and labels are never both hidden', async () => {
   await click('[data-setting="titles"] [data-value="off"]')
   await click('[data-setting="labels"] [data-value="hide"]')
   assert.equal(await off('labels', 'hide'), false, 'other layouts: both can go')
-  await click('[data-setting="layout"] [data-value="list"]')
+  const layout = (name: string): Promise<void> =>
+    js("[...document.querySelectorAll('#layoutPick .Dropdown__option')].find((option) => option.textContent === arguments[0]).click()", name)
+  await layout('List')
   await until('titles back in the list', () => js("return document.documentElement.dataset.titles === 'on'"))
   await until('Titles off locked', () => off('titles', 'off'))
   await click('[data-setting="labels"] [data-value="monochrome"]')
@@ -387,7 +388,7 @@ test('in the list, titles and labels are never both hidden', async () => {
   await until('no titles', () => js("return document.documentElement.dataset.titles === 'off'"))
   await until('Hide locked', () => off('labels', 'hide'))
   await click('[data-setting="titles"] [data-value="on"]')
-  await click('[data-setting="layout"] [data-value="wide"]')
+  await layout('Wide')
 })
 
 test('a click on a chip opens the view of that name, or shows its sparks in the search', async () => {
@@ -395,7 +396,7 @@ test('a click on a chip opens the view of that name, or shows its sparks in the 
   assert.equal(await js("return document.querySelector('#viewSort').checkVisibility()"), false, 'the sort is for Edit')
   await showView('All')
   await js("[...document.querySelectorAll('#sparks .Chip')].find((chip) => chip.dataset.label === 'Work').click()")
-  await until('Work', async () => (await js<string>("return document.querySelector('#groups .Group--active .Name').textContent")) === 'Work')
+  await until('Work', async () => (await js<string>("return document.querySelector('.Rail .Group--active .Name').textContent")) === 'Work')
   await js("[...document.querySelectorAll('#sparks .Chip')].find((chip) => chip.dataset.label === 'web').click()")
   await until('the sparks with web, by name', async () => (await sparkTitles()).join() === 'beta.example,gamma.example')
   assert.deepEqual(await searchChips(), ['web'])
@@ -427,7 +428,7 @@ async function labelAlpha(labels: string): Promise<void> {
     "[...document.querySelectorAll('#sparks .Spark[data-id]')].find((tile) => tile.querySelector('.Title').textContent === 'alpha.example').querySelector('.EditSpark').click()"
   )
   await until('Edit', async () => (await openDialogs()).join() === 'Edit spark')
-  await driver.findElement(By.css('#sparkLabels input')).click()
+  await driver.findElement(By.css('#sparkPick input')).click()
   await press(labels, Key.ENTER)
   await click('#sparkSave')
   await until('the dialog to close', async () => (await openDialogs()).length === 0)
@@ -530,7 +531,7 @@ test('Add view takes over the search, labels and text, and Edit view shows both'
   await until('its name to type over', () => js("return document.activeElement.matches('.Group--naming .NameInput')"))
   assert.equal(await js('return document.activeElement.value'), 'Without web')
   await press('Offline web', Key.ENTER)
-  await until('the view opens', async () => (await js("return document.querySelector('#groups .Group--active .Name')?.textContent")) === 'Offline web')
+  await until('the view opens', async () => (await js("return document.querySelector('.Rail .Group--active .Name')?.textContent")) === 'Offline web')
   await chipsAre('the search is over')
   await titlesAre('the same sparks', 'alpha.example')
   assert.ok(!(await tileLabels()).flat().includes('Offline web'), 'by its rule, not by a label')
@@ -541,26 +542,24 @@ test('Add view takes over the search, labels and text, and Edit view shows both'
   await contextMenu('#main', 'Add view')
   await until('its name to type over', () => js("return document.activeElement.matches('.Group--naming .NameInput')"))
   await press('Gammas', Key.ENTER)
-  await until('the second view', async () => (await js("return document.querySelector('#groups .Group--active .Name')?.textContent")) === 'Gammas')
+  await until('the second view', async () => (await js("return document.querySelector('.Rail .Group--active .Name')?.textContent")) === 'Gammas')
   await titlesAre('the spark found', 'gamma.example')
   assert.ok(!(await tileLabels()).flat().includes('Gammas'))
   assert.equal((await button())[0], 'Edit view')
 
   await click('#viewFilter')
   await until('the filter', async () => (await openDialogs()).join() === 'Edit view')
-  const chips = (field: string): Promise<string[]> =>
-    js('return [...document.querySelectorAll(arguments[0])].map((chip) => chip.textContent)', `${field} .Chip`)
-  assert.deepEqual([await chips('#ruleInclude'), await chips('#ruleExclude'), await chips('#ruleWords')], [['web'], [], ['gamma']])
-  assert.equal(await js("return document.querySelector('#ruleWordsHead').textContent"), 'Search for all of')
-  await driver.findElement(By.css('#ruleWords input')).click()
+  assert.deepEqual(await picked('#ruleBox'), ['web', 'gamma'])
+  assert.equal(await js("return document.querySelector('#ruleMatch [aria-pressed=true]').textContent"), 'Match all')
+  await driver.findElement(By.css('#ruleText')).click()
   await press('example', Key.ENTER)
-  assert.deepEqual(await chips('#ruleWords'), ['example', 'gamma'])
+  assert.deepEqual(await picked('#ruleBox'), ['web', 'gamma', 'example'])
   await titlesAre('still both', 'gamma.example')
-  await click('#ruleWords [data-remove="gamma"]')
+  await click('#ruleBox [data-remove="gamma"]')
   await titlesAre('web in any', 'beta.example', 'gamma.example')
-  await click('#ruleInclude [data-remove="web"]')
+  await click('#ruleBox [data-remove="web"]')
   await titlesAre('the word alone', 'alpha.example', 'beta.example', 'gamma.example')
-  await driver.findElement(By.css('#ruleWords input')).click()
+  await driver.findElement(By.css('#ruleText')).click()
   await press('beta') // typed only: Save takes it along
   await click('#ruleModal .Button--primary')
   await titlesAre('both words', 'beta.example')
@@ -598,9 +597,9 @@ test('Enter keeps what is typed: the label that starts so, else the text as a ch
   await clearSearch()
 })
 
-test('the web row is last, and what Enter does only when there is nothing else and no chip', async () => {
+test('the web row comes last but for the text as a filter; Enter takes it with nothing else and no chip', async () => {
   await typeSearch('nothing like it')
-  assert.deepEqual(await rows(), ['web'])
+  assert.deepEqual(await rows(), ['web', 'word'], 'no spark has it: the filter is offered after the web')
   assert.equal(await enterRuns(), 'web')
   await clearSearch()
   await typeSearch('web', Key.ENTER)
@@ -630,7 +629,7 @@ test('the field says how many sparks are found, listed by name', async () => {
   assert.equal(await found(), '')
 })
 
-const activeName = (): Promise<string> => js("return document.querySelector('#groups .Group--active .Name')?.textContent")
+const activeName = (): Promise<string> => js("return document.querySelector('.Rail .Group--active .Name')?.textContent")
 const naming = (): Promise<boolean> => js("return document.querySelector('.Group--naming') !== null")
 // The name field has the focus, all of its text selected.
 const nameReady = (): Promise<[string, boolean]> =>
@@ -658,6 +657,9 @@ test('outside Edit too, Add view makes the view at once, named after the search,
   assert.equal(await activeName(), 'amm without Work')
   await click('#undo')
   await until('the view gone', async () => !(await viewNames()).includes('amm without Work'))
+  await chipsAre('the search back', 'not Work')
+  assert.deepEqual(await wordChips(), ['amm'])
+  await clearSearch()
   await edit()
 })
 
@@ -667,15 +669,23 @@ test('a view from a search never takes a name in use; one label alone gives the 
   await click('#viewFilter')
   await until('called as the label', async () => (await activeName()) === 'web')
   assert.equal(await naming(), false, 'nothing to type')
+  const count = (await viewNames()).length
   await typeSearch('work', Key.ENTER)
   await click('#viewFilter')
-  await until('a view has that name', async () => (await activeName()) === 'Work 2')
-  assert.deepEqual(await nameReady(), ['Work 2', true])
+  await until('its view opens', async () => (await activeName()) === 'Work')
+  assert.equal((await viewNames()).length, count, 'no second one')
+  // the same as text: a name of its own
+  await typeSearch('work')
+  await click('#suggest .SuggestItem[data-word]')
+  await click('#viewFilter')
+  await until('a view has that name', async () => (await activeName()) === 'work 2')
+  assert.deepEqual(await nameReady(), ['work 2', true])
   await press(Key.ENTER)
   await until('the name kept', async () => !(await naming()))
   await click('#undo')
   await click('#undo')
   await until('the views as before', async () => (await viewNames()).join() === before.join())
+  await clearSearch() // undo brought one back
   await showView('All')
 })
 
@@ -693,14 +703,14 @@ test('Backspace in the empty search takes the last chip off', async () => {
 
 test('labels called + and - are found, included and excluded in the search', async () => {
   await labelAlpha('+, -')
-  await typeSearch('+')
-  assert.deepEqual(await offered(), ['+'])
+  await typeSearch('+') // the sign alone offers every label, the one called so first
+  assert.equal((await offered())[0], '+')
   await press(Key.ENTER)
   await chipsAre('+ included', '+')
   await titlesAre('with +', 'alpha.example')
-  await press('-')
-  assert.deepEqual(await offered(), ['-'])
-  await press('-')
+  await press('+-')
+  assert.equal((await offered())[0], '-', 'after a plus: to include')
+  await press(Key.BACK_SPACE, Key.BACK_SPACE, '--')
   assert.deepEqual(await offered(), ['not -'])
   await press(Key.ENTER)
   await until('- excluded', async () => (await searchChips()).includes('not -'))
@@ -733,7 +743,7 @@ test('the search field keeps its size with any number of chips, at any width', a
       const [cursor, inside] = await room()
       assert.ok(cursor >= 100 && inside, `${index + 1} chips at ${width}: ${cursor} ${inside}`)
     }
-    assert.ok(await js("return new Set([...document.querySelectorAll('.SearchChip')].map((chip) => chip.offsetTop)).size === 1"), 'one line')
+    assert.ok(await js("return new Set([...document.querySelectorAll('#searchChips .SearchChip')].map((chip) => chip.offsetTop)).size === 1"), 'one line')
     await clearSearch()
   }
   // outside Edit, Add view has its room beside the field, not the chip's
@@ -744,7 +754,7 @@ test('the search field keeps its size with any number of chips, at any width', a
     await typeSearch('one', Key.ENTER)
     await until('the chip', async () => (await searchChips()).length === 1)
     const [chip = 0, strip = 0] = await js<number[]>(
-      "return ['.SearchChip', '.SearchChips'].map((selector) => document.querySelector(selector).getBoundingClientRect().width)"
+      "return ['#searchChips .SearchChip', '#searchChips'].map((selector) => document.querySelector(selector).getBoundingClientRect().width)"
     )
     assert.ok(chip > 0 && strip >= chip, `the whole chip at ${width}: ${strip} of ${chip}`)
     assert.ok((await room())[1], `the clear button inside at ${width}`)
@@ -759,28 +769,33 @@ test('the search field keeps its size with any number of chips, at any width', a
 
 test('All can be hidden from the sidebar', async () => {
   const shows = (what: string, ...names: string[]): Promise<void> => until(what, async () => (await viewNames()).join() === names.join())
-  const rest = ['Duplicates', 'Offline', 'Unlabeled', 'Work', 'Homeoffice']
-  await shows('all views', 'All', ...rest)
+  const own = ['Work', 'Homeoffice']
+  const rest = ['Duplicates', 'Offline', 'Unlabeled']
+  await shows('all views', ...own, 'All', ...rest)
   await click('[data-setting="all"] [data-value="off"]')
-  await shows('without All', ...rest)
-  assert.notEqual(await js("return document.querySelector('#groups .Group--active .Name')?.textContent"), undefined, 'another one open instead')
+  await shows('without All', ...own, ...rest)
+  assert.notEqual(await js("return document.querySelector('.Rail .Group--active .Name')?.textContent"), undefined, 'another one open instead')
   await click('[data-setting="all"] [data-value="on"]')
-  await shows('All back', 'All', ...rest)
+  await shows('All back', ...own, 'All', ...rest)
   await showView('All')
 })
 
 test('deleting a view asks, and the view only leaves its sparks and their label', async () => {
   const before = await viewNames()
   await contextMenu(await row('Homeoffice'), 'Delete')
-  await until('the question', async () => (await openDialogs()).join() === 'Delete Homeoffice')
-  assert.equal(await js("return document.querySelector('#deleteViewText').textContent"), 'Delete Homeoffice?', 'none of its own: nothing to choose')
+  await until('the question', async () => (await openDialogs()).join() === 'Delete view')
+  const choices = (): Promise<string[]> =>
+    js("return [...document.querySelectorAll('#deleteViewModal [type=submit]')].filter((button) => !button.hidden).map((button) => button.textContent)")
+  assert.equal(await js("return document.querySelector('#deleteViewText').textContent"), 'Delete Homeoffice?')
+  assert.deepEqual(await choices(), ['Delete view'], 'none of its own: nothing to choose')
   await click('#deleteViewModal [value="view"]')
   await until('the view to go', async () => (await viewNames()).length === before.length - 1)
   await showView('All')
   assert.equal(await sparkCount(), 3)
   await contextMenu(await row('Work'), 'Delete')
-  await until('the question', async () => (await openDialogs()).join() === 'Delete Work')
+  await until('the question', async () => (await openDialogs()).join() === 'Delete view')
   assert.equal(await js("return document.querySelector('#deleteViewText').textContent"), 'Delete Work only, or with its spark?')
+  assert.deepEqual(await choices(), ['Delete view and sparks', 'Delete view'])
   await click('#deleteViewModal [value="sparks"]')
   await until('Work and its spark to go', async () => (await sparkCount()) === 2 && !(await viewNames()).includes('Work'))
   await click('#undo')

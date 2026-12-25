@@ -1,6 +1,7 @@
 // A select whose open list is one shape with its button: <select> can't do that. The list is fixed
 // to the window, so a dialog doesn't cut it off, and opens upward when only there is room. The list
-// may have several parts, each with a head; the button shows the first choice made among them.
+// may have several parts, each with a head; the button then says what they're for, as no part's
+// choice stands for the others'.
 
 import { $$, closest, el, icon, targetOf } from './dom.ts'
 import { addScrollbar } from './scrollbar.ts'
@@ -49,11 +50,14 @@ export class Dropdown {
   private readonly list = el('div', { class: 'Dropdown__list', role: 'listbox', hidden: true })
   private readonly text = el('span')
   private readonly label: string
+  private readonly named: boolean
   private parts: readonly Part[] = []
 
-  // lead: an icon before the choice, saying what the choice is about (the sort's arrows)
-  constructor(root: HTMLElement, label: string, lead?: string) {
+  // lead: an icon before the text, saying what the choice is about (the sort's arrows). named: the
+  // button always says the label, never the choice.
+  constructor(root: HTMLElement, label: string, { lead, named = false }: { lead?: string; named?: boolean } = {}) {
     this.root = root
+    this.named = named
     this.label = label
     const chevron = icon('chevron')
     chevron.classList.add('Dropdown__chevron')
@@ -95,13 +99,16 @@ export class Dropdown {
 
   setParts(parts: readonly Part[]): void {
     this.parts = parts
-    this.text.textContent = parts.flatMap((each) => each.options).find((option) => option.selected)?.label ?? ''
-    // The name says the choice too, as the button shows it: "Sort: Name".
-    this.button.setAttribute('aria-label', this.text.textContent ? `${this.label}: ${this.text.textContent}` : this.label)
+    const choiceOf = (each: Part): string => each.options.find((option) => option.selected)?.label ?? ''
+    const choice = parts.map(choiceOf).find(Boolean) ?? ''
+    this.text.textContent = this.named ? this.label : choice
+    // The name says the choices too: "Layout: Tiles", "Sort: Sparks Name, Views Custom".
+    const said = this.named ? parts.map((each) => `${each.label} ${choiceOf(each)}`).join(', ') : choice
+    this.button.setAttribute('aria-label', said ? `${this.label}: ${said}` : this.label)
     const optionsOf = (each: Part): HTMLElement[] =>
       each.options.map(({ label, selected }) => el('button', { type: 'button', class: 'Dropdown__option', role: 'option', 'aria-selected': selected }, label))
     this.list.replaceChildren(
-      ...(parts.length > 1
+      ...(parts.length > 1 || this.named
         ? parts.map((each) =>
             el(
               'div',

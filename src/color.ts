@@ -68,7 +68,7 @@ function luminance(hexColor: string): number {
   return 0.2126 * (red ?? 0) + 0.7152 * (green ?? 0) + 0.0722 * (blue ?? 0)
 }
 
-const MARK_CONTRAST = 1.5 // below this, a line or an icon is as good as gone
+const MARK_CONTRAST = 1.9 // below this, a line or an icon is as good as gone
 
 // The WCAG contrast of two colors: 1 for the same color, 21 for black on white.
 export function contrast(a: string, b: string): number {

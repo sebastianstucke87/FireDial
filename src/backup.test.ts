@@ -234,7 +234,7 @@ test('a file without settings reads like one from before all of them', () => {
 type Without<Fields, Result> = { readonly [Name in keyof Fields]-?: { readonly broken: unknown; readonly becomes: Result } }
 
 const ICON = 'data:image/png;base64,AAAA'
-const RULE = { all: true, include: ['Docs'], exclude: ['Old'], words: [] }
+const RULE = { all: true, include: ['Docs'], exclude: ['Old'], words: ['rome'], order: ['text rome', 'label old', 'label docs'] }
 const SPARK = { id: 7, title: 'a', url: 'https://a.example/', thumb: ICON, labels: ['Work'] }
 const VIEW = { id: 9, kind: 'normal', title: 'Work', sort: 'date', order: [7], rule: RULE }
 // Every setting, none as it would be without it.
@@ -255,6 +255,7 @@ const SAVED: Prefs = {
   showOffline: false,
   showUnlabeled: false,
   viewSort: 'name',
+  labelSort: 'date',
   labelColor: 'solid',
   mergeDuplicates: true
 }
@@ -293,6 +294,7 @@ test('a backup whose settings lack one, or have it broken: that one takes its de
     showOffline: { broken: 1, becomes: true },
     showUnlabeled: { broken: null, becomes: true },
     viewSort: { broken: 'address', becomes: 'manual' },
+    labelSort: { broken: 'manual', becomes: 'name' },
     labelColor: { broken: 'x', becomes: 'monochrome' },
     mergeDuplicates: { broken: 'x', becomes: false }
   }
@@ -305,7 +307,7 @@ test('a backup whose settings lack one, or have it broken: that one takes its de
 })
 
 test('a backup whose view lacks a field, or has it broken: that field takes its default', () => {
-  const none: Rule = { all: false, include: [], exclude: [], words: [] }
+  const none: Rule = { all: false, include: [], exclude: [], words: [], order: [] }
   const fields: Without<View, Partial<ImportedView>> = {
     id: { broken: null, becomes: { key: Infinity } },
     kind: { broken: 'x', becomes: { kind: 'normal' } },
@@ -316,9 +318,11 @@ test('a backup whose view lacks a field, or has it broken: that field takes its 
   }
   const rule: Without<Rule, Partial<Rule>> = {
     all: { broken: 'x', becomes: { all: false } },
-    include: { broken: 'Docs', becomes: { include: [] } },
-    exclude: { broken: 5, becomes: { exclude: [] } },
-    words: { broken: {}, becomes: { words: [] } }
+    // the order goes on without the chips that went
+    include: { broken: 'Docs', becomes: { include: [], order: ['text rome', 'label old'] } },
+    exclude: { broken: 5, becomes: { exclude: [], order: ['text rome', 'label docs'] } },
+    words: { broken: {}, becomes: { words: [], order: ['label old', 'label docs'] } },
+    order: { broken: 'text rome', becomes: { order: [] } }
   }
   const [view, other] = whole.views
   assert.ok(view && other)
