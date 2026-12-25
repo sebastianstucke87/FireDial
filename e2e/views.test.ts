@@ -45,7 +45,7 @@ async function notification(): Promise<string> {
 }
 
 const clearNotifications = (): Promise<void> => js("document.querySelector('#firedial-toasts')?.remove()")
-// The labels a label list offers (the spark dialog, the Labels dialog, Edit view's filter), and the chips picked.
+// The labels a label list offers (the spark dialog, the Edit labels dialog, Edit view's filter), and the chips picked.
 const suggestions = (root: string): Promise<string[]> =>
   js("return [...document.querySelectorAll(arguments[0] + ' .RuleRow[data-label]')].map((row) => row.dataset.label)", root)
 const picked = (root: string): Promise<string[]> =>
@@ -158,31 +158,34 @@ test('a selection gets a label at once, one undo takes it back, and another view
   await js("[...document.querySelectorAll('#sparks .Spark[data-id]')].slice(1).forEach((tile) => tile.click())")
   assert.ok((await armedButtons(driver)).includes('labelBulk'))
   await click('#labelBulk')
-  await until('Labels', async () => (await openDialogs()).join() === 'Labels')
+  await until('Edit labels', async () => (await openDialogs()).join() === 'Edit labels')
+  assert.deepEqual(await picked('#labelPick'), ['Work'], 'what one of them has')
   await driver.findElement(By.css('#labelPick input')).click()
   await press('we')
   assert.equal(await js("return document.querySelector('#labelPick .RuleRow[data-new] span').textContent"), 'New label: we', 'a new label to make')
   await press('b', Key.ENTER)
-  assert.deepEqual(await picked('#labelPick'), ['web'])
+  assert.deepEqual(await picked('#labelPick'), ['Work', 'web'])
   await press(Key.ENTER) // an empty field: the dialog's Save
   const labels = async (): Promise<string> => JSON.stringify(await tileLabels())
   const [before, after] = [JSON.stringify([['Trip to Rome'], [], ['Work']]), JSON.stringify([['Trip to Rome'], ['web'], ['web', 'Work']])]
   await until('the chips', async () => (await labels()) === after)
-  await until('how many', async () => (await tallyText(driver)) === '2 added')
+  await until('how many', async () => (await tallyText(driver)) === '2 edited')
   await click('#undo')
   await until('the chips gone', async () => (await labels()) === before)
   await click('#redo')
   await until('the chips back', async () => (await labels()) === after)
 })
 
-test('removing a label the sparks lack changes nothing, and says so', async () => {
+test('Edit labels saves what is still typed, and nothing while nothing is changed', async () => {
   await click('#labelBulk')
-  await until('Labels', async () => (await openDialogs()).join() === 'Labels')
-  await driver.findElement(By.css('#labelPick input')).sendKeys('-Trip to Rome')
+  await until('Edit labels', async () => (await openDialogs()).join() === 'Edit labels')
+  assert.ok(await js("return document.querySelector('#labelSave').disabled"))
+  await driver.findElement(By.css('#labelPick input')).sendKeys('web')
   await driver.findElement(By.css('#labelSave')).click() // a real click: what's typed still counts
+  assert.deepEqual(await openDialogs(), ['Edit labels'], 'both have it: nothing to save')
+  await press(Key.ESCAPE)
   await until('the dialog to close', async () => (await openDialogs()).length === 0)
   assert.deepEqual(await tileLabels(), [['Trip to Rome'], ['web'], ['web', 'Work']])
-  assert.equal(await notification(), '0 removed from Trip to Rome')
   await press(Key.ESCAPE) // the selection; the next Esc would leave Edit
 })
 
@@ -193,8 +196,8 @@ test("a view's filter shows sparks by their labels, the grid follows while editi
   await until('the filter', async () => (await openDialogs()).join() === 'Edit view')
   assert.deepEqual(
     await js("return [...document.querySelectorAll('#ruleList .RuleRow')].map((row) => row.dataset.label + ' ' + row.querySelector('small').textContent)"),
-    ['Trip to Rome 1', 'web 2', 'Work 1'],
-    'each label but its own, with its count'
+    ['Homeoffice 0', 'Trip to Rome 1', 'web 2', 'Work 1'],
+    'each label, its own too, with its count'
   )
   const matching = (): Promise<string> => js("return document.querySelector('#ruleMatch [aria-pressed=true]').textContent")
   assert.equal(await matching(), 'Match any')

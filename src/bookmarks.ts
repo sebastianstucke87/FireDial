@@ -262,8 +262,8 @@ function applyViews(doc: Doc, synced: readonly SyncedView[], sparkIds: ReadonlyM
   doc.views = synced.flatMap((item) => {
     const view = views.get(viewKey(item))
     if (!view) return []
-    const { words, order } = view.rule
-    const rule = { ...item.rule, ...(hasWords ? {} : { words }), ...(hasOrder ? {} : { order }) }
+    const { words, order, strict } = view.rule
+    const rule = { ...item.rule, ...(hasWords ? {} : { words }), ...(hasOrder ? {} : { order, ...(strict ? { strict } : {}) }) }
     return { ...view, title: item.title, sort: item.sort, rule, order: item.order.flatMap((id) => sparkIds.get(id) ?? []) }
   })
 }

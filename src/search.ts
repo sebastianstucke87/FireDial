@@ -102,14 +102,6 @@ export function nameOf({ text, include, exclude, words, among }: Search): string
     .trim()
 }
 
-// Those of the texts are behind the labels'.
-export function withoutLastChip(search: Search): Search {
-  const word = search.words.at(-1)
-  if (word !== undefined) return withoutWord(search, word)
-  const last = chipsOf(search).at(-1)
-  return last ? withoutChip(search, last.label) : search
-}
-
 // The chips whose labels are still there, written as those are now.
 export function keptChips(search: Search, known: readonly LabelName[]): Search {
   const kept = (labels: LabelName[]): LabelName[] => labels.flatMap((label) => known.find((each) => sameLabel(each, label)) ?? [])

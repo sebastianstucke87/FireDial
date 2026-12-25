@@ -26,7 +26,8 @@ import {
   SparkId,
   SparkUrl,
   toLabel,
-  ViewId
+  ViewId,
+  viewsOfLabel
 } from './model.ts'
 import type { Doc, Item, Rule, Shelf, View } from './model.ts'
 
@@ -38,9 +39,16 @@ function shelf(views: Record<string, Partial<Record<keyof Rule, string[] | boole
   return {
     views: [
       makeView(ViewId.parse(100), 'all', name('All')),
-      ...Object.entries(views).map(([title, { all, include, exclude, words, order }], id) => ({
+      ...Object.entries(views).map(([title, { all, include, exclude, words, order, strict }], id) => ({
         ...makeView(ViewId.parse(id), 'normal', name(title)),
-        rule: { all: all === true, include: list(include), exclude: list(exclude), words: list(words), order: list(order) }
+        rule: {
+          all: all === true,
+          include: list(include),
+          exclude: list(exclude),
+          words: list(words),
+          order: list(order),
+          ...(strict === true ? { strict } : {})
+        }
       }))
     ],
     sparks: sparks.map((text, id) => ({
@@ -441,4 +449,46 @@ test('a deleted view takes its kept label along, whatever the case', () => {
     assert.deepEqual(of.labels, ['other'])
     assert.deepEqual(knownLabels(of), ['a', 'other'])
   }
+})
+
+test('a strict filter is all there is: a spark with the own label needs to pass it too', () => {
+  const of = shelf({ Loose: { include: ['x'] }, Work: { include: ['x'], strict: true } }, ['loose', 'work', 'x', 'work x'])
+  assert.deepEqual(shown(of, 'Loose'), ['loose', 'x', 'work x'])
+  assert.deepEqual(shown(of, 'Work'), ['x', 'work x'])
+  const [, , , both] = of.sparks
+  assert.ok(both)
+  const puts = (label: string): string[] => viewsOfLabel(of.views, both, name(label)).map((view) => view.title)
+  assert.deepEqual(puts('work'), [], "its own label isn't what puts it there")
+  assert.deepEqual(puts('x'), ['Loose', 'Work'])
+})
+
+test('a strict filter goes on through renames, a label deleted, and labels included', () => {
+  const start = (): Shelf<Item> => shelf({ Work: { include: ['Work', 'x'], exclude: ['z'], strict: true } }, ['work', 'x', 'z work'])
+  const ruleOf = (of: Shelf<Item>, title: string): Rule => viewIn(of, title).rule
+  const renamed = start()
+  renameView(renamed, viewIn(renamed, 'Work'), 'Job')
+  assert.deepEqual(ruleOf(renamed, 'Job'), { all: false, include: ['Job', 'x'], exclude: ['z'], words: [], order: [], strict: true })
+  assert.deepEqual(shown(renamed, 'Job'), ['work', 'x'])
+
+  const excluding = shelf({ Work: { include: ['x'], exclude: ['Work'], strict: true } }, ['work x', 'x'])
+  renameView(excluding, viewIn(excluding, 'Work'), 'Job')
+  assert.deepEqual(ruleOf(excluding, 'Job').exclude, ['Job'])
+  assert.deepEqual(shown(excluding, 'Job'), ['x'])
+
+  const less = start()
+  deleteLabels(less, ['x'])
+  assert.deepEqual(ruleOf(less, 'Work'), { all: false, include: ['Work'], exclude: ['z'], words: [], order: [], strict: true })
+
+  const more = shelf({ Work: { include: ['x'], strict: true }, Loose: { include: ['x'] } }, [])
+  includeLabels(viewIn(more, 'Work'), [name('work'), name('y')])
+  assert.deepEqual(ruleOf(more, 'Work'), { all: false, include: ['x', 'work', 'y'], exclude: [], words: [], order: [], strict: true })
+  includeLabels(viewIn(more, 'Loose'), [name('loose'), name('y')])
+  assert.deepEqual(ruleOf(more, 'Loose').include, ['x', 'y'], 'its own label counts anyway')
+})
+
+test('two views that become one show the sparks of both, whichever was strict', () => {
+  const of = shelf({ A: { include: ['x'], strict: true }, B: { include: ['y'] } }, ['a', 'x', 'y', 'b', 'c'])
+  joinLabels(of, ['B'], name('A'))
+  assert.equal(viewIn(of, 'A').rule.strict, undefined)
+  assert.deepEqual(shown(of, 'A'), ['a', 'x', 'y', 'b'])
 })

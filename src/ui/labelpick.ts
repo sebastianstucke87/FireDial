@@ -1,5 +1,5 @@
 // Picking labels, the same everywhere: a field with the chips, below it all labels with + (and - where
-// some can be left out or removed). For a screen reader the field is a combobox with a grid, as its
+// some can be left out). For a screen reader the field is a combobox with a grid, as its
 // rows hold buttons: the row Enter takes is read out, the focus staying in the field.
 
 import { labelKey, sameLabel, splitLabels } from '../model.ts'
@@ -22,7 +22,8 @@ interface LabelPickOptions {
   labels: (picked: Search) => readonly LabelName[]
   icon: (label: LabelName) => SVGSVGElement
   count: (label: LabelName) => string
-  chip: (chip: Chip, picked: Search) => HTMLElement // a .SearchChip, a button where a click changes it over
+  // a .SearchChip, a button where a click changes it over. isPartial: only some of the sparks have it
+  chip: (chip: Chip, picked: Search, isPartial: boolean) => HTMLElement
   // Texts can be picked too, the one typed is the first row; else that row makes new labels.
   texts?: { count: (text: string) => string; chip: (text: string) => HTMLElement }
   onChange?: (what: 'chips' | 'text') => void
@@ -46,6 +47,7 @@ export class LabelPick {
   private readonly reveal = new Reveal(CHIP_REVEAL_TIME, 'Chip--reveal')
   private now: Search = noSearch()
   private keys: string[] = []
+  private partial: readonly LabelName[] = []
   private lit = 0
 
   constructor(root: HTMLElement, options: LabelPickOptions) {
@@ -110,6 +112,11 @@ export class LabelPick {
     return this.now
   }
 
+  // Of those picked, the ones only some of the sparks have, left as they are.
+  get some(): readonly LabelName[] {
+    return this.partial
+  }
+
   // The chips' keys, one after the other as they were added.
   get order(): readonly string[] {
     return this.keys
@@ -123,9 +130,10 @@ export class LabelPick {
     this.text.focus()
   }
 
-  set(picked: Partial<Search>, order: readonly string[] = []): void {
+  set(picked: Partial<Search>, order: readonly string[] = [], some: readonly LabelName[] = []): void {
     this.now = { ...noSearch(), ...picked }
     this.keys = [...order]
+    this.partial = some
     this.text.value = ''
     this.render()
     this.list.scrollTop = 0
@@ -150,11 +158,13 @@ export class LabelPick {
     return $$('.SearchChip', HTMLElement, this.box)
   }
 
-  private change(next: Search): void {
+  // full: a label only some had, which all get now.
+  private change(next: Search, full?: LabelName): void {
     // chips taking another line would move the rows from under the pointer
     const top = this.list.getBoundingClientRect().top
     const before = this.now
     this.now = next
+    this.partial = this.partial.filter((label) => label !== full && hasLabel(next.include, label))
     this.render()
     this.list.scrollTop += this.list.getBoundingClientRect().top - top
     // What's new or changed over lights up.
@@ -162,6 +172,7 @@ export class LabelPick {
     const labels = new Set<string>(
       chipsOf(next).flatMap(({ label, excluded }) => (old.some((each) => each.label === label && each.excluded === excluded) ? [] : [label]))
     )
+    if (full) labels.add(full)
     const words = new Set(next.words.filter((word) => !before.words.includes(word)))
     const isNew = ({ dataset: { label, word } }: HTMLElement): boolean => labels.has(label ?? '') || words.has(word ?? '')
     if (labels.size + words.size)
@@ -181,7 +192,8 @@ export class LabelPick {
   private toggle(label: string | undefined): void {
     const chip = chipsOf(this.now).find((each) => each.label === label)
     if (!chip) return
-    this.change(toggleChip(this.now, chip.label))
+    if (hasLabel(this.partial, chip.label)) this.change(this.now, chip.label)
+    else this.change(toggleChip(this.now, chip.label))
     this.chips()
       .find((each) => each.dataset['label'] === label)
       ?.focus()
@@ -233,7 +245,7 @@ export class LabelPick {
 
   private labelRow(label: LabelName): HTMLElement {
     const { plus, minus } = this.options
-    const [isIn, isOut] = [hasLabel(this.now.include, label), hasLabel(this.now.exclude, label)]
+    const [isIn, isOut] = [hasLabel(this.now.include, label) && !hasLabel(this.partial, label), hasLabel(this.now.exclude, label)]
     return this.row(
       {
         name: label,
@@ -269,7 +281,7 @@ export class LabelPick {
     this.keys = order
     this.text.before(
       ...items.flatMap((item) => {
-        if ('chip' in item) return withRemove(options.chip(item.chip, this.now), item.chip.label)
+        if ('chip' in item) return withRemove(options.chip(item.chip, this.now, hasLabel(this.partial, item.chip.label)), item.chip.label)
         return 'word' in item && options.texts ? withRemove(options.texts.chip(item.word), item.word) : []
       })
     )
@@ -308,7 +320,8 @@ export class LabelPick {
     this.text.value = ''
     if (known !== undefined) {
       const isPicked = hasLabel(excluded ? this.now.exclude : this.now.include, known)
-      this.change(isPicked && isClick ? withoutChip(this.now, known) : withChip(this.now, known, excluded))
+      if (hasLabel(this.partial, known)) this.change(this.now, known)
+      else this.change(isPicked && isClick ? withoutChip(this.now, known) : withChip(this.now, known, excluded))
     } else if (names !== undefined)
       this.change(splitLabels(names).reduce((to, each) => withChip(to, labels.find((there) => sameLabel(there, each)) ?? each, false), this.now))
     else if (word !== undefined) {

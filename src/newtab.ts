@@ -13,6 +13,8 @@ import { loadIcons } from './favicons.ts'
 import { addIcons, iconWidth, isSmallIcon, originOf, originOfKey, readIcons, SiteIcons, SMALL_ICON, sitesOf } from './icons.ts'
 import { blobToDataUrl, isStoredImage, readImage, siteAccess } from './images.ts'
 import { addChecks, checkAll, Checks, checkUrl, isCheckable, readChecks, urlOfKey } from './offline.ts'
+import { batchOf, labelChanges, onHowMany, onSome, openedRule, savedRule } from './dialogs.ts'
+import type { LabelBatch } from './dialogs.ts'
 import { planImport } from './import.ts'
 import type { ImportPlan } from './import.ts'
 import {
@@ -26,7 +28,6 @@ import {
   arrange,
   arrangeViews,
   carries,
-  chipOrder,
   clamp,
   defaultPrefs,
   deleteLabels,
@@ -72,6 +73,7 @@ import {
   sameLabel,
   searchUrl,
   shownName,
+  shows,
   toHexColor,
   toLabel,
   toSparkUrl,
@@ -789,10 +791,11 @@ function setDone(words: string): void {
     }, DONE_TIME)
 }
 
-// What an action did to how many. Outside Edit there's no Undo in sight: a notification says it, in full.
-function tell(words: string, full = words): void {
+// What an action did to how many. Outside Edit there's no Undo in sight: a notification says it. No
+// names in it: they're the user's own words, as long as those are.
+function tell(words: string): void {
   if (hasHistory()) setDone(words)
-  else notify(full)
+  else notify(words)
 }
 
 // Labels have no order of their own; one sort for all of them.
@@ -1360,7 +1363,10 @@ async function addSparkFromUrl(text: string, label: LabelName | null): Promise<v
     { keep: () => known }
   )
   const id = known ?? added
-  if (gone !== undefined && sparkById(id ?? null)) notify(`Added without a label: ${gone} is gone`)
+  const spark = sparkById(id ?? null)
+  const view = open && findView(open, store.doc.views)
+  if (gone !== undefined && spark) notify('Added without a label')
+  else if (spark && view) tellLeftOut([spark], view)
   if (known !== undefined) revealSpark(known)
 }
 
@@ -1726,7 +1732,7 @@ async function mergeHeldSparks(groups: readonly SparkId[][]): Promise<void> {
     tell(`${count} merged`)
     return
   }
-  showResult('Merged', kept, kept.length === 1 ? `${count} merged into ${shownName(first)}` : `${count} merged into ${kept.length}`)
+  showResult('Merged', kept, kept.length === 1 ? `${count} merged` : `${count} merged into ${kept.length}`)
 }
 
 // Sparks that are gone from the page by what was done to them. Several stay right here, as a search
@@ -1753,8 +1759,7 @@ function showResult(name: 'Merged' | typeof LABELED, sparks: readonly Spark[], t
 
 function showLabeled(ids: ReadonlySet<SparkId>): void {
   const sparks = store.doc.sparks.filter((spark) => ids.has(spark.id) && spark.labels.length)
-  const [first] = sparks
-  if (first) showResult(LABELED, sparks, sparks.length === 1 ? `${shownName(first)} labeled` : `${sparks.length} labeled`)
+  showResult(LABELED, sparks, `${sparks.length} labeled`)
 }
 
 // Where a spark can be seen: All, else a view of the user's own, a label or a built-in entry.
@@ -1765,14 +1770,11 @@ function viewWith(spark: Spark): ViewId {
   return [...builtIn.filter((view) => !isListedId(view.id)), ...own, ...labels, ...entries].find(isIn)?.id ?? firstViewId()
 }
 
-function tellAdded(count: number, to: string): void {
-  if (count) tell(`${count} added`, `${count} added to ${to}`)
-  else notify(`In ${to} already`)
-}
-
-function tellRemoved(count: number, from: string): void {
-  if (count) tell(`${count} removed`, `${count} removed from ${from}`)
-  else notify(`0 removed from ${from}`)
+// Sparks that have the view's label now but don't show there: its filter doesn't ask for it.
+function tellLeftOut(sparks: readonly Spark[], view: View): boolean {
+  const count = sparks.filter((spark) => !shows(view, spark)).length
+  if (count) notify(`${plural(count, 'spark')} left out by the filter`)
+  return count > 0
 }
 
 // A drop on a view adds the sparks to it: they stay where they are too.
@@ -1793,7 +1795,18 @@ async function addSparksTo(sparks: readonly SparkId[], viewId: ViewId): Promise<
       )
     return undefined
   })
-  if (isSaved) tellAdded(count, view.title)
+  if (!isSaved) return
+  const now = isLabelId(viewId) ? undefined : viewById(viewId)
+  if (
+    now &&
+    tellLeftOut(
+      store.doc.sparks.filter((spark) => ids.has(spark.id)),
+      now
+    )
+  )
+    return
+  if (count) tell(`${count} added`)
+  else notify('Already added')
 }
 
 // Labels dropped on a view: it shows what has them too.
@@ -1811,7 +1824,7 @@ async function includeIn(viewId: ViewId, labels: readonly LabelName[]): Promise<
   clearMarks()
   if (title !== undefined) {
     revealViews([title])
-    tell(`${added.length} added`, `${added.join(', ')} added to ${title}`)
+    tell(`${added.length} added`)
   }
 }
 
@@ -1831,7 +1844,7 @@ async function removeFromPage(sparks: readonly SparkId[]): Promise<void> {
     return undefined
   })
   clearMarks()
-  if (isSaved) tellRemoved(changed, label)
+  if (isSaved) tell(`${changed} removed`)
   if (stillShown) notify(`${plural(stillShown, 'spark')} still shown by the filter`)
 }
 
@@ -2882,7 +2895,7 @@ const sparksIn = (view: View): Spark[] => (isListedId(view.id) ? sparksOf(view) 
 async function openAll(...views: readonly View[]): Promise<void> {
   const urls = [...new Set(views.flatMap(sparksIn))].map((spark) => spark.url)
   if (!urls.length) {
-    notify(`${views[0]?.title ?? 'This view'} has no sparks`)
+    notify('No sparks to open')
     return
   }
   await openUrls(urls, 'Open all')
@@ -2935,7 +2948,7 @@ function oneSparkMenu(spark: Spark): MenuEntry[] {
   if (narrow.matches) return [open, copy]
   const labels = {
     icon: 'tag',
-    label: 'Labels',
+    label: 'Edit labels',
     run: () => {
       if (!selection.has(spark.id)) markAlso({ sparks: [spark.id] })
       void openLabelModal()
@@ -2963,7 +2976,7 @@ function markedMenu(sparks: readonly Spark[]): MenuEntry[] {
   const [first] = sparks
   return [
     open,
-    { icon: 'tag', label: 'Labels', run: () => void openLabelModal() },
+    { icon: 'tag', label: 'Edit labels', run: () => void openLabelModal() },
     ...(first ? [{ icon: 'plus', label: 'Add view', run: () => void newViewFrom(first) }] : []),
     { icon: 'image', label: 'Refresh previews', run: () => void refreshPreviews(sparks) },
     { icon: 'image-off', label: 'Clear previews', run: () => void clearPreviews(sparks), disabled: !sparks.some((spark) => spark.thumb) },
@@ -3200,7 +3213,7 @@ async function refreshDraft(): Promise<void> {
     if (src) {
       draftLink = ''
       draftSrc = src
-    } else notify(`No preview could be taken of ${hostOf(url)}`)
+    } else notify('No preview could be taken')
   } finally {
     capturing = false
     renderPreview()
@@ -3214,7 +3227,7 @@ async function loadDraftLink(): Promise<void> {
   if (!origin) return
   const access = siteAccess([origin])
   if (!(await browser.permissions.request(access).catch(() => false))) {
-    notify(`Not loaded: FireDial needs access to ${hostOf(link)}`)
+    notify('Not loaded: FireDial needs access to the site')
     return
   }
   try {
@@ -3230,7 +3243,7 @@ async function loadDraftLink(): Promise<void> {
     draftSrc = src
     renderPreview()
   } catch (error) {
-    notify(error instanceof LimitError ? error.message : `Not loaded: ${hostOf(link)} didn't answer`)
+    notify(error instanceof LimitError ? error.message : "Not loaded: the site didn't answer")
   }
 }
 
@@ -3632,7 +3645,7 @@ const bar = {
     button: $('#labelBulk', HTMLButtonElement),
     isArmed: anySpark,
     run: () => openLabelModal(),
-    hint: () => 'Select sparks to add or remove labels'
+    hint: () => 'Select sparks to edit their labels'
   },
   'refresh-bulk': {
     button: $('#refreshBulk', HTMLButtonElement),
@@ -4494,32 +4507,50 @@ async function refreshPreviews(sparks: readonly Spark[]): Promise<void> {
   if (chosen.size < tried) notify(chosen.size ? `Refreshed ${chosen.size} of ${plural(tried, 'preview')}` : 'No preview could be taken')
 }
 
-// Labels for every marked spark, + adds one and - removes it; or for Unlabeled's sparks one after the
-// other, which can only get some. It looks and works like Edit view's filter.
-const labelModal = new Modal($('#labelModal', HTMLDialogElement), 'Labels')
-let labelCounted: ReadonlySet<SparkId> | null = null // the marked sparks the list counts
+// The labels of all marked sparks at once, those they have as chips. One only some of them have says
+// so, and stays as it is until a click gives it to all. Or Unlabeled's sparks one after the other.
+const labelModal = new Modal($('#labelModal', HTMLDialogElement), 'Edit labels')
+let labelBatch: LabelBatch | null = null
+function hasLabelChanges(): boolean {
+  if (!labelBatch) return false
+  const { added, removed } = labelChanges(labelBatch, labelPick.picked.include, labelPick.some)
+  return added.length + removed.length > 0
+}
+
+// One only some have: a click gives it to all.
+function partialChip(label: LabelName, batch: LabelBatch): HTMLElement {
+  const count = onHowMany(batch, label)
+  return el(
+    'button',
+    {
+      type: 'button',
+      class: 'Chip SearchChip',
+      'data-label': label,
+      style: chipStyle(label),
+      title: `Add ${label} to all`,
+      'aria-label': `Add ${label} to all, on ${count}`
+    },
+    el('span', {}, label),
+    el('small', {}, count)
+  )
+}
 const labelSave = $('#labelSave', HTMLButtonElement)
 const labelPick: LabelPick = new LabelPick(html('#labelPick'), {
   ...labelsToPick,
   name: 'labelPick',
-  canExclude: () => !labeling,
-  count: (label) => {
-    const marked = labelCounted
-    if (!marked) return labelsToPick.count(label)
-    return `${store.doc.sparks.filter((spark) => marked.has(spark.id) && carries(spark, label)).length} of ${marked.size}`
-  },
-  chip: (chip) => (labeling ? plainChip(chip.label) : searchChip(chip)),
+  count: (label) => (labelBatch && labelBatch.size > 1 ? onHowMany(labelBatch, label) : labelsToPick.count(label)),
+  chip: ({ label }, _, isPartial) => (labelBatch && isPartial ? partialChip(label, labelBatch) : plainChip(label)),
   // off until there's something to save; going through sparks, one may stay without
   onChange: () => {
-    labelSave.disabled = !labeling && !chipsOf(labelPick.picked).length && !labelPick.hasText
+    labelSave.disabled = !labeling && !hasLabelChanges() && !labelPick.hasText
   }
 })
 
-// No label, no closing. Registered before the modal's listener.
+// No change, no closing. Registered before the modal's listener.
 labelModal.form.addEventListener('submit', (event) => {
   if (!labeling) {
     labelPick.commit()
-    if (chipsOf(labelPick.picked).length) return
+    if (hasLabelChanges()) return
   }
   event.preventDefault()
   event.stopImmediatePropagation()
@@ -4532,20 +4563,23 @@ async function openLabelModal(): Promise<void> {
   if (!ids.size) return
   html('#labelCount').textContent = plural(ids.size, 'spark')
   const closed = labelModal.open()
-  labelCounted = ids
-  labelPick.set({})
+  const batch = batchOf(markedSparks())
+  labelBatch = batch
+  labelPick.set({ include: [...batch.counts.keys()] }, [], onSome(batch))
   labelPick.focus()
   const answer = await closed
-  labelCounted = null
+  labelBatch = null
   if (answer !== 'save') return
-  const { include, exclude } = labelPick.picked
-  const count = { added: 0, removed: 0 }
+  const { added, removed } = labelChanges(batch, labelPick.picked.include, labelPick.some)
+  let count = 0
   const isSaved = await change((doc) => {
     const marked = doc.sparks.filter((spark) => ids.has(spark.id))
+    const before = marked.map((spark) => spark.labels)
     keepingLabels(doc, [], () => {
-      count.added = addLabels(marked, include)
-      count.removed = removeLabels(marked, exclude)
+      removeLabels(marked, removed) // first: a spark has room for only so many
+      addLabels(marked, added)
     })
+    count = marked.filter((spark, index) => spark.labels !== before[index]).length
     return undefined
   })
   if (!isSaved) return
@@ -4554,10 +4588,7 @@ async function openLabelModal(): Promise<void> {
     showLabeled(ids)
     return
   }
-  const names = (labels: readonly LabelName[]): string => (labels.length === 1 ? String(labels[0]) : plural(labels.length, 'label'))
-  if (include.length && exclude.length) tell(`${count.added} added, ${count.removed} removed`)
-  else if (include.length) tellAdded(count.added, names(include))
-  else tellRemoved(count.removed, names(exclude))
+  tell(`${count} edited`)
 }
 
 // Unlabeled: its sparks one after the other, in one dialog. Going on or back keeps what was picked;
@@ -4641,7 +4672,7 @@ async function goLabeling(by: 1 | -1): Promise<void> {
 labelPrevious.addEventListener('click', () => void goLabeling(-1))
 
 function showLabeling(isOn: boolean): void {
-  labelModal.title = isOn ? 'Add labels' : 'Labels'
+  labelModal.title = isOn ? 'Add labels' : 'Edit labels'
   html('#labelCount').hidden = isOn
   labelSpark.hidden = !isOn
   labelPrevious.hidden = !isOn
@@ -4660,9 +4691,8 @@ async function labelEach(): Promise<void> {
   showLabeled(all.done)
 }
 
-// A view's filter: it starts with all sparks or with its own (those with its label, which always
-// show), includes the sparks with some labels or words and excludes those with other labels. The grid shows the
-// result while the dialog is open.
+// A view's filter: the sparks with all or any of its labels and words, without those it excludes. The
+// view's own label is one of them. The grid shows the result while the dialog is open.
 const ruleModal = new Modal($('#ruleModal', HTMLDialogElement), 'Edit view')
 const viewNameField = $('[name=title]', HTMLInputElement, ruleModal.form)
 const refreshViewNameClear = clearable(viewNameField)
@@ -4677,6 +4707,7 @@ function markViewName(problem: string | null): void {
   html('span', viewNameError).textContent = problem ?? ''
 }
 let ruleView: ViewId | null = null
+let ruleBefore: Rule | null = null // what the dialog opened with
 
 // In a list of labels: one that a view of the user's own is called looks like the view.
 const labelIcon = (label: LabelName): SVGSVGElement => icon(viewsTitled([label]).length ? 'sidebar' : 'tag')
@@ -4692,10 +4723,7 @@ const rulePick: LabelPick = new LabelPick(html('#rulePick'), {
   plus: ['Include', 'included'],
   minus: ['Exclude', 'excluded'],
   canExclude: () => true,
-  labels: () => {
-    const view = ruleView === null ? undefined : viewById(ruleView)
-    return knownLabels(store.doc).filter((label) => !(view && sameLabel(label, view.title)))
-  },
+  labels: () => knownLabels(store.doc),
   icon: labelIcon,
   count: (label) => String(labelCount(label)),
   chip: searchChip,
@@ -4721,9 +4749,11 @@ ruleMatch.addEventListener('click', (event) => {
 
 // The grid follows the dialog; nothing is saved yet.
 function previewRule(): void {
-  if (ruleView === null) return
+  const view = ruleView === null ? undefined : viewById(ruleView)
+  if (!view || !ruleBefore) return
   const { include, exclude, words } = rulePick.picked
-  draftRule = { view: ruleView, rule: { all: matchesAll, include: [...include], exclude: [...exclude], words: [...words], order: [...rulePick.order] } }
+  const picked = { all: matchesAll, include: [...include], exclude: [...exclude], words: [...words], order: [...rulePick.order] }
+  draftRule = { view: view.id, rule: savedRule(store.doc, view, ruleBefore, picked) }
   renderViews()
   void renderSparks()
 }
@@ -4736,8 +4766,11 @@ async function openRuleModal(view: View): Promise<void> {
   markViewName(null)
   refreshViewNameClear()
   matchesAll = view.rule.all
+  ruleBefore = openedRule(store.doc, view)
+  const { include, exclude, words, order } = ruleBefore
+  rulePick.set({ include, exclude, words }, order)
   ruleView = view.id
-  rulePick.set({ include: view.rule.include, exclude: view.rule.exclude, words: view.rule.words }, chipOrder(view.rule))
+  showRule()
   const closed = ruleModal.open()
   viewNameField.focus()
   const saved = (await closed) === 'save'

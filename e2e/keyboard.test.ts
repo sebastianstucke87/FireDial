@@ -267,7 +267,7 @@ test("the bottom bar's hints go once something is marked, a dialog opens or Edit
   await edit()
   const hint = async (): Promise<void> => {
     await mouse.click('#labelBulk')
-    await is('the hint', toasts, ['Select sparks to add or remove labels'])
+    await is('the hint', toasts, ['Select sparks to edit their labels'])
   }
   await hint()
   await mark('Alpha')

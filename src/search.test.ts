@@ -5,6 +5,8 @@ import { LabelName, LIMITS, mentions } from './model.ts'
 import {
   chipsOf,
   finds,
+  hasLabel,
+  inOrder,
   isSearching,
   keptChips,
   meant,
@@ -15,7 +17,7 @@ import {
   toggleChip,
   withChip,
   withoutChip,
-  withoutLastChip,
+  withoutItem,
   withoutWord,
   withWord,
   wordOf
@@ -102,13 +104,6 @@ test('a click on a chip goes from included to excluded and back', () => {
   assert.deepEqual(toggleChip(search('t', ['web'], ['news']), web), search('t', [], ['news', 'web']))
 })
 
-test('the last chip goes, the text stays', () => {
-  assert.deepEqual(withoutLastChip(search('t', ['web'], ['news'])), search('t', [], ['news']))
-  assert.deepEqual(withoutLastChip(search('t', ['news'], ['web'])), search('t', ['news']))
-  assert.deepEqual(withoutLastChip(search('t', ['c', 'a', 'b'])), search('t', ['a', 'b']))
-  assert.deepEqual(withoutLastChip(search('t')), search('t'))
-})
-
 test('chips of labels that are gone go, the others are written as the label is', () => {
   assert.deepEqual(keptChips(search('t', ['WEB', 'gone'], ['News', 'lost']), [web, news]), search('t', ['web'], ['news']))
 })
@@ -190,11 +185,6 @@ test('the rule of a view has the words before the text', () => {
   assert.deepEqual(toRule(search('', [], [], ['rome'])).words, ['rome'])
 })
 
-test('a word goes before a label chip does', () => {
-  assert.deepEqual(withoutLastChip(search('t', ['web'], ['zoo'], ['a', 'b'])), search('t', ['web'], ['zoo'], ['a']))
-  assert.deepEqual(withoutLastChip(search('t', ['web'], [], ['a'])), search('t', ['web']))
-})
-
 test('after + or - the search means what Enter would do', () => {
   const labels = names('news', 'travel', 'trains')
   assert.deepEqual(meant(search('-tra', ['news'], [], ['w']), labels), search('', ['news'], ['travel'], ['w']))
@@ -266,4 +256,40 @@ test('a long name is cut so that a number still fits', () => {
   const room = LIMITS.label - 10
   assert.equal(nameOf(search('x'.repeat(LIMITS.label))), 'x'.repeat(room))
   assert.equal(nameOf(search(`${'x'.repeat(room - 1)} yz`)), 'x'.repeat(room - 1))
+})
+
+test('chips show in the order added, labels and texts mixed, new ones last', () => {
+  const from = search('typed', ['web'], ['news'], ['rome', 'web'])
+  const shown = (before: string[], of = from): string[] =>
+    inOrder(of, before).items.map((item) =>
+      'chip' in item ? `${item.chip.excluded ? '-' : '+'}${item.chip.label}` : 'word' in item ? `?${item.word}` : `among ${item.among}`
+    )
+  assert.deepEqual(shown([]), ['-news', '+web', '?rome', '?web'])
+  const before = ['text web', 'label gone', 'label web']
+  assert.deepEqual(shown(before), ['?web', '+web', '-news', '?rome'])
+  assert.deepEqual(inOrder(from, before).order, ['text web', 'label web', 'label news', 'text rome'])
+  const some = { ...from, among: { name: 'Merged', ids: new Set([1]) } }
+  assert.deepEqual(shown([], some), ['among Merged', '-news', '+web', '?rome', '?web'])
+  assert.deepEqual(inOrder(some, []).order[0], 'among')
+  assert.deepEqual(inOrder(noSearch(), before), { items: [], order: [] })
+})
+
+test('each kind of chip goes by itself, a text not with the label of the same name', () => {
+  const from = { ...search('typed', ['web'], ['news'], ['web']), among: { name: 'Merged', ids: new Set([1]) } }
+  const without = (key: string): Search =>
+    withoutItem(
+      from,
+      inOrder(from, []).items.find((item) => item.key === key)
+    )
+  assert.deepEqual(without('among'), { ...from, among: undefined })
+  assert.deepEqual(without('text web'), { ...from, words: [] })
+  assert.deepEqual(without('label web'), { ...from, include: [] })
+  assert.deepEqual(without('label news'), { ...from, exclude: [] })
+  assert.equal(withoutItem(from, undefined), from)
+})
+
+test('a label is among others whatever its case', () => {
+  assert.equal(hasLabel(names('web', 'news'), 'NEWS'), true)
+  assert.equal(hasLabel(names('web', 'news'), 'new'), false)
+  assert.equal(hasLabel([], 'web'), false)
 })

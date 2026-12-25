@@ -105,7 +105,7 @@ export function toLabelName(text: string): LabelName | null {
 }
 
 // Each label once, as first written.
-function onceEach<Name extends string>(names: readonly Name[]): Name[] {
+export function onceEach<Name extends string>(names: readonly Name[]): Name[] {
   const byKey = new Map<string, Name>()
   for (const name of names) {
     const key = labelKey(name)
@@ -165,13 +165,15 @@ export function toWords(words: readonly string[]): string[] {
 
 // all: the base. With it a spark needs every included label and all words, without it any one of
 // them. A rule names as many labels as it likes. order: its chips as they show, by their keys; empty
-// while that's how the lists have them, the labels before the words.
+// while that's how the lists have them, the labels before the words. strict: the rule is all there is.
+// Without it the sparks with the view's own label show whatever it says, as in a view never filtered.
 export interface Rule {
   all: boolean
   include: LabelName[]
   exclude: LabelName[]
   words: string[]
   order: string[]
+  strict?: true
 }
 
 export function chipKey(kind: 'label' | 'text', name: string): string {
@@ -208,9 +210,10 @@ function ruleSchema() {
       include: z.catch(labelListSchema(), []),
       exclude: z.catch(labelListSchema(), []),
       words: z.catch(words, []),
-      order: z.catch(listOf(z.string()), []) // none in a rule from before it was kept
+      order: z.catch(listOf(z.string()), []), // none in a rule from before it was kept
+      strict: z.catch(z.optional(z.boolean()), false)
     }),
-    z.transform(withOrder)
+    z.transform(({ strict, ...rule }): Rule => withOrder(strict ? { ...rule, strict } : rule))
   )
 }
 function noRule(): Rule {
@@ -513,18 +516,18 @@ export function makeView(id: ViewId, kind: Kind, title: LabelName): View {
   return { id, kind, title, sort: 'name', order: [], rule: { ...noRule(), all: kind === 'all' } }
 }
 
-// Own sparks always show, whatever the rule says. Base All: the sparks with every included label and
+// Own sparks always show, unless the rule is strict. Base All: the sparks with every included label and
 // all words, so all of them when there are none; base None: those with any of them. An excluded
 // label takes a spark out.
 function inNormal(spark: Omit<Item, 'id'>, view: View): boolean {
-  if (carries(spark, view.title)) return true
-  const { all, include, exclude, words } = view.rule
+  const { all, include, exclude, words, strict } = view.rule
+  if (!strict && carries(spark, view.title)) return true
   const has = (name: LabelName): boolean => carries(spark, name)
   const says = (word: string): boolean => mentions(spark, word)
   return (all ? include.every(has) && words.every(says) : include.some(has) || words.some(says)) && !exclude.some(has)
 }
 
-function shows(view: View, spark: Item): boolean {
+export function shows(view: View, spark: Item): boolean {
   return view.kind === 'all' || inNormal(spark, view)
 }
 
@@ -651,7 +654,16 @@ export function viewTitled(views: readonly View[], title: string): View | undefi
 // The user's own views that show the spark and have this label of it as their title or in their
 // rule's included labels: where the label puts the spark.
 export function viewsOfLabel(views: readonly View[], spark: Omit<Item, 'id'>, label: LabelName): View[] {
-  return normalViews(views).filter((view) => inNormal(spark, view) && [view.title, ...view.rule.include].some((name) => sameLabel(name, label)))
+  const asked = ({ title, rule }: View): LabelName[] => (rule.strict ? rule.include : [title, ...rule.include])
+  return normalViews(views).filter((view) => inNormal(spark, view) && isOneOf(asked(view), label))
+}
+
+// The labels Edit view shows as included. Where the view's own label is what puts sparks into it,
+// that one is first: it's as much of a filter as any other.
+export function shownLabels(shelf: Shelf<Item>, { title, rule }: View): LabelName[] {
+  const { all, include, exclude, strict } = rule
+  if (strict || all || isOneOf([...include, ...exclude], title)) return include
+  return shelf.sparks.some((spark) => carries(spark, title)) ? [title, ...include] : include
 }
 
 // Every label, each once, alphabetically: on sparks, as a view's title, in a rule, or kept without a
@@ -712,12 +724,14 @@ export function joinLabels<S extends Item>(shelf: Shelf<S>, from: readonly strin
   target.title = to
   shelf.views = shelf.views.filter((view) => view === target || !joined.includes(view))
   const simple = joined.filter((view) => view === target || takesIn(target, view))
-  if (isAnyOf(target.rule) && (joined.length > 1 || !target.rule.all)) {
+  if (joined.length > 1) delete target.rule.strict // each view's own sparks are this one's now
+  if (!target.rule.strict && isAnyOf(target.rule) && (joined.length > 1 || !target.rule.all)) {
     const words = toWords(simple.flatMap((view) => view.rule.words))
     const order = simple.some((view) => view.rule.order.length) ? simple.flatMap((view) => chipOrder(view.rule)) : []
     target.rule = { all: false, include: without(onceEach(simple.flatMap((view) => view.rule.include)), [to]), exclude: target.rule.exclude, words, order }
   }
-  target.rule = withOrder({ ...target.rule, exclude: without(target.rule.exclude, [to, ...target.rule.include]) })
+  const kept = target.rule.strict ? target.rule.include : [to, ...target.rule.include]
+  target.rule = withOrder({ ...target.rule, exclude: without(target.rule.exclude, kept) })
   addLabels(
     [...shown].filter((spark) => !shows(target, spark)),
     [to]
@@ -742,9 +756,9 @@ export function deleteLabels<S extends Item>(shelf: Shelf<S>, names: readonly st
   setLabels(shelf, without(shelf.labels ?? [], names))
   shelf.views = shelf.views.filter((view) => view.kind !== 'normal' || !isOneOf(names, view.title))
   for (const view of shelf.views) {
-    const { all, include, exclude, words, order } = view.rule
+    const { all, include, exclude, words } = view.rule
     const left = without(include, names)
-    view.rule = withOrder({ all: all && (!include.length || left.length + words.length > 0), include: left, exclude: without(exclude, names), words, order })
+    view.rule = withOrder({ ...view.rule, all: all && (!include.length || left.length + words.length > 0), include: left, exclude: without(exclude, names) })
   }
 }
 
@@ -758,10 +772,10 @@ export function keepLabels(shelf: Shelf<Item>, before: readonly LabelName[]): vo
 // needs every label it includes: another one would only take sparks out, so none is added there.
 // The new ones show last, as they do in Edit view.
 export function includeLabels(view: View, names: readonly LabelName[]): void {
-  const { all, include, exclude, words } = view.rule
-  const added = all ? [] : names.filter((name) => !sameLabel(name, view.title))
+  const { all, include, exclude, strict } = view.rule
+  const added = all ? [] : names.filter((name) => strict || !sameLabel(name, view.title))
   const order = chipOrder(view.rule)
-  view.rule = withOrder({ all, include: onceEach([...include, ...added]), exclude: without(exclude, names), words, order })
+  view.rule = withOrder({ ...view.rule, include: onceEach([...include, ...added]), exclude: without(exclude, names), order })
 }
 
 const titleOf = (text: string): LabelName => {
@@ -881,7 +895,7 @@ export function canonicalize(doc: Doc): void {
   normalizeOrders(doc)
 }
 
-// What a rule got later: its words, then the order of its chips.
+// What a rule got later: its words, then the order of its chips, and strict along with that.
 export const RULE_EXTRAS = ['words', 'order'] as const
 type RuleExtra = (typeof RULE_EXTRAS)[number]
 
@@ -898,8 +912,8 @@ export function knowsExtra(stored: unknown, extra: RuleExtra): boolean {
 // It stays as it is here then.
 export function keepExtra(doc: Doc, own: Doc, extra: RuleExtra): void {
   for (const view of normalViews(doc.views)) {
-    const kept = normalViews(own.views).find((each) => each.id === view.id)?.rule[extra]
-    if (kept) view.rule = withOrder({ ...view.rule, [extra]: [...kept] })
+    const kept = normalViews(own.views).find((each) => each.id === view.id)?.rule
+    if (kept) view.rule = withOrder({ ...view.rule, [extra]: [...kept[extra]], ...(extra === 'order' && kept.strict ? { strict: true } : {}) })
   }
 }
 

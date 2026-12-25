@@ -1333,6 +1333,32 @@ test('view data without an order of the chips, from an older FireDial, leaves it
   ])
 })
 
+test('a strict rule reaches the other device, and view data from an older FireDial leaves it so', async () => {
+  const first = await seeded()
+  const second = await secondDevice(first.api)
+  await first.store.commit((doc) => {
+    viewOf(doc, 'Home').rule = { all: false, include: [LabelName.parse('x')], exclude: [], words: [], order: [], strict: true }
+    return undefined
+  })
+  await first.settle()
+  await second.settle()
+  const strict = (): unknown[] => [first, second].map(({ store }) => viewOf(store.doc, 'Home').rule.strict)
+  assert.deepEqual(strict(), [true, true])
+  olderViews(first.api, ({ rule: whole, ...each }) => {
+    const { order: _, strict: __, ...old } = z.looseObject({}).parse(whole)
+    return [{ ...each, rule: old }]
+  })
+  await settled(first, second)
+  assert.deepEqual(strict(), [true, true])
+  await first.store.commit((doc) => {
+    delete viewOf(doc, 'Home').rule.strict
+    return undefined
+  })
+  await first.settle()
+  await second.settle()
+  assert.deepEqual(strict(), [undefined, undefined], 'one that knows it takes it off')
+})
+
 test('view data without words still brings the rest of a rule', async () => {
   const first = await seeded()
   const second = await secondDevice(first.api)

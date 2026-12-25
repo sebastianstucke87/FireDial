@@ -5,7 +5,33 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { By, Key } from 'selenium-webdriver'
 import { ICON } from './checks.ts'
-import { base, click, count, driver, edit, home, is, js, open, openView, press, rows, seed, stored, switchTo, texts, tiles, until, visible } from './seeded.ts'
+import {
+  base,
+  click,
+  count,
+  drag,
+  driver,
+  edit,
+  home,
+  is,
+  js,
+  open,
+  openView,
+  press,
+  row as rowOf,
+  rows,
+  seed,
+  sparks,
+  stored,
+  switchTo,
+  texts,
+  tile,
+  tiles,
+  undo,
+  until,
+  visible
+} from './seeded.ts'
+import type { Seed } from './seeded.ts'
 
 const realClick = (selector: string): Promise<void> => driver.findElement(By.css(selector)).click()
 
@@ -63,7 +89,7 @@ async function save(): Promise<void> {
 test("+ and - on a label's row include and exclude, a click on the row includes or takes out", async () => {
   await filtering()
   await is('an empty filter', filterChips, [])
-  await is('every label to pick', filterRows, ['help 1', 'news 2', 'web 2', 'wiki 1'])
+  await is('every label to pick', filterRows, ['help 1', 'Mix 0', 'news 2', 'web 2', 'wiki 1'])
   await is('Match any', pressed, ['Match any'])
   await sign('news', 'plus')
   await is('included', filterChips, ['+news'])
@@ -381,4 +407,126 @@ test('what is not a URL is refused in the + tile and the spark dialog, an old od
   await until('saved', async () => (await count('dialog[open]')) === 0)
   await is('renamed', tiles, ['Alpha', 'Still odd'])
   assert.deepEqual(await sparkUrls(), [`${base}/alpha`, odd])
+})
+
+// Views as they mostly are: no filter, the sparks have their label.
+const OWN: Seed = {
+  views: ['Work', 'news'],
+  sparks: [
+    ['Alpha', 'alpha', 'Work'],
+    ['Beta', 'beta', 'Work', 'news'],
+    ['Gamma', 'gamma', 'news'],
+    ['Working', 'delta'],
+    ['Rest', 'rest']
+  ]
+}
+async function filteringWork(): Promise<void> {
+  await seed(OWN)
+  await switchTo('Views')
+  await show('Work')
+  await edit()
+  await openFilter()
+}
+const saveNow = async (): Promise<void> => {
+  await realClick('#ruleModal [type=submit]')
+  await until('closed', async () => !(await isOpen()))
+}
+const removeChip = (label: string): Promise<void> => realClick(`#ruleBox [data-remove="${label}"]`)
+
+test("a view's own label is a chip of its filter, and the filter filters by it like by any other", async () => {
+  await filteringWork()
+  await is('its own label', filterChips, ['+Work'])
+  await is('its sparks', found, '2 sparks')
+  await sign('news', 'plus')
+  await is('any of both', tiles, ['Alpha', 'Beta', 'Gamma'])
+  await click('#ruleMatch [data-value=on]')
+  await is('both', tiles, ['Beta'])
+  await click('#ruleMatch [data-value=off]')
+  await removeChip('Work')
+  await is('without its own label', tiles, ['Beta', 'Gamma'])
+  await saveNow()
+  await is('saved so', tiles, ['Beta', 'Gamma'])
+  await home()
+  await show('Work')
+  await is('in a new tab', tiles, ['Beta', 'Gamma'])
+  await edit()
+  await openFilter()
+  await is('and shown so', filterChips, ['+news'])
+  await sign('Work', 'plus')
+  await sign('news', 'minus')
+  await saveNow()
+  await is('its own but without news', tiles, ['Alpha'])
+  await undo()
+  await is('undone', tiles, ['Beta', 'Gamma'])
+})
+
+test('Edit view saved with nothing changed leaves the view as it is, and nothing to undo', async () => {
+  await filteringWork()
+  const before = await stored('views')
+  await saveNow()
+  await driver.sleep(300)
+  assert.deepEqual(await stored('views'), before)
+  assert.equal(await js("return document.querySelector('#undo').disabled"), true)
+})
+
+test('a spark dropped on a view whose filter leaves it out: said, and labeled anyway', async () => {
+  await filteringWork()
+  await sign('news', 'plus')
+  await removeChip('Work')
+  await saveNow()
+  await show('All')
+  await drag(tile('Rest'), rowOf('Work'))
+  await until('said', async () => {
+    const [last] = (await driver.findElements(By.css('#firedial-toasts > *'))).slice(-1)
+    if (!last) return false
+    const span = await (await last.getShadowRoot()).findElement(By.css('span'))
+    return (await span.getText()) === '1 spark left out by the filter'
+  })
+  assert.ok((await sparks()).includes('Rest: Work'))
+})
+
+test('a text can be added although a label is called the same, before it and after it, by key and by click', async () => {
+  const both = async (...wanted: string[]): Promise<void> => {
+    await is('both', filterChips, wanted)
+    await saveNow()
+    await openFilter()
+    await is('both, opened again', filterChips, wanted)
+  }
+  const lit = async (): Promise<string> => (await filterRows()).find((each) => each.startsWith('>')) ?? ''
+  await filteringWork()
+  await sign('news', 'plus')
+  await realClick('#ruleText')
+  await press('news')
+  await is('the label is in: the text', lit, '>?news 2')
+  await press(Key.ENTER)
+  await both('+Work', '+news', '?news')
+
+  await filteringWork()
+  await realClick('#ruleText')
+  await press('news')
+  await is('the label first', lit, '>news 2')
+  await press(Key.ARROW_UP)
+  await is('up: the text', lit, '>?news 2')
+  await press(Key.ENTER)
+  await press('news', Key.ENTER)
+  await both('+Work', '?news', '+news')
+
+  await filteringWork()
+  await realClick('#ruleText')
+  await press('Work')
+  await realClick('.RuleRow--word > span')
+  await is('the text, and the grid with it', tiles, ['Alpha', 'Beta', 'Working'])
+  await both('+Work', '?Work')
+  await removeChip('Work')
+  await is('one of them off', () => count('#ruleBox .RuleChip'), 1)
+})
+
+test('the ring of a clicked chip is around the whole chip', async () => {
+  await filteringWork()
+  await realClick('#ruleBox .SearchChip')
+  await is('changed over', filterChips, ['-Work'])
+  const rings = await js<string[]>(
+    "return [document.activeElement, document.activeElement.closest('.RuleChip')].map((each) => getComputedStyle(each).outlineStyle)"
+  )
+  assert.deepEqual(rings, ['none', 'solid'])
 })

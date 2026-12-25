@@ -777,6 +777,18 @@ test('each view keeps its own order of chips here, for those its rule still has'
   assert.deepEqual(own.views[0]?.rule.order, ['text x', 'label b', 'label a'], 'what is here stays')
 })
 
+test('strict goes with the order: kept here when the other side knows neither, whatever its words', () => {
+  const strict = { ...viewWith(1, 'v1', { include: ['a'] }), rule: { ...viewWith(1, 'v1', { include: ['a'] }).rule, strict: true as const } }
+  const after = (extra: 'words' | 'order', own: View): boolean | undefined => {
+    const doc = { ...emptyDoc(), views: [viewWith(1, 'v1', { include: ['a'] })] }
+    keepExtra(doc, { ...emptyDoc(), views: [own] }, extra)
+    return doc.views[0]?.rule.strict
+  }
+  assert.equal(after('order', strict), true)
+  assert.equal(after('words', strict), undefined)
+  assert.equal(after('order', viewWith(1, 'v1', { include: ['a'] })), undefined)
+})
+
 const orderIn = (view: View | undefined): string[] => view?.rule.order ?? assert.fail('no view')
 
 test('a chip is known by what it is and its text, whatever the case', () => {

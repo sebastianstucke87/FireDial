@@ -192,7 +192,9 @@ export async function checkViewChips(driver: WebDriver, until: Until): Promise<v
   await click('#newGroup')
   await press('bus', Key.ENTER)
   await until('the label', async () => (await kept()).includes('bus'))
+  await until('listed', async () => (await views()).includes('bus')) // or it would open Labels again
   await click('.Side [data-side=views]')
+  await until('the views', () => js("return document.querySelector('.Side [data-side=views]').getAttribute('aria-pressed') === 'true'"))
   for (const name of ['Bar chips', 'Foo chips']) {
     await click('#newGroup')
     await press(name, Key.ENTER)

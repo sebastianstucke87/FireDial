@@ -116,7 +116,7 @@ async function addSpark(info: browser.menus.OnClickData, tab: browser.tabs.Tab |
   const src = shot
   const thumb = src ? newThumbId() : null
 
-  const added: (Reveal & { name: string })[] = []
+  const added: Reveal[] = []
   let known: SparkId | undefined // merging duplicates: the spark with this address, which keeps its name
   await store.commit(
     (doc: Doc) => {
@@ -124,13 +124,13 @@ async function addSpark(info: browser.menus.OnClickData, tab: browser.tabs.Tab |
       known = doc.prefs.mergeDuplicates ? findByAddress(doc.sparks, url)?.id : undefined
       const spark = allocSpark(doc, { title, url, thumb })
       addTo([spark], view)
-      added.push({ viewId: view.id, sparkId: known ?? spark.id, name: view.title })
+      added.push({ viewId: view.id, sparkId: known ?? spark.id })
       return view.id
     },
     { ...(thumb ? { thumbs: { [thumb]: src } } : {}), keep: () => known }
   )
   const [spark] = added
-  if (spark) await toast(tab, `Added to ${spark.name}`, { viewId: spark.viewId, sparkId: spark.sparkId })
+  if (spark) await toast(tab, 'Added to FireDial', spark)
 }
 
 async function removeSpark(info: browser.menus.OnClickData, tab: browser.tabs.Tab | undefined): Promise<void> {

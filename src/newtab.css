@@ -3426,9 +3426,21 @@ kbd {
   cursor: default;
 }
 
-.RulePick .SearchChip:focus {
+/* the ring is around the whole chip, its × included */
+.RulePick .RuleChip .SearchChip:focus {
+  outline: none;
+}
+
+.RulePick .RuleChip:has(.SearchChip:focus) {
   outline: 2px solid var(--accent-mark);
-  outline-offset: -2px;
+  outline-offset: 1px;
+}
+
+/* a label only some of the marked sparks have: on how many */
+.RulePick .SearchChip small {
+  flex: none;
+  font-size: inherit;
+  opacity: 0.75;
 }
 
 .RuleList {

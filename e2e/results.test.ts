@@ -79,7 +79,7 @@ test('Merge all keeps what it merged in Duplicates, through Undo and Redo, and A
 test('one group merged is a notification, and a click on it leads to the spark', async () => {
   await entry('Duplicates', { sparks: TWINS.slice(0, 2) })
   await click('#viewFilter')
-  assert.equal(await notificationText(), '2 merged into Docs')
+  assert.equal(await notificationText(), '2 merged')
   assert.equal(await count('dialog[open]'), 0)
   await is('nothing left here', shown, [])
   await is('no search', chips, [])
@@ -242,14 +242,14 @@ test('one spark labeled is a notification, and a click on it leads to the spark'
   await give('Work')
   await stepIs('Beta 2 of 3 [] Previous Next')
   await click('#labelModal [data-close]')
-  assert.equal(await notificationText(), 'Alpha labeled')
+  assert.equal(await notificationText(), '1 labeled')
   await is('no search', chips, [])
   await followNotification()
   await is('where it is', openView, 'All')
   await is('lit up', revealed, ['Alpha'])
 })
 
-// Marks these in Edit and gives them a label in the Labels dialog.
+// Marks these in Edit and gives them a label in the Edit labels dialog.
 async function labelMarked(...titles: string[]): Promise<void> {
   await entry('Unlabeled', { sparks: UNLABELED })
   await edit()
@@ -260,7 +260,7 @@ async function labelMarked(...titles: string[]): Promise<void> {
   await click('#labelSave')
 }
 
-test("Edit's Labels dialog in Unlabeled shows its result the same way", async () => {
+test('Edit labels in Unlabeled shows its result the same way', async () => {
   await labelMarked('Alpha', 'Gamma')
   await is('a search for the labeled', chips, ['Labeled'])
   await is('both', shown, ['Alpha', 'Gamma'])
@@ -275,7 +275,7 @@ test("Edit's Labels dialog in Unlabeled shows its result the same way", async ()
   await is('its sparks', shown, ['Alpha', 'Gamma'])
 
   await labelMarked('Beta')
-  assert.equal(await notificationText(), 'Beta labeled')
+  assert.equal(await notificationText(), '1 labeled')
   await is('no search', chips, [])
   await followNotification()
   await is('where it is', openView, 'All')

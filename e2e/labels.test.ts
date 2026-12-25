@@ -27,6 +27,7 @@ import {
   node,
   open,
   openView,
+  press,
   redo,
   row,
   rows,
@@ -364,4 +365,73 @@ test('a wheel click on a label or a view opens all its sparks in tabs, and what 
   await switchTo('Views')
   await mouse.wheelClick(view('web'))
   await closeTabs("the view's sparks", 2)
+})
+
+// The chips of Edit labels: with how many have it where that's only some; and its rows, * for on.
+const batchChips = (): Promise<string[]> => texts('#labelPickBox .SearchChip')
+const batchRows = (): Promise<string[]> =>
+  js(
+    "return [...document.querySelectorAll('#labelPickList .RuleRow')].map((each) => `${each.matches('.RuleRow--on') ? '*' : ''}${each.dataset.label} ${each.querySelector('small').textContent}`)"
+  )
+const canSave = (): Promise<boolean> => js("return !document.querySelector('#labelSave').disabled")
+const realClick = (selector: string): Promise<void> => driver.findElement(By.css(selector)).click()
+async function editLabels(...titles: string[]): Promise<void> {
+  await seed({
+    sparks: [
+      ['Alpha', 'alpha', 'news', 'web'],
+      ['Beta', 'beta', 'news'],
+      ['Gamma', 'gamma', 'news', 'wiki']
+    ]
+  })
+  await edit()
+  for (const title of titles) await mark(title)
+  await mouse.click('#labelBulk')
+  await until('Edit labels', () => visible('#labelModal[open]'))
+}
+
+test('Edit labels shows what the marked sparks have, and on how many', async () => {
+  await editLabels('Alpha', 'Beta', 'Gamma')
+  assert.equal(await js("return document.querySelector('#labelModal .Modal__head').textContent"), 'Edit labels')
+  await is('all of theirs', batchChips, ['news', 'web1 of 3', 'wiki1 of 3'])
+  await is('the list', batchRows, ['*news 3 of 3', 'web 1 of 3', 'wiki 1 of 3'])
+  assert.equal(await canSave(), false, 'nothing changed')
+  assert.equal(await count('#labelPickList [data-sign=minus]'), 0)
+})
+
+test('Edit labels gives a label to all by a click, takes one off all, and leaves the rest', async () => {
+  await editLabels('Alpha', 'Beta', 'Gamma')
+  await realClick('#labelPickBox .SearchChip[data-label=web]')
+  await is('for all', batchChips, ['news', 'web', 'wiki1 of 3'])
+  assert.equal(await canSave(), true)
+  await realClick('#labelPickBox [data-remove=news]')
+  await is('off', batchChips, ['web', 'wiki1 of 3'])
+  await realClick('#labelPickText')
+  await press('new one', Key.ENTER)
+  await is('a new one', batchChips, ['web', 'wiki1 of 3', 'new one'])
+  await realClick('#labelSave')
+  await until('saved', async () => (await sparks()).join('; ') === 'Alpha: new one,web; Beta: new one,web; Gamma: new one,web,wiki')
+  assert.equal(await js("return document.querySelector('#tally').textContent"), '3 edited')
+  await undo()
+  await until('one step', async () => (await sparks()).join('; ') === 'Alpha: news,web; Beta: news; Gamma: news,wiki')
+})
+
+test("Edit labels: a row's + does the same, and a label put back as it was is no change", async () => {
+  await editLabels('Alpha', 'Beta')
+  await is('theirs only', batchChips, ['news', 'web1 of 2'])
+  await realClick('#labelPickList [data-label=web] [data-sign=plus]')
+  await is('for both', batchChips, ['news', 'web'])
+  await realClick('#labelPickBox [data-remove=web]')
+  await is('off both', batchChips, ['news'])
+  await realClick('#labelPickBox [data-remove=news]')
+  await realClick('#labelPickList [data-label=news] > span')
+  await is('back', batchChips, ['news'])
+  await realClick('#labelSave')
+  await until('saved', async () => (await sparks()).join('; ') === 'Alpha: news; Beta: news; Gamma: news,wiki')
+  assert.equal(await js("return document.querySelector('#tally').textContent"), '1 edited')
+})
+
+test('Edit labels of a single spark shows its labels plainly', async () => {
+  await editLabels('Alpha')
+  await is('its labels', batchChips, ['news', 'web'])
+  await is('the usual counts', batchRows, ['*news 3', '*web 1', 'wiki 1'])
 })

@@ -1433,6 +1433,24 @@ test('an older FireDial drops the order of the chips: it stays here, and comes b
   assert.deepEqual(view(a.store.doc, 'Trip').rule.order, [])
 })
 
+test('a strict rule goes to Drive and back, and an older FireDial leaves it so', async () => {
+  const { drive, a, b } = await twoWith((doc) => void Object.assign(allocView(doc, 'Trip').rule, { words: ['rome'], strict: true }))
+  const strict = (): unknown[] => [a, b].map(({ store }) => view(store.doc, 'Trip').rule.strict)
+  assert.deepEqual(strict(), [true, true])
+  rewrite(drive, (content) => withoutOrder(content.replace(',"strict":true', '')))
+  assert.doesNotMatch(stateOn(drive).content, /strict/)
+  await a.sync.run(true)
+  assert.match(stateOn(drive).content, /"strict":true/)
+  await b.sync.run(true)
+  assert.deepEqual(strict(), [true, true])
+  await commit(b.store, (doc) => {
+    delete view(doc, 'Trip').rule.strict
+  })
+  await b.sync.run(false)
+  await a.sync.run(true)
+  assert.deepEqual(strict(), [undefined, undefined])
+})
+
 test('an older FireDial changes a rule: the order goes on with the chips that are left', async () => {
   const { drive, a } = await twoWith((doc) => void Object.assign(allocView(doc, 'Trip').rule, { words: ['rome', 'bus'], order: ['text bus', 'text rome'] }))
   rewrite(drive, (content) => withoutOrder(content).replace('["rome","bus"]', '["new","bus"]'))

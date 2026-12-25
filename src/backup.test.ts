@@ -316,7 +316,7 @@ test('a backup whose view lacks a field, or has it broken: that field takes its 
     order: { broken: ['x'], becomes: { order: [] } },
     rule: { broken: 'x', becomes: { rule: none } }
   }
-  const rule: Without<Rule, Partial<Rule>> = {
+  const rule: Without<Omit<Rule, 'strict'>, Partial<Rule>> = {
     all: { broken: 'x', becomes: { all: false } },
     // the order goes on without the chips that went
     include: { broken: 'Docs', becomes: { include: [], order: ['text rome', 'label old'] } },
@@ -339,6 +339,14 @@ test('a backup whose view lacks a field, or has it broken: that field takes its 
       assert.deepEqual(parseBackup({ ...FILE, views: [{ ...VIEW, rule: item }, FILE.views[1]] }), { ...whole, views }, `rule: ${name}`)
     }
   }
+})
+
+test('a strict rule stays one, and anything but true is none', () => {
+  const [view, other] = whole.views
+  assert.ok(view && other)
+  const read = (strict: unknown): unknown => parseBackup({ ...FILE, views: [{ ...VIEW, rule: { ...RULE, strict } }, FILE.views[1]] })
+  assert.deepEqual(read(true), { ...whole, views: [{ ...view, rule: { ...view.rule, strict: true } }, other] })
+  for (const none of [false, 'x', null]) assert.deepEqual(read(none), whole)
 })
 
 test('a backup whose spark lacks a field, or has it broken: a default, and without a URL it is skipped', () => {
