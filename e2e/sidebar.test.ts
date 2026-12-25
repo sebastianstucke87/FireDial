@@ -116,6 +116,8 @@ test('Previews refreshes or clears those of the marked sparks; open, its button 
     )
   const expanded = (): Promise<string | null> => js("return document.querySelector('#previewBulk').getAttribute('aria-expanded')")
   const focused = (): Promise<string> => js('return document.activeElement.id || document.activeElement.ariaLabel')
+  const chevron = (): Promise<string> =>
+    js("return getComputedStyle(document.querySelector('#previewBulk .Dropdown__chevron')).transform === 'none' ? 'down' : 'up'")
   const previews = async (): Promise<number> => (await stored<{ thumb: string | null }[]>('sparks')).filter((spark) => spark.thumb).length
   await seed({ previews: true })
   await edit()
@@ -124,9 +126,11 @@ test('Previews refreshes or clears those of the marked sparks; open, its button 
   await driver.findElement(By.css('#previewBulk')).sendKeys(Key.ARROW_DOWN)
   await is('nothing marked: nothing opens', entries, [])
   await mark('Alpha')
+  assert.equal(await chevron(), 'up', 'where the menu opens')
   await mouse.click('#previewBulk')
   await is('for one', entries, ['Refresh preview', 'Clear preview'])
   assert.equal(await expanded(), 'true')
+  assert.equal(await chevron(), 'down')
   assert.deepEqual(
     await js(`const [list, button] = ['.Dropdown__list', '#previewBulk'].map((each) => document.querySelector('#previewMenu ' + each).getBoundingClientRect())
       return [list.left - button.left, list.width - button.width, Math.round(list.bottom - button.top)]`),

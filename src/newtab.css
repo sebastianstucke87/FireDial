@@ -3049,8 +3049,14 @@ kbd {
   border-radius: 22px 22px 0 0;
 }
 
-.Dropdown--open .Dropdown__chevron {
+.Dropdown--open .Dropdown__chevron,
+.BarButton .Dropdown__chevron {
   transform: rotate(180deg);
+}
+
+/* the bar's menu opens upward: closed the chevron points there, open back down */
+.Dropdown--open .BarButton .Dropdown__chevron {
+  transform: none;
 }
 
 /* what the choice is about, muted like the search's magnifier */
