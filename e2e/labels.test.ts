@@ -202,6 +202,7 @@ test('sparks dragged onto a label, the + or Delete', async () => {
   await is('a new label', rows, ['Fresh', ...ALL_LABELS])
   await is('on the spark', tiles, [])
   assert.ok((await sparks()).includes('Delta: Fresh'))
+  assert.equal(await js("return document.querySelector('#addRow').classList.contains('Row--drop')"), false, 'the + no longer looks dropped on')
   assert.equal(await openView(), 'Unlabeled', 'still here')
   await undo()
   await is('in one step', rows, ALL_LABELS)

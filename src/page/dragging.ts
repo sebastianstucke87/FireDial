@@ -293,6 +293,7 @@ export function setUpDragging(): void {
     const action = state.drag && newViewDrop(state.drag, state.side, lent, store.doc.views)
     if (!action) return
     event.preventDefault()
+    clearDropMarks() // before the name's field takes the place of the +, out of reach then
     if (action.do === 'name') askNewName(action.sparks)
     if (action.unmark) {
       const gone = action.unmark === 'views' ? markedViews : markedLabels
