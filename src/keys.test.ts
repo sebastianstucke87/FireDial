@@ -288,8 +288,16 @@ test('the search is before the first tile and above the first row, the last tile
     [4, 'up', 1],
     [1, 'up', 'search']
   ]
-  for (const [from, to, found] of cases) assert.equal(tileAt(boxes, from, to), found, `${from} ${to}`)
-  assert.equal(tileAt([at(0, 0), at(100, 0)], 0, 'down'), 1)
+  for (const [from, to, found] of cases)
+    assert.equal(
+      tileAt(boxes, from, to, (box) => box),
+      found,
+      `${from} ${to}`
+    )
+  assert.equal(
+    tileAt([at(0, 0), at(100, 0)], 0, 'down', (box) => box),
+    1
+  )
 })
 
 test('a tile that starts beside this one is not in the next row, though it reaches into it', () => {

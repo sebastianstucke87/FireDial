@@ -89,6 +89,8 @@ import { entryOf, isLabelId, isListedId, Lists } from './lists.ts'
 import type { EntryKind, Side } from './lists.ts'
 import { marksOnSpark, marksOnView, pageMenu, previewEntries, sparkMenu, viewMenu } from './menus.ts'
 import type { MenuAction, MenuEntry, MenuState } from './menus.ts'
+import { keyAnswer, tileAt } from './keys.ts'
+import type { KeyFocus, KeyState, Way } from './keys.ts'
 import { asMarks, isMixed, nothingElse } from './marks.ts'
 import type { Marks } from './marks.ts'
 import { shortUrl } from './contents.ts'
@@ -4108,106 +4110,101 @@ document.addEventListener('auxclick', (event) => {
   void copyBlocked(url)
 })
 
-// The nearest in the next row that way: rows end early where a group does.
-function tileBeside(all: readonly HTMLElement[], tile: HTMLElement, way: 'down' | 'up'): HTMLElement | undefined {
-  const from = tile.getBoundingClientRect()
-  const places = all.map((each) => ({ each, box: each.getBoundingClientRect() }))
-  const ahead = places.filter(({ box }) => (way === 'down' ? box.top >= from.bottom : box.bottom <= from.top))
-  const next = way === 'down' ? ahead[0] : ahead.at(-1)
-  const row = ahead.filter(({ box }) => next && box.top < next.box.bottom && box.bottom > next.box.top)
-  return row.toSorted((a, b) => Math.abs(a.box.left - from.left) - Math.abs(b.box.left - from.left))[0]?.each
+// What has the focus, for the keys. The view and the spark are looked up only when a key asks.
+function keyFocus(focused: Element | null, tile: HTMLElement | null): KeyFocus {
+  const row = focused?.closest('.Rail .Group')
+  if (row instanceof HTMLElement) {
+    const id = viewIdOf(row)
+    return {
+      on: 'row',
+      id,
+      get view() {
+        return viewById(id)
+      },
+      open: id === active
+    }
+  }
+  if (!tile) return { on: 'other' }
+  return {
+    on: tile.matches('.AddSpark') ? 'addTile' : tile.matches('.ViewTile') ? 'viewTile' : 'spark',
+    itself: tile === focused,
+    link: tile.hasAttribute('href'),
+    get spark() {
+      return sparkById(sparkIdOf(tile))
+    }
+  }
 }
 
-const ARROW_STEPS: Readonly<Record<string, number | 'down' | 'up'>> = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 'down', ArrowUp: 'up' }
+function keyState(focused: Element | null, tile: HTMLElement | null): KeyState {
+  return {
+    dialog: document.querySelector('dialog[open]') !== null,
+    typing: isTyping(),
+    menu: !menu.hidden,
+    marked: markCount() > 0,
+    searching: searching(),
+    editing,
+    narrow: narrow.matches,
+    focus: keyFocus(focused, tile)
+  }
+}
+
+function markAll(): void {
+  const { views, labels } = asMarks(tiledViews())
+  markAlso({
+    sparks: [...selection, ...visibleSparks().map((spark) => spark.id)],
+    views: [...markedViews, ...views],
+    labels: [...markedLabels, ...labels]
+  })
+}
+
+function moveFocus(tile: HTMLElement, to: Way): void {
+  const all = $$('#sparks .Spark', HTMLElement)
+  const at = tileAt(all, all.indexOf(tile), to, (each) => each.getBoundingClientRect())
+  ;(at === 'search' ? searchInput : all[at])?.focus()
+}
 
 document.addEventListener('keydown', (event) => {
-  if (document.querySelector('dialog[open]') || isTyping()) return
-
-  const key = event.key.toLowerCase()
-  const mod = event.ctrlKey || event.metaKey
-  if (event.key === 'Escape' && !menu.hidden) {
-    closeMenu()
-    return
-  }
-  if (event.key === 'Escape') {
-    if (markCount()) changeMarks({})
-    else if (searching()) clearSearch()
-    else if (editing) setEditing(false)
-    return
-  }
-  // Undo everywhere: dropping sparks on a view or an import changes things outside Edit too.
-  if (mod && (key === 'z' || key === 'y') && !narrow.matches) {
-    event.preventDefault()
-    void (key === 'y' || event.shiftKey ? redo() : undo())
-    return
-  }
-  if (mod && key === 'a' && editing) {
-    event.preventDefault()
-    const { views, labels } = asMarks(tiledViews())
-    markAlso({
-      sparks: [...selection, ...visibleSparks().map((spark) => spark.id)],
-      views: [...markedViews, ...views],
-      labels: [...markedLabels, ...labels]
-    })
-    return
-  }
-
   const focused = document.activeElement
-  const viewEl = focused?.closest('.Rail .Group')
-  if (viewEl instanceof HTMLElement && (event.key === 'Enter' || event.key === ' ')) {
-    event.preventDefault()
-    const id = viewIdOf(viewEl)
-    const row = viewById(id)
-    if (editing && row?.kind === 'normal' && (event.key === ' ' || mod)) {
-      toggleRow(row)
+  const tile = focused?.closest<HTMLElement>('#sparks .Spark') ?? null
+  const { action, prevent } = keyAnswer(event, keyState(focused, tile))
+  if (prevent) event.preventDefault()
+  switch (action.do) {
+    case 'none':
       return
-    }
-    if (id !== null && editing && id === active) focusViewName(id)
-    else if (id !== null) openView(id)
-    return
-  }
-  if (focused instanceof HTMLElement && focused.matches('.AddSpark') && (event.key === 'Enter' || event.key === ' ')) {
-    event.preventDefault()
-    openAddTile(focused)
-    return
-  }
-
-  // Held down, it deletes once: not the next view or label too.
-  if (event.key === 'Delete' && editing && !event.repeat) {
-    event.preventDefault()
-    press(bar.trash)
-    return
-  }
-
-  const tile = focused?.closest('#sparks .Spark')
-  // Enter on a link clicks it; a spark without href (see sparkTile) gets that click here. In Edit
-  // Space marks too, as in the sidebar. On a view or label in Empty it's a button's key.
-  const isSpace = event.key === ' ' && !mod && (editing || tile?.matches('.ViewTile'))
-  if ((isSpace || (event.key === 'Enter' && !tile?.hasAttribute('href'))) && tile instanceof HTMLElement && tile === focused) {
-    event.preventDefault()
-    tile.click()
-    return
-  }
-  const plain = !mod && !event.altKey && !event.shiftKey
-  if (plain && !narrow.matches && event.key === 'F2' && tile instanceof HTMLElement) {
-    const focusedSpark = sparkById(sparkIdOf(tile))
-    if (!focusedSpark) return
-    event.preventDefault()
-    void openSparkModal(focusedSpark)
-    return
-  }
-  const step = ARROW_STEPS[event.key]
-  if (tile instanceof HTMLElement && step !== undefined) {
-    event.preventDefault()
-    const all = $$('#sparks .Spark', HTMLElement)
-    if (typeof step === 'number') {
-      const index = all.indexOf(tile) + step
-      if (index < 0) searchInput.focus()
-      else all[Math.min(index, all.length - 1)]?.focus()
-    } else (tileBeside(all, tile, step) ?? (step === 'up' ? searchInput : all.at(-1)))?.focus()
-  } else if (event.key === '/' && !mod) {
-    event.preventDefault()
-    searchInput.focus()
+    case 'closeMenu':
+      return closeMenu()
+    case 'unmark':
+      return changeMarks({})
+    case 'clearSearch':
+      return clearSearch()
+    case 'leaveEdit':
+      return setEditing(false)
+    case 'undo':
+      return void undo()
+    case 'redo':
+      return void redo()
+    case 'markAll':
+      return markAll()
+    case 'delete':
+      return press(bar.trash)
+    case 'focusSearch':
+      return searchInput.focus()
+    case 'openAddTile':
+      return tile && openAddTile(tile)
+    case 'clickTile':
+      return tile?.click()
+    case 'toggleRow':
+      return toggleRow(action.view)
+    case 'editRow':
+      return focusViewName(action.id)
+    case 'openRow':
+      return openView(action.id)
+    case 'editSpark':
+      return void openSparkModal(action.spark)
+    case 'move':
+      return tile && moveFocus(tile, action.to)
+    default:
+      return action satisfies never
   }
 })
 

@@ -128,9 +128,10 @@ export function tileBeside(boxes: readonly Box[], from: number, way: 'down' | 'u
 
 // Where the focus goes from a tile: the search is before the first tile and above the first row,
 // the last tile ends the way right and down.
-export function tileAt(boxes: readonly Box[], from: number, to: Way): number | 'search' {
-  const last = boxes.length - 1
-  if (typeof to !== 'number') return tileBeside(boxes, from, to) ?? (to === 'up' ? 'search' : last)
+// The tiles are measured only for up and down.
+export function tileAt<Tile>(tiles: readonly Tile[], from: number, to: Way, boxOf: (tile: Tile) => Box): number | 'search' {
+  const last = tiles.length - 1
+  if (typeof to !== 'number') return tileBeside(tiles.map(boxOf), from, to) ?? (to === 'up' ? 'search' : last)
   const index = from + to
   return index < 0 ? 'search' : Math.min(index, last)
 }
