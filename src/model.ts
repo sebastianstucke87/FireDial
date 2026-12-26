@@ -104,6 +104,13 @@ export function labelProblem(text: string): string | null {
   return null
 }
 
+// The name typed, or an error that says what's wrong with it.
+export function nameTyped(text: string): LabelName {
+  const problem = labelProblem(text)
+  if (problem !== null) throw new LimitError(problem)
+  return LabelName.parse(tidy(text))
+}
+
 export function toLabelName(text: string): LabelName | null {
   return labelProblem(text) ? null : LabelName.parse(tidy(text))
 }
@@ -853,8 +860,7 @@ const asIs = (rule: Rule): Rule => ({ ...rule, strict: true })
 // A label gets a new name, and so do the views called after it; where that name is in use, the two
 // labels become one, spelled as that one is. The name it has then.
 export function renameLabel<S extends Item>(shelf: Shelf<S>, from: string, text: string): LabelName {
-  const typed = toLabelName(text)
-  if (!typed) throw new LimitError(labelProblem(text) ?? 'Add a name')
+  const typed = nameTyped(text)
   const to = knownLabels(shelf).find((name) => sameLabel(name, typed) && !sameLabel(name, from)) ?? typed
   for (const view of normalViews(shelf.views)) if (sameLabel(view.title, from)) view.title = to
   joinLabels(shelf, [from], to)
@@ -922,16 +928,10 @@ export function includeLabels(view: View, names: readonly LabelName[]): void {
   view.rule = withOrder({ ...view.rule, include: onceEach([...include, ...added]), exclude: without(exclude, names), order })
 }
 
-const titleOf = (text: string): LabelName => {
-  const title = toLabelName(text)
-  if (!title) throw new LimitError(labelProblem(text) ?? 'Add a name')
-  return title
-}
-
 // Renames a view and its label; where another label has that name, the two labels become one. While
 // another view is called the same, the label stays as it is: this one asks for the new one as well.
 export function renameView<S extends Item>(shelf: Shelf<S>, view: View, text: string): void {
-  const typed = titleOf(text)
+  const typed = nameTyped(text)
   if (view.kind !== 'normal') return
   const from = view.title
   const to = knownLabels(shelf).find((name) => sameLabel(name, typed) && !sameLabel(name, from)) ?? typed
@@ -947,7 +947,7 @@ export function renameView<S extends Item>(shelf: Shelf<S>, view: View, text: st
 
 // A new normal view, at the end. Another one may be called the same.
 export function newView<S extends Item>(shelf: Shelf<S>, id: ViewId, text: string): View {
-  const title = titleOf(text)
+  const title = nameTyped(text)
   const view = makeView(id, 'normal', knownLabels(shelf).find((name) => sameLabel(name, title)) ?? title)
   shelf.views.push(view)
   return view

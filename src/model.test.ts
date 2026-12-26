@@ -35,6 +35,7 @@ import {
   keepExtra,
   knowsExtra,
   labelProblem,
+  nameTyped,
   LimitError,
   LIMITS,
   listOf,
@@ -664,6 +665,12 @@ test('a label holds its limits exactly', () => {
   assert.equal(labelProblem('äöü'), null, 'characters, not bytes')
   for (const text of ['', '   ']) assert.equal(labelProblem(text), 'Add a name', text)
   assert.equal(labelProblem('a, b'), null)
+})
+
+test('a name typed comes back tidy, or the error says what is wrong with it', () => {
+  assert.equal(nameTyped('  a, b '), 'a, b')
+  assert.throws(() => nameTyped(' '), new LimitError('Add a name'))
+  assert.throws(() => nameTyped('x'.repeat(LIMITS.label + 1)), new LimitError("Names can't be over 400 characters"))
 })
 
 test('a spark keeps each valid label once whatever the case, at most 50', () => {

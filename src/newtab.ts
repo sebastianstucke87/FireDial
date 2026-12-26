@@ -63,6 +63,7 @@ import {
   normalViews,
   isBlocked,
   labelProblem,
+  nameTyped,
   mentions,
   nextViewName,
   normalizeUrl,
@@ -2087,8 +2088,7 @@ async function nameLabel(text: string, sparks: readonly SparkId[]): Promise<void
   const ids = new Set(sparks)
   let named: LabelName | undefined
   await change((doc) => {
-    const typed = toLabelName(text)
-    if (!typed) throw new LimitError(labelProblem(text) ?? 'Add a name')
+    const typed = nameTyped(text)
     const name = knownLabels(doc).find((label) => sameLabel(label, typed)) ?? typed
     addLabels(
       doc.sparks.filter((spark) => ids.has(spark.id)),
