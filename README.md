@@ -4,12 +4,12 @@
 
 Minimal speed dial for your bookmarks in Firefox and Chrome! Completely free and open source: no ads, no account, no tracking, no BS.
 
-<img src="browsers/shared/screenshots/light.png" alt="FireDial in light, with the shape Panel"/>
+<img src="browsers/shared/screenshots/views.png" alt="The view Open Web in light, with a screenshot of each page"/>
 
 <p>
-  <img width="32%" src="browsers/shared/screenshots/dark.png" alt="FireDial in dark, Violet, with the shape Rectangle"/>
-  <img width="32%" src="browsers/shared/screenshots/edit.png" alt="FireDial in Edit, dark, Teal"/>
-  <img width="32%" src="browsers/shared/screenshots/list.png" alt="FireDial in light, light blue, with the shape Bar and colorful labels"/>
+  <img width="32%" src="browsers/shared/screenshots/search.png" alt="A search in dark, Violet: the sparks, views and labels it finds"/>
+  <img width="32%" src="browsers/shared/screenshots/labels.png" alt="The label Open Web in light, Ocean, with colorful labels on the sparks"/>
+  <img width="32%" src="browsers/shared/screenshots/edit.png" alt="Edit in dark, Teal: four sparks selected, the settings beside them"/>
 </p>
 
 ## Install

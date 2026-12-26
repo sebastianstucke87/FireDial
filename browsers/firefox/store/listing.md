@@ -72,12 +72,12 @@ FireDial collects no data. Optional Sync keeps your sparks in your own Google Dr
 
 The same as in the README and on the Chrome Web Store: `browsers/shared/screenshots/`, 2560×1600 (1280×800 at 2×), made with `npm run build && node scripts/screenshots.local.ts` from the demo sparks.
 
-| File        | Caption                                    |
-| ----------- | ------------------------------------------ |
-| `light.png` | Your bookmarks as a speed dial, in views   |
-| `dark.png`  | Light or dark, five shapes, your own color |
-| `edit.png`  | Edit: colors and views                     |
-| `list.png`  | Views pick sparks by their labels          |
+| File         | Caption                                         |
+| ------------ | ----------------------------------------------- |
+| `views.png`  | Your bookmarks as a speed dial, in views        |
+| `search.png` | Search finds sparks, views and labels           |
+| `labels.png` | Labels in their own colors                      |
+| `edit.png`   | Edit many at once; light or dark, in your color |
 
 ## Permissions, if a reviewer asks
 
