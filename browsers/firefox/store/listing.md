@@ -77,7 +77,8 @@ The same as in the README and on the Chrome Web Store: `browsers/shared/screensh
 | `views.png`   | Your bookmarks as a speed dial, in views |
 | `search.png`  | Search finds sparks, views and labels    |
 | `explain.png` | Labels, filters and views                |
-| `edit.png`    | Find and merge duplicates                |
+| `tidy.png`    | Duplicates, dead links and unlabeled     |
+| `edit.png`    | Edit many sparks at once                 |
 
 ## Permissions, if a reviewer asks
 
