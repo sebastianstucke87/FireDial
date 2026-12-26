@@ -166,7 +166,7 @@ function sparkLabelsSchema() {
 
 // What a filter searches for, each once: any text, found as the search finds it.
 export function toTexts(words: readonly string[]): string[] {
-  return onceEach(words.map((word) => cut(tidy(word), LIMITS.label)).filter(Boolean))
+  return onceEach(words.map((text) => cut(tidy(text), LIMITS.label)).filter(Boolean))
 }
 
 // all: the base. With it a spark needs every included label and all texts, without it any one of
@@ -189,7 +189,7 @@ export function chipKey(kind: 'label' | 'text', name: string): string {
 
 // Every chip of the filter, once, as the lists have them.
 function chipsIn({ include, exclude, words }: Filter): Set<string> {
-  return new Set([...[...include, ...exclude].map((label) => chipKey('label', label)), ...words.map((word) => chipKey('text', word))])
+  return new Set([...[...include, ...exclude].map((label) => chipKey('label', label)), ...words.map((text) => chipKey('text', text))])
 }
 
 // The same in the order they show. Those the filter's order doesn't name go last.
@@ -576,7 +576,7 @@ function inNormal(spark: Omit<Item, 'id'>, view: View): boolean {
 
 function asks({ all, include, exclude, words }: Filter, spark: Omit<Item, 'id'>): boolean {
   const has = (name: LabelName): boolean => carries(spark, name)
-  const says = (word: string): boolean => mentions(spark, word)
+  const says = (text: string): boolean => mentions(spark, text)
   return (all ? include.every(has) && words.every(says) : include.some(has) || words.some(says)) && !exclude.some(has)
 }
 

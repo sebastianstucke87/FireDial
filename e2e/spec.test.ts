@@ -26,7 +26,7 @@ const PLACES: Place[] = [
     name: 'the search',
     field: '#search',
     chips: '#searchChips',
-    offers: '#suggest .SuggestItem:is([data-word], [data-label])',
+    offers: '#suggest .SuggestItem:is([data-text], [data-label])',
     lit: '.SuggestItem--active',
     empty: async () => {
       await home()
@@ -35,18 +35,18 @@ const PLACES: Place[] = [
   },
   {
     name: 'Edit view',
-    field: '#ruleText',
-    chips: '#ruleBox',
-    offers: '#ruleList .RuleRow',
-    lit: '.RuleRow--lit',
+    field: '#filterText',
+    chips: '#filterBox',
+    offers: '#filterList .PickRow',
+    lit: '.PickRow--lit',
     empty: async () => {
       await home()
       await switchTo('Views') // there's a label called Mine too
       await open('Mine')
       await click('#viewFilter')
-      await until('Edit view', () => visible('#ruleModal'))
-      await click('#ruleMatch [data-value=on]')
-      await click('#ruleBox .Chip__remove') // its own label
+      await until('Edit view', () => visible('#viewModal'))
+      await click('#filterMatch [data-value=on]')
+      await click('#filterBox .Chip__remove') // its own label
     }
   }
 ]
@@ -55,14 +55,14 @@ const PLACES: Place[] = [
 const chipsIn = ({ chips }: Place): Promise<string[]> =>
   js(
     `return [...document.querySelectorAll(arguments[0] + ' .SearchChip')].map((chip) =>
-      ({ '#i-search': '🔍', '#i-plus': '+', '#i-minus': '−' })[chip.querySelector('use').getAttribute('href')] + ' ' + (chip.dataset.word ?? chip.dataset.label))`,
+      ({ '#i-search': '🔍', '#i-plus': '+', '#i-minus': '−' })[chip.querySelector('use').getAttribute('href')] + ' ' + (chip.dataset.text ?? chip.dataset.label))`,
     chips
   )
 // A label offered says itself whether it's excluded. In the search nothing else may be lit either.
 const offersIn = (rows: string): Promise<string[]> =>
   js(
     `return [...document.querySelectorAll(arguments[0])].map(({ dataset }) =>
-      dataset.word === undefined ? (dataset.exclude === undefined ? '+' : '−') + ' ' + dataset.label : '🔍 ' + dataset.word)`,
+      dataset.text === undefined ? (dataset.exclude === undefined ? '+' : '−') + ' ' + dataset.label : '🔍 ' + dataset.text)`,
     rows
   )
 const found = async (): Promise<string[]> =>
@@ -75,7 +75,7 @@ async function run(step: string, { chips, field }: Place): Promise<void> {
   const known = parseStep(step)
   assert.ok(known, `unknown step: ${step}`)
   const { verb, name } = known
-  const chip = `${chips} .SearchChip:is([data-label="${name}"], [data-word="${name}"])`
+  const chip = `${chips} .SearchChip:is([data-label="${name}"], [data-text="${name}"])`
   if (verb === 'add' || verb === 'type') {
     await realClick(field)
     await press(name, ...(verb === 'add' ? [Key.ENTER] : []))

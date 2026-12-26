@@ -19,7 +19,7 @@ const armed = async (): Promise<string[]> => (await armedButtons(driver)).map((i
 
 const idOf = (button: string): string => Object.keys(BUTTONS).find((id) => BUTTONS[id] === button) ?? button
 const DIMMED =
-  "return [...document.querySelectorAll('#groups .Group.Doomed .Name')].filter((name) => getComputedStyle(name.closest('.Group')).opacity < 1).map((name) => name.textContent)"
+  "return [...document.querySelectorAll('#rows .Row.Doomed .Name')].filter((name) => getComputedStyle(name.closest('.Row')).opacity < 1).map((name) => name.textContent)"
 
 const spark = (name: string, key?: string): Promise<void> => mouse.click(['#sparks .Spark', name], key ? { key } : {})
 const search = (): Promise<string> => js("return document.querySelector('#search').value")
@@ -64,10 +64,10 @@ async function alsoFilters(name: string, text: string): Promise<void> {
       return item !== undefined`
     )
   )
-  await until('Edit view', () => js(`return ${inDialog}?.id === 'ruleModal'`))
-  await driver.findElement(By.css('#ruleText')).click()
+  await until('Edit view', () => js(`return ${inDialog}?.id === 'viewModal'`))
+  await driver.findElement(By.css('#filterText')).click()
   await press(text, Key.ENTER)
-  await page.click('#ruleModal .Button--primary')
+  await page.click('#viewModal .Button--primary')
   await until('saved', () => js(`return ${inDialog} === null`))
 }
 
@@ -177,7 +177,7 @@ runRules('edit.md', {
       }
     ],
     ['leave the search field', () => js("document.querySelector('#search').blur()")],
-    [`focus the chip ${NAME}`, (name = '') => js(`document.querySelector('#searchChips .SearchChip[data-word="${name}"]').focus()`)]
+    [`focus the chip ${NAME}`, (name = '') => js(`document.querySelector('#searchChips .SearchChip[data-text="${name}"]').focus()`)]
   ],
   then: [
     [
@@ -219,7 +219,7 @@ runRules('edit.md', {
     [
       `the chips are ${NAMES}`,
       (names = '') =>
-        is('the chips', () => js("return [...document.querySelectorAll('#searchChips .SearchChip')].map((chip) => chip.dataset.word)"), namesIn(names))
+        is('the chips', () => js("return [...document.querySelectorAll('#searchChips .SearchChip')].map((chip) => chip.dataset.text)"), namesIn(names))
     ],
     [`the search is ${NAME}`, (text = '') => is('the search', search, text)],
     ['the search is empty', () => is('the search', search, '')]

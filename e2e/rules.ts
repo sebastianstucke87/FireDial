@@ -58,7 +58,7 @@ const sortPart = (which: string): string => `#viewSort [aria-label=${which === '
 const addToList: Phrase = [
   `add the (?:view|label) ${NAME}`,
   async (name = '') => {
-    await click('#newGroup')
+    await click('#addRow')
     await press(name, Key.ENTER)
   }
 ]
@@ -98,7 +98,7 @@ const DO: readonly Phrase[] = [
     }
   ],
   [`click ${NAME}`, (name = '') => pressButton(name)],
-  ['click the \\+ of the sidebar', () => mouse.click(['#newGroup', null])],
+  ['click the \\+ of the sidebar', () => mouse.click(['#addRow', null])],
   [`in the menu of the spark ${NAME} pick ${NAME}`, (name = '', entry = '') => menuOf(tile(name), entry)],
   [`in the menu of (?:the )?(?:view|label|entry) ${NAME} pick ${NAME}`, (name = '', entry = '') => menuOf(page.row(name), entry)],
   [`type ${NAME}`, (text = '') => press(text)],
@@ -117,8 +117,8 @@ const DO: readonly Phrase[] = [
     `rename ${NAME} to ${NAME}`,
     async (name = '', to = '') => {
       await show(name)
-      await mouse.click(['#groups .Group', name, '.NameInput'])
-      await until('the field', () => js("return document.activeElement?.matches('#groups .NameInput') === true"))
+      await mouse.click(['#rows .Row', name, '.NameInput'])
+      await until('the field', () => js("return document.activeElement?.matches('#rows .NameInput') === true"))
       await page.type(to)
     }
   ],
@@ -153,7 +153,7 @@ const THEN: readonly Phrase[] = [
     `marked are ${NAMES}`,
     (names = '') => is('what is marked', async () => sorted([...(await page.markedSparks()), ...(await page.marked())]), sorted(namesIn(names)))
   ],
-  [`the new row asks for ${NAME}`, (text = '') => is('the hint', () => js("return document.querySelector('.NewGroupInput')?.placeholder ?? ''"), text)],
+  [`the new row asks for ${NAME}`, (text = '') => is('the hint', () => js("return document.querySelector('.AddRowInput')?.placeholder ?? ''"), text)],
   [`the notification says ${NAME}`, (text = '') => page.told(text)],
   [
     'no notification',

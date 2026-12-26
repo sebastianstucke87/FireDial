@@ -74,7 +74,7 @@ export function suggestionsFor(search: Search, labels: readonly LabelName[], eng
   const { offers, first } = offersFor(search, labels, MAX_LABELS)
   // Offered is the text or labels, never both.
   const texts = offers.flatMap((offer): Suggestion[] =>
-    'word' in offer ? [{ kind: 'text', icon: 'search', says: ['FireDial: ', userText(offer.word)], text: offer.word, finds: search }] : []
+    'text' in offer ? [{ kind: 'text', icon: 'search', says: ['FireDial: ', userText(offer.text)], text: offer.text, finds: search }] : []
   )
   const chips = offers.flatMap((offer) => ('label' in offer ? [labelSuggestion(offer, search)] : []))
   const filters = [...texts, ...chips]

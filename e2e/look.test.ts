@@ -50,31 +50,31 @@ const LOOK = `
 
   for (const use of all('svg use')) if (!document.getElementById(href(use).slice(1))) fail('icons', use.closest('svg').parentElement, ' ' + href(use))
 
-  for (const row of visible('.RuleRow[data-label], #suggest [data-label]'))
+  for (const row of visible('.PickRow[data-label], #suggest [data-label]'))
     if (iconsOf(row)[0] !== '#i-tag') fail('listIcon', row, ' has ' + (iconsOf(row)[0] ?? 'no icon'))
   for (const use of all('use[href="#i-plus"], use[href="#i-minus"]')) {
     const svg = use.closest('svg')
-    if (shown(svg) && !svg.closest('.Chip, .RuleChip, button, [role=button]')) fail('listIcon', svg.parentElement, ' ' + href(use))
+    if (shown(svg) && !svg.closest('.Chip, .PickChip, button, [role=button]')) fail('listIcon', svg.parentElement, ' ' + href(use))
   }
 
-  for (const chip of visible('#searchChips > *, .RulePick .RuleChip')) {
+  for (const chip of visible('#searchChips > *, .Pick .PickChip')) {
     const icons = iconsOf(chip)
-    const body = chip.matches('.SearchChip') ? chip : (chip.querySelector('[data-word], [data-label], [data-among]') ?? chip)
-    const wanted = body.hasAttribute('data-word') ? ['#i-search'] : body.hasAttribute('data-label') ? ['#i-plus', '#i-minus'] : null
+    const body = chip.matches('.SearchChip') ? chip : (chip.querySelector('[data-text], [data-label], [data-among]') ?? chip)
+    const wanted = body.hasAttribute('data-text') ? ['#i-search'] : body.hasAttribute('data-label') ? ['#i-plus', '#i-minus'] : null
     if (wanted && (icons.length !== 1 || !wanted.includes(icons[0]))) fail('chipIcon', chip, ' has ' + (icons.join(' ') || 'none'))
   }
   for (const chip of visible('#sparks .Spark .Chip')) if (iconsOf(chip).length) fail('chipIcon', chip, ' has ' + iconsOf(chip).join(' '))
 
   const height = (law, kind, node) => seen.heights.push([law, kind, Math.round(node.getBoundingClientRect().height), name(node)])
   for (const chip of visible('#searchChips > *')) height('chipHeight', 'search', chip)
-  for (const chip of visible('.RulePick .RuleChip')) height('chipHeight', 'dialog', chip)
+  for (const chip of visible('.Pick .PickChip')) height('chipHeight', 'dialog', chip)
   for (const chip of visible('#sparks .Spark[data-id] .Chip')) height('chipHeight', 'spark', chip)
-  for (const row of visible('.Rail .Group')) height('rowHeight', 'row', row)
+  for (const row of visible('.Rail .Row')) height('rowHeight', 'row', row)
   const layout = document.documentElement.dataset.layout + (document.querySelector('.Sparks--twins') ? ' duplicates' : '') + ' at ' + innerWidth
   // a narrower tile may well be lower: only those as wide as each other are compared
   for (const spark of visible('#sparks .Spark[data-id]:not(.ViewTile)')) height('sparkHeight', layout + ', ' + spark.offsetWidth + ' px wide', spark)
 
-  const clickable = 'button, a[href], input:not([type=hidden], [type=file]), [role=button], [role=option], [role=menuitem], [tabindex="0"], .Spark, .Group'
+  const clickable = 'button, a[href], input:not([type=hidden], [type=file]), [role=button], [role=option], [role=menuitem], [tabindex="0"], .Spark, .Row'
   for (const node of visible(clickable)) {
     let opacity = 1
     for (let at = node; at; at = at.parentElement) opacity *= Number(getComputedStyle(at).opacity)
@@ -120,7 +120,7 @@ const LOOK = `
 
   for (const node of visible('[role=status], [role=alert], .Field__error, progress')) {
     const said = node.localName === 'progress' ? node.parentElement.textContent + (node.getAttribute('aria-label') ?? '') : node.textContent
-    const empty = node.matches('#tally, .RuleCount')
+    const empty = node.matches('#tally, .FilterCount')
     if (!empty && !said.trim()) fail('words', node)
   }
 
@@ -134,8 +134,8 @@ const LOOK = `
     for (let number = 2; free in seen.places; number++) free = key + ' ' + number
     at(free, node, size)
   }
-  for (const node of visible('.Rail .Logo, .Search, .Side button, #entries, .NewGroup, .Empty, .GroupHead')) once(name(node), node)
-  for (const row of visible('.Rail .Group')) {
+  for (const node of visible('.Rail .Logo, .Search, .Side button, #entries, .AddRow, .Empty, .GroupHead')) once(name(node), node)
+  for (const row of visible('.Rail .Row')) {
     const label = row.querySelector('.Name').textContent
     once('row ' + label, row)
     const field = visible('.Name, .NameInput', row)[0]
@@ -211,7 +211,7 @@ async function both(state: string): Promise<void> {
   // The settings open beside the sparks, which make room for them: only the sidebar stays.
   const moved = Object.entries(normal)
     .filter(
-      ([key, place]) => /^(row|name|count) |^button "(Views|Labels)"|Logo|NewGroup|#entries/.test(key) && edited[key] !== undefined && edited[key] !== place
+      ([key, place]) => /^(row|name|count) |^button "(Views|Labels)"|Logo|AddRow|#entries/.test(key) && edited[key] !== undefined && edited[key] !== place
     )
     .map(([key, place]) => `${key} ${place} -> ${edited[key]}`)
   // one line for each state: what moved first, and how many
@@ -339,7 +339,7 @@ test('every screen is walked through', async () => {
   await menu('menu of a spark, Edit', tile('Alpha'))
   await edit()
   await menu('menu of a spark', tile('Alpha'))
-  await menu('menu of a view', "document.querySelector('#groups .Group:not(.Group--fixed)')")
+  await menu('menu of a view', "document.querySelector('#rows .Row:not(.Row--fixed)')")
   await show('Unlabeled')
   await dialog('Add labels', () => click('#viewFilter'))
 
@@ -366,9 +366,9 @@ test('every screen is walked through', async () => {
   await edit()
 
   await driver.manage().window().setRect({ width: 640, height: 900 })
-  await until('the slim page', () => js("return getComputedStyle(document.querySelector('#groupPick')).display !== 'none'"))
+  await until('the slim page', () => js("return getComputedStyle(document.querySelector('#viewPick')).display !== 'none'"))
   await look('narrow window')
-  await click('#groupPick .Dropdown__button')
+  await click('#viewPick .Dropdown__button')
   await look('narrow window, the list of views')
   await driver.manage().window().setRect({ width: 1400, height: 900 })
   isDone = true
@@ -432,7 +432,7 @@ test('all sparks of a page have one size, whatever their names and labels are', 
     await sizes('Edit', seen)
     await edit()
     await driver.manage().window().setRect({ width: 640, height: 900 })
-    await until('the slim page', () => js("return getComputedStyle(document.querySelector('#groupPick')).display !== 'none'"))
+    await until('the slim page', () => js("return getComputedStyle(document.querySelector('#viewPick')).display !== 'none'"))
     await sizes('narrow window', seen)
     await driver.manage().window().setRect({ width: 1400, height: 900 })
   }

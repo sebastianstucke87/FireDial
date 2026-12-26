@@ -93,7 +93,7 @@ const steps = async (): Promise<number> => {
 
 const chipColors = (): Promise<string[]> =>
   js(`return [...document.querySelectorAll('${spark} .Chip')].filter((each) => each.checkVisibility()).map((each) => getComputedStyle(each).backgroundColor)`)
-const countsShown = (): Promise<boolean[]> => js("return [...document.querySelectorAll('.Rail .Group small')].map((each) => each.checkVisibility())")
+const countsShown = (): Promise<boolean[]> => js("return [...document.querySelectorAll('.Rail .Row small')].map((each) => each.checkVisibility())")
 
 const offSettings = async (): Promise<string[]> => {
   const off: Readonly<Record<string, string>> = {
@@ -270,7 +270,7 @@ runRules('settings.md', {
     ['no spark shows its name', () => is('names shown', shownNames, 0)],
     ['no spark shows its preview', () => is('previews shown', shownPreviews, 0)],
     ['every spark shows its preview', () => until('all previews', async () => (await shownPreviews()) === (await page.count(spark)))],
-    [`the built-in views are ${NAMES}`, (names = '') => is('the built-in views', () => page.texts('.Rail .Group--fixed .Name'), namesIn(names))],
+    [`the built-in views are ${NAMES}`, (names = '') => is('the built-in views', () => page.texts('.Rail .Row--fixed .Name'), namesIn(names))],
     [
       `${NAME} waits for the box`,
       async (name = '') => {

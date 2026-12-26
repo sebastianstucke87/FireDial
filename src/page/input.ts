@@ -32,7 +32,7 @@ const actions: Readonly<Record<string, (event: Event) => void>> = {
   'toggle-edit': () => {
     setEditing(!state.editing)
   },
-  'new-group': () => {
+  'add-row': () => {
     if (searching()) void viewFromSearch()
     else askNewName([...selection])
   },
@@ -66,11 +66,11 @@ const actions: Readonly<Record<string, (event: Event) => void>> = {
 }
 
 // A click on the open view's name edits it, unless it marks the view.
-const marksView = (event: MouseEvent): boolean => state.editing && withMarkKey(event) && closest(event, '#groups .NameInput') !== document.activeElement
+const marksView = (event: MouseEvent): boolean => state.editing && withMarkKey(event) && closest(event, '#rows .NameInput') !== document.activeElement
 
 // What has the focus, for the keys. The view and the spark are looked up only when a key asks.
 function keyFocus(focused: Element | null, tile: HTMLElement | null): KeyFocus {
-  const row = focused?.closest('.Rail .Group')
+  const row = focused?.closest('.Rail .Row')
   if (row instanceof HTMLElement) {
     const id = viewIdOf(row)
     return {
@@ -200,20 +200,20 @@ export function setUpInput(): void {
       return
     }
 
-    const viewEl = closest(event, '.Rail .Group')
+    const viewEl = closest(event, '.Rail .Row')
     const view = viewEl ? viewById(viewIdOf(viewEl)) : undefined
     if (view && (!closest(event, '.NameInput') || marksView(event))) clickView(view, event)
   })
   document.addEventListener('mousedown', (event) => {
-    if (closest(event, '#groups .NameInput') && marksView(event)) event.preventDefault()
+    if (closest(event, '#rows .NameInput') && marksView(event)) event.preventDefault()
   })
   // A middle click on a view opens all its sparks, like a middle click on a spark opens that one.
   document.addEventListener('mousedown', (event) => {
-    if (event.button === 1 && closest(event, '.Rail .Group')) event.preventDefault() // no autoscroll
+    if (event.button === 1 && closest(event, '.Rail .Row')) event.preventDefault() // no autoscroll
   })
   document.addEventListener('auxclick', (event) => {
     if (event.button !== 1) return
-    const viewEl = closest(event, '.Rail .Group')
+    const viewEl = closest(event, '.Rail .Row')
     if (viewEl) {
       event.preventDefault()
       const view = viewById(viewIdOf(viewEl))

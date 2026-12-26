@@ -94,8 +94,8 @@ export function setUpWelcome(): void {
     welcomeChoice = event.submitter instanceof HTMLButtonElement ? event.submitter.value : ''
     welcomeHeight = welcomeModal.form.offsetHeight
   })
-  scrollHints(html('#groups'))
-  addScrollbar(html('#groups'))
+  scrollHints(html('#rows'))
+  addScrollbar(html('#rows'))
   addScrollbar(main)
   scrollHints($('.Options__body', HTMLElement), 'options')
   addScrollbar($('.Options__body', HTMLElement))

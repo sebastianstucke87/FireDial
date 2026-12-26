@@ -48,14 +48,14 @@ for (const name of [NAME, TICKS])
     await until('Edit labels', () => visible('#labelModal'))
     await mouse.click('#labelPick input')
     await press(`${name}2`)
-    const row = '#labelPick .RuleRow[data-new]'
+    const row = '#labelPick .PickRow[data-new]'
     await is('a new label', () => said(`${row} span`), [`New label: ${name}2`, [`${name}2`]])
     assert.equal(await js(`return ${node(row)}.getAttribute('aria-label')`), `New label: ${name}2`)
     await noMarkup('the list')
     await click('#labelModal [data-close]')
 
     await js(
-      `[...document.querySelectorAll('.Rail .Group .Name')].find((each) => each.textContent === arguments[0])
+      `[...document.querySelectorAll('.Rail .Row .Name')].find((each) => each.textContent === arguments[0])
       .dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: 200, clientY: 300 }))`,
       name
     )
@@ -78,7 +78,7 @@ test('what is typed stands in a block in the suggestions', async () => {
   assert.match(web, /.: cats$/)
   assert.deepEqual(blocks, [web.slice(0, -': cats'.length), 'cats'])
   await retype(NAME)
-  await is('the text', () => said('#suggest [data-word] span'), [`FireDial: ${NAME}`, [NAME]])
+  await is('the text', () => said('#suggest [data-text] span'), [`FireDial: ${NAME}`, [NAME]])
   await noMarkup('the suggestions')
   await retype('https://a.example/x')
   await is('the URL', () => said('#suggest [data-url] span'), ['Go to https://a.example/x', ['https://a.example/x']])

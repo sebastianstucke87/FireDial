@@ -36,8 +36,8 @@ const focused = (): Promise<string> =>
     if (node.matches('.ContextMenu')) return 'menu'
     if (node.matches('.ContextMenu__item')) return node.textContent
     if (node.matches('#sparks .Spark')) return 'spark ' + (node.querySelector('.Title').textContent.trim() || '+')
-    if (node.matches('#groups .NameInput')) return 'field ' + node.value
-    if (node.matches('#groups .Group')) return 'row ' + node.querySelector('.Name').textContent
+    if (node.matches('#rows .NameInput')) return 'field ' + node.value
+    if (node.matches('#rows .Row')) return 'row ' + node.querySelector('.Name').textContent
     if (node.matches('input')) return 'input ' + (node.name || node.id)
     return node.id ? '#' + node.id : node.textContent`)
 const menuShown = (): Promise<boolean> => visible('.ContextMenu')
@@ -160,7 +160,7 @@ test('dialogs start where one types, and Delete view on its button', async () =>
   await choose('Edit view')
   await until('Edit view', dialogOpen)
   await is("the view's name", focused, 'input title')
-  assert.equal(await js("return document.activeElement.closest('dialog').id"), 'ruleModal')
+  assert.equal(await js("return document.activeElement.closest('dialog').id"), 'viewModal')
   await press(Key.ESCAPE)
   await is('closed', dialogOpen, false)
 
@@ -331,14 +331,14 @@ test("a spark's menu takes it out of the open view, and Add view takes the marke
   await mark('Delta')
   await rightClick(tile('Delta'))
   await choose('Add view')
-  await until('the new view, ready to rename', () => js("return document.activeElement.matches('#groups .NameInput')"))
+  await until('the new view, ready to rename', () => js("return document.activeElement.matches('#rows .NameInput')"))
   await press('Menu', Key.ENTER)
   await is('listed', rows, ['news', 'Menu'])
   await is('on the marked sparks', async () => (await sparks()).filter((spark) => spark.includes('Menu')), ['Beta: Menu,web', 'Delta: Menu'])
 
   await show('All')
   await mark('Gamma')
-  await click('#newGroup')
+  await click('#addRow')
   await press('Plus', Key.ENTER)
   await is('with the + too', async () => (await sparks()).filter((spark) => spark.includes('Plus')), ['Gamma: Plus,news,web'])
 })

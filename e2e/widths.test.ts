@@ -78,7 +78,7 @@ const LOOK = `
     return { left, right, top, bottom }
   }
 
-  const CONTROLS = 'button, a[href], input:not([type=hidden], [type=file]), progress, output, [role=button], [role=option], [role=menuitem], [role=separator][tabindex], .Spark, .Group'
+  const CONTROLS = 'button, a[href], input:not([type=hidden], [type=file]), progress, output, [role=button], [role=option], [role=menuitem], [role=separator][tabindex], .Spark, .Row'
   const controls = all(CONTROLS, root).filter(shown)
   // the settings panel may lie over the page, and then nothing may be under it
   const panels = all('.Options', root).filter(shown)
@@ -126,7 +126,7 @@ const LOOK = `
     ['.Bars', '.Main'], // the bars at the bottom: the sparks scroll under them, and end clear of them
     ['.Modal__actions', '.Sections'], // a dialog's buttons stay, its sections scroll
     ['.Modal__head', '.Sections'], // as does its title
-    ['.Side', '#groups'] // the switch between views and labels stays, its list scrolls under it
+    ['.Side', '#rows'] // the switch between views and labels stays, its list scrolls under it
   ]
   const passes = (one, other) => STICKY.some(([stays, scrolls]) => one.closest(stays) && other.closest(scrolls))
   for (let i = 0; i < drawn.length; i++)

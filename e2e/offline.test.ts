@@ -62,10 +62,10 @@ async function waitFor(what: string, check: () => Promise<boolean>, ms = 30_000)
 const click = (selector: string): Promise<void> => js('document.querySelector(arguments[0]).click()', selector)
 const sparkCount = (): Promise<number> => js("return document.querySelectorAll('#sparks .Spark[data-id]').length")
 const listedUrls = (): Promise<string[]> => js("return [...document.querySelectorAll('#sparks .Spark[data-id]')].map((tile) => tile.href)")
-const viewNames = (): Promise<string[]> => js("return [...document.querySelectorAll('.Rail .Group .Name')].map((name) => name.textContent)")
+const viewNames = (): Promise<string[]> => js("return [...document.querySelectorAll('.Rail .Row .Name')].map((name) => name.textContent)")
 const countOf = (): Promise<string> =>
   js(
-    "return [...document.querySelectorAll('.Rail .Group')].find((row) => row.querySelector('.Name').textContent === 'Offline').querySelector('small')?.textContent ?? ''"
+    "return [...document.querySelectorAll('.Rail .Row')].find((row) => row.querySelector('.Name').textContent === 'Offline').querySelector('small')?.textContent ?? ''"
   )
 // The placeholder: its words, and whether they're a link.
 const note = (): Promise<string> =>
@@ -96,8 +96,8 @@ async function addSpark(url: string): Promise<void> {
 async function showView(name: string): Promise<void> {
   const index = (await viewNames()).indexOf(name)
   assert.ok(index >= 0, name)
-  await js("document.querySelectorAll('.Rail .Group')[arguments[0]].click()", index)
-  await until(name, () => js("return document.querySelector('.Rail .Group--active .Name').textContent === arguments[0]", name))
+  await js("document.querySelectorAll('.Rail .Row')[arguments[0]].click()", index)
+  await until(name, () => js("return document.querySelector('.Rail .Row--active .Name').textContent === arguments[0]", name))
 }
 
 const showOffline = (): Promise<void> => showView('Offline')

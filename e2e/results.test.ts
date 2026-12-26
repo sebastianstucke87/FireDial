@@ -134,7 +134,7 @@ test('Merge duplicates asks first when the URLs differ', async () => {
 const step = (): Promise<string> =>
   js(`const modal = document.querySelector('#labelModal')
     if (!modal.open) return 'closed'
-    const picked = [...modal.querySelectorAll('.RuleChip .SearchChip')].map((chip) => chip.dataset.label)
+    const picked = [...modal.querySelectorAll('.PickChip .SearchChip')].map((chip) => chip.dataset.label)
     const previous = modal.querySelector('#labelPrevious')
     return [
       modal.querySelector('#labelSpark .Title').textContent,
@@ -162,7 +162,7 @@ const give = (label: string): Promise<void> => press(label, Key.ENTER, Key.ENTER
 
 const remove = (label: string): Promise<void> =>
   js(
-    `[...document.querySelectorAll('#labelModal .RuleChip')].find((chip) => chip.querySelector('.SearchChip').dataset.label === arguments[0]).querySelector('.Chip__remove').click()`,
+    `[...document.querySelectorAll('#labelModal .PickChip')].find((chip) => chip.querySelector('.SearchChip').dataset.label === arguments[0]).querySelector('.Chip__remove').click()`,
     label
   )
 
@@ -346,7 +346,7 @@ test('Undo after Add view from a search brings the search back with its chips', 
   // the chip says what a click does: what is left out can be included
   const actions = (): Promise<string[]> => js("return [...document.querySelectorAll('.Search .SearchChip')].map((chip) => chip.title)")
   await is('one left out', actions, ['Exclude news', 'Include web'])
-  const lit = (): Promise<number> => count('.Rail .Group--active')
+  const lit = (): Promise<number> => count('.Rail .Row--active')
   assert.equal(await lit(), 0, 'a search is no view')
   await click('#viewFilter')
   await until('a view', async () => (await rows()).length === 1)
@@ -442,7 +442,7 @@ test('beside a label only sparks are found; what is found is marked like in Empt
   await press(Key.END, 'a')
   await is('fewer', found, ['Views:', 'renewal*', 'Labels:', 'renewal'])
   await press(Key.ESCAPE)
-  await is('the label out of sight is unmarked, the view in the sidebar is not', () => texts('#groups .Group--marked .Name'), ['renewal'])
+  await is('the label out of sight is unmarked, the view in the sidebar is not', () => texts('#rows .Row--marked .Name'), ['renewal'])
   await press(Key.ESCAPE, Key.ESCAPE) // the marks, the search
   await find('+web')
   await press(Key.ENTER)

@@ -96,7 +96,7 @@ runRules('built-in.md', {
         ])
     ],
     [`the built-in views are ${NAMES}`, (names = '') => is('the built-in views', () => page.texts('#entries .Name'), namesIn(names))],
-    ["its name can't be edited", () => is('a name field', () => page.count('.Rail .Group--active .NameInput'), 0)],
+    ["its name can't be edited", () => is('a name field', () => page.count('.Rail .Row--active .NameInput'), 0)],
     [`the tiles are ${NAMES}`, (names = '') => is('the tiles', () => page.texts('#sparks .ViewTile .Title'), namesIn(names))],
     [`${NAME} counts ${NAME}`, (name = '', count = '') => is(`the count of ${name}`, () => rowCount(name), count)],
     [`${NAME} has no count`, (name = '') => is(`the count of ${name}`, () => rowCount(name), '')],

@@ -111,7 +111,7 @@ runRules('menus.md', {
       `pick ${NAME}`,
       async (name = '') => {
         before = await snapshot()
-        const open = await js<string>("return document.querySelector('.Rail .Group--active .Name')?.textContent ?? ''")
+        const open = await js<string>("return document.querySelector('.Rail .Row--active .Name')?.textContent ?? ''")
         askAgain = async () => {
           await show(open)
           await rightClick(row(open))

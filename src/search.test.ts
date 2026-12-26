@@ -115,7 +115,7 @@ test('chips of labels that are gone go, the others are written as the label is',
 
 const offers = (typed: Search, labels: string[], max = 9): string[] => offersFor(typed, names(...labels), max).offers.map(shown)
 function shown(offer: Offer): string {
-  if ('word' in offer) return `text ${offer.word}`
+  if ('text' in offer) return `text ${offer.text}`
   return 'made' in offer ? `new ${offer.made}` : `${offer.excluded ? 'not ' : ''}${offer.label}`
 }
 // What Enter takes of them.
@@ -408,7 +408,7 @@ test('chips show in the order added, labels and texts mixed, new ones last', () 
   const from = search('typed', ['web'], ['news'], ['rome', 'web'])
   const shown = (before: string[], of = from): string[] =>
     inOrder(of, before).items.map((item) =>
-      'chip' in item ? `${item.chip.excluded ? '-' : '+'}${item.chip.label}` : 'word' in item ? `?${item.word}` : `among ${item.among}`
+      'chip' in item ? `${item.chip.excluded ? '-' : '+'}${item.chip.label}` : 'text' in item ? `?${item.text}` : `among ${item.among}`
     )
   assert.deepEqual(shown([]), ['-news', '+web', '?rome', '?web'])
   const before = ['text web', 'label gone', 'label web']

@@ -197,7 +197,7 @@ const SHOWN_PROPERTIES = /^(textContent|innerText|title|placeholder|ariaLabel|la
 function isHidden(node: Node): boolean {
   const { parent } = node
   if (is.isTemplateSpan(parent)) return isHidden(parent.parent)
-  // a class by its shape (Group--drop), and a plural's noun, read with its number
+  // a class by its shape (Row--drop), and a plural's noun, read with its number
   if (/^\S*--\S*$/.test(textOf(node) ?? '') || calleeOf(parent) === 'plural') return true
   if (is.isImportDeclaration(parent) || is.isExportDeclaration(parent) || is.isLiteralTypeNode(parent) || is.isCaseClause(parent)) return true
   if (is.isElementAccessExpression(parent)) return true

@@ -181,11 +181,11 @@ export function nameNow(id: ViewId, isNew = false): void {
   const row = viewRows().find((each) => viewIdOf(each) === id)
   const input = row?.querySelector('.NameInput')
   if (!row || !(input instanceof HTMLInputElement)) return
-  row.classList.add('Group--naming')
+  row.classList.add('Row--naming')
   input.addEventListener(
     'blur',
     () => {
-      row.classList.remove('Group--naming')
+      row.classList.remove('Row--naming')
       naming = undefined
     },
     { once: true }
@@ -209,7 +209,7 @@ export function askNewName(sparks: readonly SparkId[] = []): void {
   if (!newButton.isConnected) return
   const to = state.side // as it is now: a drop on the + of the list lent gives it back
   const input = el('input', {
-    class: 'NewGroupInput',
+    class: 'AddRowInput',
     placeholder: to === 'labels' ? 'Add label' : 'Add view', // which list it's for
     'aria-label': to === 'labels' ? 'Label name' : 'View name'
   })

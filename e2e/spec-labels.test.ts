@@ -22,8 +22,8 @@ async function typeIn(...keys: string[]): Promise<void> {
 // Into the name of a view or label, a field in Edit once it's open.
 async function inName(name: string): Promise<void> {
   await show(name)
-  await mouse.click(['#groups .Group', name, '.NameInput'])
-  await until('the field', () => js("return document.activeElement?.matches('#groups .NameInput') === true"))
+  await mouse.click(['#rows .Row', name, '.NameInput'])
+  await until('the field', () => js("return document.activeElement?.matches('#rows .NameInput') === true"))
 }
 const NAMING: readonly Phrase[] = [
   [
@@ -47,12 +47,12 @@ runRules('labels.md', {
     ...NAMING,
     [`drag the label ${NAME} onto Delete`, (name = '') => page.drag(row(name), node('#trash'))],
     [`drag the label ${NAME} over Views onto ${NAME}`, (name = '', to = '') => page.drag(row(name), row(to), viewsSide)],
-    [`drag the label ${NAME} over Views onto the \\+`, (name = '') => page.drag(row(name), node('#newGroup'), viewsSide)],
+    [`drag the label ${NAME} over Views onto the \\+`, (name = '') => page.drag(row(name), node('#addRow'), viewsSide)],
     [
       `drag the spark ${NAME} onto the \\+`,
       async (name = '') => {
-        await page.drag(page.tile(name), node('#newGroup'))
-        await until('the name asked', () => page.visible('.NewGroupInput'))
+        await page.drag(page.tile(name), node('#addRow'))
+        await until('the name asked', () => page.visible('.AddRowInput'))
       }
     ],
     [`enter ${NAME}`, (text = '') => typeIn(text, Key.ENTER)],

@@ -46,21 +46,21 @@ export const stored = <T>(key: string): Promise<T> =>
   driver.executeAsyncScript<T>('const [key, done] = arguments; browser.storage.local.get(key).then((found) => done(found[key]))', key)
 
 // The rows of the sidebar's list: the views, or the labels. The built-in entries stand below, apart.
-export const rows = (): Promise<string[]> => texts('#groups .Group:not(.Group--fixed) .Name')
+export const rows = (): Promise<string[]> => texts('#rows .Row:not(.Row--fixed) .Name')
 // Each with its count.
 export const counted = (): Promise<string[]> =>
   js(
-    "return [...document.querySelectorAll('#groups .Group:not(.Group--fixed)')].map((row) => `${row.querySelector('.Name').textContent} ${row.querySelector('small').textContent}`)"
+    "return [...document.querySelectorAll('#rows .Row:not(.Row--fixed)')].map((row) => `${row.querySelector('.Name').textContent} ${row.querySelector('small').textContent}`)"
   )
-export const marked = (): Promise<string[]> => texts('#groups .Group--marked .Name')
+export const marked = (): Promise<string[]> => texts('#rows .Row--marked .Name')
 export const markedSparks = (): Promise<string[]> => texts('#sparks .Spark--selected .Title')
 export const list = (): Promise<string> => js("return document.querySelector('.Side [aria-pressed=true]').textContent")
-export const openView = (): Promise<string> => js("return document.querySelector('.Rail .Group--active .Name')?.textContent ?? ''")
+export const openView = (): Promise<string> => js("return document.querySelector('.Rail .Row--active .Name')?.textContent ?? ''")
 export const tiles = (): Promise<string[]> => texts('#sparks .Spark[data-id] .Title')
 export const sparks = async (): Promise<string[]> =>
   (await stored<{ title: string; labels: string[] }[]>('sparks')).map((spark) => `${spark.title}: ${spark.labels.toSorted().join()}`)
 
-export const view = (name: string): Target => ['.Rail .Group', name]
+export const view = (name: string): Target => ['.Rail .Row', name]
 export const open = async (name: string, key?: string): Promise<void> => mouse.click(view(name), { end: true, ...(key ? { key } : {}) })
 export const undo = (): Promise<void> => click('#undo')
 export const redo = (): Promise<void> => click('#redo')
@@ -70,7 +70,7 @@ export const edit = (): Promise<void> => click('#editToggle')
 export const tile = (title: string, at = 0): string =>
   `[...document.querySelectorAll('#sparks .Spark[data-id]')].filter((each) => each.querySelector('.Title').textContent === ${JSON.stringify(title)})[${at}]`
 export const row = (name: string): string =>
-  `[...document.querySelectorAll('.Rail .Group')].find((each) => each.querySelector('.Name').textContent === ${JSON.stringify(name)})`
+  `[...document.querySelectorAll('.Rail .Row')].find((each) => each.querySelector('.Name').textContent === ${JSON.stringify(name)})`
 export const node = (selector: string): string => `document.querySelector(${JSON.stringify(selector)})`
 const send = (kind: string, to: string): Promise<boolean> =>
   js(`const at = ${to}
@@ -97,7 +97,7 @@ export const switchTo = async (to: 'Views' | 'Labels'): Promise<void> => {
 export const home = async (): Promise<void> => {
   await driver.get('about:blank')
   await driver.get(NEWTAB)
-  await until('the page', () => js("return document.querySelector('.Rail .Group--active') !== null"))
+  await until('the page', () => js("return document.querySelector('.Rail .Row--active') !== null"))
 }
 
 export interface Seed {

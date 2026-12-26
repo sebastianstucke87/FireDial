@@ -357,7 +357,7 @@ const openPicker = (texts: boolean, picked: object = {}, some: string[] = []): P
       labels: () => ${JSON.stringify(LABELS)},
       count: () => '1',
       chip: ({ label, excluded }) => chip(label, { 'data-label': label }, excluded ? 'minus' : 'plus'),
-      ${texts ? "canExclude: () => true, texts: { count: () => '2', chip: (word) => chip(word, { 'data-word': word }, 'search') }," : ''}
+      ${texts ? "canExclude: () => true, texts: { count: () => '2', chip: (word) => chip(word, { 'data-text': word }, 'search') }," : ''}
       onChange: (what) => log.push(what)
     })
     picker.set(${JSON.stringify(picked)}, [], ${JSON.stringify(some)})
@@ -370,7 +370,7 @@ const pickerChips = (): Promise<string[]> =>
 // * marks one picked, > the one Enter takes.
 const pickerRows = (): Promise<string[]> =>
   js(
-    "return [...document.querySelectorAll('#itList .RuleRow')].map((row) => (row.matches('.RuleRow--lit') ? '>' : '') + (row.matches('.RuleRow--on') ? '*' : '') + row.querySelector('span').textContent)"
+    "return [...document.querySelectorAll('#itList .PickRow')].map((row) => (row.matches('.PickRow--lit') ? '>' : '') + (row.matches('.PickRow--on') ? '*' : '') + row.querySelector('span').textContent)"
   )
 const pickerText = (): Promise<string> => js("return document.querySelector('#itText').value")
 

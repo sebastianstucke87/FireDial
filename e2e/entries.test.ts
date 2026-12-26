@@ -35,7 +35,7 @@ import {
 } from './seeded.ts'
 
 const ENTRIES = ['Duplicates', 'Empty', 'Offline', 'Unlabeled']
-const names = (): Promise<string[]> => texts('.Rail .Group .Name')
+const names = (): Promise<string[]> => texts('.Rail .Row .Name')
 const entries = (): Promise<string[]> => texts('#entries .Name')
 const countOf = (name: string): Promise<string> => js(`return ${row(name)}.querySelector('small')?.textContent ?? ''`)
 const note = (): Promise<string> =>
@@ -47,7 +47,7 @@ const opened = async (name: string): Promise<void> => {
 }
 // Where each row and the switch are.
 const places = (): Promise<string[]> =>
-  js(`return [...document.querySelectorAll('.Rail .Group, .Rail .Side')].map((each) => {
+  js(`return [...document.querySelectorAll('.Rail .Row, .Rail .Side')].map((each) => {
     const { x, y, width, height } = each.getBoundingClientRect()
     return [x, y, width, height].map(Math.round).join()
   })`)
@@ -65,7 +65,7 @@ test('the entries are at the bottom with icon and count, nothing moves in Edit, 
   await seed({ views: ['Work'] })
   await is('the rows', names, ['Work', 'All', ...ENTRIES])
   assert.deepEqual(await entries(), ['All', ...ENTRIES])
-  assert.equal(await count('#entries .Group__icon svg'), 5)
+  assert.equal(await count('#entries .Row__icon svg'), 5)
   assert.deepEqual([await countOf('Duplicates'), await countOf('Unlabeled')], ['1', '1'])
   for (const name of ENTRIES) {
     await opened(name)

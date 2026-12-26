@@ -93,7 +93,7 @@ export function applyPrefs(): void {
   root.dataset['labels'] = prefs.showLabels ? 'on' : 'off'
   root.dataset['labelColor'] = prefs.labelColor
   applyDensity(prefs.density)
-  applyGroupWidth(prefs.groupWidth)
+  applyRailWidth(prefs.groupWidth)
   applyColumns(prefs.columns)
   if (document.activeElement !== customInput) customInput.value = prefs.customColor.toUpperCase()
   for (const cell of $$('.Hex', HTMLElement)) cell.setAttribute('aria-pressed', String(prefs.color === 'custom' && cell.dataset['hex'] === prefs.customColor))
@@ -149,10 +149,10 @@ export function applyDensity(density: number): void {
 
 export const railResize = html('#railResize')
 
-export let groupWidth = defaultPrefs().groupWidth // px, as shown: ahead of the prefs while dragging
+export let railWidth = defaultPrefs().groupWidth // px, as shown: ahead of the prefs while dragging
 
-export function applyGroupWidth(width: number): void {
-  groupWidth = clamp(Math.round(width), MIN_COLUMN_WIDTH, MAX_COLUMN_WIDTH)
-  document.documentElement.style.setProperty('--rail', `${groupWidth}px`)
-  railResize.setAttribute('aria-valuenow', String(groupWidth))
+export function applyRailWidth(width: number): void {
+  railWidth = clamp(Math.round(width), MIN_COLUMN_WIDTH, MAX_COLUMN_WIDTH)
+  document.documentElement.style.setProperty('--rail', `${railWidth}px`)
+  railResize.setAttribute('aria-valuenow', String(railWidth))
 }

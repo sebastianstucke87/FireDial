@@ -81,9 +81,9 @@ const known = ({ views, sparks, labels }: State): string[] => [
 ]
 
 const chips = (): Promise<string[]> =>
-  js(`return [...document.querySelectorAll('#ruleBox .SearchChip, #ruleBox .RuleChip [data-word]')].map((chip) => {
-    const { label, word } = chip.dataset
-    return word !== undefined ? '?' + word : (chip.querySelector('use').getAttribute('href') === '#i-minus' ? '-' : '+') + label
+  js(`return [...document.querySelectorAll('#filterBox .SearchChip, #filterBox .PickChip [data-text]')].map((chip) => {
+    const { label, text } = chip.dataset
+    return text !== undefined ? '?' + text : (chip.querySelector('use').getAttribute('href') === '#i-minus' ? '-' : '+') + label
   })`)
 const chipsOf = ({ include, exclude, words }: Rule): string[] => [
   ...include.map((name) => `+${name}`),
@@ -98,9 +98,9 @@ interface Shown {
 }
 const shown = (): Promise<Shown> =>
   js(`return {
-    open: document.querySelector('.Rail .Group--active .Name')?.textContent ?? '',
+    open: document.querySelector('.Rail .Row--active .Name')?.textContent ?? '',
     tiles: [...document.querySelectorAll('#sparks .Spark[data-id] .Title, #sparks .ViewTile .Title')].map((title) => title.textContent).sort(),
-    counts: [...document.querySelectorAll('#groups .Group:not(.Group--fixed)')].map((row) => [row.querySelector('.Name').textContent, Number(row.querySelector('small').textContent)])
+    counts: [...document.querySelectorAll('#rows .Row:not(.Row--fixed)')].map((row) => [row.querySelector('.Name').textContent, Number(row.querySelector('small').textContent)])
   }`)
 
 // Duplicates, as spec/built-in.md says: the same name on the same domain, or the same page where one URL
@@ -163,25 +163,25 @@ async function check(): Promise<void> {
   await openFilter()
   const label = ({ rule }: View): string[] => [...low(chipsOf(rule))].sort()
   assert.deepEqual(low(await chips()).sort(), label(view), 'the chips of Edit view')
-  const on = await js<string[]>("return [...document.querySelectorAll('#ruleModal .RuleRow--on')].map((row) => row.dataset.label.toLowerCase()).sort()")
+  const on = await js<string[]>("return [...document.querySelectorAll('#viewModal .PickRow--on')].map((row) => row.dataset.label.toLowerCase()).sort()")
   assert.deepEqual(on, low([...view.rule.include, ...view.rule.exclude]).sort(), 'its rows')
-  assert.equal(await js("return document.querySelector('#ruleMatch [aria-pressed=true]').dataset.value"), view.rule.all ? 'on' : 'off')
+  assert.equal(await js("return document.querySelector('#filterMatch [aria-pressed=true]').dataset.value"), view.rule.all ? 'on' : 'off')
   const { length } = seen.tiles
-  assert.equal(await js("return document.querySelector('#ruleCount').textContent"), `${length} ${length === 1 ? 'spark' : 'sparks'}`)
-  await click(next() < 0.5 ? '#ruleModal [data-close]' : '#ruleModal [type=submit]')
-  await until('closed', async () => !(await visible('#ruleModal')))
+  assert.equal(await js("return document.querySelector('#filterCount').textContent"), `${length} ${length === 1 ? 'spark' : 'sparks'}`)
+  await click(next() < 0.5 ? '#viewModal [data-close]' : '#viewModal [type=submit]')
+  await until('closed', async () => !(await visible('#viewModal')))
   assert.deepEqual(await now(), before, 'looked at only')
 }
 
 async function openFilter(): Promise<void> {
   await click('#viewFilter')
-  await until('Edit view', () => visible('#ruleModal'))
+  await until('Edit view', () => visible('#viewModal'))
 }
 
 // Not by the mouse: the list may still be scrolling to what just landed in it.
 const tap = (name: string, ctrlKey = false): Promise<void> => js(`${row(name)}.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: ${ctrlKey} }))`)
 // None for a view whose label has no spark while the labels are listed.
-const openView = (): Promise<string | undefined> => js("return document.querySelector('.Rail .Group--active .Name')?.textContent")
+const openView = (): Promise<string | undefined> => js("return document.querySelector('.Rail .Row--active .Name')?.textContent")
 async function show(name: string): Promise<void> {
   if ((await openView()) === name) return // a click into the open one's name would edit it
   await tap(name)
@@ -225,7 +225,7 @@ function forget(): void {
 }
 
 // Marks are a step's own: none are left for the next one.
-const marks = (): Promise<number> => js("return document.querySelectorAll('.Spark--selected, .Group--marked').length")
+const marks = (): Promise<number> => js("return document.querySelectorAll('.Spark--selected, .Row--marked').length")
 async function unmark(): Promise<void> {
   if (!(await marks())) return
   await js('document.activeElement?.blur()')
@@ -353,15 +353,15 @@ const STEP: Record<string, (of: State) => Promise<string | false>> = {
   'new view': async (of) => {
     if (!free(of).length) return false
     const name = one(free(of))
-    await click('#newGroup')
+    await click('#addRow')
     await press(name, Key.ENTER)
     await until('the view', async () => (await openView()) === name)
     await until('stored', async () => titles(await now()).includes(name))
     await openFilter()
     assert.deepEqual(await chips(), [`+${name}`], 'a new view asks for its own label')
-    assert.equal(await js("return document.querySelector('#ruleModal .RuleRow--on')?.dataset.label"), name)
-    await click('#ruleModal [data-close]')
-    await until('closed', async () => !(await visible('#ruleModal')))
+    assert.equal(await js("return document.querySelector('#viewModal .PickRow--on')?.dataset.label"), name)
+    await click('#viewModal [data-close]')
+    await until('closed', async () => !(await visible('#viewModal')))
     return name
   },
   'edit view': async (of) => {
@@ -376,26 +376,26 @@ const STEP: Record<string, (of: State) => Promise<string | false>> = {
         const [label, sign] = [one(known(of)), one(['plus', 'minus'])]
         did.push(`${sign} ${label}`)
         await js(
-          "[...document.querySelectorAll('#ruleModal .RuleRow')].find((row) => row.dataset.label === arguments[0]).querySelector(`[data-sign=${arguments[1]}]`).click()",
+          "[...document.querySelectorAll('#viewModal .PickRow')].find((row) => row.dataset.label === arguments[0]).querySelector(`[data-sign=${arguments[1]}]`).click()",
           label,
           sign
         )
       } else if (roll < 0.8) {
         const word = one(['alp', 'news', 'docs', 'trip'])
         did.push(word)
-        await driver.findElement(By.css('#ruleText')).click()
+        await driver.findElement(By.css('#filterText')).click()
         await press(word, Key.ENTER)
       } else {
         const value = one(['on', 'off'])
         did.push(`match ${value}`)
-        await click(`#ruleMatch [data-value=${value}]`)
+        await click(`#filterMatch [data-value=${value}]`)
       }
     }
     const picked = low(await chips()).sort()
-    const [{ tiles }, all] = [await shown(), await js("return document.querySelector('#ruleMatch [aria-pressed=true]').dataset.value === 'on'")]
+    const [{ tiles }, all] = [await shown(), await js("return document.querySelector('#filterMatch [aria-pressed=true]').dataset.value === 'on'")]
     const isSaved = next() < 0.8
-    await click(isSaved ? '#ruleModal [type=submit]' : '#ruleModal [data-close]')
-    await until('closed', async () => !(await visible('#ruleModal')))
+    await click(isSaved ? '#viewModal [type=submit]' : '#viewModal [data-close]')
+    await until('closed', async () => !(await visible('#viewModal')))
     if (!isSaved) return `${view.title}: ${did.join()}, cancelled`
     await until('saved', async () => {
       const saved = (await now()).views.find((each) => each.id === view.id)
@@ -442,8 +442,8 @@ const STEP: Record<string, (of: State) => Promise<string | false>> = {
     const [view, to] = [one(of.views), one(free(of))]
     gone = [view.title]
     await show(view.title)
-    await js("document.querySelector('#groups .Group--active .NameInput').focus()")
-    await until('the field', () => js("return document.activeElement?.matches('#groups .NameInput') === true"))
+    await js("document.querySelector('#rows .Row--active .NameInput').focus()")
+    await until('the field', () => js("return document.activeElement?.matches('#rows .NameInput') === true"))
     await type(to)
     await until('renamed', async () => titles(await now()).includes(to))
     return `${view.title} to ${to}`
@@ -495,7 +495,7 @@ const STEP: Record<string, (of: State) => Promise<string | false>> = {
     await show(first)
     await tap(second, true)
     await click('#viewFilter')
-    await until('its name to type over', () => js("return document.activeElement.matches('.Group--naming .NameInput')"))
+    await until('its name to type over', () => js("return document.activeElement.matches('.Row--naming .NameInput')"))
     await press(Key.ENTER)
     await until('the view', async () => (await now()).views.length === of.views.length + 1)
     await until('the views', async () => (await list()) === 'Views')
@@ -704,8 +704,8 @@ const STEP: Record<string, (of: State) => Promise<string | false>> = {
     else await pick(entry)
     if (entry === 'Delete') await deleteView(of, view)
     else if (entry === 'Edit view') {
-      await until('Edit view', () => visible('#ruleModal'))
-      await click('#ruleModal [data-close]')
+      await until('Edit view', () => visible('#viewModal'))
+      await click('#viewModal [data-close]')
       await closed()
     }
     if (entry !== 'Delete') assert.deepEqual(await now(), of, 'nothing changed')

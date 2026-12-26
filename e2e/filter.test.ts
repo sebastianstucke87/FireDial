@@ -40,27 +40,27 @@ const realClick = (selector: string): Promise<void> => driver.findElement(By.css
 const chipsIn = (selector: string): Promise<string[]> =>
   js(
     `return [...document.querySelectorAll(arguments[0])].map((chip) => {
-      const { label, word } = chip.dataset
+      const { label, text } = chip.dataset
       const icon = chip.querySelector('use').getAttribute('href')
-      if (word !== undefined) return (icon === '#i-search' ? '?' : icon) + word
+      if (text !== undefined) return (icon === '#i-search' ? '?' : icon) + text
       return ({ '#i-minus': '-', '#i-plus': '+' })[icon] + label
     })`,
     selector
   )
-const filterChips = (): Promise<string[]> => chipsIn('#ruleBox .SearchChip, #ruleBox .RuleChip [data-word]')
+const filterChips = (): Promise<string[]> => chipsIn('#filterBox .SearchChip, #filterBox .PickChip [data-text]')
 const searchChips = (): Promise<string[]> => chipsIn('#searchChips .SearchChip')
 
 // The filter's rows with their counts; > marks the one Enter takes.
 const filterRows = (): Promise<string[]> =>
   js(
-    "return [...document.querySelectorAll('.RuleRow')].map((row) => `${row.matches('.RuleRow--lit') ? '>' : ''}${row.dataset.word !== undefined ? '?' + row.dataset.word : row.dataset.label} ${row.querySelector('small').textContent}`)"
+    "return [...document.querySelectorAll('.PickRow')].map((row) => `${row.matches('.PickRow--lit') ? '>' : ''}${row.dataset.text !== undefined ? '?' + row.dataset.text : row.dataset.label} ${row.querySelector('small').textContent}`)"
   )
-const found = (): Promise<string> => js("return document.querySelector('#ruleCount').textContent")
-const field = (): Promise<string> => js("return document.querySelector('#ruleText').value")
-const pressed = (): Promise<string[]> => texts('#ruleMatch [aria-pressed=true]')
-const sign = (label: string, which: 'plus' | 'minus'): Promise<void> => realClick(`.RuleRow[data-label="${label}"] [data-sign=${which}]`)
-const row = (label: string): Promise<void> => realClick(`.RuleRow[data-label="${label}"] > span`)
-const isOpen = (): Promise<boolean> => visible('#ruleModal')
+const found = (): Promise<string> => js("return document.querySelector('#filterCount').textContent")
+const field = (): Promise<string> => js("return document.querySelector('#filterText').value")
+const pressed = (): Promise<string[]> => texts('#filterMatch [aria-pressed=true]')
+const sign = (label: string, which: 'plus' | 'minus'): Promise<void> => realClick(`.PickRow[data-label="${label}"] [data-sign=${which}]`)
+const row = (label: string): Promise<void> => realClick(`.PickRow[data-label="${label}"] > span`)
+const isOpen = (): Promise<boolean> => visible('#viewModal')
 
 async function show(name: string): Promise<void> {
   await open(name)
@@ -70,10 +70,10 @@ async function show(name: string): Promise<void> {
 async function openFilter(): Promise<void> {
   await click('#viewFilter')
   await until('Edit view', isOpen)
-  await realClick('#ruleText')
+  await realClick('#filterText')
 }
 
-const removeChip = (label: string): Promise<void> => realClick(`#ruleBox [data-remove="${label}"]`)
+const removeChip = (label: string): Promise<void> => realClick(`#filterBox [data-remove="${label}"]`)
 
 // A view with an empty filter, in Edit, with the filter open.
 async function filtering(): Promise<void> {
@@ -86,7 +86,7 @@ async function filtering(): Promise<void> {
 }
 
 async function save(): Promise<void> {
-  await realClick('#ruleModal [type=submit]')
+  await realClick('#viewModal [type=submit]')
   await until('closed', async () => !(await isOpen()))
   // stored a moment after the dialog is gone
   await until('saved', async () => (await stored<{ rule: { words: string[] } }[]>('views')).some((view) => view.rule.words.length > 0))
@@ -102,10 +102,10 @@ test("+ and - on a label's row include and exclude, a click on the row includes 
   await is('its sparks', found, '2 sparks')
   await sign('web', 'plus')
   await is('any of them', found, '3 sparks')
-  await click('#ruleMatch [data-value=on]')
+  await click('#filterMatch [data-value=on]')
   await is('all of them', found, '1 spark')
   await is('the grid follows', tiles, ['Gamma'])
-  await click('#ruleMatch [data-value=off]')
+  await click('#filterMatch [data-value=off]')
   await is('any again', found, '3 sparks')
   await sign('web', 'minus')
   await is('excluded', filterChips, ['+news', '-web'])
@@ -124,10 +124,10 @@ test("+ and - on a label's row include and exclude, a click on the row includes 
 test('typed text has a row of its own, and Enter takes the row lit', async () => {
   await filtering()
   await sign('news', 'plus')
-  await realClick('#ruleText')
+  await realClick('#filterText')
   await press('lph')
   await is('the text, with its count', filterRows, ['>?lph 1'])
-  assert.equal(await js("return document.querySelector('.RuleRow--lit kbd').textContent"), 'Enter')
+  assert.equal(await js("return document.querySelector('.PickRow--lit kbd').textContent"), 'Enter')
   await press(Key.ENTER)
   await is('a text chip', filterChips, ['+news', '?lph'])
   assert.equal(await field(), '')
@@ -144,7 +144,7 @@ test('typed text has a row of its own, and Enter takes the row lit', async () =>
   await is('round to the top', lit, '>w')
   await press(Key.ARROW_DOWN, Key.ARROW_DOWN)
   await is('down', lit, '>wiki')
-  assert.equal(await count('.RuleRow kbd'), 1)
+  assert.equal(await count('.PickRow kbd'), 1)
   await press(Key.ENTER)
   await is('that one taken', filterChips, ['+news', '?lph', '+wiki'])
 
@@ -182,11 +182,11 @@ test('chips stay in the order added, also saved, and ✕ and Backspace take them
   await filtering()
   await sign('news', 'plus')
   await sign('wiki', 'plus')
-  await realClick('#ruleText')
+  await realClick('#filterText')
   await press('lph', Key.ENTER)
   await sign('help', 'minus')
   await sign('web', 'plus')
-  await realClick('#ruleText')
+  await realClick('#filterText')
   const added = ['+news', '+wiki', '?lph', '-help', '+web']
   await is('as added', filterChips, added)
   await save()
@@ -199,14 +199,14 @@ test('chips stay in the order added, also saved, and ✕ and Backspace take them
   await is('and in a new tab', filterChips, added)
 
   const remove = async (at: number): Promise<void> => {
-    const buttons = await driver.findElements(By.css('#ruleBox .Chip__remove'))
+    const buttons = await driver.findElements(By.css('#filterBox .Chip__remove'))
     await buttons[at]?.click()
   }
   await remove(2)
   await is('✕ on the text', filterChips, ['+news', '+wiki', '-help', '+web'])
   await remove(1)
   await is('✕ on a label', filterChips, ['+news', '-help', '+web'])
-  await realClick('#ruleText')
+  await realClick('#filterText')
   await press(Key.BACK_SPACE)
   await is('Backspace: the last', filterChips, ['+news', '-help'])
   await press('x', Key.BACK_SPACE)
@@ -219,8 +219,8 @@ test('chips stay in the order added, also saved, and ✕ and Backspace take them
 const offers = (): Promise<string[]> =>
   js(
     `return [...document.querySelectorAll('#suggest .SuggestItem')].map((item) => {
-      const { label, word, url, exclude } = item.dataset
-      if (word !== undefined) return 'text ' + word
+      const { label, text, url, exclude } = item.dataset
+      if (text !== undefined) return 'text ' + text
       if (label !== undefined) return (exclude === undefined ? 'include ' : 'exclude ') + label
       return url !== undefined ? 'url' : 'web'
     })`
@@ -247,14 +247,14 @@ test('a text without + or - is always searched for: a chip with the magnifier, t
   await press(Key.ENTER)
   await is('two texts', searchChips, ['?news', '?web'])
   await is('one icon each', icons, ['#i-search', '#i-search'])
-  await realClick('#searchChips [data-word=news]')
+  await realClick('#searchChips [data-text=news]')
   await is('a click leaves it a text', icons, ['#i-search', '#i-search'])
   await clearSearch()
   for (const text of ['github.com', 'https://example.org/a']) {
     await searchFor(text)
     await is('also like a URL', offers, ['url', `text ${text}`, 'web'])
-    await is('nothing found', () => texts('#suggest [data-word] small'), ['0 sparks'])
-    await realClick('#suggest [data-word]')
+    await is('nothing found', () => texts('#suggest [data-text] small'), ['0 sparks'])
+    await realClick('#suggest [data-text]')
     await is(`${text}: a chip`, searchChips, [`?${text}`])
     await clearSearch()
   }
@@ -318,7 +318,7 @@ test('after a + or - it is always a label, also when there is none called so yet
   await is('a label with a +', filterChips, ['+web', '-bar', '-baz', '-news', '+qux'])
   await press('web', Key.ENTER)
   await is('a text without', filterChips, ['+web', '-bar', '-baz', '-news', '+qux', '?web'])
-  await realClick('#ruleModal [data-close]')
+  await realClick('#viewModal [data-close]')
 })
 
 test("the search's chips stay in the order added, and a click turns a label's + into - and back", async () => {
@@ -497,7 +497,7 @@ async function filteringWork(): Promise<void> {
   await openFilter()
 }
 const saveNow = async (): Promise<void> => {
-  await realClick('#ruleModal [type=submit]')
+  await realClick('#viewModal [type=submit]')
   await until('closed', async () => !(await isOpen()))
 }
 
@@ -507,9 +507,9 @@ test("a view's own label is a chip of its filter, and the filter filters by it l
   await is('its sparks', found, '2 sparks')
   await sign('news', 'plus')
   await is('any of both', tiles, ['Alpha', 'Beta', 'Gamma'])
-  await click('#ruleMatch [data-value=on]')
+  await click('#filterMatch [data-value=on]')
   await is('both', tiles, ['Beta'])
-  await click('#ruleMatch [data-value=off]')
+  await click('#filterMatch [data-value=off]')
   await removeChip('Work')
   await is('without its own label', tiles, ['Beta', 'Gamma'])
   await saveNow()
@@ -554,7 +554,7 @@ test('a spark dropped on a view gets its label, and shows there: the filter asks
 test('a spark dropped on a view with Match all: said when the filter leaves it out, and labeled anyway', async () => {
   await filteringWork()
   await sign('news', 'plus')
-  await click('#ruleMatch [data-value=on]')
+  await click('#filterMatch [data-value=on]')
   await saveNow()
   await show('All')
   await drag(tile('Rest'), rowOf('Work'))
@@ -574,14 +574,14 @@ test('a text can be added although a label is called the same, before it and aft
   const lit = async (): Promise<string> => (await filterRows()).find((each) => each.startsWith('>')) ?? ''
   await filteringWork()
   await sign('news', 'plus')
-  await realClick('#ruleText')
+  await realClick('#filterText')
   await press('news')
   await is('the label is in: the text', lit, '>?news 2')
   await press(Key.ENTER)
   await both('+Work', '+news', '?news')
 
   await filteringWork()
-  await realClick('#ruleText')
+  await realClick('#filterText')
   await press('news')
   await is('the text, whether the label is in or not', lit, '>?news 2')
   await press(Key.ENTER)
@@ -589,21 +589,21 @@ test('a text can be added although a label is called the same, before it and aft
   await both('+Work', '?news', '+news')
 
   await filteringWork()
-  await realClick('#ruleText')
+  await realClick('#filterText')
   await press('Work')
-  await realClick('.RuleRow--word > span')
+  await realClick('.PickRow--text > span')
   await is('the text, and the grid with it', tiles, ['Alpha', 'Beta', 'Working'])
   await both('+Work', '?Work')
   await removeChip('Work')
-  await is('one of them off', () => count('#ruleBox .RuleChip'), 1)
+  await is('one of them off', () => count('#filterBox .PickChip'), 1)
 })
 
 test('the ring of a clicked chip is around the whole chip', async () => {
   await filteringWork()
-  await realClick('#ruleBox .SearchChip')
+  await realClick('#filterBox .SearchChip')
   await is('changed over', filterChips, ['-Work'])
   const rings = await js<string[]>(
-    "return [document.activeElement, document.activeElement.closest('.RuleChip')].map((each) => getComputedStyle(each).outlineStyle)"
+    "return [document.activeElement, document.activeElement.closest('.PickChip')].map((each) => getComputedStyle(each).outlineStyle)"
   )
   assert.deepEqual(rings, ['none', 'solid'])
 })
@@ -618,7 +618,7 @@ test('two views merged ask for the labels and texts of both, and show the sparks
     await show(name)
     await openFilter()
     await sign(label, 'plus')
-    await realClick('#ruleText')
+    await realClick('#filterText')
     await press(text, Key.ENTER)
     await saveNow()
   }
@@ -637,7 +637,7 @@ test('two new views merged: one is left, with both labels in its filter, and bot
   await seed()
   await edit()
   for (const name of ['a', 'b']) {
-    await click('#newGroup')
+    await click('#addRow')
     await press(name, Key.ENTER)
     await is('opened', openView, name)
   }
@@ -647,7 +647,7 @@ test('two new views merged: one is left, with both labels in its filter, and bot
   await is('one view', rows, ['a'])
   await openFilter()
   await is('both labels', filterChips, ['+a', '+b'])
-  await realClick('#ruleModal [data-close]')
+  await realClick('#viewModal [data-close]')
   await switchTo('Labels')
   await is('listed without a spark', rows, ['a', 'b', 'help', 'news', 'web', 'wiki'])
   await switchTo('Views')
@@ -659,7 +659,7 @@ test('views with Match all are not merged with others, and nothing changes', asy
   await show('Work')
   await openFilter()
   await sign('news', 'plus')
-  await click('#ruleMatch [data-value=on]')
+  await click('#filterMatch [data-value=on]')
   await saveNow()
   await until('saved', async () => (await stored<{ title: string; rule: { all: boolean } }[]>('views')).some((view) => view.title === 'Work' && view.rule.all))
   const before = await stored('views')
@@ -671,12 +671,12 @@ test('views with Match all are not merged with others, and nothing changes', asy
 })
 
 test('two views may be called the same: each is opened, renamed and deleted on its own', async () => {
-  const at = (index: number): string => `document.querySelectorAll('#groups .Group:not(.Group--fixed)')[${index}]`
+  const at = (index: number): string => `document.querySelectorAll('#rows .Row:not(.Row--fixed)')[${index}]`
   const active = (): Promise<number> =>
-    js("return [...document.querySelectorAll('#groups .Group:not(.Group--fixed)')].findIndex((row) => row.matches('.Group--active'))")
+    js("return [...document.querySelectorAll('#rows .Row:not(.Row--fixed)')].findIndex((row) => row.matches('.Row--active'))")
   await seed({ views: ['web'] })
   await edit()
-  await click('#newGroup')
+  await click('#addRow')
   await press('Web', Key.ENTER)
   await is('spelled as the label is', rows, ['web', 'web'])
   await is('the new one is open', active, 1)
@@ -696,7 +696,7 @@ test('two views may be called the same: each is opened, renamed and deleted on i
   assert.ok((await sparks()).includes('Beta: web'), 'the label is the one of the other, too')
   await openFilter()
   await is('its new label is asked for as well', filterChips, ['+web', '+First'])
-  await realClick('#ruleModal [data-close]')
+  await realClick('#viewModal [data-close]')
   await click('#undo')
   await is('undone', rows, ['web', 'web'])
   await js(`${at(0)}.click()`)
@@ -720,10 +720,10 @@ test('in every list a label has the icon of labels, whether a view is called so 
   await edit()
   await show('web')
   await openFilter()
-  await is('in Edit view', () => icons('#ruleModal .RuleRow'), ['#i-tag'])
-  await realClick('#ruleModal [data-close]')
+  await is('in Edit view', () => icons('#viewModal .PickRow'), ['#i-tag'])
+  await realClick('#viewModal [data-close]')
   await js(`${tile('Beta')}.querySelector('.EditSpark').click()`)
-  await is('in the spark dialog', () => icons('#sparkModal .RuleRow'), ['#i-tag'])
-  await is('its chip there, too', () => icons('#sparkPick .RuleChip'), ['#i-plus'])
+  await is('in the spark dialog', () => icons('#sparkModal .PickRow'), ['#i-tag'])
+  await is('its chip there, too', () => icons('#sparkPick .PickChip'), ['#i-plus'])
   await realClick('#sparkModal [data-close]')
 })

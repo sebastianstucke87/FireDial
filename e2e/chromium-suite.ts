@@ -130,7 +130,7 @@ export function chromiumTests(browser: Chromium, name: string): void {
     const before = await driver.getAllWindowHandles()
     // What the notification sends when clicked.
     await js(`
-      const viewId = Number(document.querySelector('.Rail .Group--active').dataset.id)
+      const viewId = Number(document.querySelector('.Rail .Row--active').dataset.id)
       const sparkId = Number(document.querySelector('#sparks .Spark[data-id]').dataset.id)
       void browser.runtime.sendMessage({ viewId, sparkId })`)
     await until('the new tab', async () => (await driver.getAllWindowHandles()).length === before.length + 1)

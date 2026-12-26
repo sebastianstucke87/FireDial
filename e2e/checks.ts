@@ -60,11 +60,11 @@ export async function checkHighlightOutlivesRedraw(driver: WebDriver, until: Unt
 export async function checkViewSort(driver: WebDriver, until: Until): Promise<void> {
   const js = <T>(code: string, ...args: unknown[]): Promise<T> => driver.executeScript<T>(code, ...args)
   const click = (selector: string): Promise<void> => js('document.querySelector(arguments[0]).click()', selector)
-  const names = (kind = ''): Promise<string[]> => js(`return [...document.querySelectorAll("#groups .Group${kind} .Name")].map((name) => name.textContent)`)
+  const names = (kind = ''): Promise<string[]> => js(`return [...document.querySelectorAll("#rows .Row${kind} .Name")].map((name) => name.textContent)`)
   const shows = (what: string, order: string[]): Promise<void> => until(what, async () => (await names()).join() === order.join())
   const places = (): Promise<number[]> =>
     js(
-      "return ['.RailHead .Logo', '#entries .Group', '#newGroup'].flatMap((each) => { const { x, y, width } = document.querySelector(each).getBoundingClientRect(); return [x, y, width] })"
+      "return ['.RailHead .Logo', '#entries .Row', '#addRow'].flatMap((each) => { const { x, y, width } = document.querySelector(each).getBoundingClientRect(); return [x, y, width] })"
     )
   const button = (): Promise<string> => js("return document.querySelector('#viewSort .Dropdown__button').getAttribute('aria-label')")
   const entries = (): Promise<string[]> => js("return [...document.querySelectorAll('#entries .Name')].map((name) => name.textContent)")
@@ -89,7 +89,7 @@ export async function checkViewSort(driver: WebDriver, until: Until): Promise<vo
   const start = await names()
   // by date added and by name must differ, or a step between the two can't be waited for
   for (const name of ['view 10', 'Zeta', 'View 9']) {
-    await click('#newGroup')
+    await click('#addRow')
     await driver.actions().sendKeys(name, Key.ENTER).perform()
     await until(name, async () => (await names()).includes(name))
   }
@@ -119,7 +119,7 @@ export async function checkViewSort(driver: WebDriver, until: Until): Promise<vo
 
   await js(`
     const dataTransfer = new DataTransfer()
-    const rows = [...document.querySelectorAll('#groups .Group')]
+    const rows = [...document.querySelectorAll('#rows .Row')]
     const handle = rows[0].querySelector('.Handle')
     const target = rows.at(-1)
     const fire = (node, type, more = {}) => node.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer, ...more }))
@@ -160,13 +160,13 @@ export async function checkViewChips(driver: WebDriver, until: Until): Promise<v
       .sendKeys(...keys)
       .perform()
   const open = (dialog: string): Promise<boolean> => js('return document.querySelector(arguments[0]).open', dialog)
-  const views = (): Promise<string[]> => js("return [...document.querySelectorAll('#groups .Group .Name')].map((name) => name.textContent)")
+  const views = (): Promise<string[]> => js("return [...document.querySelectorAll('#rows .Row .Name')].map((name) => name.textContent)")
   // Each chip: its label and its tooltip.
   const chips = (): Promise<string[]> =>
-    js(`return [...document.querySelectorAll('#sparkPick .RuleChip .SearchChip')].map((chip) =>
+    js(`return [...document.querySelectorAll('#sparkPick .PickChip .SearchChip')].map((chip) =>
       [chip.dataset.label, chip.title].join(' | '))`)
   const heights = (): Promise<number[]> =>
-    js("return [...new Set([...document.querySelectorAll('#sparkPick .RuleChip')].map((chip) => chip.getBoundingClientRect().height))]")
+    js("return [...new Set([...document.querySelectorAll('#sparkPick .PickChip')].map((chip) => chip.getBoundingClientRect().height))]")
   const type = async (field: string, ...labels: string[]): Promise<void> => {
     await driver.findElement(By.css(field)).click()
     for (const label of labels) await press(label, Key.ENTER)
@@ -185,27 +185,27 @@ export async function checkViewChips(driver: WebDriver, until: Until): Promise<v
     )
 
   await click('#editToggle')
-  await click('#entries .Group[data-kind=all] .Name')
+  await click('#entries .Row[data-kind=all] .Name')
   const [start, untouched] = [await views(), await kept()]
   await click('.Side [data-side=labels]')
-  await click('#newGroup')
+  await click('#addRow')
   await press('bus', Key.ENTER)
   await until('the label', async () => (await kept()).includes('bus'))
   await until('listed', async () => (await views()).includes('bus')) // or it would open Labels again
   await click('.Side [data-side=views]')
   await until('the views', () => js("return document.querySelector('.Side [data-side=views]').getAttribute('aria-pressed') === 'true'"))
   for (const name of ['Bar chips', 'Foo chips']) {
-    await click('#newGroup')
+    await click('#addRow')
     await press(name, Key.ENTER)
-    await until(name, () => js("return document.querySelector('#groups .Group--active .Name')?.textContent === arguments[0]", name))
+    await until(name, () => js("return document.querySelector('#rows .Row--active .Name')?.textContent === arguments[0]", name))
   }
   await click('#viewFilter')
-  await until('the view dialog', () => open('#ruleModal'))
-  await type('#ruleText', '+bus', '+Bar chips')
-  assert.equal(await js("return document.querySelector('#ruleModal .icon[role=img]') === null"), true, 'only the spark dialog marks them')
-  await click('#ruleModal [type=submit]')
-  await until('the view saved', async () => !(await open('#ruleModal')))
-  await click('#entries .Group[data-kind=all] .Name')
+  await until('the view dialog', () => open('#viewModal'))
+  await type('#filterText', '+bus', '+Bar chips')
+  assert.equal(await js("return document.querySelector('#viewModal .icon[role=img]') === null"), true, 'only the spark dialog marks them')
+  await click('#viewModal [type=submit]')
+  await until('the view saved', async () => !(await open('#viewModal')))
+  await click('#entries .Row[data-kind=all] .Name')
 
   await editFirst()
   const before = await chips()
@@ -353,7 +353,7 @@ export async function restore(driver: WebDriver, until: Until, backup: object): 
     assert.equal(await driver.executeScript("return document.querySelector('#importModal').getAttribute('aria-label')"), 'Backup restored')
     await driver.executeScript("document.querySelector('#importDone').click(); history.replaceState(null, '')")
     await driver.navigate().refresh()
-    await until('the page', () => driver.executeScript("return document.querySelector('.Rail .Group--active') !== null"))
+    await until('the page', () => driver.executeScript("return document.querySelector('.Rail .Row--active') !== null"))
   } finally {
     rmSync(folder, { recursive: true, force: true })
   }
@@ -378,16 +378,14 @@ export async function checkSidebar(driver: WebDriver, until: Until, base: string
   })
   // The sidebar's rows below the switch: the views, or the labels.
   const rows = (): Promise<string[]> =>
-    js(
-      "return [...document.querySelectorAll('#groups .Group:not(.Group--fixed)')].filter((row) => !row.hidden).map((row) => row.querySelector('.Name').textContent)"
-    )
+    js("return [...document.querySelectorAll('#rows .Row:not(.Row--fixed)')].filter((row) => !row.hidden).map((row) => row.querySelector('.Name').textContent)")
   const list = (): Promise<string> => js("return document.querySelector('.Side [aria-pressed=true]').textContent")
   const titles = (): Promise<string[]> => js("return [...document.querySelectorAll('#sparks .Spark[data-id] .Title')].map((title) => title.textContent)")
-  const open = (): Promise<string> => js("return document.querySelector('.Rail .Group--active .Name').textContent")
+  const open = (): Promise<string> => js("return document.querySelector('.Rail .Row--active .Name').textContent")
   const stored = (): Promise<number> =>
     driver.executeAsyncScript("const done = arguments[0]; browser.storage.local.get('sparks').then(({ sparks }) => done(sparks.length))")
-  const entry = (name: string): Promise<void> => mouse.click(['.Rail .Group', name], { end: true })
-  const handle = (label: string): Target => ['#groups .Group', label, '.Handle']
+  const entry = (name: string): Promise<void> => mouse.click(['.Rail .Row', name], { end: true })
+  const handle = (label: string): Target => ['#rows .Row', label, '.Handle']
 
   await entry('All')
   await js("document.querySelector('#editToggle').click()")
@@ -406,17 +404,17 @@ export async function checkSidebar(driver: WebDriver, until: Until, base: string
   await js("document.querySelector('.Side [data-side=labels]').click()")
   await until('the labels', async () => (await rows()).join() === 'wiki,wikis')
 
-  await mouse.pull(handle('wikis'), ['#groups .Group', 'wiki'], { upper: true })
+  await mouse.pull(handle('wikis'), ['#rows .Row', 'wiki'], { upper: true })
   await until('the labels in the new order', async () => (await rows()).join() === 'wikis,wiki')
   await driver.executeScript(
-    "for (const name of ['wiki', 'wikis']) [...document.querySelectorAll('#groups .Group')].find((row) => row.querySelector('.Name').textContent === name).querySelector('.Name').dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }))"
+    "for (const name of ['wiki', 'wikis']) [...document.querySelectorAll('#rows .Row')].find((row) => row.querySelector('.Name').textContent === name).querySelector('.Name').dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }))"
   )
   await js("document.querySelector('#merge').click()")
   await until('the labels as one', async () => (await rows()).join() === 'wiki')
 
   await mouse.hold(handle('wiki'), '.Side [data-side=views]')
   await until('the views, while held', async () => (await list()) === 'Views')
-  await mouse.over('#newGroup')
+  await mouse.over('#addRow')
   await mouse.release()
   // the list lent stays open: it shows what's made
   await until('the label as a view', async () => (await list()) === 'Views' && (await rows()).join() === 'wiki')
@@ -475,9 +473,9 @@ export async function checkDrops(driver: WebDriver, until: Until, base: string):
       .join() ?? ''
   const titles = (): Promise<string[]> => js("return [...document.querySelectorAll('#sparks .Spark[data-id] .Title')].map((title) => title.textContent)")
   const list = (): Promise<string> => js("return document.querySelector('.Side [aria-pressed=true]').textContent")
-  const row = (name: string): Target => ['#groups .Group', name]
-  const handle = (label: string): Target => ['#groups .Group', label, '.Handle']
-  const entry = (name: string): Promise<void> => mouse.click(['.Rail .Group', name], { end: true })
+  const row = (name: string): Target => ['#rows .Row', name]
+  const handle = (label: string): Target => ['#rows .Row', label, '.Handle']
+  const entry = (name: string): Promise<void> => mouse.click(['.Rail .Row', name], { end: true })
   const labels = async (): Promise<void> => {
     await js("document.querySelector('.Side [data-side=labels]').click()")
     await until('the labels', async () => (await list()) === 'Labels')
@@ -499,7 +497,7 @@ export async function checkDrops(driver: WebDriver, until: Until, base: string):
   await labels()
   await lend(handle('wiki'))
   await mouse.over(row('Strict'))
-  assert.equal(await js("return document.querySelector('.Group--drop') === null"), true, 'Match all takes no label')
+  assert.equal(await js("return document.querySelector('.Row--drop') === null"), true, 'Match all takes no label')
   await mouse.release()
   await until('the labels again', async () => (await list()) === 'Labels')
   assert.equal(await included('Strict'), 'help,news')
@@ -511,9 +509,9 @@ export async function checkDrops(driver: WebDriver, until: Until, base: string):
   await until('the labels again', async () => (await list()) === 'Labels')
 
   await lend('#sparks .Spark[data-id]:nth-child(3)')
-  await mouse.over('#newGroup')
+  await mouse.over('#addRow')
   await mouse.release()
-  await until('the name field', () => js("return document.activeElement.matches('.NewGroupInput')"))
+  await until('the name field', () => js("return document.activeElement.matches('.AddRowInput')"))
   await driver.actions().sendKeys('Dropped', Key.ENTER).perform()
   await until('the new view', async () => (await kept()).views.some((view) => view.title === 'Dropped'))
   assert.equal(await list(), 'Views', 'the list lent stays open')

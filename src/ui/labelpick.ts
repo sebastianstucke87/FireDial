@@ -52,9 +52,9 @@ export function isCompleting({ key, shiftKey, ctrlKey, altKey, metaKey }: Keyboa
 // A chip with a button to remove it.
 export function withRemove(chip: HTMLElement, name: string): HTMLElement {
   const remove = el('button', { type: 'button', class: 'Chip__remove', 'data-remove': name, 'aria-label': `Remove ${name}` }, icon('x'))
-  const box = el('span', { class: `${chip.className} RuleChip`, style: chip.getAttribute('style') ?? '' }, chip, remove)
+  const box = el('span', { class: `${chip.className} PickChip`, style: chip.getAttribute('style') ?? '' }, chip, remove)
   box.classList.remove('SearchChip')
-  chip.classList.remove('Chip', 'SearchChip--word')
+  chip.classList.remove('Chip', 'SearchChip--text')
   chip.removeAttribute('style')
   return box
 }
@@ -88,8 +88,8 @@ export class LabelPick {
       'aria-expanded': 'false'
     })
     this.box = el('div', { class: 'Input ChipField__box', id: `${name}Box` }, this.text)
-    this.list = el('div', { class: 'RuleList', id: `${name}List`, role: 'grid', 'aria-label': title })
-    root.classList.add('RulePick')
+    this.list = el('div', { class: 'PickList', id: `${name}List`, role: 'grid', 'aria-label': title })
+    root.classList.add('Pick')
     root.append(this.box, this.list)
     addScrollbar(this.box)
     addScrollbar(this.list)
@@ -106,7 +106,7 @@ export class LabelPick {
       this.focus()
     })
     this.box.addEventListener('click', (event) => {
-      if (closest(event, '.Chip__remove')) this.drop(closest(event, '.RuleChip')?.querySelector<HTMLElement>('.SearchChip'))
+      if (closest(event, '.Chip__remove')) this.drop(closest(event, '.PickChip')?.querySelector<HTMLElement>('.SearchChip'))
       else if (closest(event, 'button.SearchChip')) this.toggle(closest(event, '.SearchChip')?.dataset['label'])
     })
     this.box.addEventListener('keydown', (event) => {
@@ -120,7 +120,7 @@ export class LabelPick {
       event.preventDefault() // the field keeps the focus: Enter goes on
     })
     this.list.addEventListener('click', (event) => {
-      const row = closest(event, '.RuleRow')
+      const row = closest(event, '.PickRow')
       const sign = closest(event, '[data-sign]')?.dataset['sign']
       const offer = row && this.offered.offers[this.rows().indexOf(row)]
       if (offer) this.take(offer, sign)
@@ -178,7 +178,7 @@ export class LabelPick {
   }
 
   private rows(): HTMLElement[] {
-    return $$('.RuleRow', HTMLElement, this.list)
+    return $$('.PickRow', HTMLElement, this.list)
   }
 
   private chips(): HTMLElement[] {
@@ -200,16 +200,16 @@ export class LabelPick {
       chipsOf(next).flatMap(({ label, excluded }) => (old.some((each) => each.label === label && each.excluded === excluded) ? [] : [label]))
     )
     if (full) labels.add(full)
-    const words = new Set(next.words.filter((word) => !before.words.includes(word)))
-    const isNew = ({ dataset: { label, word } }: HTMLElement): boolean => labels.has(label ?? '') || words.has(word ?? '')
-    if (labels.size + words.size)
-      this.reveal.show(() => [{ list: this.box, rows: $$('.RuleChip', HTMLElement, this.box).filter((box) => isNew(html('.SearchChip', box))) }])
+    const texts = new Set(next.words.filter((text) => !before.words.includes(text)))
+    const isNew = ({ dataset: { label, text } }: HTMLElement): boolean => labels.has(label ?? '') || texts.has(text ?? '')
+    if (labels.size + texts.size)
+      this.reveal.show(() => [{ list: this.box, rows: $$('.PickChip', HTMLElement, this.box).filter((box) => isNew(html('.SearchChip', box))) }])
     this.options.onChange?.('chips')
   }
 
   private drop(chip: HTMLElement | null | undefined): void {
-    const { word, label } = chip?.dataset ?? {}
-    if (word !== undefined) this.change(withoutText(this.now, word))
+    const { text, label } = chip?.dataset ?? {}
+    if (text !== undefined) this.change(withoutText(this.now, text))
     else if (label !== undefined) this.change(withoutChip(this.now, label))
     else return
     this.focus()
@@ -233,7 +233,7 @@ export class LabelPick {
     rows.forEach((row, at) => {
       const isLit = at === this.lit
       row.id = `${this.options.name}-${at}`
-      row.classList.toggle('RuleRow--lit', isLit)
+      row.classList.toggle('PickRow--lit', isLit)
       row.setAttribute('aria-selected', String(isLit))
       row.querySelector('kbd')?.remove()
       if (!isLit) return
@@ -258,7 +258,7 @@ export class LabelPick {
     return el(
       'div',
       {
-        class: `RuleRow${look.class ?? ''}${done ? ' RuleRow--on' : ''}`,
+        class: `PickRow${look.class ?? ''}${done ? ' PickRow--on' : ''}`,
         role: 'row',
         'aria-label': [plainText(name), count, done].filter(Boolean).join(', '),
         ...look.data
@@ -266,7 +266,7 @@ export class LabelPick {
       look.icon,
       el('span', { role: 'gridcell' }, ...partsOf(name)),
       el('small', { role: 'gridcell' }, count),
-      el('div', { class: `RuleSigns${this.canExclude() && 'data-new' in look.data ? ' RuleSigns--one' : ''}`, role: 'gridcell' }, ...signs)
+      el('div', { class: `PickSigns${this.canExclude() && 'data-new' in look.data ? ' PickSigns--one' : ''}`, role: 'gridcell' }, ...signs)
     )
   }
 
@@ -292,10 +292,10 @@ export class LabelPick {
       const text = offer.made
       return this.row({ name: ['New label: ', userText(text)], count: '', icon: icon('tag'), data: { 'data-new': text } }, this.sign('plus', text))
     }
-    const { word } = offer
+    const { text } = offer
     return this.row(
-      { name: word, count: this.options.texts?.count(word) ?? '', icon: icon('search'), class: ' RuleRow--word', data: { 'data-word': word } },
-      this.sign('plus', `text ${word}`)
+      { name: text, count: this.options.texts?.count(text) ?? '', icon: icon('search'), class: ' PickRow--text', data: { 'data-text': text } },
+      this.sign('plus', `text ${text}`)
     )
   }
 
@@ -313,13 +313,13 @@ export class LabelPick {
 
   private render(): void {
     const { options } = this
-    for (const node of $$('.RuleChip', HTMLElement, this.box)) node.remove()
+    for (const node of $$('.PickChip', HTMLElement, this.box)) node.remove()
     const { items, order } = inOrder(this.now, this.keys)
     this.keys = order
     this.text.before(
       ...items.flatMap((item) => {
         if ('chip' in item) return withRemove(options.chip(item.chip, this.now, hasLabel(this.partial, item.chip.label)), item.chip.label)
-        return 'word' in item && options.texts ? withRemove(options.texts.chip(item.word), item.word) : []
+        return 'text' in item && options.texts ? withRemove(options.texts.chip(item.text), item.text) : []
       })
     )
     this.text.placeholder = items.length ? '' : options.placeholder
@@ -328,7 +328,7 @@ export class LabelPick {
     const rows = this.offered.offers.map((offer) => this.offerRow(offer))
     const top = this.list.scrollTop
     const focused = document.activeElement instanceof HTMLElement && this.list.contains(document.activeElement) ? document.activeElement : null
-    const label = focused?.closest<HTMLElement>('.RuleRow')?.dataset['label']
+    const label = focused?.closest<HTMLElement>('.PickRow')?.dataset['label']
     this.list.replaceChildren(...rows)
     this.list.scrollTop = top
     // + or - pressed by key keeps the focus
@@ -347,8 +347,8 @@ export class LabelPick {
   // What a row stands for is picked, and the text typed for it goes.
   private add(offer: Offer): void {
     this.text.value = ''
-    if ('word' in offer) {
-      this.change(withText(this.now, offer.word))
+    if ('text' in offer) {
+      this.change(withText(this.now, offer.text))
       this.focus()
     } else if ('made' in offer) this.change(withChip(this.now, offer.made, false))
     else if (hasLabel(this.partial, offer.label)) this.change(this.now, offer.label)

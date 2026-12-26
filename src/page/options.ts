@@ -10,7 +10,7 @@ import { acrossBrowsers } from '../ui/sync.ts'
 import { settle } from './back.ts'
 import { change } from './changes.ts'
 import { tell } from './done.ts'
-import { applyColumns, applyDensity, applyGroupWidth, applyPrefs, groupWidth, railResize } from './look.ts'
+import { applyColumns, applyDensity, applyRailWidth, applyPrefs, railWidth, railResize } from './look.ts'
 import { setEditing } from './marking.ts'
 import { sortPick, viewPick } from './sidebar.ts'
 import { confirm } from './start.ts'
@@ -122,16 +122,16 @@ export function setUpOptions(): void {
   })
   // In Edit, the sidebar's right edge is dragged.
   resizable(railResize, {
-    size: () => groupWidth,
-    set: () => groupWidth,
+    size: () => railWidth,
+    set: () => railWidth,
     step: WIDTH_STEP,
-    names: () => $$('#groups .NameInput, .Rail .Group--fixed .Name', HTMLElement),
+    names: () => $$('#rows .NameInput, .Rail .Row--fixed .Name', HTMLElement),
     show: (width) => {
-      applyGroupWidth(width)
+      applyRailWidth(width)
       applyColumns(store.doc.prefs.columns)
     },
     save: () => {
-      const width = groupWidth
+      const width = railWidth
       if (width === store.doc.prefs.groupWidth) return
       void changePrefs((prefs) => {
         prefs.groupWidth = width

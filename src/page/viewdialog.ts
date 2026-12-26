@@ -18,7 +18,7 @@ import { tellLabelsMerged } from './views.ts'
 
 // A view's filter: the sparks with all or any of its labels and texts, without those it excludes. The
 // view's own label is one of them. The grid shows the result while the dialog is open.
-const viewModal = new Modal($('#ruleModal', HTMLDialogElement), 'Edit view')
+const viewModal = new Modal($('#viewModal', HTMLDialogElement), 'Edit view')
 const viewNameField = $('[name=title]', HTMLInputElement, viewModal.form)
 const refreshViewNameClear = clearable(viewNameField)
 const viewNameError = html('#viewNameError')
@@ -30,10 +30,10 @@ let filterBefore: Filter | null = null // what the dialog opened with
 
 export const labelCount = (label: LabelName): number => store.doc.sparks.filter((spark) => carries(spark, label)).length
 // The same chips and the same Enter as in the search; below them every label, to include or exclude.
-const filterMatch = html('#ruleMatch')
+const filterMatch = html('#filterMatch')
 let matchesAll = false // Match all, else Match any
-const filterPick: LabelPick = new LabelPick(html('#rulePick'), {
-  name: 'rule',
+const filterPick: LabelPick = new LabelPick(html('#filterPick'), {
+  name: 'filter',
   title: 'Filter',
   placeholder: 'Search labels or add text',
   plus: ['Include', 'included'],
@@ -53,7 +53,7 @@ function showFilter(): void {
   for (const button of $$('button', HTMLButtonElement, filterMatch))
     button.setAttribute('aria-pressed', String((button.dataset['value'] === 'on') === matchesAll))
   const view = filteredView === null ? undefined : shownDoc().views.find((each) => each.id === filteredView)
-  html('#ruleCount').textContent = view ? plural(membersOf(shownDoc(), view).length, 'spark') : ''
+  html('#filterCount').textContent = view ? plural(membersOf(shownDoc(), view).length, 'spark') : ''
 }
 
 // The grid follows the dialog; nothing is saved yet.

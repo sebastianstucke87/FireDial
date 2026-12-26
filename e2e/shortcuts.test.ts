@@ -110,9 +110,9 @@ const shortcuts: Record<string, () => Promise<void>> = {
   },
   'Tab, →': async () => {
     await (await driver.findElement(By.css('.Side [data-side=labels]'))).click()
-    await (await driver.findElement(By.id('newGroup'))).click()
+    await (await driver.findElement(By.id('addRow'))).click()
     await press('Later', Key.ENTER)
-    await until('the label', () => js("return document.querySelector('#groups .Group--active .Name')?.textContent === 'Later'"))
+    await until('the label', () => js("return document.querySelector('#rows .Row--active .Name')?.textContent === 'Later'"))
     for (const key of [Key.TAB, Key.ARROW_RIGHT]) {
       await toSearch()
       await press('+la', key)
@@ -121,7 +121,7 @@ const shortcuts: Record<string, () => Promise<void>> = {
       await press(Key.ESCAPE, Key.ESCAPE)
     }
     await chord(Key.CONTROL, 'z')
-    await until('the label gone', () => js("return document.querySelector('#groups .Group:not(.Group--fixed)') === null"))
+    await until('the label gone', () => js("return document.querySelector('#rows .Row:not(.Row--fixed)') === null"))
     await (await driver.findElement(By.css('.Side [data-side=views]'))).click()
   },
   Esc: async () => {
@@ -195,9 +195,9 @@ const shortcuts: Record<string, () => Promise<void>> = {
     await press('tagged', Key.ENTER)
     await (await driver.findElement(By.id('sparkSave'))).click()
     await until('the label', () => js("return document.querySelector('#sparks [data-label=tagged]') !== null"))
-    await expectTabs('#entries .Group[data-kind=all]', SPARKS)
+    await expectTabs('#entries .Row[data-kind=all]', SPARKS)
     await (await driver.findElement(By.css('.Side [data-side=labels]'))).click()
-    await expectTabs('#groups .Group:not(.Group--fixed)', 1)
+    await expectTabs('#rows .Row:not(.Row--fixed)', 1)
     await chord(Key.CONTROL, 'z')
     await until('the label gone', () => js("return document.querySelector('#sparks [data-label=tagged]') === null"))
   },
@@ -231,7 +231,7 @@ const shortcuts: Record<string, () => Promise<void>> = {
   },
   // last: it ends in an empty view of its own
   'Ctrl + click, Space': async () => {
-    const marked = (): Promise<number> => js("return document.querySelectorAll('.Group--marked').length")
+    const marked = (): Promise<number> => js("return document.querySelectorAll('.Row--marked').length")
     await clickEdit()
     await clickWith(Key.CONTROL, await tile(1))
     await focusSpark(2)
@@ -244,9 +244,9 @@ const shortcuts: Record<string, () => Promise<void>> = {
       ['labels', 'Tag']
     ] as const) {
       await (await driver.findElement(By.css(`.Side [data-side=${side}]`))).click()
-      await (await driver.findElement(By.id('newGroup'))).click()
+      await (await driver.findElement(By.id('addRow'))).click()
       await press(name, Key.ENTER)
-      const row = '#groups .Group--active'
+      const row = '#rows .Row--active'
       await until(name, () => js('return document.querySelector(arguments[0])?.querySelector(".Name").textContent === arguments[1]', row, name))
       await clickWith(Key.CONTROL, await driver.findElement(By.css(`${row} small`)))
       assert.equal(await marked(), 1, `${name} by click`)

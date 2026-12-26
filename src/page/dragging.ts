@@ -55,7 +55,7 @@ function startDrag(next: Drag): void {
 
 // Where the mark goes, on a spark and on a row.
 const SPARK_MARKS: Readonly<Record<SparkMark, string>> = { before: 'Spark--drop', after: 'Spark--dropAfter', twin: 'Spark--twin' }
-const ROW_MARKS: Readonly<Record<RowMark, string>> = { before: 'Group--dropBefore', after: 'Group--dropAfter', into: 'Group--drop' }
+const ROW_MARKS: Readonly<Record<RowMark, string>> = { before: 'Row--dropBefore', after: 'Row--dropAfter', into: 'Row--drop' }
 const DROP_MARKS = [...Object.values(SPARK_MARKS), ...Object.values(ROW_MARKS)]
 
 function clearDropMarks(): void {
@@ -107,8 +107,8 @@ export function endDrag(): void {
   overSide(null)
   for (const button of $$('.BarButton--over', Element)) button.classList.remove('BarButton--over')
   renderBar()
-  for (const node of $$('.Spark--dragging, .Group--dragging', Element)) {
-    node.classList.remove('Spark--dragging', 'Group--dragging')
+  for (const node of $$('.Spark--dragging, .Row--dragging', Element)) {
+    node.classList.remove('Spark--dragging', 'Row--dragging')
   }
 }
 
@@ -218,7 +218,7 @@ export function setUpDragging(): void {
     }
   })
   listNav.addEventListener('dragstart', (event) => {
-    const viewEl = closest(event, '.Group')
+    const viewEl = closest(event, '.Row')
     const id = viewEl ? viewIdOf(viewEl) : null
     if (!viewEl || id === null || closest(event, '.NameInput')) {
       event.preventDefault()
@@ -238,12 +238,12 @@ export function setUpDragging(): void {
       event.dataTransfer.setDragImage(viewEl, 16, viewEl.offsetHeight / 2)
     }
     requestAnimationFrame(() => {
-      viewEl.classList.add('Group--dragging')
-      if (viewEl.matches('.Group--marked')) for (const row of $$('.Group--marked', Element)) row.classList.add('Group--dragging')
+      viewEl.classList.add('Row--dragging')
+      if (viewEl.matches('.Row--marked')) for (const row of $$('.Row--marked', Element)) row.classList.add('Row--dragging')
     })
   })
   listNav.addEventListener('dragover', (event) => {
-    const over = closest(event, '.Group')
+    const over = closest(event, '.Row')
     const overId = over ? viewIdOf(over) : null
     if (!state.drag || !over || overId === null) return
     const mark = rowMark(state.drag, viewById(overId), isAfter(over, event, true))
@@ -255,7 +255,7 @@ export function setUpDragging(): void {
     if (!(event.relatedTarget instanceof Node) || !listNav.contains(event.relatedTarget)) clearDropMarks()
   })
   listNav.addEventListener('drop', (event) => {
-    const over = closest(event, '.Group')
+    const over = closest(event, '.Row')
     const target = over ? viewIdOf(over) : null
     if (!state.drag || !over || target === null) return
     event.preventDefault()
@@ -286,7 +286,7 @@ export function setUpDragging(): void {
   newButton.addEventListener('dragover', (event) => {
     if (!state.drag || !newViewTakes(state.drag, state.side, store.doc.views)) return
     event.preventDefault()
-    newButton.classList.add('Group--drop')
+    newButton.classList.add('Row--drop')
   })
   newButton.addEventListener('dragleave', clearDropMarks)
   newButton.addEventListener('drop', (event) => {

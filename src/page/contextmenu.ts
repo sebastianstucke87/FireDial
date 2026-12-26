@@ -76,7 +76,7 @@ function menuFor(node: Element): MenuEntry[] | null {
     if (marked) changeMarks(marked)
     return sparkMenu(menuState(), spark)
   }
-  const viewEl = node.closest('.Rail .Group, #sparks .ViewTile')
+  const viewEl = node.closest('.Rail .Row, #sparks .ViewTile')
   if (viewEl instanceof HTMLElement) {
     const view = viewById(viewIdOf(viewEl))
     if (!view) return null

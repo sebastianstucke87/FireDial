@@ -129,14 +129,14 @@ function viewItem(view: View, count: number | null): HTMLElement {
   return el(
     'div',
     {
-      class: `Group${isActive ? ' Group--active' : ''}${isMarkedRow(view) ? ' Group--marked' : ''}`,
+      class: `Row${isActive ? ' Row--active' : ''}${isMarkedRow(view) ? ' Row--marked' : ''}`,
       'data-id': view.id,
       'data-kind': view.kind,
       // in Edit the row is what the keyboard goes to: Enter opens it, or renames the open one, Space marks it
       ...(state.editing ? { tabindex: 0, role: 'group', 'aria-label': view.title, 'aria-description': isMarkedRow(view) ? 'Selected' : '' } : {})
     },
     el('span', { class: 'Handle', draggable: true }, icon('grip')),
-    el('span', { class: 'Group__icon', 'aria-hidden': 'true' }),
+    el('span', { class: 'Row__icon', 'aria-hidden': 'true' }),
     el('button', { type: 'button', class: 'Name', ...(isActive ? { 'aria-current': 'true' } : {}) }, view.title),
     input,
     el('small', {}, String(count))
@@ -148,8 +148,8 @@ function builtInItem(view: View, count: number | null): HTMLElement {
   const isActive = view.id === state.active && (!searching() || showsResult())
   return el(
     'div',
-    { class: `Group Group--fixed${isActive ? ' Group--active' : ''}`, 'data-id': view.id, 'data-kind': view.kind },
-    el('span', { class: 'Group__icon', 'aria-hidden': 'true' }, icon(iconOfView(view))),
+    { class: `Row Row--fixed${isActive ? ' Row--active' : ''}`, 'data-id': view.id, 'data-kind': view.kind },
+    el('span', { class: 'Row__icon', 'aria-hidden': 'true' }, icon(iconOfView(view))),
     el('button', { type: 'button', class: 'Name', ...(isActive ? { 'aria-current': 'true' } : {}) }, view.title),
     count !== null && el('small', {}, String(count))
   )
@@ -222,7 +222,7 @@ export function visibleSparks(): Spark[] {
 // Views in the rail: rename inline (edit mode), new view
 
 export function focusViewName(id: ViewId): void {
-  const input = document.querySelector(`#groups .Group[data-id="${id}"] .NameInput`)
+  const input = document.querySelector(`#rows .Row[data-id="${id}"] .NameInput`)
   if (!(input instanceof HTMLInputElement)) return
   input.focus()
   input.select()
@@ -236,13 +236,13 @@ function focusView(id: ViewId): void {
   row.focus({ preventScroll: true, focusVisible: true })
 }
 
-export const listNav = html('#groups')
+export const listNav = html('#rows')
 export const grid = html('#sparks')
 
-export const viewPick = new Dropdown(html('#groupPick'), 'View')
+export const viewPick = new Dropdown(html('#viewPick'), 'View')
 export const sortPick = new Dropdown(html('#viewSort'), 'Sort', { lead: 'sort', named: true })
 
-export const newButton = html('#newGroup')
+export const newButton = html('#addRow')
 
 export function setUpSidebar(): void {
   sideSwitch.addEventListener('click', (event) => {

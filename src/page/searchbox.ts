@@ -71,19 +71,19 @@ export function searchChip({ label, excluded }: Chip): HTMLElement {
 }
 
 // A text taken over: it's searched for, a click changes nothing. The + and - are for labels.
-export function searchText(word: string): HTMLElement {
+export function searchText(text: string): HTMLElement {
   return el(
     'button',
-    { type: 'button', class: 'Chip SearchChip SearchChip--word', 'data-word': word, title: word, 'aria-label': plainText(['Text ', userText(word)]) },
+    { type: 'button', class: 'Chip SearchChip SearchChip--text', 'data-text': text, title: text, 'aria-label': plainText(['Text ', userText(text)]) },
     icon('search'),
-    el('span', {}, word)
+    el('span', {}, text)
   )
 }
 // Only the sparks just merged or labeled.
 const searchAmong = (name: string): HTMLElement =>
   el(
     'button',
-    { type: 'button', class: 'Chip SearchChip SearchChip--word', 'data-among': name, title: name },
+    { type: 'button', class: 'Chip SearchChip SearchChip--text', 'data-among': name, title: name },
     icon(name === LABELED ? 'tag' : 'merge'),
     el('span', {}, name)
   )
@@ -106,7 +106,7 @@ export function renderChips(): void {
   searchChips.replaceChildren(
     ...items.map((item) => {
       if ('among' in item) return withRemove(searchAmong(item.among), item.among)
-      return 'word' in item ? withRemove(searchText(item.word), item.word) : withRemove(searchChip(item.chip), item.chip.label)
+      return 'text' in item ? withRemove(searchText(item.text), item.text) : withRemove(searchChip(item.chip), item.chip.label)
     })
   )
   searchInput.placeholder = items.length ? '' : narrow.matches ? 'Search' : 'Search or enter URL'
@@ -127,12 +127,12 @@ export function searchFor(next: Search): void {
 function addChip(label: LabelName, excluded: boolean, to: Search): void {
   searchInput.value = ''
   searchFor(withChip({ ...to, text: '' }, label, excluded))
-  chipButton(label)?.closest('.RuleChip')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) // with its ×
+  chipButton(label)?.closest('.PickChip')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) // with its ×
 }
 // The search without this chip.
 function searchWithout(chip: HTMLElement): Search {
-  const { word, label } = chip.dataset
-  if (word !== undefined) return withoutText(state.search, word)
+  const { text, label } = chip.dataset
+  if (text !== undefined) return withoutText(state.search, text)
   return label === undefined ? { ...state.search, among: undefined } : withoutChip(state.search, label)
 }
 
@@ -141,7 +141,7 @@ const findsHowMany = (wanted: Search): string => plural(store.doc.sparks.filter(
 function suggestItem(suggestion: Suggestion): HTMLElement {
   const data: Record<string, string> = {}
   if (suggestion.kind === 'url') data['data-url'] = suggestion.url
-  if (suggestion.kind === 'text') data['data-word'] = suggestion.text
+  if (suggestion.kind === 'text') data['data-text'] = suggestion.text
   if (suggestion.kind === 'label') {
     data['data-label'] = suggestion.chip.label
     if (suggestion.chip.excluded) data['data-exclude'] = ''
@@ -290,7 +290,7 @@ export function setUpSearchbox(): void {
     if (!closest(event, 'button')) searchInput.focus()
   })
   searchChips.addEventListener('click', (event) => {
-    const box = closest(event, '.Chip__remove')?.closest('.RuleChip')
+    const box = closest(event, '.Chip__remove')?.closest('.PickChip')
     if (box) {
       searchFor(searchWithout(html('.SearchChip', box)))
       searchInput.focus()

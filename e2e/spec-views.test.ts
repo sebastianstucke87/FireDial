@@ -9,11 +9,11 @@ import * as page from './seeded.ts'
 
 const AT: Readonly<Record<string, number>> = { first: 0, second: 1 }
 const rowAt = (name: string, at: string): string =>
-  `[...document.querySelectorAll('.Rail .Group')].filter((each) => each.querySelector('.Name').textContent === ${JSON.stringify(name)})[${AT[at] ?? 0}]`
+  `[...document.querySelectorAll('.Rail .Row')].filter((each) => each.querySelector('.Name').textContent === ${JSON.stringify(name)})[${AT[at] ?? 0}]`
 
 async function openAt(name: string, at: string): Promise<void> {
   await js(`${rowAt(name, at)}.click()`)
-  await until(`the ${at} ${name} open`, () => js(`return ${rowAt(name, at)}.matches('.Group--active')`))
+  await until(`the ${at} ${name} open`, () => js(`return ${rowAt(name, at)}.matches('.Row--active')`))
 }
 
 async function menuEntry(element: string, entry: string): Promise<void> {
@@ -34,14 +34,14 @@ async function menuEntry(element: string, entry: string): Promise<void> {
 // Opens Edit view from the menu, does it there and saves.
 async function editView(element: string, change: () => Promise<unknown>): Promise<void> {
   await menuEntry(element, 'Edit view')
-  await until('Edit view', () => js(`return ${inDialog}?.id === 'ruleModal'`))
+  await until('Edit view', () => js(`return ${inDialog}?.id === 'viewModal'`))
   await change()
-  await click('#ruleModal .Button--primary')
+  await click('#viewModal .Button--primary')
   await until('saved', () => js(`return ${inDialog} === null`))
 }
 
 async function addToFilter(text: string): Promise<void> {
-  await driver.findElement(By.css('#ruleText')).click()
+  await driver.findElement(By.css('#filterText')).click()
   await press(text, Key.ENTER)
 }
 
@@ -49,11 +49,11 @@ async function addToFilter(text: string): Promise<void> {
 async function filterOf(name: string): Promise<string[]> {
   await press(Key.ESCAPE) // with rows marked, the menu is for all of them
   await menuEntry(row(name), 'Edit view')
-  await until('Edit view', () => js(`return ${inDialog}?.id === 'ruleModal'`))
+  await until('Edit view', () => js(`return ${inDialog}?.id === 'viewModal'`))
   const chips = await js<string[]>(
-    `return [...document.querySelectorAll('#ruleBox .RuleChip > .SearchChip')].map((chip) => {
+    `return [...document.querySelectorAll('#filterBox .PickChip > .SearchChip')].map((chip) => {
       const sign = { '#i-plus': '+', '#i-minus': '-' }[chip.querySelector('use').getAttribute('href')] ?? ''
-      return sign + (chip.dataset.label ?? chip.dataset.word)
+      return sign + (chip.dataset.label ?? chip.dataset.text)
     })`
   )
   await press(Key.ESCAPE)
@@ -64,15 +64,15 @@ async function filterOf(name: string): Promise<string[]> {
 const FILTERS: readonly Phrase[] = [
   [`${NAME} also filters ${NAME}`, (name = '', text = '') => editView(row(name), () => addToFilter(text))],
   [`the second ${NAME} also filters ${NAME}`, (name = '', text = '') => editView(rowAt(name, 'second'), () => addToFilter(text))],
-  [`${NAME} filters no more ${NAME}`, (name = '', text = '') => editView(row(name), () => click(`#ruleBox [data-remove="${text.slice(1)}"]`))],
-  [`${NAME} matches all`, (name = '') => editView(row(name), () => click('#ruleMatch [data-value="on"]'))]
+  [`${NAME} filters no more ${NAME}`, (name = '', text = '') => editView(row(name), () => click(`#filterBox [data-remove="${text.slice(1)}"]`))],
+  [`${NAME} matches all`, (name = '') => editView(row(name), () => click('#filterMatch [data-value="on"]'))]
 ]
 
 // Into the name of a view or label, a field in Edit once it's open.
 async function inName(name: string): Promise<void> {
   await show(name)
-  await mouse.click(['#groups .Group', name, '.NameInput'])
-  await until('the field', () => js("return document.activeElement?.matches('#groups .NameInput') === true"))
+  await mouse.click(['#rows .Row', name, '.NameInput'])
+  await until('the field', () => js("return document.activeElement?.matches('#rows .NameInput') === true"))
 }
 const NAMING: readonly Phrase[] = [
   [
@@ -92,7 +92,7 @@ const NAMING: readonly Phrase[] = [
   [
     'add a view with a name of (\\d+) characters',
     async (length = '') => {
-      await page.click('#newGroup')
+      await page.click('#addRow')
       await page.press('x'.repeat(Number(length)), Key.ENTER)
     }
   ]
@@ -100,8 +100,8 @@ const NAMING: readonly Phrase[] = [
 
 async function inViewName(name: string, keys: string): Promise<void> {
   await menuEntry(row(name), 'Edit view')
-  await until('Edit view', () => js(`return ${inDialog}?.id === 'ruleModal'`))
-  await driver.findElement(By.css('#ruleModal [name=title]')).click()
+  await until('Edit view', () => js(`return ${inDialog}?.id === 'viewModal'`))
+  await driver.findElement(By.css('#viewModal [name=title]')).click()
   await page.retype(keys)
 }
 
@@ -117,8 +117,8 @@ runRules('views.md', {
       `rename the (first|second) view ${NAME} to ${NAME}`,
       async (at = '', name = '', to = '') => {
         await openAt(name, at)
-        await driver.findElement(By.css('#groups .Group--active .NameInput')).click()
-        await until('the field', () => js("return document.activeElement?.matches('#groups .NameInput') === true"))
+        await driver.findElement(By.css('#rows .Row--active .NameInput')).click()
+        await until('the field', () => js("return document.activeElement?.matches('#rows .NameInput') === true"))
         await typeName(to)
       }
     ],

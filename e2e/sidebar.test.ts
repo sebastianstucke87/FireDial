@@ -47,9 +47,9 @@ async function show(name: string): Promise<void> {
   await until(name, async () => (await openView()) === name)
 }
 
-const nameField = (): Promise<unknown> => js("return document.activeElement?.matches('#groups .NameInput') === true")
+const nameField = (): Promise<unknown> => js("return document.activeElement?.matches('#rows .NameInput') === true")
 async function startRename(name: string): Promise<void> {
-  await mouse.click(['#groups .Group', name, '.NameInput'])
+  await mouse.click(['#rows .Row', name, '.NameInput'])
   await until('the field', async () => (await nameField()) === true)
 }
 
@@ -78,7 +78,7 @@ async function addMeanwhile(path: string, meanwhile: () => Promise<void>): Promi
 async function narrow(run: () => Promise<void>): Promise<void> {
   await driver.manage().window().setRect({ width: 640, height: 700 })
   try {
-    await until('the slim page', () => js("return getComputedStyle(document.querySelector('#groupPick')).display !== 'none'"))
+    await until('the slim page', () => js("return getComputedStyle(document.querySelector('#viewPick')).display !== 'none'"))
     await run()
   } finally {
     await driver.manage().window().setRect({ width: 1400, height: 900 })
@@ -367,7 +367,7 @@ test('a double click on the resize handle fits the sidebar to its longest name, 
   await edit()
   const saved = async (): Promise<number> => (await stored<{ groupWidth: number }>('prefs')).groupWidth
   const cut = (): Promise<number> =>
-    js("return [...document.querySelectorAll('#groups .NameInput')].filter((name) => name.scrollWidth > name.clientWidth).length")
+    js("return [...document.querySelectorAll('#rows .NameInput')].filter((name) => name.scrollWidth > name.clientWidth).length")
   const was = await saved()
   await js("document.querySelector('#railResize').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))")
   await until('fitted', async () => (await saved()) !== was)
@@ -386,12 +386,12 @@ test('a double click on the resize handle fits the sidebar to its longest name, 
 test('a narrow window has no sidebar: its dropdown has the views and the labels, and both open', async () => {
   await seed({ views: ['Work'] })
   await narrow(async () => {
-    assert.equal(await visible('#groups'), false)
-    assert.deepEqual(await texts('#groupPick .Dropdown__head'), ['Views', 'Labels'])
+    assert.equal(await visible('#rows'), false)
+    assert.deepEqual(await texts('#viewPick .Dropdown__head'), ['Views', 'Labels'])
     const pick = async (part: string, name: string): Promise<void> => {
-      await click('#groupPick .Dropdown__button')
+      await click('#viewPick .Dropdown__button')
       await js(
-        '[...document.querySelectorAll(`#groupPick [aria-label=${arguments[0]}] .Dropdown__option`)].find((each) => each.textContent === arguments[1]).click()',
+        '[...document.querySelectorAll(`#viewPick [aria-label=${arguments[0]}] .Dropdown__option`)].find((each) => each.textContent === arguments[1]).click()',
         part,
         name
       )
@@ -445,8 +445,8 @@ test('one setting shows and hides the counts of the entries, views and labels', 
   await seed({ views: ['news'] })
   await edit()
   const counts = (): Promise<number[]> =>
-    js(`return ['.Group--fixed', ':not(.Group--fixed)'].map((kind) =>
-      [...document.querySelectorAll('.Rail .Group' + kind + ' small')].filter((each) => each.textContent && each.checkVisibility()).length)`)
+    js(`return ['.Row--fixed', ':not(.Row--fixed)'].map((kind) =>
+      [...document.querySelectorAll('.Rail .Row' + kind + ' small')].filter((each) => each.textContent && each.checkVisibility()).length)`)
   for (const [list, listed] of [
     ['Views', 1],
     ['Labels', 4]
@@ -468,14 +468,14 @@ test('the wheel over the Views | Labels switch changes the list, and each list k
   await seed({ views: names('view'), sparks: [['Alpha', 'alpha', ...names('label')]] })
   await switchTo('Views')
   const wheel = async (down: number): Promise<void> => {
-    const over = await driver.findElement(By.css('#groups .Side'))
+    const over = await driver.findElement(By.css('#rows .Side'))
     const actions = driver.actions()
     assert.ok(turnsWheel(actions))
     await actions.scroll(0, 0, 0, down, over).perform()
   }
-  const at = (): Promise<number> => js("return document.querySelector('#groups').scrollTop")
+  const at = (): Promise<number> => js("return document.querySelector('#rows').scrollTop")
   const scrollTo = async (px: number): Promise<void> => {
-    await js("document.querySelector('#groups').scrollTop = arguments[0]", px)
+    await js("document.querySelector('#rows').scrollTop = arguments[0]", px)
     await is('scrolled', at, px)
   }
   await scrollTo(200)
@@ -488,9 +488,7 @@ test('the wheel over the Views | Labels switch changes the list, and each list k
   assert.equal(await list(), 'Labels', 'no wrap')
   // Sent by the page: a real one would zoom.
   const zooms = (): Promise<boolean> =>
-    js(
-      "return document.querySelector('#groups .Side').dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, ctrlKey: true, deltaY: -100 }))"
-    )
+    js("return document.querySelector('#rows .Side').dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, ctrlKey: true, deltaY: -100 }))")
   assert.ok(await zooms(), 'Ctrl + wheel is left to the browser')
   assert.equal(await list(), 'Labels')
   await wheel(-100)

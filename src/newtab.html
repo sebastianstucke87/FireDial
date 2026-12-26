@@ -57,8 +57,8 @@
       <div class="RailHead">
         <svg class="Logo" role="img" aria-label="FireDial" viewBox="0 0 207 63"><use href="#i-logo"/></svg>
       </div>
-      <nav class="Groups" id="groups" aria-label="Views"></nav>
-      <button type="button" class="NewGroup Skeleton" id="newGroup" data-action="new-group" title="Add view" aria-label="Add view"><svg class="icon"><use href="#i-plus"/></svg></button>
+      <nav class="Rows" id="rows" aria-label="Views"></nav>
+      <button type="button" class="AddRow Skeleton" id="addRow" data-action="add-row" title="Add view" aria-label="Add view"><svg class="icon"><use href="#i-plus"/></svg></button>
       <nav class="Entries" id="entries" aria-label="Built-in views"></nav>
       <div class="Resize" id="railResize" role="separator" aria-orientation="vertical" aria-label="View sidebar width" aria-valuemin="220" aria-valuemax="400" tabindex="0" title="Drag to resize, double-click to fit"></div>
     </aside>
@@ -74,7 +74,7 @@
           <!-- [html-validate-disable-next prefer-native-element: search suggestions, not a select] -->
           <div class="Suggest" id="suggest" role="listbox" hidden></div>
         </search>
-        <nav class="GroupPick" id="groupPick" aria-label="View"></nav>
+        <nav class="ViewPick" id="viewPick" aria-label="View"></nav>
         <div class="TopEnd">
           <button type="button" class="Button ViewFilter" id="viewFilter" data-action="filter-view" hidden><svg class="icon"><use href="#i-funnel"/></svg><span>Edit view</span></button>
           <div class="ViewSort" id="viewSort"></div>
@@ -343,7 +343,7 @@
     </form>
   </dialog>
 
-  <dialog class="Modal Modal--steady" id="ruleModal">
+  <dialog class="Modal Modal--steady" id="viewModal">
     <form method="dialog" novalidate>
       <div class="Sections">
         <section class="Section">
@@ -353,11 +353,11 @@
             <p class="Field__error" id="viewNameError" hidden><svg class="icon"><use href="#i-alert"/></svg><span></span></p>
           </div>
         </section>
-        <section class="Section" id="ruleFilter">
-          <h3 class="Section__head"><svg class="icon"><use href="#i-funnel"/></svg>Filter<small class="RuleCount" id="ruleCount" role="status"></small></h3>
+        <section class="Section" id="viewSection">
+          <h3 class="Section__head"><svg class="icon"><use href="#i-funnel"/></svg>Filter<small class="FilterCount" id="filterCount" role="status"></small></h3>
           <div class="Setting">
-            <div class="Segmented" id="ruleMatch"><button type="button" data-value="on">Match all</button><button type="button" data-value="off">Match any</button></div>
-            <div id="rulePick"></div>
+            <div class="Segmented" id="filterMatch"><button type="button" data-value="on">Match all</button><button type="button" data-value="off">Match any</button></div>
+            <div id="filterPick"></div>
           </div>
         </section>
       </div>

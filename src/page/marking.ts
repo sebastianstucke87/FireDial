@@ -36,7 +36,7 @@ import {
 import { emptyOnes, renderSparks, tiledViews, viewTiles } from './tiles.ts'
 
 export const tiles = (): HTMLElement[] => $$('#sparks .Spark[data-id]', HTMLElement)
-export const viewRows = (): HTMLElement[] => $$('.Rail .Group', HTMLElement)
+export const viewRows = (): HTMLElement[] => $$('.Rail .Row', HTMLElement)
 
 export function renderSelection(): void {
   for (const tile of tiles()) {
@@ -52,7 +52,7 @@ export function renderSelection(): void {
   }
   for (const row of viewRows()) {
     const view = viewById(viewIdOf(row))
-    row.classList.toggle('Group--marked', view !== undefined && isMarkedRow(view))
+    row.classList.toggle('Row--marked', view !== undefined && isMarkedRow(view))
     if (state.editing) row.setAttribute('aria-description', view !== undefined && isMarkedRow(view) ? 'Selected' : '')
   }
   renderBar()

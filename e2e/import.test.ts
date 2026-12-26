@@ -30,7 +30,7 @@ let base = ''
 const js = <T>(code: string, ...args: unknown[]): Promise<T> => driver.executeScript<T>(code, ...args)
 const until = (what: string, check: () => Promise<boolean>): Promise<void> => untilIn(driver, what, check)
 const openDialogs = (): Promise<string[]> => js("return [...document.querySelectorAll('dialog[open]')].map((dialog) => dialog.getAttribute('aria-label'))")
-const viewNames = (): Promise<string[]> => js("return [...document.querySelectorAll(':is(#groups, #entries) .Group .Name')].map((name) => name.textContent)")
+const viewNames = (): Promise<string[]> => js("return [...document.querySelectorAll(':is(#rows, #entries) .Row .Name')].map((name) => name.textContent)")
 
 async function notifications(): Promise<string[]> {
   const hosts = await driver.findElements(By.css('#firedial-toasts > *'))

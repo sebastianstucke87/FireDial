@@ -93,7 +93,7 @@ export function setUpBox(): void {
     if (!event.shiftKey) clearMarks()
   })
   html('.Rail').addEventListener('pointerdown', (event) => {
-    if (!state.editing || event.button !== 0 || closest(event, '.Handle, .NameInput, .NewGroup, .NewGroupInput, .Side')) return
+    if (!state.editing || event.button !== 0 || closest(event, '.Handle, .NameInput, .AddRow, .AddRowInput, .Side')) return
     startBox(event)
   })
 }

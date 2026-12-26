@@ -156,11 +156,11 @@ body {
   transition: none;
 }
 
-.Booting .Groups,
-.Booting .NewGroup,
+.Booting .Rows,
+.Booting .AddRow,
 .Booting .Entries,
 .Booting .Main,
-.Booting .GroupPick,
+.Booting .ViewPick,
 .Booting .ViewSort {
   visibility: hidden;
 }
@@ -200,11 +200,11 @@ select {
 }
 
 /* in a list that scrolls, inside its box: the list's edge would cut it off */
-:is(.Groups, .Options__body, .Modal__body, .RuleList, .ContextMenu, .Dropdown__list) :focus-visible {
+:is(.Rows, .Options__body, .Modal__body, .PickList, .ContextMenu, .Dropdown__list) :focus-visible {
   outline-offset: -2px;
 }
 
-:is(.Chip__remove, .RuleSigns button[aria-pressed='true'], .Dropdown__option[aria-selected='true'], .BarStart .Dropdown__option):focus-visible {
+:is(.Chip__remove, .PickSigns button[aria-pressed='true'], .Dropdown__option[aria-selected='true'], .BarStart .Dropdown__option):focus-visible {
   outline-color: currentcolor;
 }
 
@@ -313,7 +313,7 @@ html:has(.App--options, .History:not([hidden])) {
 /* ---------- groups ---------- */
 
 /* the padding leaves room for the focus ring */
-.Groups {
+.Rows {
   display: flex;
   flex-direction: column;
   gap: var(--row-gap);
@@ -324,7 +324,7 @@ html:has(.App--options, .History:not([hidden])) {
   padding: 2px 4px;
 }
 
-.Group {
+.Row {
   position: relative;
   display: flex;
   align-items: center;
@@ -358,23 +358,23 @@ html:has(.App--options, .History:not([hidden])) {
   cursor: pointer;
 }
 
-.Group .Name:focus-visible {
+.Row .Name:focus-visible {
   outline: 0;
 }
 
-.Group:has(.Name:focus-visible) {
+.Row:has(.Name:focus-visible) {
   outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
 
-.Group--active:is(:focus-visible, :has(.Name:focus-visible)) {
+.Row--active:is(:focus-visible, :has(.Name:focus-visible)) {
   outline-color: var(--on-accent);
 }
 
 /* the counts: one column with room for three digits, so every name has the same width. A view
    without a count keeps it free */
-.Group small,
-.Rail .Group:not(:has(> small))::after {
+.Row small,
+.Rail .Row:not(:has(> small))::after {
   flex: none;
   min-width: 3.1ch;
   font-size: 12px;
@@ -383,43 +383,43 @@ html:has(.App--options, .History:not([hidden])) {
   text-align: right;
 }
 
-.Group small {
+.Row small {
   display: block;
 }
 
-.Rail .Group:not(:has(> small))::after {
+.Rail .Row:not(:has(> small))::after {
   content: '';
 }
 
-.Group:hover {
+.Row:hover {
   background: var(--surface-2);
   color: var(--text);
 }
 
-.Group--active,
-.Group--active:hover {
+.Row--active,
+.Row--active:hover {
   background: var(--accent);
   box-shadow: inset 0 0 0 1px var(--accent-mark);
   color: var(--on-accent);
 }
 
 /* marked for deleting: the same look as a selected spark */
-.Group--marked,
-.Group--marked:hover {
+.Row--marked,
+.Row--marked:hover {
   background: color-mix(in srgb, var(--accent-mark) 14%, var(--surface));
   box-shadow: inset 0 0 0 2px var(--accent-mark);
   color: var(--text);
 }
 
-.Group--active.Group--marked {
+.Row--active.Row--marked {
   background: var(--accent);
   box-shadow: inset 0 0 0 2px var(--on-accent);
   color: var(--on-accent);
 }
 
 /* where a dragged group lands: a straight line in the gap */
-.Group--dropBefore::before,
-.Group--dropAfter::before {
+.Row--dropBefore::before,
+.Row--dropAfter::before {
   content: '';
   position: absolute;
   left: 4px;
@@ -430,28 +430,28 @@ html:has(.App--options, .History:not([hidden])) {
   pointer-events: none;
 }
 
-.Group--dropBefore::before {
+.Row--dropBefore::before {
   top: -2px;
 }
 
-.Group--dropAfter::before {
+.Row--dropAfter::before {
   bottom: -2px;
 }
 
-.Group--dragging {
+.Row--dragging {
   opacity: var(--dimmed);
 }
 
 /* the built-in entries have an icon a view's name can't copy; every row keeps its place, so all
    names start in one line, under FireDial */
-.Group__icon {
+.Row__icon {
   display: flex;
   flex: none;
   justify-content: center;
   width: var(--slot);
 }
 
-.Group__icon .icon {
+.Row__icon .icon {
   width: 16px;
   height: 16px;
 }
@@ -461,7 +461,7 @@ html:has(.App--options, .History:not([hidden])) {
 }
 
 /* edit mode: the handle in the icons' place, the editable name where the name stands */
-.editing .Group {
+.editing .Row {
   cursor: default;
 }
 
@@ -474,7 +474,7 @@ html:has(.App--options, .History:not([hidden])) {
   cursor: grab;
 }
 
-.editing .Group--active .Handle {
+.editing .Row--active .Handle {
   color: inherit;
 }
 
@@ -482,7 +482,7 @@ html:has(.App--options, .History:not([hidden])) {
   display: none;
 }
 
-.editing .Rail:not(:has(> .Resize--held)) .Group__icon {
+.editing .Rail:not(:has(> .Resize--held)) .Row__icon {
   display: none;
 }
 
@@ -492,7 +492,7 @@ html:has(.App--options, .History:not([hidden])) {
   display: none;
 }
 
-.editing .Rail:has(> .Resize--held) .Group .Name {
+.editing .Rail:has(> .Resize--held) .Row .Name {
   display: block;
 }
 
@@ -524,11 +524,11 @@ html:has(.App--options, .History:not([hidden])) {
   display: block;
 }
 
-.editing .Group:not(.Group--active) .NameInput,
-.editing .Group--marked .NameInput {
+.editing .Row:not(.Row--active) .NameInput,
+.editing .Row--marked .NameInput {
   pointer-events: none;
 } /* a click switches to the group, or unmarks it; the next one renames */
-.editing .Group--active .NameInput {
+.editing .Row--active .NameInput {
   border-color: color-mix(in srgb, currentcolor 45%, var(--behind));
   cursor: text;
 }
@@ -541,30 +541,30 @@ html:has(.App--options, .History:not([hidden])) {
 }
 
 /* a row held while the other list is open */
-.Group[hidden] {
+.Row[hidden] {
   display: none;
 }
 
 /* the built-in entries are the same in Edit: nothing to rename, drag or mark */
-.editing .Rail .Group--fixed .Name {
+.editing .Rail .Row--fixed .Name {
   display: block;
 }
 
-.editing .Rail:not(:has(> .Resize--held)) .Group--fixed .Group__icon {
+.editing .Rail:not(:has(> .Resize--held)) .Row--fixed .Row__icon {
   display: flex;
 }
 
-.editing .Rail .Group--fixed,
-.editing .Rail .Group--fixed .Name {
+.editing .Rail .Row--fixed,
+.editing .Rail .Row--fixed .Name {
   cursor: pointer;
 }
 
 /* a view just made, or Edit label: the name can be typed over, outside Edit too */
-.Rail .Group--naming .Name {
+.Rail .Row--naming .Name {
   display: none;
 }
 
-.Rail .Group--naming .NameInput {
+.Rail .Row--naming .NameInput {
   display: block;
   border-color: var(--accent-mark);
   background: var(--surface);
@@ -572,7 +572,7 @@ html:has(.App--options, .History:not([hidden])) {
   pointer-events: auto;
 }
 
-.NewGroup {
+.AddRow {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -581,7 +581,7 @@ html:has(.App--options, .History:not([hidden])) {
   border-radius: 12px;
 }
 
-.NewGroupInput {
+.AddRowInput {
   flex-shrink: 0;
   height: var(--row);
   padding: 0 12px 0 calc(var(--name-at) - 1px); /* what's typed starts where the names do */
@@ -658,7 +658,7 @@ input::placeholder {
   }
 }
 
-.GroupPick {
+.ViewPick {
   display: none;
 }
 
@@ -1369,7 +1369,7 @@ body.editing .Sparks .AddSpark,
   animation: reveal-row 1s ease-in-out 3;
 }
 
-.Group--active.Reveal {
+.Row--active.Reveal {
   animation-name: reveal-active;
 }
 
@@ -1550,8 +1550,8 @@ body.editing .Sparks .AddSpark,
   display: none;
 }
 
-[data-counts='off'] .Rail .Group::after,
-[data-counts='off'] .Group small,
+[data-counts='off'] .Rail .Row::after,
+[data-counts='off'] .Row small,
 [data-counts='off'] .Sparks .Spark.ViewTile .Host {
   display: none;
 }
@@ -2017,13 +2017,13 @@ body:has(#trash:is(:hover, :focus-visible, .BarButton--over)) .Doomed {
 }
 
 /* the sidebar's list reaches the rail's edge: the bar stands there, the rows stay where they are */
-.Rail > .Groups {
+.Rail > .Rows {
   margin-right: -12px;
   padding-right: var(--scrollbar);
 }
 
 /* it starts level with the first row, the switch above that stays */
-.Rail > .Groups + .Scrollbar {
+.Rail > .Rows + .Scrollbar {
   --head: 49px;
 }
 
@@ -2175,7 +2175,7 @@ body:has(#trash:is(:hover, :focus-visible, .BarButton--over)) .Doomed {
     box-shadow: inset 0 0 0 3px var(--accent-mark);
   }
 
-  .Group--active.Reveal {
+  .Row--active.Reveal {
     box-shadow: inset 0 0 0 3px var(--on-accent);
   }
 
@@ -2416,20 +2416,20 @@ body:has(#trash:is(:hover, :focus-visible, .BarButton--over)) .Doomed {
 }
 
 /* how much each grows under it */
-.Group,
+.Row,
 .Skeleton,
 .Spark {
   --grow: 1.04;
 }
 
-.dragging .Group,
-.dragging .NewGroup {
+.dragging .Row,
+.dragging .AddRow {
   transition: transform 0.15s;
 }
 
 .Side button.Side--over,
-.Skeleton--target.Group--drop,
-.Rail .Group.Group--drop,
+.Skeleton--target.Row--drop,
+.Rail .Row.Row--drop,
 .Sparks .Spark.Spark--twin {
   z-index: 2;
   border-color: var(--accent-mark);
@@ -2441,35 +2441,35 @@ body:has(#trash:is(:hover, :focus-visible, .BarButton--over)) .Doomed {
 
 /* the dashed + has no line inside its border: the border turns solid */
 .Side button.Side--over,
-.Rail .Group.Group--drop,
+.Rail .Row.Row--drop,
 .Sparks .Spark.Spark--twin {
   box-shadow: inset 0 0 0 1px var(--accent-mark);
 }
 
-.Skeleton--target.Group--drop {
+.Skeleton--target.Row--drop {
   border-style: solid;
 }
 
-.Rail .Group.Group--drop *,
+.Rail .Row.Row--drop *,
 .Sparks .Spark.Spark--twin .Text * {
   color: inherit;
 }
 
 .Side--over .icon,
-.Rail .Group--drop .icon {
+.Rail .Row--drop .icon {
   animation: wiggle 0.35s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .Side--over .icon,
-  .Rail .Group--drop .icon {
+  .Rail .Row--drop .icon {
     animation: none;
   }
 
   .Button.ViewFilter,
   .Side button,
-  .dragging .Group,
-  .dragging .NewGroup {
+  .dragging .Row,
+  .dragging .AddRow {
     transition: none;
   }
 }
@@ -3416,7 +3416,7 @@ kbd {
     display: none; /* its room is the chips' */
   }
 
-  .GroupPick {
+  .ViewPick {
     display: block;
   }
 
@@ -3462,18 +3462,18 @@ kbd {
 }
 
 /* a text in a filter or search. Beside colorful labels it has the accent, which no label has */
-[data-label-color='colorful'] .SearchChip--word {
+[data-label-color='colorful'] .SearchChip--text {
   --chip-bg: var(--accent);
   --chip-text: var(--on-accent);
 }
 
 /* with one color for all labels it's inverted: it may be why there's no match */
-[data-label-color='solid'] .SearchChip--word {
+[data-label-color='solid'] .SearchChip--text {
   --chip-bg: var(--on-accent);
   --chip-text: var(--accent);
 }
 
-[data-label-color='monochrome'] .SearchChip--word {
+[data-label-color='monochrome'] .SearchChip--text {
   --chip-bg: var(--text);
   --chip-text: var(--bg);
 }
@@ -3524,7 +3524,7 @@ kbd {
 }
 
 /* in a label filter and the search each chip has a button to remove it */
-.RuleChip {
+.PickChip {
   flex: none;
   display: inline-flex;
   align-items: center;
@@ -3563,7 +3563,7 @@ kbd {
   animation: reveal-chip 1s ease-in-out;
 }
 
-[data-label-color='monochrome'] .Chip--reveal:not(.SearchChip--word) {
+[data-label-color='monochrome'] .Chip--reveal:not(.SearchChip--text) {
   --glow: var(--chip-text);
 }
 
@@ -3601,7 +3601,7 @@ kbd {
 /* ---------- label filters: Label all, Edit view, a spark's labels ---------- */
 
 /* the chips and the text wrap inside one box, the labels to choose from are its lower half */
-.RulePick {
+.Pick {
   position: relative;
   display: flex;
   flex: 1;
@@ -3628,7 +3628,7 @@ kbd {
   padding: 0 6px;
 }
 
-.RuleChip .SearchChip {
+.PickChip .SearchChip {
   display: flex;
   flex: none;
   align-items: center;
@@ -3647,33 +3647,33 @@ kbd {
   cursor: pointer;
 }
 
-.RuleChip .SearchChip:is([data-word], [data-among]) {
+.PickChip .SearchChip:is([data-text], [data-among]) {
   cursor: default;
 }
 
 /* the ring is around the whole chip, its × included */
-.RuleChip .SearchChip:focus {
+.PickChip .SearchChip:focus {
   outline: none;
 }
 
-.RuleChip:has(.SearchChip:focus) {
+.PickChip:has(.SearchChip:focus) {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
 /* the search's one line would cut it off */
-.SearchChips .RuleChip:has(.SearchChip:focus) {
+.SearchChips .PickChip:has(.SearchChip:focus) {
   outline-offset: -2px;
 }
 
 /* a label only some of the marked sparks have: on how many */
-.RulePick .SearchChip small {
+.Pick .SearchChip small {
   flex: none;
   font-size: inherit;
   font-weight: 400;
 }
 
-.RuleList {
+.PickList {
   flex: 1;
   min-height: 0;
   padding: 6px var(--scrollbar) 6px 6px;
@@ -3683,7 +3683,7 @@ kbd {
   overflow: auto;
 }
 
-.RuleRow {
+.PickRow {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -3693,16 +3693,16 @@ kbd {
   cursor: pointer;
 }
 
-.RuleRow:hover {
+.PickRow:hover {
   background: var(--surface-2);
 }
 
-.RuleRow > .icon {
+.PickRow > .icon {
   flex: none;
   color: var(--muted);
 }
 
-.RuleRow > span {
+.PickRow > span {
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -3710,26 +3710,26 @@ kbd {
   text-overflow: ellipsis;
 }
 
-.RuleRow--on > span {
+.PickRow--on > span {
   font-weight: 600;
 }
 
-.RuleRow small {
+.PickRow small {
   color: var(--muted);
 }
 
-.RuleSigns {
+.PickSigns {
   display: flex;
   gap: 4px;
 }
 
 /* a text typed as a row of its own, and a new label: they can't be left out, so there's no minus */
-.RuleRow--word .RuleSigns,
-.RuleSigns--one {
+.PickRow--text .PickSigns,
+.PickSigns--one {
   padding-right: 34px;
 }
 
-.RuleSigns button {
+.PickSigns button {
   display: grid;
   place-items: center;
   width: 30px;
@@ -3741,30 +3741,30 @@ kbd {
   cursor: pointer;
 }
 
-.RuleSigns button:hover {
+.PickSigns button:hover {
   border-color: var(--accent-mark);
   color: var(--text);
 }
 
-.RuleSigns button[aria-pressed='true'] {
+.PickSigns button[aria-pressed='true'] {
   border-color: var(--accent-mark);
   background: var(--accent);
   color: var(--on-accent);
 }
 
-.RuleSigns .icon {
+.PickSigns .icon {
   width: 14px;
   height: 14px;
 }
 
 /* what Enter takes */
-.RuleRow--lit,
-.RuleRow--lit:hover {
+.PickRow--lit,
+.PickRow--lit:hover {
   background: var(--accent-soft);
   box-shadow: inset 0 0 0 1px var(--accent-mark);
 }
 
-.RuleRow kbd {
+.PickRow kbd {
   padding: 1px 6px;
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -3773,34 +3773,34 @@ kbd {
 }
 
 /* Edit view and Label all: one height and one list, which alone scrolls */
-#ruleModal,
+#viewModal,
 #labelModal {
   --steady: min(1100px, calc(100vh - 112px));
 }
 
-#ruleModal .Modal__body,
+#viewModal .Modal__body,
 #labelModal .Modal__body {
   overflow: hidden;
 }
 
-#ruleModal .Sections,
-#ruleFilter,
-#ruleFilter .Setting {
+#viewModal .Sections,
+#viewSection,
+#viewSection .Setting {
   display: flex;
   flex: 1;
   flex-direction: column;
   min-height: 0;
 }
 
-#ruleModal .Sections {
+#viewModal .Sections {
   gap: 28px;
 }
 
-#ruleFilter .Setting {
+#viewSection .Setting {
   gap: 12px;
 }
 
-.RuleCount {
+.FilterCount {
   margin-left: auto;
   color: var(--muted);
   font-size: 13px;

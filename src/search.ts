@@ -68,12 +68,12 @@ export function toggleChip(search: Search, label: LabelName): Search {
 }
 
 // The text typed becomes a chip.
-export function withText(search: Search, word: string): Search {
-  return { ...search, text: '', words: toTexts([...search.words, word]) }
+export function withText(search: Search, text: string): Search {
+  return { ...search, text: '', words: toTexts([...search.words, text]) }
 }
 
-export function withoutText(search: Search, word: string): Search {
-  return { ...search, words: search.words.filter((each) => each !== word) }
+export function withoutText(search: Search, text: string): Search {
+  return { ...search, words: search.words.filter((each) => each !== text) }
 }
 
 // A + or - in front is for labels, always: to include or to leave out. Any other text is searched for.
@@ -126,7 +126,7 @@ function named(labels: readonly LabelName[], needles: readonly string[]): LabelN
 }
 
 // What a list offers for the text typed: the text itself, a label to include or leave out, or a new one.
-export type Offer = Chip | { word: string } | { made: LabelName }
+export type Offer = Chip | { text: string } | { made: LabelName }
 
 export interface Offers {
   offers: Offer[]
@@ -145,7 +145,7 @@ const longerThan = (name: string, labels: readonly LabelName[]): LabelName | und
 export function offersFor({ text, include, exclude, words }: Search, labels: readonly LabelName[], max: number): Offers {
   if (!isForLabel(text)) {
     const isPicked = hasLabel(words, text)
-    return { offers: isPicked ? [] : [{ word: text }], first: isPicked ? NOTHING : 0, isPicked, sign: '' }
+    return { offers: isPicked ? [] : [{ text }], first: isPicked ? NOTHING : 0, isPicked, sign: '' }
   }
   const excluded = text.startsWith('-')
   const chips = excluded ? exclude : include
@@ -204,12 +204,12 @@ export function namedLike<T extends { title: string }>({ text, include, exclude,
 export const hasLabel = (labels: readonly string[], label: string): boolean => labels.some((each) => sameLabel(each, label))
 
 // The chips one after the other as they were added, labels and texts mixed. order: their keys.
-export type ChipItem = { key: string; chip: Chip } | { key: string; word: string } | { key: string; among: string }
+export type ChipItem = { key: string; chip: Chip } | { key: string; text: string } | { key: string; among: string }
 export function inOrder(from: Search, before: readonly string[]): { items: ChipItem[]; order: string[] } {
   const items: ChipItem[] = [
     ...(from.among ? [{ key: 'among', among: from.among.name }] : []),
     ...chipsOf(from).map((chip) => ({ key: chipKey('label', chip.label), chip })),
-    ...from.words.map((word) => ({ key: chipKey('text', word), word }))
+    ...from.words.map((text) => ({ key: chipKey('text', text), text }))
   ]
   const keys = new Set(items.map(({ key }) => key))
   const order = [...new Set([...before.filter((key) => keys.has(key)), ...keys])]
@@ -219,5 +219,5 @@ export function inOrder(from: Search, before: readonly string[]): { items: ChipI
 export function withoutItem(from: Search, item: ChipItem | undefined): Search {
   if (!item) return from
   if ('among' in item) return { ...from, among: undefined }
-  return 'word' in item ? withoutText(from, item.word) : withoutChip(from, item.chip.label)
+  return 'text' in item ? withoutText(from, item.text) : withoutChip(from, item.chip.label)
 }

@@ -65,8 +65,8 @@ async function show(name: string): Promise<void> {
 
 // A click into the open row's name: its field.
 async function rename(name: string, to: string): Promise<void> {
-  await mouse.click(['#groups .Group', name, '.NameInput'])
-  await until('the field', () => js("return document.activeElement?.matches('#groups .NameInput') === true"))
+  await mouse.click(['#rows .Row', name, '.NameInput'])
+  await until('the field', () => js("return document.activeElement?.matches('#rows .NameInput') === true"))
   await type(to)
 }
 
@@ -74,8 +74,8 @@ const mark = (title: string): Promise<void> => js(`${tile(title)}.click()`)
 
 test('a label added with + stays without a spark, also after a reload, and Undo takes it away', async () => {
   await labelled()
-  assert.equal(await js("return document.querySelector('#newGroup').getAttribute('aria-label')"), 'Add label')
-  await click('#newGroup')
+  assert.equal(await js("return document.querySelector('#addRow').getAttribute('aria-label')"), 'Add label')
+  await click('#addRow')
   await type('Zoo')
   await is('the new label, open', openView, 'Zoo')
   await is('listed', counted, ['help 1', 'news 2', 'web 2', 'wiki 1', 'Zoo 0'])
@@ -196,8 +196,8 @@ test('sparks dragged onto a label, the + or Delete', async () => {
   await undo()
   await is('undone', tiles, ['Delta'])
 
-  await drag(tile('Delta'), node('#newGroup'))
-  await until('the name asked', () => visible('.NewGroupInput'))
+  await drag(tile('Delta'), node('#addRow'))
+  await until('the name asked', () => visible('.AddRowInput'))
   await type('Fresh')
   await is('a new label', rows, ['Fresh', ...ALL_LABELS])
   await is('on the spark', tiles, [])
@@ -268,7 +268,7 @@ test('Ctrl and Shift mark labels, and the marks go when the list switches to vie
   await open('help', Key.CONTROL)
   await is('one more', marked, ['help', 'news', 'wiki'])
   await switchTo('Views')
-  assert.equal(await count('#groups .Group--marked'), 0)
+  assert.equal(await count('#rows .Row--marked'), 0)
   assert.ok((await armedButtons(driver)).includes('trash'), 'for the open view')
   await switchTo('Labels')
   await is('not marked any more', marked, [])
@@ -292,10 +292,10 @@ test('sparks and labels marked together go together', async () => {
 
 test('the open label goes along to the view of its name and back, and Back returns to the label and its list', async () => {
   await labelled({ views: ['web'] }, { editing: false })
-  const isLabel = (): Promise<boolean> => js("return Number(document.querySelector('#groups .Group--active').dataset.id) >= 900000100")
+  const isLabel = (): Promise<boolean> => js("return Number(document.querySelector('#rows .Row--active').dataset.id) >= 900000100")
   await show('news')
   await switchTo('Views')
-  assert.equal(await count('#groups .Group--active'), 0, 'no view of that name: the label stays open, unlisted')
+  assert.equal(await count('#rows .Row--active'), 0, 'no view of that name: the label stays open, unlisted')
   await is('its sparks', tiles, ['Alpha', 'Gamma'])
   await switchTo('Labels')
   await is('still open', openView, 'news')
@@ -339,7 +339,7 @@ test('a label held over Views opens them: dropped on a view it is included, on t
   await is('its sparks', tiles, ['Alpha', 'Gamma'])
   await switchTo('Labels')
 
-  await drag(row('web'), node('#newGroup'), side('views'))
+  await drag(row('web'), node('#addRow'), side('views'))
   await is('the views stay, to show what is made', list, 'Views')
   await is('a view of it', rows, ['Work', 'web'])
 })
@@ -383,7 +383,7 @@ test('a wheel click on a label or a view opens all its sparks in tabs, and what 
 const batchChips = (): Promise<string[]> => texts('#labelPickBox .SearchChip')
 const batchRows = (): Promise<string[]> =>
   js(
-    "return [...document.querySelectorAll('#labelPickList .RuleRow')].map((each) => `${each.matches('.RuleRow--on') ? '*' : ''}${each.dataset.label} ${each.querySelector('small').textContent}`)"
+    "return [...document.querySelectorAll('#labelPickList .PickRow')].map((each) => `${each.matches('.PickRow--on') ? '*' : ''}${each.dataset.label} ${each.querySelector('small').textContent}`)"
   )
 const canSave = (): Promise<boolean> => js("return !document.querySelector('#labelSave').disabled")
 const realClick = (selector: string): Promise<void> => driver.findElement(By.css(selector)).click()
@@ -467,7 +467,7 @@ test("a label's menu has Edit label: its name to type over in its row, outside E
     await until('the menu', () => visible('.ContextMenu'))
   }
   const editLabel = (): Promise<void> => js("[...document.querySelectorAll('.ContextMenu__item')].find((each) => each.textContent === 'Edit label').click()")
-  const isNaming = (): Promise<boolean> => js("return document.activeElement?.matches('.Group--naming .NameInput') === true")
+  const isNaming = (): Promise<boolean> => js("return document.activeElement?.matches('.Row--naming .NameInput') === true")
   await labelled({ views: ['news'] }, { editing: false })
   await menuOn(row('news'))
   await is('after Open all, as Edit view is', entries, ['Open all', 'Edit label', 'Add view', 'Delete'])
