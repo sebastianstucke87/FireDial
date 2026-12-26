@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { By, Key } from 'selenium-webdriver'
 import type { WebElement } from 'selenium-webdriver'
-import { armedButtons, barIds, barRow } from './checks.ts'
+import { armedButtons, barIds, barRow, SHAPES } from './checks.ts'
 import {
   base,
   click,
@@ -255,8 +255,8 @@ test('sparks are as high with many labels as with one, in every layout, and Labe
   await until('the chips', () => js("return document.querySelector('#sparks .Spark[data-id] .Chip') !== null"))
   const pickLayout = (name: string): Promise<void> =>
     js("[...document.querySelectorAll('#layoutPick .Dropdown__option')].find((each) => each.textContent === arguments[0]).click()", name)
-  for (const layout of ['wide', 'tiles', 'square', 'list', 'rows']) {
-    await pickLayout(layout[0]?.toUpperCase() + layout.slice(1))
+  for (const [shape, layout] of Object.entries(SHAPES)) {
+    await pickLayout(shape)
     await until(layout, () => js('return document.documentElement.dataset.layout === arguments[0]', layout))
     await until(`${layout}: the rest in one chip`, async () => (await chips()).at(-1)?.startsWith('+') === true)
     const heights = await js<number[]>("return [...document.querySelectorAll('#sparks .Spark[data-id]')].map((each) => each.offsetHeight)")
@@ -267,7 +267,7 @@ test('sparks are as high with many labels as with one, in every layout, and Labe
     assert.ok(shown.length > 1, `${layout}: a label shows`)
     assert.ok(await js(`const box = ${tile('Many')}.querySelector('.Chips'); return box.scrollWidth <= box.clientWidth`), `${layout}: none is cut off`)
   }
-  await pickLayout('Wide')
+  await pickLayout('Panel')
   const showing = (): Promise<number> => js("return [...document.querySelectorAll('#sparks .Chip')].filter((chip) => chip.checkVisibility()).length")
   await click('[data-setting="labels"] [data-value="hide"]')
   await is('no chips', showing, 0)

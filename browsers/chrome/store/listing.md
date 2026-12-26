@@ -9,7 +9,7 @@ What to fill in on the Chrome Web Store (Developer Dashboard → FireDial). Each
 ```
 FireDial turns your new tab into a speed dial of your bookmarks, in views. Add any page with a right-click.
 
-Pick a layout, light or dark and a color. Search, undo, backups. Finds duplicates and offline sparks.
+Pick a shape, light or dark and a color. Search, undo, backups. Finds duplicates and offline sparks.
 
 Optional Sync keeps FireDial the same in Firefox, Chrome and Edge, through your own Google Drive or OneDrive.
 

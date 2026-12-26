@@ -379,7 +379,7 @@ test('in the list, titles and labels are never both hidden', async () => {
   assert.equal(await off('labels', 'hide'), false, 'other layouts: both can go')
   const layout = (name: string): Promise<void> =>
     js("[...document.querySelectorAll('#layoutPick .Dropdown__option')].find((option) => option.textContent === arguments[0]).click()", name)
-  await layout('List')
+  await layout('Bar')
   await until('titles back in the list', () => js("return document.documentElement.dataset.titles === 'on'"))
   await until('Titles off locked', () => off('titles', 'off'))
   await click('[data-setting="labels"] [data-value="monochrome"]')
@@ -389,7 +389,7 @@ test('in the list, titles and labels are never both hidden', async () => {
   await until('no titles', () => js("return document.documentElement.dataset.titles === 'off'"))
   await until('Hide locked', () => off('labels', 'hide'))
   await click('[data-setting="titles"] [data-value="on"]')
-  await layout('Wide')
+  await layout('Panel')
 })
 
 test('a click on a chip opens the view of that name, or shows its sparks in the search', async () => {

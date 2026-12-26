@@ -461,7 +461,7 @@ export class Sync {
     if (!('arranged' in data.doc)) doc.arranged = own.arranged
     const prefs = StoredDoc.safeParse(data.doc['prefs']).data ?? {}
     Object.assign(doc.prefs, Object.fromEntries(Object.entries(own.prefs).filter(([key]) => !(key in prefs))))
-    // It came with Rows, which an older one takes for Wide.
+    // It came with Line, which an older one takes for Panel.
     if (!('viewSort' in prefs) && own.prefs.layout === 'rows' && doc.prefs.layout === 'wide') doc.prefs.layout = 'rows'
     let written = doc
     const dropped = RULE_EXTRAS.filter((extra) => !knowsExtra(data.doc['views'], extra))

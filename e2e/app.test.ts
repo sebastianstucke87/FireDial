@@ -12,7 +12,7 @@ import { By, Key } from 'selenium-webdriver'
 import type { WebElement } from 'selenium-webdriver'
 import firefox from 'selenium-webdriver/firefox.js'
 import * as z from 'zod/mini'
-import { checkHighlightOutlivesRedraw, tallyText } from './checks.ts'
+import { checkHighlightOutlivesRedraw, SHAPES, tallyText } from './checks.ts'
 import { installFireDial, NEWTAB, startFirefox, until as untilIn } from './firefox.ts'
 
 const OCEAN = 'rgb(29, 78, 216)'
@@ -233,7 +233,7 @@ test('the sidebar is called Settings, with an icon and a title per section', asy
     'Unlabeled',
     'Previews',
     'Names',
-    'Layout',
+    'Shape',
     'Columns',
     'Spacing',
     'Duplicates'
@@ -1292,7 +1292,7 @@ test('the search bar and its list are one shape, like the dropdown', async () =>
   await press(Key.ESCAPE)
 })
 
-test("in Edit the spark's pen is a button on the preview's corner in Tiles and Square, else a strip along the right side", async () => {
+test("in Edit the spark's pen is a button on the preview's corner in Rectangle and Square, else a strip along the right side", async () => {
   await home()
   await addSpark('strip')
   await edit()
@@ -1300,19 +1300,19 @@ test("in Edit the spark's pen is a button on the preview's corner in Tiles and S
     await click('#layoutPick .Dropdown__button')
     await js("[...document.querySelectorAll('#layoutPick .Dropdown__option')].find((option) => option.textContent === arguments[0]).click()", layout)
   }
-  for (const layout of ['Wide', 'Tiles', 'Square', 'List', 'Rows']) {
+  for (const layout of ['Panel', 'Rectangle', 'Square', 'Bar', 'Line']) {
     await choose(layout)
-    await until('the layout', () => js('return document.documentElement.dataset.layout === arguments[0]', layout.toLowerCase()))
+    await until('the layout', () => js('return document.documentElement.dataset.layout === arguments[0]', SHAPES[layout]))
     // from the tile's right, top and bottom; the pen's size; and whether it keeps off the text
     const box = await js<number[]>(`
       const tile = document.querySelector('#sparks .Spark[data-id]')
       const [outer, pen, text] = [tile, tile.querySelector('.EditSpark'), tile.querySelector('.Text')].map((node) => node.getBoundingClientRect())
       return [outer.right - pen.right, pen.top - outer.top, outer.bottom - pen.bottom, pen.width, pen.height, pen.left >= text.right || pen.bottom <= text.top ? 1 : 0].map(Math.round)`)
     const [right, top, bottom, width, height, clear] = box
-    if (layout === 'Tiles' || layout === 'Square') assert.deepEqual([right, top, width, height, clear], [12, 12, 30, 30, 1], layout)
+    if (layout === 'Rectangle' || layout === 'Square') assert.deepEqual([right, top, width, height, clear], [12, 12, 30, 30, 1], layout)
     else assert.deepEqual([right, top, bottom, width, clear], [0, 0, 0, 32, 1], layout)
   }
-  await choose('Wide')
+  await choose('Panel')
   await edit()
 })
 

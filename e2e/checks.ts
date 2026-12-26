@@ -272,6 +272,9 @@ export function armedButtons(driver: WebDriver): Promise<string[]> {
 
 // A thing on the page: the first of a selector, or the one with this name (what it shows as its
 // name); part: something in it.
+// The shapes a spark can have: what the setting calls them, and what's stored.
+export const SHAPES: Readonly<Record<string, string>> = { Bar: 'list', Line: 'rows', Panel: 'wide', Rectangle: 'tiles', Square: 'square' }
+
 export type Target = string | [selector: string, name: string | null, part?: string]
 
 // The mouse, used for real: what's pressed, dragged and dropped is what's at that point.

@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { By, Key } from 'selenium-webdriver'
-import { ICON } from './checks.ts'
+import { ICON, SHAPES } from './checks.ts'
 import {
   base,
   click,
@@ -389,8 +389,8 @@ test('the sort button always says Sort, its name says the choices, and the sort 
 const layout = async (name: string): Promise<void> => {
   await click('#layoutPick button')
   await js("[...document.querySelectorAll('#layoutPick .Dropdown__option')].find((each) => each.textContent === arguments[0]).click()", name)
-  await until(name, () => js('return document.documentElement.dataset.layout === arguments[0]', name.toLowerCase()))
-  await is('its name', () => js("return document.querySelector('#layoutPick button').getAttribute('aria-label')"), `Layout: ${name}`)
+  await until(name, () => js('return document.documentElement.dataset.layout === arguments[0]', SHAPES[name]))
+  await is('its name', () => js("return document.querySelector('#layoutPick button').getAttribute('aria-label')"), `Shape: ${name}`)
 }
 
 interface Box {
@@ -402,17 +402,17 @@ interface Box {
 const box = (part: string): Promise<Box> =>
   js('return document.querySelector(`#sparks .Spark[data-id] ${arguments[0]}`).getBoundingClientRect().toJSON()', part)
 
-test("Rows shows icon, title, whole URL and labels, and the pencil stands on the preview's corner or at the end", async () => {
+test("Line shows icon, title, whole URL and labels, and the pencil stands on the preview's corner or at the end", async () => {
   await seed({ sparks: [['Alpha', 'some/long/path?q=1', 'news', 'web']], previews: true, icons: { [base]: ICON } })
   await edit()
-  for (const name of ['Tiles', 'Square']) {
+  for (const name of ['Rectangle', 'Square']) {
     await layout(name)
     await until(`${name}: on the corner`, async () => {
       const [pen, thumb] = [await box('.EditSpark'), await box('.Thumb')]
       return pen.right <= thumb.right && pen.right > thumb.right - 20 && pen.top >= thumb.top && pen.top < thumb.top + 20 && pen.bottom < thumb.bottom
     })
   }
-  await layout('Rows')
+  await layout('Line')
   const shown = (part: string): Promise<boolean> => visible(`#sparks .Spark[data-id] ${part}`)
   for (const part of ['.Thumb img', '.Title', '.Host', '.Chips']) assert.ok(await shown(part), part)
   await is('the whole URL', () => texts('#sparks .Spark[data-id] .Host'), [`${base}/some/long/path?q=1`])
@@ -424,7 +424,7 @@ test("Rows shows icon, title, whole URL and labels, and the pencil stands on the
   ]
   assert.ok(Math.abs(tileBox.right - pen.right) < 2, 'at the end')
   assert.ok(pen.left >= chips.right, 'after the labels')
-  await layout('Wide')
+  await layout('Panel')
 })
 
 const sparkUrls = async (): Promise<string[]> => (await stored<{ url: string }[]>('sparks')).map((spark) => spark.url)

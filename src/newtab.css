@@ -1379,7 +1379,7 @@ body.editing .Sparks .AddSpark,
   pointer-events: none;
 }
 
-/* Square layout: 1:1 previews */
+/* Square: 1:1 previews */
 [data-layout='square'] .Sparks {
   --icon: 50%;
   --letter: 48px;
@@ -1389,7 +1389,7 @@ body.editing .Sparks .AddSpark,
   aspect-ratio: 1;
 }
 
-/* Wide layout: text-friendly, about 4:1 */
+/* Panel: text-friendly, about 4:1 */
 [data-layout='wide'] .Sparks {
   --tile-min: 240px;
   --icon: 64%;
@@ -1521,7 +1521,7 @@ body.editing .Sparks .AddSpark,
   line-clamp: 2;
 }
 
-/* Rows: one spark a line, as wide as the page: icon, title over the URL, labels at the end */
+/* Line: one spark a line, as wide as the page: icon, title over the URL, labels at the end */
 [data-layout='rows'] .Sparks,
 [data-layout='rows'] .editing .Sparks {
   --letter: 15px;

@@ -51,12 +51,13 @@ button of the question has the same name.
 | T10  | Edit is on | set `Columns` to `3`; reload; turn Edit on                   | there are `3` columns; `Columns` stands at `3`                            |
 | T11  | Edit is on | set `Spacing` to `5`; reload; turn Edit on                   | the sparks are further apart; `Spacing` stands at `5`                     |
 | T12  | Edit is on | set `Spacing` to `1`                                         | the sparks are closer together; `Spacing` stands at `1`                   |
-| T13  | Edit is on | pick the layout `Rows`; reload; turn Edit on                 | every spark has its own line; the layout shows `Rows`; off are `Columns`  |
+| T13  | Edit is on | pick the shape `Line`; reload; turn Edit on                  | every spark has its own line; the shape shows `Line`; off are `Columns`   |
 | T14  | Edit is on | pick `Hide` for `Names`; reload; turn Edit on                | no spark shows its name; `Names` shows `Hide`; the list is `news`, `Mine` |
 | T15  | Edit is on | pick `Icon` for `Previews`; reload; turn Edit on             | no spark shows its preview; `Previews` shows `Icon`                       |
 | T16  | Edit is on | pick `Icon` for `Previews`; pick `Screenshot` for `Previews` | every spark shows its preview; `Previews` shows `Screenshot`              |
-| T17  | Edit is on | open `Duplicates`                                            | off are `Layout`, `Columns`, `Names`, `Previews`                          |
+| T17  | Edit is on | open `Duplicates`                                            | off are `Shape`, `Columns`, `Names`, `Previews`                           |
 | T18  | Edit is on | open `Duplicates`; open `All`                                | off are nothing                                                           |
+| T48  | Edit is on |                                                              | the shapes are `Bar`, `Line`, `Panel`, `Rectangle`, `Square`              |
 
 ## Built-in views
 

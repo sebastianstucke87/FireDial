@@ -97,7 +97,7 @@ const countsShown = (): Promise<boolean[]> => js("return [...document.querySelec
 
 const offSettings = async (): Promise<string[]> => {
   const off: Readonly<Record<string, string>> = {
-    Layout: '#layoutPick .Dropdown__button',
+    Shape: '#layoutPick .Dropdown__button',
     Columns: '#columns',
     Names: "[data-setting='titles'] button",
     Previews: "[data-setting='previews'] button"
@@ -156,7 +156,7 @@ runRules('settings.md', {
     ["drag the sidebar's edge right", () => dragEdge(70)],
     ["drag the sidebar's edge far left", () => dragEdge(-200)],
     [
-      `pick the layout ${NAME}`,
+      `pick the shape ${NAME}`,
       async (name = '') => {
         await js("document.querySelector('#layoutPick').scrollIntoView({ block: 'center' })")
         await driver.executeAsyncScript('const done = arguments[0]; requestAnimationFrame(() => setTimeout(done, 50))') // the scroll closes what's open
@@ -234,7 +234,8 @@ runRules('settings.md', {
           js(`const tops = [...document.querySelectorAll('${spark}')].map((each) => each.offsetTop); return new Set(tops).size === tops.length`)
         )
     ],
-    [`the layout shows ${NAME}`, (name = '') => is('the layout', () => js("return document.querySelector('#layoutPick button').textContent"), name)],
+    [`the shapes are ${NAMES}`, (names = '') => is('the shapes', () => page.texts('#layoutPick .Dropdown__option'), namesIn(names))],
+    [`the shape shows ${NAME}`, (name = '') => is('the shape', () => js("return document.querySelector('#layoutPick button').textContent"), name)],
     [`off are ${NAMES}`, (names = '') => is('the settings off', offSettings, namesIn(names))],
     ['no spark shows its name', () => is('names shown', shownNames, 0)],
     ['no spark shows its preview', () => is('previews shown', shownPreviews, 0)],

@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { By, Key } from 'selenium-webdriver'
+import { SHAPES } from './checks.ts'
 import { base, click, driver, edit, js, open, openView, press, row, seed, SPARKS, switchTo, tile, until, visible } from './seeded.ts'
 
 const LAWS = {
@@ -237,7 +238,7 @@ async function menu(state: string, element: string): Promise<void> {
 
 const layout = async (name: string): Promise<void> => {
   await js("[...document.querySelectorAll('#layoutPick .Dropdown__option')].find((each) => each.textContent === arguments[0]).click()", name)
-  await until(name, () => js('return document.documentElement.dataset.layout === arguments[0]', name.toLowerCase()))
+  await until(name, () => js('return document.documentElement.dataset.layout === arguments[0]', SHAPES[name]))
 }
 const theme = async (name: 'light' | 'dark'): Promise<void> => {
   await click(`[data-setting=theme] [data-value=${name}]`)
@@ -324,7 +325,7 @@ test('every screen is walked through', async () => {
 
   await show('All')
   await edit()
-  for (const name of ['Tiles', 'Square', 'List', 'Rows', 'Wide']) {
+  for (const name of ['Bar', 'Line', 'Panel', 'Rectangle', 'Square']) {
     await layout(name)
     await edit()
     await both(`layout ${name}`)

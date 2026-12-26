@@ -684,13 +684,14 @@ function rememberTheme(theme: string, prefs: Prefs): void {
   }
 }
 
-const layoutPick = new Dropdown(html('#layoutPick'), 'Layout')
+const layoutPick = new Dropdown(html('#layoutPick'), 'Shape')
+// From small to large, which is A to Z too. The values are what's stored, older than the names.
 const LAYOUT_CHOICES: Choice<Prefs['layout']>[] = [
-  { value: 'list', label: 'List' },
-  { value: 'rows', label: 'Rows' },
-  { value: 'square', label: 'Square' },
-  { value: 'tiles', label: 'Tiles' },
-  { value: 'wide', label: 'Wide' }
+  { value: 'list', label: 'Bar' },
+  { value: 'rows', label: 'Line' },
+  { value: 'wide', label: 'Panel' },
+  { value: 'tiles', label: 'Rectangle' },
+  { value: 'square', label: 'Square' }
 ]
 const isRows = (): boolean => shownLayout() === 'rows' // one spark a line, with its icon and URL
 // Duplicates are always rows with icon and title, to compare them line by line. The settings that
@@ -732,7 +733,7 @@ function applyPrefs(): void {
   barStart.hidden = !editing
   renderBar()
   layoutPick.setParts([
-    part('Layout', LAYOUT_CHOICES, prefs.layout, (layout) => {
+    part('Shape', LAYOUT_CHOICES, prefs.layout, (layout) => {
       void changePrefs((next) => {
         applySetting(next, 'layout', layout)
       })
