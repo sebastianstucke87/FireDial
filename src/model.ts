@@ -61,8 +61,13 @@ export function textSchema() {
   )
 }
 
+// The text's first characters, at most that many: one of two halves, as an emoji is, goes as a whole.
+export function cut(text: string, length: number): string {
+  return text.length > length ? text.slice(0, length).replace(/[\ud800-\udbff]$/, '') : text
+}
+
 export function toLabel(text: string): Label {
-  return Label.parse(text.trim().slice(0, LIMITS.label))
+  return Label.parse(cut(text.trim(), LIMITS.label))
 }
 
 export function labelTextSchema() {
@@ -154,7 +159,7 @@ function sparkLabelsSchema() {
 
 // What a rule searches for, each once: any text, found as the search finds it.
 export function toWords(words: readonly string[]): string[] {
-  return onceEach(words.map((word) => tidy(word).slice(0, LIMITS.label)).filter(Boolean))
+  return onceEach(words.map((word) => cut(tidy(word), LIMITS.label)).filter(Boolean))
 }
 
 // all: the base. With it a spark needs every included label and all words, without it any one of
@@ -388,13 +393,23 @@ export function toSparkUrl(text: string): SparkUrl | null {
 
 // Browsers don't let extensions open file:, about: and chrome: URLs, so those sparks copy their URL.
 // Script and inline-document URLs (javascript:, data:, …) are never run from FireDial's page: copied too.
+// Judged by the scheme the browser reads, which skips tabs, newlines and control characters in front.
+// What it can't read as a URL isn't opened either.
 export function isBlocked(url: string): boolean {
-  return /^\s*(file|about|chrome|javascript|vbscript|data|blob):/i.test(url)
+  const scheme = URL.parse(url)?.protocol
+  return scheme === undefined || /^(file|about|chrome|javascript|vbscript|data|blob):$/.test(scheme)
+}
+
+// An address without a scheme: on the local network it gets http://, else https://.
+function withScheme(address: string): string {
+  return /^(\[|(localhost|\d+\.\d+\.\d+\.\d+)(?=[:/?#]|$))/i.test(address) ? `http://${address}` : `https://${address}`
 }
 
 export function normalizeUrl(url: string): string {
   const trimmed = url.trim()
-  return /^[a-z][a-z0-9+.-]*:/i.test(trimmed) ? trimmed : `https://${trimmed}`
+  // localhost:3000 and a.example:8080 are hosts with a port, not schemes. tel:123 has no dot: a scheme.
+  const hasPort = /^(localhost|[a-z0-9-]+(\.[a-z0-9-]+)+):\d+([/?#]|$)/i.test(trimmed)
+  return !hasPort && /^[a-z][a-z0-9+.-]*:/i.test(trimmed) ? trimmed : withScheme(trimmed)
 }
 
 // #rrggbb from what someone typed: with or without the #, three or six digits.
@@ -404,14 +419,13 @@ export function toHexColor(text: string): string | null {
   return `#${digits.length === 3 ? digits.replace(/./g, '$&$&') : digits}`
 }
 
-// What the search box opens instead of searching for. A web address without a scheme gets
-// https://, one on the local network http://.
+// What the search box opens instead of searching for: an address, with or without a scheme.
 export function searchUrl(text: string): string | null {
   const trimmed = text.trim()
   if (!trimmed || /\s/.test(trimmed)) return null
   if (/^(https?|ftp|file|about):/i.test(trimmed)) return trimmed
   if (!/^(localhost|[a-z0-9-]+(\.[a-z0-9-]+)+|\[[0-9a-f:]+\])(:\d+)?([/?#]\S*)?$/i.test(trimmed)) return null
-  return /^(localhost|\d+\.\d+\.\d+\.\d+|\[)/i.test(trimmed) ? `http://${trimmed}` : `https://${trimmed}`
+  return withScheme(trimmed)
 }
 
 function step(fallback: number, min: number, max: number) {

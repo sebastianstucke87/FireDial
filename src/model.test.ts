@@ -42,6 +42,7 @@ import {
   nextViewName,
   normalizePrefs,
   normalizeUrl,
+  toWords,
   removeLabels,
   searchUrl,
   shownName,
@@ -877,4 +878,30 @@ test('labels a view includes besides show last, one it excluded stays in its pla
   const all = viewWith(2, 'all', { all: true, include: ['a'], exclude: ['b'], words: ['x'], order: ['text x', 'label b', 'label a'] })
   includeLabels(all, [name('b'), name('c')])
   assert.deepEqual(orderIn(all), ['text x', 'label a'])
+})
+
+test('a host with a port has no scheme, so it opens as a web address', () => {
+  assert.equal(normalizeUrl('localhost:3000'), 'http://localhost:3000')
+  assert.equal(normalizeUrl('example.com:8080/x'), 'https://example.com:8080/x')
+  assert.equal(normalizeUrl('192.168.1.10:5001'), 'http://192.168.1.10:5001')
+  assert.equal(normalizeUrl('[::1]:8080'), 'http://[::1]:8080')
+  assert.equal(normalizeUrl('localhost'), 'http://localhost')
+  assert.equal(normalizeUrl('localhost.example.com'), 'https://localhost.example.com')
+  for (const url of ['mailto:x', 'tel:123', 'about:config', 'sms:123?body=a', 'https://a.example:8080/']) assert.equal(normalizeUrl(url), url, url)
+})
+
+test('a script URL is blocked however it is written, as the browser reads it', () => {
+  for (const url of ['java\tscript:alert(1)', 'java\nscript:alert(1)', '\u0001javascript:alert(1)', 'FI\rLE:///C:/a.txt'])
+    assert.equal(isBlocked(url), true, JSON.stringify(url))
+})
+
+test('text that can not be parsed as a URL is never opened', () => {
+  for (const url of ['', 'a.example', 'http://a b']) assert.equal(isBlocked(url), true, url)
+})
+
+test('cutting text at a length limit never leaves half a character', () => {
+  const start = 'a'.repeat(LIMITS.label - 1)
+  assert.equal(toLabel(`${start}\u{1F525}`), start)
+  assert.deepEqual(toWords([`${start}\u{1F525}`]), [start])
+  assert.equal(toLabel(`${start.slice(1)}\u{1F525}`), `${start.slice(1)}\u{1F525}`)
 })

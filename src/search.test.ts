@@ -383,3 +383,8 @@ test('a label is among others whatever its case', () => {
   assert.equal(hasLabel(names('web', 'news'), 'new'), false)
   assert.equal(hasLabel([], 'web'), false)
 })
+
+test('a long name is never cut in the middle of a character', () => {
+  const start = 'x'.repeat(LIMITS.label - 11)
+  assert.equal(nameOf(search(`${start}\u{1F525}`)), start)
+})

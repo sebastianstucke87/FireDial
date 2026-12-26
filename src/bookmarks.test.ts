@@ -1616,3 +1616,18 @@ test('a bookmark deleted in the browser takes its spark, not its label', async (
   }
   await settled(first, second)
 })
+
+test("a spark whose address starts like FireDial's data stays a spark, through push and pull", async () => {
+  const { store, api, settle } = await seeded()
+  const urls = ['https://firedial.invalid/', 'https://firedial.invalid/labels/', 'https://firedial.invalid/views/1-1', 'https://firedial.invalid/x/1-1#a']
+  await store.commit((doc) => {
+    for (const url of urls) allocSpark(doc, { title: toLabel(url), url: SparkUrl.parse(url), thumb: null })
+    return undefined
+  })
+  await settle()
+  await settle()
+  await api.create({ parentId: api.folder().id, title: 'new', url: 'https://new.example/' })
+  await settle()
+  assert.deepEqual(titles(store), ['a', 'b', 'c', ...urls, 'new'])
+  assert.deepEqual(api.shape().toSorted(), ['a', 'b', 'c', 'new', ...urls, ...DATA].toSorted())
+})

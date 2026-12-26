@@ -1,7 +1,7 @@
 // The search: the text typed, matched as it is, and the labels picked as chips. Never one string
 // to parse, so a label may be called anything.
 
-import { carries, chipKey, labelKey, labelOrder, LIMITS, mentions, sameLabel, toLabelName, toWords } from './model.ts'
+import { carries, chipKey, cut, labelKey, labelOrder, LIMITS, mentions, sameLabel, toLabelName, toWords } from './model.ts'
 import type { LabelName, Rule } from './model.ts'
 
 export interface Search {
@@ -101,11 +101,8 @@ const NAME_ROOM = 10 // characters kept free for the number that tells it from a
 export function nameOf({ text, include, exclude, words, among }: Search): string {
   const asked = [...(among ? [among.name] : []), ...include, ...words, text].join(' ').trim()
   const left = exclude.length ? `${asked ? 'without' : 'Without'} ${exclude.join(' ')}` : ''
-  return `${asked} ${left}`
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, LIMITS.label - NAME_ROOM)
-    .trim()
+  const name = `${asked} ${left}`.replace(/\s+/g, ' ').trim()
+  return cut(name, LIMITS.label - NAME_ROOM).trim()
 }
 
 // The chips whose labels are still there, written as those are now. before: the labels there were. One

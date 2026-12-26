@@ -112,8 +112,12 @@ const isBookmark = (id: string): boolean => id !== LISTED && id !== ARRANGED
 const urlOf = (node: TreeNode): string => node.url ?? ''
 const childrenOf = (node: TreeNode | undefined): TreeNode[] => node?.children ?? []
 
+// Only what dataUrls writes: a spark may have any other address, one that starts like the data's too.
+function isDataUrl(url: string): boolean {
+  return [labelData(), viewData()].some((prefix) => url.startsWith(prefix) && /^\d+-\d+#/.test(url.slice(prefix.length)))
+}
 function isData(tree: BookmarkTree, node: TreeNode): boolean {
-  return tree.isBookmark(node) && urlOf(node).startsWith(dataUrl())
+  return tree.isBookmark(node) && isDataUrl(urlOf(node))
 }
 function isSpark(tree: BookmarkTree, node: TreeNode): boolean {
   return tree.isBookmark(node) && !isData(tree, node)
