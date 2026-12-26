@@ -36,6 +36,11 @@ export async function checkUrl(url: string, options: { fetcher?: typeof fetch; s
   }
 }
 
+// A page with such an answer tells of an error, not what the spark is about: no preview of it.
+export function isErrorPage(status: number): boolean {
+  return status === 404 || status === 410 || status >= 500
+}
+
 // What a result says, given whether this browser's connection works: offline, online, or
 // nothing to change (null).
 export function verdict(result: Result, connected: boolean): boolean | null {

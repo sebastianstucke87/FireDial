@@ -38,6 +38,17 @@
   --accent-hover: color-mix(in srgb, var(--accent) 88%, var(--off-accent));
   --shadow: 0 1px 2px rgb(20 20 30 / 6%), 0 4px 14px rgb(20 20 30 / 6%);
   --edge-shade: rgb(20 20 30 / 20%); /* along the edge of a list that scrolls on */
+  --shade: rgb(0 0 0 / 14%); /* under what opens over the page: lists, menus, the bars */
+  --shade-deep: rgb(0 0 0 / 22%); /* under dialogs, and what's held */
+  --backdrop: rgb(10 10 14 / 38%);
+  --dimmed: 0.4; /* what's held, and what Delete or Merge would take; nothing else is see-through */
+  --firedial: #c2410c;
+  --rose: #be123c;
+  --berry: #a3307a;
+  --violet: #6d28d9;
+  --ocean: #1d4ed8;
+  --teal: #0f766e;
+  --forest: #166534;
   --font: 'Onest', system-ui, 'Segoe UI', roboto, sans-serif;
   --firedial-toast-font: var(--font);
   --thumb-bg: #fff; /* behind previews that don't fill the tile */
@@ -82,31 +93,31 @@
    Text is never in the selected color: on the page it's --text, on a fill --on-accent. Only Undo,
    Redo and what was just done have --accent-text: as much of it as still reads. */
 [data-color='firedial'] {
-  --accent: #c2410c;
+  --accent: var(--firedial);
 }
 
 [data-color='rose'] {
-  --accent: #be123c;
+  --accent: var(--rose);
 }
 
 [data-color='berry'] {
-  --accent: #a3307a;
+  --accent: var(--berry);
 }
 
 [data-color='violet'] {
-  --accent: #6d28d9;
+  --accent: var(--violet);
 }
 
 [data-color='ocean'] {
-  --accent: #1d4ed8;
+  --accent: var(--ocean);
 }
 
 [data-color='teal'] {
-  --accent: #0f766e;
+  --accent: var(--teal);
 }
 
 [data-color='forest'] {
-  --accent: #166534;
+  --accent: var(--forest);
 }
 
 [data-color='custom'] {
@@ -418,7 +429,7 @@ html:has(.App--options, .History:not([hidden])) {
 }
 
 .Group--dragging {
-  opacity: 0.4;
+  opacity: var(--dimmed);
 }
 
 /* the built-in entries have an icon a view's name can't copy; every row keeps its place, so all
@@ -1281,10 +1292,11 @@ body.editing .Sparks .AddSpark,
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   line-clamp: 2;
+  line-height: 1.32; /* two lines as high as the name and the host */
 }
 
 .Spark--dragging {
-  opacity: 0.4;
+  opacity: var(--dimmed);
 }
 
 /* a spark just added, opened from the toast */
@@ -1389,6 +1401,11 @@ body.editing .Sparks .AddSpark,
   gap: 14px;
   padding: 7px;
   border-radius: 14px;
+}
+
+/* as high without a label as with one */
+[data-titles='on'][data-labels='on'][data-layout='wide'] .Sparks .Spark {
+  min-height: 72.2px;
 }
 
 [data-layout='wide'] .Sparks .AddSpark {
@@ -1633,6 +1650,10 @@ body.editing .Sparks .AddSpark,
   pointer-events: none;
 }
 
+#previewMenu {
+  pointer-events: auto;
+}
+
 /* two buttons in one box, like Show/Hide, but plain: none of them is chosen. Room for .Tally is kept
    free on its left */
 .History {
@@ -1660,7 +1681,7 @@ body.editing .Sparks .AddSpark,
   z-index: -1;
   border-radius: 12px;
   background: var(--surface-2);
-  box-shadow: 0 12px 30px rgb(0 0 0 / 14%);
+  box-shadow: 0 12px 30px var(--shade);
   transition: left 0.16s ease-out;
 }
 
@@ -1668,7 +1689,7 @@ body.editing .Sparks .AddSpark,
 .BarStart[hidden] + .History::before {
   box-shadow:
     0 0 0 1px var(--border),
-    0 12px 30px rgb(0 0 0 / 14%);
+    0 12px 30px var(--shade);
 }
 
 /* How many are marked, or what was just done to how many: the box grows to the left for it, and
@@ -1839,8 +1860,10 @@ body.editing .Sparks .AddSpark,
 
 .BarStart .Dropdown__option:disabled {
   background: none;
-  color: color-mix(in srgb, var(--on-accent) 55%, var(--accent));
+  color: var(--disabled);
   cursor: default;
+
+  --disabled: color-mix(in srgb, var(--on-accent) 55%, var(--accent)); /* it stands on the accent */
 }
 
 .BarButton span {
@@ -1895,7 +1918,7 @@ body.editing .Sparks .AddSpark,
 /* what Merge or Delete would take away, shown before the click */
 body:has(#merge:is(:hover, :focus-visible, .BarButton--over)) .Goes,
 body:has(#trash:is(:hover, :focus-visible, .BarButton--over)) .Doomed {
-  opacity: 0.35;
+  opacity: var(--dimmed);
 }
 
 @keyframes wiggle {
@@ -2373,6 +2396,13 @@ body:has(#trash:is(:hover, :focus-visible, .BarButton--over)) .Doomed {
   .Rail .Group--drop .icon {
     animation: none;
   }
+
+  .Button.ViewFilter,
+  .Side button,
+  .dragging .Group,
+  .dragging .NewGroup {
+    transition: none;
+  }
 }
 
 .Swatches {
@@ -2413,31 +2443,31 @@ body:has(#trash:is(:hover, :focus-visible, .BarButton--over)) .Doomed {
 }
 
 .Swatch[data-value='firedial'] i {
-  background: #c2410c;
+  background: var(--firedial);
 }
 
 .Swatch[data-value='rose'] i {
-  background: #be123c;
+  background: var(--rose);
 }
 
 .Swatch[data-value='berry'] i {
-  background: #a3307a;
+  background: var(--berry);
 }
 
 .Swatch[data-value='violet'] i {
-  background: #6d28d9;
+  background: var(--violet);
 }
 
 .Swatch[data-value='ocean'] i {
-  background: #1d4ed8;
+  background: var(--ocean);
 }
 
 .Swatch[data-value='teal'] i {
-  background: #0f766e;
+  background: var(--teal);
 }
 
 .Swatch[data-value='forest'] i {
-  background: #166534;
+  background: var(--forest);
 }
 
 /* the custom color: a hexagon, its value underneath, the honeycomb to pick from */
@@ -2602,7 +2632,7 @@ body:has(#trash:is(:hover, :focus-visible, .BarButton--over)) .Doomed {
   border-radius: 14px;
   background: var(--surface);
   color: var(--text);
-  box-shadow: 0 16px 40px rgb(0 0 0 / 16%);
+  box-shadow: 0 16px 40px var(--shade);
   outline: 0;
   user-select: none;
 }
@@ -2657,12 +2687,12 @@ body:has(#trash:is(:hover, :focus-visible, .BarButton--over)) .Doomed {
   border-radius: 22px;
   background: var(--surface);
   color: var(--text);
-  box-shadow: 0 24px 64px rgb(0 0 0 / 22%);
+  box-shadow: 0 24px 64px var(--shade-deep);
   outline: 0;
 }
 
 .Modal::backdrop {
-  background: rgb(10 10 14 / 38%);
+  background: var(--backdrop);
   backdrop-filter: blur(3px);
 }
 
@@ -3123,7 +3153,7 @@ kbd {
   border: 2px solid var(--accent-mark);
   border-top: 0;
   background: var(--surface);
-  box-shadow: 0 16px 40px rgb(0 0 0 / 14%);
+  box-shadow: 0 16px 40px var(--shade);
   clip-path: inset(0 -60px -60px); /* no shadow on the button, or it would be darker than its list */
 }
 
@@ -3195,7 +3225,7 @@ kbd {
   border-top: 2px solid var(--accent-mark);
   border-bottom: 0;
   border-radius: 22px 22px 0 0;
-  box-shadow: 0 -16px 40px rgb(0 0 0 / 14%);
+  box-shadow: 0 -16px 40px var(--shade);
   clip-path: inset(-60px -60px 0);
 }
 
@@ -3232,7 +3262,7 @@ kbd {
     z-index: 40;
     width: min(var(--options), 100vw);
     border-bottom: 1px solid var(--border);
-    box-shadow: 0 0 40px rgb(0 0 0 / 22%);
+    box-shadow: 0 0 40px var(--shade-deep);
   }
 }
 
@@ -3520,8 +3550,8 @@ kbd {
 }
 
 .RuleChip:has(.SearchChip:focus) {
-  outline: 2px solid var(--accent-mark);
-  outline-offset: 1px;
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 
 /* the search's one line would cut it off */
@@ -3533,7 +3563,7 @@ kbd {
 .RulePick .SearchChip small {
   flex: none;
   font-size: inherit;
-  opacity: 0.75;
+  font-weight: 400;
 }
 
 .RuleList {
@@ -3779,7 +3809,7 @@ kbd {
   background: var(--surface);
   color: var(--text);
   font-weight: 600;
-  box-shadow: 0 10px 30px rgb(0 0 0 / 22%);
+  box-shadow: 0 10px 30px var(--shade-deep);
 }
 
 .RefreshCard progress {

@@ -12,7 +12,7 @@ import { saveFile } from './download.ts'
 import { loadIcons } from './favicons.ts'
 import { addIcons, iconWidth, isSmallIcon, originOf, originOfKey, readIcons, SiteIcons, SMALL_ICON, sitesOf } from './icons.ts'
 import { blobToDataUrl, isStoredImage, readImage, siteAccess } from './images.ts'
-import { addChecks, checkAll, Checks, checkUrl, isCheckable, readChecks, urlOfKey } from './offline.ts'
+import { addChecks, checkAll, Checks, checkUrl, isCheckable, isErrorPage, readChecks, urlOfKey } from './offline.ts'
 import { batchOf, labelChanges, onHowMany, onSome, openedRule, savedRule } from './dialogs.ts'
 import type { LabelBatch } from './dialogs.ts'
 import { planImport } from './import.ts'
@@ -1889,7 +1889,7 @@ function tellLeftOut(sparks: readonly Spark[], view: View): boolean {
 async function addSparksTo(sparks: readonly SparkId[], viewId: ViewId): Promise<void> {
   const view = viewById(viewId)
   if (view?.kind !== 'normal') {
-    notify(`${view?.title ?? 'This view'} shows sparks by itself: drop them on a view of your own`)
+    notify('Built-in views take no sparks: drop them on a view of your own')
     return
   }
   const ids = new Set(sparks)
@@ -3774,7 +3774,7 @@ const bar = {
       return label !== null && markedSparks().some((spark) => spark.labels.some((each) => sameLabel(each, label)))
     },
     run: ({ sparks }) => removeFromPage(sparks),
-    hint: () => (anySpark() ? 'The filter shows the selected sparks' : `Select sparks to remove them from ${pageLabel() ?? 'here'}`)
+    hint: () => (anySpark() ? 'The filter shows the selected sparks' : 'Select sparks to remove them')
   }
 } satisfies Record<string, BarPart> // by data-action
 
@@ -4075,8 +4075,8 @@ document.addEventListener('keydown', (event) => {
   }
   if (event.key === 'Escape') {
     if (markCount()) changeMarks({})
-    else if (editing) setEditing(false)
     else if (searching()) clearSearch()
+    else if (editing) setEditing(false)
     return
   }
   // Undo everywhere: dropping sparks on a view or an import changes things outside Edit too.
@@ -4488,7 +4488,8 @@ browserKeyValue.onChanged((keys) => {
 const PAGE_WAIT = 6000 // ms at most for a page to load; then it is captured as it is
 const PAGE_SETTLE = 600 // ms after loading, for late images and fonts
 
-// Once the tab has loaded, after PAGE_WAIT, or on a cancel.
+// Once the tab has loaded, after PAGE_WAIT, or on a cancel. Until the site answers, the tab is an
+// empty page that counts as loaded.
 function tabLoaded(tabId: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
     const done = (): void => {
@@ -4498,21 +4499,38 @@ function tabLoaded(tabId: number, signal: AbortSignal): Promise<void> {
       resolve()
     }
     signal.addEventListener('abort', done)
-    const listen = (id: number, info: browser.tabs._OnUpdatedChangeInfo): void => {
-      if (id === tabId && info.status === 'complete') done()
+    const look = (tab: browser.tabs.Tab): void => {
+      if (tab.status === 'complete' && isCheckable(tab.url ?? '')) done()
+    }
+    const listen = (id: number, _: browser.tabs._OnUpdatedChangeInfo, tab: browser.tabs.Tab): void => {
+      if (id === tabId) look(tab)
     }
     const timer = setTimeout(done, PAGE_WAIT)
     browser.tabs.onUpdated.addListener(listen)
     // It may have loaded before the listener was there.
-    void browser.tabs.get(tabId).then(
-      (tab) => {
-        if (tab.status === 'complete') done()
-      },
-      () => {
-        done()
-      }
-    )
+    void browser.tabs.get(tabId).then(look, done)
   })
+}
+
+// Whether the page itself is there: not an error page, the browser's or the site's, and not the
+// empty tab a download leaves.
+async function hasPage(tabId: number): Promise<boolean> {
+  const { url = '' } = await browser.tabs.get(tabId)
+  if (!isCheckable(url)) return false
+  try {
+    const [found] = await browser.scripting.executeScript({
+      target: { tabId },
+      injectImmediately: true, // it may never finish loading
+      func: () => {
+        const [entry] = performance.getEntriesByType('navigation')
+        return entry && 'responseStatus' in entry ? entry.responseStatus : 0
+      }
+    })
+    return typeof found?.result !== 'number' || !isErrorPage(found.result)
+  } catch {
+    // No script gets into the browser's error pages, nor into a few sites, like its own store.
+    return (await checkUrl(url)) === 'online'
+  }
 }
 
 const NOTE_TIME = 800 // ms the note on a captured page stays before its tab closes
@@ -4536,14 +4554,16 @@ async function capturePage(url: string, cancel: AbortController, note: string | 
     if (cancel.signal.aborted) return ''
     let src = ''
     try {
-      src = await shrinkImage(await thisBrowser.capture(tab))
+      if (await hasPage(tabId)) src = await shrinkImage(await thisBrowser.capture(tab))
     } catch {
       // the browser doesn't let this page be captured
     }
     const stopped = (): boolean => cancel.signal.aborted // read anew: closing the tab cancels meanwhile
     if (note && !stopped()) {
       await thisBrowser.noteOnPage(async () => {
-        await browser.scripting.executeScript({ target: { tabId }, func: showToast, args: toastArgs(note, store.doc.prefs) }).catch(() => undefined)
+        await browser.scripting
+          .executeScript({ target: { tabId }, injectImmediately: true, func: showToast, args: toastArgs(note, store.doc.prefs) })
+          .catch(() => undefined)
         await new Promise((resolve) => setTimeout(resolve, NOTE_TIME))
       })
     }
@@ -4666,6 +4686,7 @@ function partialChip(label: LabelName, batch: LabelBatch): HTMLElement {
       title: `Add ${label} to all`,
       'aria-label': `Add ${label} to all, on ${count}`
     },
+    icon('plus'),
     el('span', {}, label),
     el('small', {}, count)
   )

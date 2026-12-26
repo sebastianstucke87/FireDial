@@ -22,7 +22,7 @@ function sampleDoc(): Doc {
   return doc
 }
 
-const file = (views: unknown[], sparks: unknown[]): unknown => ({ format: 'firedial', views, sparks })
+const file = (views: unknown[], sparks: unknown[]): object => ({ format: 'firedial', views, sparks })
 
 test('an export imports back, views with their rule, sort and order', () => {
   const doc = sampleDoc()
@@ -106,9 +106,21 @@ test('refuses files of another format, and old ones with groups', () => {
   assert.equal(readBackup(JSON.stringify(file([], [{ title: 'A', url: 'https://a.example/' }]))).sparks.length, 1)
 })
 
-test('a file without sparks is not imported: it would only delete what is there', () => {
-  assert.throws(() => parseBackup(file([{ kind: 'normal', title: 'Empty' }], [])), /no sparks/)
-  assert.throws(() => parseBackup(file([], [{ url: '' }])), /no sparks/)
+test('views, labels or settings without a spark are a backup too', () => {
+  assert.deepEqual(
+    parseBackup(file([{ kind: 'normal', title: 'Empty' }], [])).views.map((view) => view.title),
+    ['Empty']
+  )
+  assert.deepEqual(parseBackup({ ...file([], []), labels: ['kept'] }).labels, ['kept'])
+  assert.equal(parseBackup({ ...file([], []), prefs: { theme: 'dark' } }).prefs.theme, 'dark')
+})
+
+test('a file with nothing to read is not imported: it would only delete what is there', () => {
+  const nothing = /^Error: The file has no sparks that can be read, so nothing was imported$/
+  assert.throws(() => parseBackup(file([], [])), nothing)
+  assert.throws(() => parseBackup(file([{ kind: 'all', title: 'All' }], [])), nothing)
+  assert.throws(() => parseBackup(file([], [{ url: '' }])), nothing)
+  assert.throws(() => parseBackup(file([{ kind: 'normal', title: 'Trip' }], [{ url: '' }])), nothing, 'its sparks are broken')
 })
 
 test('backups are named by the local time, automatic ones say so', () => {

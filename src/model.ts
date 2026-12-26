@@ -968,11 +968,21 @@ function asKept({ rule, title }: View, kept: Rule): Rule {
   return kept.strict ? { ...read, include, exclude, strict: true } : rule
 }
 
+// Without a view's words its order lost the sparks only they show: those keep their places, the others
+// have the new order in theirs.
+export function keepPlaces(own: readonly SparkId[], read: readonly SparkId[]): SparkId[] {
+  const [here, there] = [new Set(own), new Set(read)]
+  const moved = read.filter((id) => here.has(id)).values()
+  return [...own.map((id) => (there.has(id) ? (moved.next().value ?? id) : id)), ...read.filter((id) => !here.has(id))]
+}
+
 // It stays as it is here then.
 export function keepExtra(doc: Doc, own: Doc, extra: RuleExtra): void {
   for (const view of normalViews(doc.views)) {
-    const kept = normalViews(own.views).find((each) => each.id === view.id)?.rule
-    if (kept) view.rule = withOrder({ ...asKept(view, kept), [extra]: [...kept[extra]] })
+    const kept = normalViews(own.views).find((each) => each.id === view.id)
+    if (!kept) continue
+    view.rule = withOrder({ ...asKept(view, kept.rule), [extra]: [...kept.rule[extra]] })
+    if (extra === 'words' && kept.rule.words.length) view.order = keepPlaces(kept.order, view.order)
   }
 }
 

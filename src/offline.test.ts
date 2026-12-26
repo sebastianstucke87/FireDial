@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { afterEach, test, vi } from 'vitest'
 
-import { addChecks, answered, checkAll, checkKey, Checks, checksFrom, checkUrl, isCheckable, readChecks, urlOfKey, verdict } from './offline.ts'
+import { addChecks, answered, checkAll, checkKey, Checks, checksFrom, checkUrl, isCheckable, isErrorPage, readChecks, urlOfKey, verdict } from './offline.ts'
 import type { Result } from './offline.ts'
 import type { KeyValue } from './store.ts'
 
@@ -254,4 +254,9 @@ test('Check works without listeners, and looks with fetch', async () => {
       ['https://gone.example/', true]
     ])
   )
+})
+
+test('a page that answers with an error is no picture of the spark; one behind a login is', () => {
+  for (const status of [404, 410, 500, 503]) assert.equal(isErrorPage(status), true, String(status))
+  for (const status of [0, 200, 304, 401, 403, 405, 409, 411, 429, 499]) assert.equal(isErrorPage(status), false, String(status))
 })

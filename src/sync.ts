@@ -35,7 +35,7 @@ import {
   sameLabel,
   SparkId
 } from './model.ts'
-import type { Doc, LabelName, ThumbId, ViewId } from './model.ts'
+import type { Doc, LabelName, Prefs, ThumbId, ViewId } from './model.ts'
 import { docItems, parseDoc } from './store.ts'
 import type { KeyValue, Store } from './store.ts'
 
@@ -158,6 +158,7 @@ export function rebase(base: Doc, local: Doc, remote: Doc): Doc {
   if (keptOrder(from.sparks, to.sparks)) side.sparkOrder = null
   if (keptOrder(from.views, to.views)) side.viewOrder = null
   side.labels = rebaseLabels(base, local, remote)
+  if (side.prefs) side.prefs = rebasePrefs(base, local, remote)
   applySide(doc, side)
   // One that lost its last spark only by what both sides did together is still there.
   const isKnown = new Set(knownLabels(remote).map(labelKey))
@@ -199,6 +200,12 @@ function builtInIds(doc: Doc, remote: Doc): Map<ViewId, ViewId> {
 function rebaseLabels(base: Doc, local: Doc, remote: Doc): LabelName[] {
   const [old, own] = [new Set(base.labels), new Set(local.labels)]
   return [...remote.labels.filter((name) => own.has(name) || !old.has(name)), ...local.labels.filter((name) => !old.has(name))]
+}
+
+// Setting by setting: those changed here, the others as they are there.
+function rebasePrefs(base: Doc, local: Doc, remote: Doc): Prefs {
+  const old = new Map<string, unknown>(Object.entries(base.prefs))
+  return Object.assign({ ...remote.prefs }, Object.fromEntries(Object.entries(local.prefs).filter(([key, value]) => old.get(key) !== value)))
 }
 
 // What's in after only. Ids are given out in turn: the oldest comes first.
@@ -419,14 +426,15 @@ export class Sync {
     if (!file) return null
     const data = remoteSchema().parse(JSON.parse(await this.drive.read(file.id)))
     const doc = parseDoc(data.doc)
-    // An older FireDial says nothing about the labels kept without a spark, nor whether Duplicates is
-    // shown, nor about the sort in labels: they stay as they are here.
+    // An older FireDial says nothing about the labels kept without a spark, nor about the settings it
+    // doesn't know: they stay as they are here.
     await this.store.load()
     const own = this.store.doc
     if (!('labels' in data.doc)) doc.labels = own.labels
     const prefs = StoredDoc.safeParse(data.doc['prefs']).data ?? {}
-    if (!('showDuplicates' in prefs)) doc.prefs.showDuplicates = own.prefs.showDuplicates
-    if (!('labelSort' in prefs)) doc.prefs.labelSort = own.prefs.labelSort
+    Object.assign(doc.prefs, Object.fromEntries(Object.entries(own.prefs).filter(([key]) => !(key in prefs))))
+    // It came with Rows, which an older one takes for Wide.
+    if (!('viewSort' in prefs) && own.prefs.layout === 'rows' && doc.prefs.layout === 'wide') doc.prefs.layout = 'rows'
     let written = doc
     const dropped = RULE_EXTRAS.filter((extra) => !knowsExtra(data.doc['views'], extra))
     if (dropped.length) {

@@ -16,6 +16,7 @@ import {
   allocViewId,
   isSameRule,
   keepLabels,
+  keepPlaces,
   knowsExtra,
   listOf,
   makeView,
@@ -291,7 +292,8 @@ function applyViews(doc: Doc, synced: readonly SyncedView[], map: BookmarkMap, s
     if (item.kind === 'normal') keys.set(view.id, item.key ?? old?.get(view.id) ?? crypto.randomUUID())
     const { words, order, strict } = view.rule
     const rule = { ...item.rule, ...(hasWords ? {} : { words }), ...(hasOrder ? {} : { order, ...(strict ? { strict } : {}) }) }
-    return { ...view, title: item.title, sort: item.sort, rule, order: item.order.flatMap((id) => sparkIds.get(id) ?? []) }
+    const read = item.order.flatMap((id) => sparkIds.get(id) ?? [])
+    return { ...view, title: item.title, sort: item.sort, rule, order: !hasWords && words.length ? keepPlaces(view.order, read) : read }
   })
   map.views = keys
   doc.views = [...known, ...own]

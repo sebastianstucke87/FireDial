@@ -115,7 +115,9 @@ export function parseBackup(data: unknown, merge?: boolean): Parsed {
   if (sparks.length > LIMITS.sparks) throw new LimitError(`The file has ${sparks.length} sparks, FireDial holds at most ${LIMITS.sparks}`)
   if (raw.labels.length > LIMITS.labels)
     throw new LimitError(`The file has ${raw.labels.length} labels without a spark, FireDial keeps at most ${LIMITS.labels}`)
-  if (!sparks.length) throw new Error('The file has no sparks, so nothing was imported')
+  // Views, labels or settings alone are a backup too. With nothing to read, it would only delete what's there.
+  const isEmpty = !views.some((view) => view.kind === 'normal') && !raw.labels.length && !Object.keys(raw.prefs).length
+  if (!sparks.length && (raw.sparks.length || isEmpty)) throw new Error('The file has no sparks that can be read, so nothing was imported')
   const icons = iconsFrom(raw.icons, sitesOf(sparks.map((spark) => spark.url)))
   const checks = checksFrom(raw.checks, new Set(sparks.map((spark) => spark.url)))
   const prefs = normalizePrefs(raw.prefs)

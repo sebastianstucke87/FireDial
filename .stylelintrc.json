@@ -6,6 +6,26 @@
       { "message": "Use Block, Block__element, Block--modifier or a lowercase state such as editing" }
     ],
     "selector-id-pattern": "^[a-z][A-Za-z]*$",
-    "no-descending-specificity": null
+    "no-descending-specificity": null,
+    "color-named": "never",
+    "declaration-property-value-disallowed-list": [
+      {
+        "/^(?!--)/": ["/#[0-9a-fA-F]{3,8}\\b/", "/\\b(rgba?|hsla?|hwb|lab|lch|oklab|oklch)\\(/"],
+        "/^(transition|animation)/": ["/(?<![\\d.])(?!(0|0\\.15|0\\.16|0\\.2|0\\.35|0\\.4|1|1\\.4|1\\.6)s\\b)[\\d.]+m?s\\b/"]
+      },
+      { "message": "A color comes from a custom property, a duration is one of the ones there are (see .stylelintrc.json)" }
+    ],
+    "declaration-property-value-allowed-list": [
+      {
+        "opacity": ["0", "1", "var(--dimmed)"],
+        "outline": ["2px solid var(--focus)", "3px solid transparent", "0", "none"],
+        "outline-offset": ["2px", "-2px", "8px"],
+        "/radius$/": ["/^((0|1px|2px|3px|4px|6px|8px|9px|10px|12px|14px|18px|22px|24px|999px|50%|inherit|var\\(--round\\))(\\s+|$))+$/"],
+        "font-size": ["/^(11|12|12\\.5|13|13\\.5|14|15|16|17|18)px$/", "inherit", "var(--letter, 34px)"],
+        "font": ["inherit", "12px var(--font)", "14px var(--font)", "15px/1.4 var(--font)", "/^500\\s+14px\\s+ui-monospace,\\s*monospace$/"],
+        "font-weight": ["400", "500", "600", "700", "inherit", "100 900"]
+      },
+      { "message": "Not one of the values the look is made of (see .stylelintrc.json): nothing see-through, one focus ring, no new sizes" }
+    ]
   }
 }
