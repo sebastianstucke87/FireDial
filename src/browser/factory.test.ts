@@ -114,13 +114,13 @@ function fakeSearch(chrome: boolean): { calls: Call[]; api: Parameters<ReturnTyp
 test('Firefox lists its engines and searches with the one picked', async () => {
   const { calls, api } = fakeSearch(false)
   assert.deepEqual(await firefox().searchEngines(api), [{ name: 'Example', isDefault: true }])
-  await firefox().searchWeb(api, 'cats', 'Example', false)
-  await firefox().searchWeb(api, 'dogs', undefined, false)
-  await firefox().searchWeb(api, 'owls', 'Example', true)
+  await firefox().searchWeb(api, 'cats', 'Example', undefined)
+  await firefox().searchWeb(api, 'dogs', undefined, undefined)
+  await firefox().searchWeb(api, 'owls', 'Example', 7)
   assert.deepEqual(calls, [
     { method: 'search', details: { query: 'cats', engine: 'Example', disposition: 'CURRENT_TAB' } },
     { method: 'search', details: { query: 'dogs', disposition: 'CURRENT_TAB' } },
-    { method: 'search', details: { query: 'owls', engine: 'Example', disposition: 'NEW_TAB' } }
+    { method: 'search', details: { query: 'owls', engine: 'Example', tabId: 7 } }
   ])
 })
 
@@ -128,10 +128,10 @@ test('Chrome has no engines to list and searches with its default one', async ()
   const { calls, api } = fakeSearch(true)
   const chrome = chromeFor('Chrome')
   assert.deepEqual(await chrome.searchEngines(api), [])
-  await chrome.searchWeb(api, 'cats', 'Example', false)
-  await chrome.searchWeb(api, 'owls', 'Example', true)
+  await chrome.searchWeb(api, 'cats', 'Example', undefined)
+  await chrome.searchWeb(api, 'owls', 'Example', 7)
   assert.deepEqual(calls, [
     { method: 'query', details: { text: 'cats', disposition: 'CURRENT_TAB' } },
-    { method: 'query', details: { text: 'owls', disposition: 'NEW_TAB' } }
+    { method: 'query', details: { text: 'owls', tabId: 7 } }
   ])
 })

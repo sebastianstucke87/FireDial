@@ -78,6 +78,7 @@ async function pasted(): Promise<string> {
 async function searchedInNewTab(engine: string, terms: string): Promise<void> {
   const current = await driver.getWindowHandle()
   await until('a new tab', async () => (await handles()).length === 2)
+  assert.equal(await js('return document.visibilityState'), 'visible', 'the new tab is in the background')
   await driver.switchTo().window((await handles()).find((each) => each !== current) ?? '')
   await until('the page', async () => (await driver.getCurrentUrl()).startsWith('http'))
   const url = await driver.getCurrentUrl()

@@ -441,9 +441,9 @@ test('beside a label only sparks are found; what is found is marked like in Empt
   await driver.findElement(By.css('#search')).click()
   await press(Key.END, 'a')
   await is('fewer', found, ['Views:', 'renewal*', 'Labels:', 'renewal'])
-  await press(Key.ESCAPE, Key.ESCAPE)
-  await is('the label out of sight is unmarked, the view in the sidebar is not', () => texts('#groups .Group--marked .Name'), ['renewal'])
   await press(Key.ESCAPE)
+  await is('the label out of sight is unmarked, the view in the sidebar is not', () => texts('#groups .Group--marked .Name'), ['renewal'])
+  await press(Key.ESCAPE, Key.ESCAPE) // the marks, the search
   await find('+web')
   await press(Key.ENTER)
   await press('new')

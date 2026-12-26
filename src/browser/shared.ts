@@ -13,10 +13,14 @@ export function menuTitle(text: string): string {
   return text.replaceAll('&', '&&').replaceAll('%s', '%\u2060s')
 }
 
+// Where a web search opens: here, or in a tab made for it. NEW_TAB would bring that one to the front.
+type SearchPlace = { disposition: 'CURRENT_TAB' } | { tabId: number }
+export const searchPlace = (tab: number | undefined): SearchPlace => (tab === undefined ? { disposition: 'CURRENT_TAB' } : { tabId: tab })
+
 interface SearchApi {
   get?: (() => Promise<browser.search.SearchEngine[]>) | undefined
-  search(details: { query: string; engine?: string; disposition: 'CURRENT_TAB' | 'NEW_TAB' }): Promise<unknown>
-  query(details: { text: string; disposition: 'CURRENT_TAB' | 'NEW_TAB' }): Promise<void>
+  search(details: { query: string; engine?: string } & SearchPlace): Promise<unknown>
+  query(details: { text: string } & SearchPlace): Promise<void>
 }
 
 // The parts of a bookmark node that differ between the browsers.
@@ -62,7 +66,7 @@ export interface Browser {
   // Sync stopped: what only sync needed goes.
   dropSyncAccess(): Promise<void>
   searchEngines(search: SearchApi): Promise<browser.search.SearchEngine[]>
-  searchWeb(search: SearchApi, query: string, engine: string | undefined, newTab: boolean): Promise<void>
+  searchWeb(search: SearchApi, query: string, engine: string | undefined, tab: number | undefined): Promise<void>
   // The name of the extension API in web pages FireDial puts scripts into.
   readonly pageApi: 'browser' | 'chrome'
 }

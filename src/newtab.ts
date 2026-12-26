@@ -2327,9 +2327,10 @@ function parseQuery(text: string): ParsedQuery {
   return { engine: engines.find((item) => item.isDefault) ?? engines[0], terms: text, explicit: false }
 }
 
-function webSearch({ engine, terms }: ParsedQuery, newTab: boolean): void {
+async function webSearch({ engine, terms }: ParsedQuery, newTab: boolean): Promise<void> {
   if (!terms) return
-  void thisBrowser.searchWeb(browser.search, terms, engine?.name, newTab)
+  const tab = newTab ? await browser.tabs.create({ url: 'about:blank', active: false }) : undefined
+  await thisBrowser.searchWeb(browser.search, terms, engine?.name, tab?.id)
 }
 
 const suggestItems = (): HTMLElement[] => $$('.SuggestItem', HTMLElement, suggestBox)
@@ -2549,7 +2550,7 @@ function runSuggestion(item: HTMLElement | null | undefined, newTab: boolean): v
   } else if (url) {
     openUrl(url, newTab)
   } else {
-    webSearch(parseQuery(search.text), newTab)
+    void webSearch(parseQuery(search.text), newTab)
   }
 }
 
