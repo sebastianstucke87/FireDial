@@ -5050,7 +5050,7 @@ async function deleteEverything(): Promise<void> {
     showImport('Saving a backup')
     const backedUp = await autoBackup('deleted')
     showImport('Deleting')
-    await replaceData({ views: [], sparks: [], labels: [], prefs: defaultPrefs() })
+    await replaceData({ views: [], sparks: [], labels: [], prefs: store.doc.prefs })
     return backedUp
   })
   if (saved === null) return
@@ -5062,8 +5062,13 @@ async function deleteEverything(): Promise<void> {
 
 const backupSaved = (to: SavedTo): string => `Backup saved to Downloads${to === 'both' ? ` and ${cloudName()}` : ''}`
 
-// The examples in defaults.json, with the default settings.
-const demoSparks = async (): Promise<ImportedData> => readBackup(await (await fetch(browser.runtime.getURL('defaults.json'))).text())
+// The examples in defaults.json. The settings stay.
+const demoSparks = async (): Promise<ImportedData> => ({
+  ...readBackup(await (await fetch(browser.runtime.getURL('defaults.json'))).text()),
+  prefs: store.doc.prefs
+})
+// Nothing they would replace: no spark, view or label.
+const isBare = (): boolean => isVanilla({ ...store.doc, prefs: defaultPrefs() })
 
 // As a fresh install: empty, the default settings and the welcome.
 async function startOver(): Promise<void> {
@@ -5101,7 +5106,7 @@ function asTallAsWelcome(form: HTMLFormElement): void {
 
 async function askWelcome(): Promise<string> {
   welcomeChoice = ''
-  html('#welcomeExamples').classList.toggle('Button--warn', !isVanilla(store.doc)) // it asks only then
+  html('#welcomeExamples').classList.toggle('Button--warn', !isBare()) // it asks only then
   return (await welcomeModal.open()) === 'save' ? welcomeChoice : ''
 }
 
@@ -5134,7 +5139,7 @@ async function welcome(): Promise<void> {
 
 // Over what's there only with a backup first, as Start over. False when that's cancelled.
 async function loadExamples(fromWelcome: boolean): Promise<boolean> {
-  if (isVanilla(store.doc)) {
+  if (isBare()) {
     await replaceData(await demoSparks())
     await afterChange()
     return true

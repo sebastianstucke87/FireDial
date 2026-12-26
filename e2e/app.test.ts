@@ -1073,6 +1073,8 @@ test('a fresh FireDial has nothing to back up, until something changed', async (
 test('another open tab has nothing left to undo either', async () => {
   await home()
   await edit()
+  // Delete all keeps the settings: whatever an earlier test left, this changes one.
+  await click('[data-setting="counts"] [data-value="on"]')
   await click('[data-setting="counts"] [data-value="off"]')
   await until('the step', canUndo)
   const first = await driver.getWindowHandle()
