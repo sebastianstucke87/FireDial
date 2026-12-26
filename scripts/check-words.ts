@@ -1,6 +1,7 @@
-// FireDial's words on the page, checked without a browser: every text the user can see in newtab.html
-// and the sources below. Words that are called something else, no user's names or "…" in
-// notifications, one verb from control to question to result, and "!" for what can't be taken back.
+// FireDial's words on the page, checked without a browser: every text the user can see in newtab.html,
+// the manifests and the sources. Words that are called something else, no user's names or "…" in
+// notifications, user's texts in a sentence only through userText(), one verb from control to question
+// to result, and "!" for what can't be taken back.
 // node scripts/check-words.ts [folder instead of src; files it lacks come from src]
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
@@ -13,12 +14,9 @@ import { API } from 'typescript/unstable/sync'
 const root = process.cwd().replaceAll('\\', '/')
 const folder = process.argv[2] ?? 'src'
 const pathOf = (file: string): string => (existsSync(`${folder}/${file}`) ? `${folder}/${file}` : `src/${file}`)
-const sources = [
-  ...['newtab', 'model', 'backup', 'background', 'cloud', 'dialogs'].map((name) => `${name}.ts`),
-  ...readdirSync('src/ui')
-    .filter((name) => name.endsWith('.ts') && !name.endsWith('.test.ts'))
-    .map((name) => `ui/${name}`)
-]
+const sources = readdirSync('src', { recursive: true, encoding: 'utf8' })
+  .map((name) => name.replaceAll('\\', '/'))
+  .filter((name) => name.endsWith('.ts') && !name.endsWith('.test.ts'))
 
 const problems = new Set<string>()
 const report = (at: string, problem: string): void => {
@@ -37,8 +35,11 @@ const WORDS: readonly [RegExp, string][] = [
   [/\brules?\b/i, '"rule": it\'s filter'],
   [/\bwords?\b/i, '"word": it\'s text'],
   [/\btags?\b/i, '"tag": it\'s label'],
-  // bookmarks are the browser's own, or FireDial's folder of them
-  [/^(?!.*(import|browser's bookmarks|bookmark folder|address bar)).*\bbookmarks?\b/i, '"bookmark": only the browser\'s own and FireDial\'s bookmark folder']
+  // bookmarks are the browser's own ("Other Bookmarks" is its folder), or FireDial's folder of them
+  [
+    /^(?!.*(import|browser's bookmarks|bookmark folder|address bar|other bookmarks)).*\bbookmarks?\b/i,
+    '"bookmark": only the browser\'s own and FireDial\'s bookmark folder'
+  ]
 ]
 
 function checkWords(at: string, text: string): void {
@@ -120,6 +121,20 @@ function checkHtml(element: Element, path: string): void {
 }
 
 checkHtml(parseHtml(readFileSync(pathOf('newtab.html'), 'utf8')), pathOf('newtab.html'))
+
+// ---- the manifests: what the browser and the stores show
+
+// Here "bookmarks" are the ones someone has before FireDial, which the stores' readers know it by.
+const PITCH = 'speed dial for your bookmarks'
+
+for (const browser of readdirSync('browsers')) {
+  const path = `browsers/${browser}/manifest.json`
+  if (!existsSync(path)) continue
+  JSON.parse(readFileSync(path, 'utf8'), (key, value: unknown) => {
+    if (/^(name|short_name|description|default_title)$/.test(key) && typeof value === 'string') checkWords(path, value.replace(PITCH, 'speed dial'))
+    return value
+  })
+}
 
 // ---- the sources
 
@@ -253,11 +268,13 @@ function declared(name: string, from: Node): Expression | undefined {
 }
 
 // The texts an expression can read as, and the parts of them that are put in from elsewhere.
-function shown(expression: Node, isHole: boolean, seen = new Set<Node>()): { texts: [Node, string][]; holes: Node[] } {
+// strict: whatever can't be followed to a literal is a hole, even as the whole text.
+function shown(expression: Node, isHole: boolean, seen = new Set<Node>(), strict = false): { texts: [Node, string][]; holes: Node[] } {
   const result: { texts: [Node, string][]; holes: Node[] } = { texts: [], holes: [] }
   const walk = (node: Node, inHole: boolean): void => {
     if (seen.has(node) || node.kind === SyntaxKind.NullKeyword) return
     seen.add(node)
+    if (strict && !inHole && textOf(node) === null && isCount(node)) return
     const text = textOf(node)
     if (text !== null) {
       result.texts.push([node, text])
@@ -281,18 +298,41 @@ function shown(expression: Node, isHole: boolean, seen = new Set<Node>()): { tex
       else if (body && !inHole) for (const each of returned(body)) walk(each, false)
       else if (body) {
         // what a function puts in is told at its call
-        const parts = returned(body).map((each) => shown(each, true, seen))
+        const parts = returned(body).map((each) => shown(each, true, seen, strict))
         result.texts.push(...parts.flatMap((part) => part.texts))
         if (parts.some((part) => part.holes.length)) result.holes.push(node)
-      } else if (inHole) result.holes.push(node)
+      } else if (inHole || (strict && !isOwn(node))) result.holes.push(node)
     } else {
       const value = is.isIdentifier(node) ? declared(node.text, node) : undefined
       if (value) walk(value, inHole)
-      else if (inHole) result.holes.push(node)
+      else if (inHole || (strict && !isOwn(node))) result.holes.push(node)
     }
   }
   walk(expression, isHole)
   return result
+}
+
+// A notifying function hands on its own argument, checked where it's called. FireDial's own words too:
+// a LimitError's message, a bar's hint() (checked at "hint:"), and why sync stopped itself (state.problem
+// is one only when off, a literal of sync.ts).
+function isOwn(node: Node): boolean {
+  if (is.isCallExpression(node)) return calleeOf(node) === 'hint'
+  if (is.isPropertyAccessExpression(node) && node.getText() === 'state.problem') return true
+  if (is.isPropertyAccessExpression(node)) return node.name.text === 'message' && typeOf(node.expression) === 'LimitError'
+  if (!is.isIdentifier(node)) return false
+  for (let each = node.parent; !is.isSourceFile(each); each = each.parent) {
+    if (!is.isFunctionDeclaration(each) && !is.isArrowFunction(each)) continue
+    const at = each.parameters.findIndex((parameter) => nameOf(parameter.name) === node.text)
+    if (at < 0) continue
+    const name = is.isFunctionDeclaration(each) ? each.name : is.isVariableDeclaration(each.parent) ? each.parent.name : undefined
+    return name !== undefined && NOTIFY[nameOf(name)] === at
+  }
+  return false
+}
+
+const typeOf = (node: Node): string => {
+  const type = project.checker.getTypeAtLocation(node)
+  return type === undefined ? '' : project.checker.typeToString(type)
 }
 
 const isCount = (node: Node): boolean => {
@@ -303,12 +343,13 @@ const isCount = (node: Node): boolean => {
 // What notifications say, and what a finished step says.
 const notices: Expression[] = []
 const results: Expression[] = []
-const NOTIFY: Readonly<Record<string, number>> = { notify: 0, tell: 0, setDone: 0, toast: 1, showToast: 0, toastArgs: 0, showResult: 2 }
+const NOTIFY: Readonly<Record<string, number>> = { notify: 0, tell: 0, setDone: 0, toast: 1, showToast: 0, toastArgs: 0, showResult: 2, capturePage: 2 }
 for (const node of nodes) {
   const callee = calleeOf(node)
   const at = NOTIFY[callee]
   const argument = at === undefined ? undefined : argumentsOf(node)[at]
-  if (argument) notices.push(argument)
+  // showToast(...toastArgs()) is checked at toastArgs
+  if (argument && !is.isSpreadElement(argument)) notices.push(argument)
   if (callee === 'endImport') results.push(...argumentsOf(node).slice(0, 2))
   if (is.isPropertyAssignment(node) && nameOf(node.name) === 'hint' && is.isArrowFunction(node.initializer)) notices.push(...returned(node.initializer.body))
 }
@@ -354,7 +395,7 @@ function checkVerb(node: Node, text: string): void {
 }
 
 for (const notice of notices) {
-  const { texts, holes } = shown(notice, false)
+  const { texts, holes } = shown(notice, false, new Set(), true)
   for (const [node, text] of texts) {
     if (/…|\.\.\.|\bloading\b/i.test(text)) report(atOf(node), `notification says it's still at it: "${text}"`)
     checkVerb(node, text)
@@ -362,6 +403,59 @@ for (const notice of notices) {
   for (const hole of holes) if (!isCount(hole)) report(atOf(hole), `notification puts in "${hole.getText()}", which isn't a count: no names of the user's`)
 }
 for (const result of results) for (const [node, text] of shown(result, false).texts) checkVerb(node, text)
+
+// The user's own words in a sentence go through userText(): told by their type (a label's, a name's,
+// a URL's brand) or by where they come from (.title, .url, what's typed).
+function isUsers(node: Node): boolean {
+  if (textOf(node) !== null) return false // a template is judged itself
+  if (is.isParenthesizedExpression(node) || is.isSpreadElement(node)) return isUsers(node.expression)
+  if (is.isConditionalExpression(node)) return isUsers(node.whenTrue) || isUsers(node.whenFalse)
+  if (is.isBinaryExpression(node)) return isUsers(node.right) || (node.operatorToken.kind !== SyntaxKind.AmpersandAmpersandToken && isUsers(node.left))
+  if (is.isCallExpression(node)) {
+    const [each] = argumentsOf(node)
+    if (calleeOf(node) === 'map' && each && is.isArrowFunction(each)) return returned(each.body).some(isUsers)
+    if (calleeOf(node) === 'join' && is.isPropertyAccessExpression(node.expression)) return isUsers(node.expression.expression)
+  }
+  if (isCount(node)) return false
+  if (/\b(Label|LabelName|SparkUrl)\b/.test(typeOf(node))) return true
+  if (is.isPropertyAccessExpression(node)) {
+    const name = node.name.text
+    return /^(title|url|terms|word)$/.test(name) || (name === 'value' && /^HTML(Input|TextArea)Element$/.test(typeOf(node.expression)))
+  }
+  const value = is.isIdentifier(node) ? declared(node.text, node) : undefined
+  return value !== undefined && isUsers(value)
+}
+
+// The parts a sentence is put together from: a template, a "+", a list, an element's children.
+function partsOf(node: Node): readonly Node[] {
+  if (is.isTemplateExpression(node)) return [node.head, ...[...node.templateSpans].flatMap((span) => [span.expression, span.literal])]
+  if (is.isBinaryExpression(node) && node.operatorToken.kind === SyntaxKind.PlusToken) return [node.left, node.right]
+  if (is.isArrayLiteralExpression(node)) return [...node.elements]
+  if (calleeOf(node) === 'el') return argumentsOf(node).slice(2)
+  return ['replaceChildren', 'append', 'prepend'].includes(calleeOf(node)) ? argumentsOf(node) : []
+}
+const literalOf = (node: Node): string => {
+  if (is.isTemplateHead(node) || is.isTemplateMiddle(node) || is.isTemplateTail(node)) return node.text
+  if (is.isConditionalExpression(node)) return `${literalOf(node.whenTrue)} ${literalOf(node.whenFalse)}`
+  return textOf(node) ?? ''
+}
+
+// search.ts's nameOf makes the name of a view out of the search: user's text through and through.
+const isName = (node: Node): boolean => {
+  for (let each = node; !is.isSourceFile(each); each = each.parent)
+    if (is.isFunctionDeclaration(each)) return each.name?.text === 'nameOf' && each.getSourceFile().fileName.endsWith('src/search.ts')
+  return false
+}
+
+for (const node of nodes) {
+  const parts = partsOf(node)
+  const words = parts.map(literalOf).join('')
+  if (!/\p{L}{2}/u.test(words) || !/\s/.test(words) || isHidden(node) || calleeOf(node.parent) === 'Error' || isName(node)) continue
+  for (const part of parts) {
+    if (!is.isTemplateHead(part) && !is.isTemplateMiddle(part) && !is.isTemplateTail(part) && isUsers(part))
+      report(atOf(part), `the user's "${part.getText()}" in a sentence of FireDial's: put it in with userText()`)
+  }
+}
 
 // One step, one verb from its progress to its end: "Restoring", "Backup restored", "Restore failed".
 for (const body of functions.values()) {

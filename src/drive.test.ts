@@ -244,7 +244,7 @@ test('an upload goes to the resumable address; no address is an error', async ()
   assert.equal(call(0).headers['content-type'], 'application/json; charset=UTF-8')
   assert.equal(call(1).headers['content-type'], 'application/json')
   const nowhere = google([json({})])
-  await assert.rejects(new GoogleDrive(auth, nowhere.fetcher).upload('b', new Blob(['x']), 'f1'), { message: 'Google Drive gave no upload address' })
+  await assert.rejects(new GoogleDrive(auth, nowhere.fetcher).upload('b', new Blob(['x']), 'f1'), { message: 'Google Drive gave no upload URL' })
   assert.equal(nowhere.count(), 1)
 })
 

@@ -1365,7 +1365,7 @@ function viewTile(view: View): HTMLElement {
       draggable: editing,
       'data-view': view.id,
       title: view.title,
-      'aria-label': `${view.title}, ${isLabelId(view.id) ? 'label' : 'view'}`,
+      'aria-label': plainText([userText(view.title), `, ${isLabelId(view.id) ? 'label' : 'view'}`]),
       'aria-description': isMarked ? 'Selected' : ''
     },
     el('div', { class: 'Thumb' }, icon(isLabelId(view.id) ? 'tag' : 'sidebar')),
@@ -2376,7 +2376,7 @@ const suggestItems = (): HTMLElement[] => $$('.SuggestItem', HTMLElement, sugges
 
 // Its icon says whether it includes or excludes; a click changes that. ×, Del or Backspace removes it.
 function searchChip({ label, excluded }: Chip): HTMLElement {
-  const action = `${excluded ? 'Include' : 'Exclude'} ${label}`
+  const action = plainText([excluded ? 'Include ' : 'Exclude ', userText(label)])
   return el(
     'button',
     {
@@ -2396,7 +2396,7 @@ function searchChip({ label, excluded }: Chip): HTMLElement {
 const searchWord = (word: string): HTMLElement =>
   el(
     'button',
-    { type: 'button', class: 'Chip SearchChip SearchChip--word', 'data-word': word, title: word, 'aria-label': `Text ${word}` },
+    { type: 'button', class: 'Chip SearchChip SearchChip--word', 'data-word': word, title: word, 'aria-label': plainText(['Text ', userText(word)]) },
     icon('search'),
     el('span', {}, word)
   )
@@ -3355,7 +3355,8 @@ const labelsToPick = {
 } as const
 // One that can't be excluded: a click does nothing. views: those it puts the spark into, named in its tooltip.
 function plainChip(label: LabelName, views: readonly View[] = []): HTMLElement {
-  const note = views.length ? `${views.length === 1 ? 'View' : 'Views'}: ${views.map((view) => view.title).join(', ')}` : ''
+  const named = userText(views.map((view) => view.title).join(', '))
+  const note = views.length ? plainText([views.length === 1 ? 'View: ' : 'Views: ', named]) : ''
   return el('span', { class: 'Chip SearchChip', 'data-label': label, style: chipStyle(label), title: note || label }, icon('plus'), el('span', {}, label))
 }
 
@@ -4826,8 +4827,8 @@ function partialChip(label: LabelName, batch: LabelBatch): HTMLElement {
       class: 'Chip SearchChip',
       'data-label': label,
       style: chipStyle(label),
-      title: `Add ${label} to all`,
-      'aria-label': `Add ${label} to all, on ${count}`
+      title: plainText(['Add ', userText(label), ' to all']),
+      'aria-label': plainText(['Add ', userText(label), ` to all, on ${count}`])
     },
     icon('plus'),
     el('span', {}, label),

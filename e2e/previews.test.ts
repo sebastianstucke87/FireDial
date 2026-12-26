@@ -17,10 +17,23 @@ const dataUrl = (color: string): string => `data:image/svg+xml;base64,${Buffer.f
 
 // /page…: a plain page; /status-404…: the same as an error; /file…: a download; /late…: answers after 2 s; /slow…: one that never finishes loading; /picture.svg; /huge.png: says it is over 20 MB.
 const hits: string[] = []
+// While holding, what an icon lookup asks for gets no answer until its host is let go: then, not found.
+let holding = false
+const held: { host: string; answer: () => void }[] = []
+const letGoOf = new Set<string>()
+function letGoIcons(host: string): void {
+  letGoOf.add(host)
+  for (const each of held.filter((one) => one.host === host)) each.answer()
+}
 const server = createServer((request, response) => {
   const url = request.url ?? ''
   hits.push(url)
-  if (url.startsWith('/picture')) {
+  if (holding && (url === '/' || url === '/favicon.ico')) {
+    const host = request.headers.host?.split(':')[0] ?? ''
+    const answer = (): void => void response.writeHead(404).end()
+    if (letGoOf.has(host)) answer()
+    else held.push({ host, answer })
+  } else if (url.startsWith('/picture')) {
     response.setHeader('content-type', 'image/svg+xml')
     response.end(svg('#c00'))
   } else if (url.startsWith('/huge')) {
@@ -409,4 +422,22 @@ test('the Previews menu takes a mouse click', async () => {
       return option.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)) ? option.ariaLabel : 'something else'
     })`)
   await is('the entries under the pointer', hit, ['Refresh preview', 'Clear preview'])
+})
+
+test('while the sites’ icons are looked up, a card says how far it is', async () => {
+  const other = site.replace('127.0.0.1', 'localhost')
+  await seedHere([
+    ['Alpha', 'page-one'],
+    ['Beta', `${other}/page-two`]
+  ])
+  holding = true
+  await edit()
+  await real('[data-setting="previews"] [data-value="icon"]')
+  const progress = (): Promise<string> =>
+    js("return document.querySelector('#iconCard').checkVisibility() ? document.querySelector('#iconCardText').textContent : ''")
+  await is('none answered', progress, 'Finding icons 0%')
+  letGoIcons('127.0.0.1')
+  await is('one of two', progress, 'Finding icons 50%')
+  letGoIcons('localhost')
+  await is('the card gone', progress, '')
 })
