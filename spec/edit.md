@@ -133,4 +133,4 @@
 
 | Rule | Given      | Do                                                                                             | Then                            |
 | ---- | ---------- | ---------------------------------------------------------------------------------------------- | ------------------------------- |
-| E80  | Edit is on | in the menu of the spark `Alpha` pick `Edit spark`; name the spark `+a, <b> "c"`; click `Save` | a spark is called `+a, <b> "c"` |
+| E99  | Edit is on | in the menu of the spark `Alpha` pick `Edit spark`; name the spark `+a, <b> "c"`; click `Save` | a spark is called `+a, <b> "c"` |
