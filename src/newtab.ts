@@ -2610,6 +2610,7 @@ searchInput.addEventListener('keydown', (event) => {
     event.preventDefault()
     if (open)
       suggestBox.hidden = true // first the list, so the sparks it filters show
+    else if (markCount()) changeMarks({})
     else if (searchInput.value || searching()) clearSearch()
     else searchInput.blur()
   }
