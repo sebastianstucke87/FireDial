@@ -190,11 +190,11 @@ select {
 }
 
 /* in a list that scrolls, inside its box: the list's edge would cut it off */
-:is(.Groups, .Options__body, .Modal__body, .RuleList) :focus-visible {
+:is(.Groups, .Options__body, .Modal__body, .RuleList, .ContextMenu, .Dropdown__list) :focus-visible {
   outline-offset: -2px;
 }
 
-:is(.Chip__remove, .RuleSigns button[aria-pressed='true']):focus-visible {
+:is(.Chip__remove, .RuleSigns button[aria-pressed='true'], .Dropdown__option[aria-selected='true'], .BarStart .Dropdown__option):focus-visible {
   outline-color: currentcolor;
 }
 
@@ -1289,6 +1289,7 @@ body.editing .Sparks .AddSpark,
 [data-titles='on'][data-layout='wide'] .editing .Sparks .Title {
   display: -webkit-box;
   white-space: normal;
+  overflow-wrap: anywhere; /* a word cut short in the middle of a name has an ellipsis of its own */
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   line-clamp: 2;
@@ -2533,7 +2534,6 @@ body:has(#trash:is(:hover, :focus-visible, .BarButton--over)) .Doomed {
 .Hex:hover,
 .Hex:focus-visible {
   z-index: 1;
-  outline: 0;
   transform: scale(1.12);
 }
 
@@ -2655,7 +2655,6 @@ body:has(#trash:is(:hover, :focus-visible, .BarButton--over)) .Doomed {
 .ContextMenu__item:hover,
 .ContextMenu__item:focus-visible {
   background: var(--surface-2);
-  outline: none;
 }
 
 .ContextMenu__item:disabled,
@@ -3029,6 +3028,10 @@ progress:indeterminate::-moz-progress-bar {
   color: var(--accent-mark);
 }
 
+#welcomeExamples:not(.Button--warn) .icon {
+  display: none;
+}
+
 /* in Settings, every ! in one column; the names stay centered like the other buttons' */
 .Options .Button--warn {
   position: relative;
@@ -3184,7 +3187,6 @@ kbd {
 
 .Dropdown__option:hover,
 .Dropdown__option:focus-visible {
-  outline: 0;
   background: var(--surface-2);
 }
 
@@ -3254,6 +3256,15 @@ kbd {
   /* the settings lie over the page here: the top keeps clear of them */
   .App--options .Top {
     padding-right: calc(var(--options) + var(--scrollbar));
+  }
+
+  /* and the sparks, as long as one of them has the room */
+  .App--options .Main {
+    padding-right: min(calc(var(--options) + var(--scrollbar)), calc(100% - 90px - var(--side)));
+  }
+
+  .App--options :is(.Sparks:not(.Sparks--twins), .Twins) {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--tile-min)), 1fr));
   }
 
   .Options {

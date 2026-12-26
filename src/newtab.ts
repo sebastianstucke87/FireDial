@@ -748,8 +748,8 @@ function columnLimit(): number {
   const style = getComputedStyle(grid)
   const gap = Number.parseFloat(style.columnGap) || 0
   const tile = Number.parseFloat(style.getPropertyValue('--tile-min'))
-  const padding = getComputedStyle(main)
-  const width = innerWidth - html('.Rail').offsetWidth - Number.parseFloat(padding.paddingLeft) - Number.parseFloat(padding.paddingRight)
+  const margins = Number.parseFloat(getComputedStyle(main).paddingLeft) + Number.parseFloat(style.getPropertyValue('--scrollbar'))
+  const width = innerWidth - html('.Rail').offsetWidth - margins
   return clamp(Math.floor((width + gap) / (tile + gap)), MIN_COLUMNS, MAX_COLUMNS)
 }
 
@@ -2635,6 +2635,8 @@ async function startMerging(): Promise<void> {
   await changePrefs((prefs) => {
     prefs.mergeDuplicates = true
   })
+  const count = groups.flat().length
+  if (count) tell(groups.length === 1 ? `${count} merged` : `${count} merged into ${groups.length}`)
 }
 
 // A list row of only its preview says nothing: in the list, titles and labels can't both be hidden.
@@ -2795,23 +2797,27 @@ async function writeBackup(auto: boolean): Promise<{ name: string; blob: Blob }>
 }
 
 // What may not happen without a backup of what it replaces. outcome: what didn't happen, if that fails.
-// False when there was nothing to keep, so no file.
+// 'nowhere' when there was nothing to keep, so no file.
 // With sync on, a copy goes to the FireDial folder in Google Drive or OneDrive too: the change reaches every
 // browser, so the downloads folder of this one may not be where it's missed. The file here is
 // what counts: without Drive, the change still goes ahead.
-async function autoBackup(outcome: string): Promise<boolean> {
-  if (isVanilla(store.doc)) return false
+type SavedTo = 'nowhere' | 'downloads' | 'both'
+async function autoBackup(outcome: string): Promise<SavedTo> {
+  if (isVanilla(store.doc)) return 'nowhere'
   let backup: { name: string; blob: Blob }
   try {
     backup = await writeBackup(true)
   } catch (error) {
     throw new Error(`The backup failed, so nothing was ${outcome}: ${errorText(error)}`, { cause: error })
   }
-  await saveToDrive(backup.name, backup.blob).catch((error: unknown) => {
+  try {
+    await saveToDrive(backup.name, backup.blob)
+  } catch (error) {
     console.warn('FireDial backup to Drive:', error)
     notify(`Backup not saved to ${cloudName()}`)
-  })
-  return true
+    return 'downloads'
+  }
+  return isSyncing() ? 'both' : 'downloads'
 }
 
 async function exportData(): Promise<void> {
@@ -2980,9 +2986,14 @@ async function openAll(...views: readonly View[]): Promise<void> {
 }
 
 async function openUrls(urls: readonly string[], title = 'Open'): Promise<void> {
-  if (urls.length >= MANY_TABS && !(await confirm.ask({ title, text: `Open ${urls.length} tabs?`, button: 'Open', plain: true }))) return
-  urls.forEach(openTab)
-  notify(`Opened ${plural(urls.length, 'tab')}`)
+  const [blocked, ...more] = urls.filter(isBlocked)
+  if (blocked !== undefined && !more.length) void copyBlocked(blocked) // of several, only one could be copied
+  if (blocked !== undefined && urls.length === 1) return
+  const able = urls.filter((url) => !isBlocked(url))
+  if (able.length >= MANY_TABS && !(await confirm.ask({ title, text: `Open ${able.length} tabs?`, button: 'Open', plain: true }))) return
+  able.forEach(openTab)
+  if (able.length === urls.length) notify(`Opened ${plural(able.length, 'tab')}`)
+  else notify(able.length ? `Opened ${able.length} of ${plural(urls.length, 'tab')}` : 'No tab could be opened')
 }
 
 // A new view with the marked sparks, or this one; named automatically, ready to rename.
@@ -3074,10 +3085,12 @@ function viewMenu(view: View): MenuEntry[] {
   const { own, labels } = listing(store.doc.views)
   const marked = isMarkedRow(view) ? [...own, ...labels].filter(isMarkedRow) : []
   const all = marked.length > 1 ? marked : [view]
+  const open = { icon: 'open', label: 'Open all', run: () => void openAll(...all), disabled: !all.some((each) => sparksIn(each).length) }
+  if (narrow.matches) return [open]
   return [
-    { icon: 'open', label: 'Open all', run: () => void openAll(...all), disabled: !all.some((each) => sparksIn(each).length) },
+    open,
     ...(isOwn(view) && all.length === 1 ? [{ icon: 'funnel', label: 'Edit view', run: () => void openRuleModal(view) }] : []),
-    ...(isLabelId(view.id) && all.length === 1 && !narrow.matches
+    ...(isLabelId(view.id) && all.length === 1
       ? [
           {
             icon: 'edit',
@@ -3088,9 +3101,7 @@ function viewMenu(view: View): MenuEntry[] {
           }
         ]
       : []),
-    ...(all.every((each) => isLabelId(each.id)) && !narrow.matches
-      ? [{ icon: 'plus', label: 'Add view', run: () => void viewFromLabels(all.map((each) => each.title)) }]
-      : []),
+    ...(all.every((each) => isLabelId(each.id)) ? [{ icon: 'plus', label: 'Add view', run: () => void viewFromLabels(all.map((each) => each.title)) }] : []),
     ...(view.kind === 'normal' ? [{ icon: 'trash', label: all.length > 1 ? `Delete ${all.length}` : 'Delete', run: () => void deleteItems(asMarks(all)) }] : [])
   ]
 }
@@ -4409,7 +4420,7 @@ async function checkOffline(): Promise<void> {
     return
   }
   if (!(await askIconAccess())) {
-    notify('Check needs site access')
+    notify('Not checked: FireDial needs access to the sites')
     return
   }
   const urls = [...new Set(store.doc.sparks.map((spark) => spark.url))].filter((url) => {
@@ -5026,8 +5037,10 @@ async function askThen(question: Question, run: () => Promise<void>): Promise<vo
 }
 
 async function resetSettings(): Promise<void> {
+  // Merging is on by default: with duplicates there, it stays as it is, or they'd be merged unasked.
+  const kept = duplicateGroups(store.doc.sparks).length ? { mergeDuplicates: store.doc.prefs.mergeDuplicates } : {}
   await changePrefs((prefs) => {
-    Object.assign(prefs, defaultPrefs())
+    Object.assign(prefs, defaultPrefs(), kept)
   })
 }
 
@@ -5043,12 +5056,11 @@ async function deleteEverything(): Promise<void> {
   if (saved === null) return
   setEditing(false)
   await afterChange()
-  if (saved) notify(backupSaved())
+  if (saved !== 'nowhere') notify(backupSaved(saved))
   void welcome()
 }
 
-// Where the backup before a change went: the downloads folder, and the cloud with sync on.
-const backupSaved = (): string => `Backup saved to Downloads${isSyncing() ? ` and ${cloudName()}` : ''}`
+const backupSaved = (to: SavedTo): string => `Backup saved to Downloads${to === 'both' ? ` and ${cloudName()}` : ''}`
 
 // The examples in defaults.json, with the default settings.
 const demoSparks = async (): Promise<ImportedData> => readBackup(await (await fetch(browser.runtime.getURL('defaults.json'))).text())
@@ -5065,7 +5077,7 @@ async function startOver(): Promise<void> {
   if (saved === null) return
   setEditing(false)
   await afterChange()
-  if (saved) notify(backupSaved())
+  if (saved !== 'nowhere') notify(backupSaved(saved))
   void welcome()
 }
 
@@ -5089,6 +5101,7 @@ function asTallAsWelcome(form: HTMLFormElement): void {
 
 async function askWelcome(): Promise<string> {
   welcomeChoice = ''
+  html('#welcomeExamples').classList.toggle('Button--warn', !isVanilla(store.doc)) // it asks only then
   return (await welcomeModal.open()) === 'save' ? welcomeChoice : ''
 }
 
@@ -5142,7 +5155,7 @@ async function loadExamples(fromWelcome: boolean): Promise<boolean> {
   if (saved === null) return true
   setEditing(false)
   await afterChange()
-  if (saved) notify(backupSaved())
+  if (saved !== 'nowhere') notify(backupSaved(saved))
   return true
 }
 
