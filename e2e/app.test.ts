@@ -860,7 +860,7 @@ test('Import asks first, then opens the file picker with the click still countin
       window.pickerAllowed = navigator.userActivation.isActive
     })`)
   await click('[data-action="import"]')
-  assert.deepEqual(await openDialogs(), ['Restore backup'])
+  assert.deepEqual(await openDialogs(), ['Restore'])
   await click('dialog[open] [data-close].Button')
   await until('the question to close', async () => (await openDialogs()).length === 0)
   assert.equal(await js('return window.pickerAllowed'), null)

@@ -177,14 +177,11 @@ test('a selection gets a label at once, one undo takes it back, and another view
   await until('the chips back', async () => (await labels()) === after)
 })
 
-test('Edit labels saves what is still typed, and nothing while nothing is changed', async () => {
+test('Edit labels takes what is still typed, and Save without a change closes it', async () => {
   await click('#labelBulk')
   await until('Edit labels', async () => (await openDialogs()).join() === 'Edit labels')
-  assert.ok(await js("return document.querySelector('#labelSave').disabled"))
   await driver.findElement(By.css('#labelPick input')).sendKeys('web')
   await driver.findElement(By.css('#labelSave')).click() // a real click: what's typed still counts
-  assert.deepEqual(await openDialogs(), ['Edit labels'], 'both have it: nothing to save')
-  await press(Key.ESCAPE)
   await until('the dialog to close', async () => (await openDialogs()).length === 0)
   assert.deepEqual(await tileLabels(), [['Trip to Rome'], ['web'], ['web', 'Work']])
   await press(Key.ESCAPE) // the selection; the next Esc would leave Edit

@@ -2670,8 +2670,8 @@ suggestBox.addEventListener('click', (event) => {
 async function startMerging(): Promise<void> {
   const groups = duplicateGroups(store.doc.sparks)
   if (groups.length) {
-    const text = `Merge ${groups.flat().length} sparks that share a URL into ${groups.length}, and new ones as they come. A backup is saved to Downloads first.`
-    if (!(await confirm.ask({ title: 'Merge duplicates', text, button: 'Merge' }))) return
+    const text = `Merge ${groups.flat().length} sparks that share a URL into ${groups.length}, and new ones as they come.`
+    if (!(await confirm.ask(acrossBrowsers({ title: 'Merge duplicates', text, button: 'Merge' })))) return
     try {
       await autoBackup('merged')
     } catch (error) {
@@ -4022,7 +4022,7 @@ const actions: Readonly<Record<string, (event: Event) => void>> = {
     openAbout()
   },
   'ask-delete-everything': () => void askThen(acrossBrowsers(DELETE_EVERYTHING), deleteEverything),
-  'ask-reset-settings': () => void askThen(RESET_SETTINGS, resetSettings),
+  'ask-reset-settings': () => void askThen(acrossBrowsers(RESET_SETTINGS), resetSettings),
   'allow-sites': () => void askIconAccess().then(showSiteAccess),
   'ask-start-over': () => void askThen(acrossBrowsers(START_OVER), startOver),
   'load-examples': () => void loadExamples(false),
@@ -4790,18 +4790,14 @@ const labelPick: LabelPick = new LabelPick(html('#labelPick'), {
   ...labelsToPick,
   name: 'labelPick',
   count: (label) => (labelBatch && labelBatch.size > 1 ? onHowMany(labelBatch, label) : labelsToPick.count(label)),
-  chip: ({ label }, _, isPartial) => (labelBatch && isPartial ? partialChip(label, labelBatch) : plainChip(label)),
-  // off until there's something to save; going through sparks, one may stay without
-  onChange: () => {
-    labelSave.disabled = !labeling && !hasLabelChanges() && !labelPick.hasText
-  }
+  chip: ({ label }, _, isPartial) => (labelBatch && isPartial ? partialChip(label, labelBatch) : plainChip(label))
 })
 
-// No change, no closing. Registered before the modal's listener.
+// Text that couldn't be taken keeps it open. Registered before the modal's listener.
 labelModal.form.addEventListener('submit', (event) => {
   if (!labeling) {
     labelPick.commit()
-    if (hasLabelChanges()) return
+    if (hasLabelChanges() || !labelPick.hasText) return
   }
   event.preventDefault()
   event.stopImmediatePropagation()
@@ -4822,6 +4818,7 @@ async function openLabelModal(of: Iterable<SparkId> = selection): Promise<void> 
   labelBatch = null
   if (answer !== 'save') return
   const { added, removed } = labelChanges(batch, labelPick.picked.include, labelPick.some)
+  if (!added.length && !removed.length) return
   let count = 0
   const isSaved = await change((doc) => {
     const marked = doc.sparks.filter((spark) => ids.has(spark.id))
@@ -5090,7 +5087,7 @@ async function askDeleteViews(views: readonly View[], labels: number): Promise<'
 
 // "FireDial's bookmark folder": the bookmarks FireDial keeps in step with the sparks.
 const IMPORT: Question = {
-  title: 'Restore backup',
+  title: 'Restore',
   text: "This will replace all sparks, views and labels, and FireDial's bookmark folder.",
   button: 'Restore'
 }
@@ -5157,7 +5154,7 @@ const isBare = (): boolean => isVanilla({ ...store.doc, prefs: defaultPrefs() })
 async function startOver(): Promise<void> {
   const saved = await withProgress('Start over', async () => {
     showImport('Saving a backup')
-    const backedUp = await autoBackup('replaced')
+    const backedUp = await autoBackup('deleted')
     showImport('Starting over')
     await replaceData({ views: [], sparks: [], labels: [], arranged: [], prefs: defaultPrefs() })
     return backedUp

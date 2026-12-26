@@ -26,17 +26,23 @@ button of the question has the same name.
 
 ## Look
 
-| Rule | Given      | Do                                                                         | Then                                                            |
-| ---- | ---------- | -------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| T1   | Edit is on | pick `Dark` for `Theme`                                                    | the page is dark; `Theme` shows `Dark`                          |
-| T2   | Edit is on | pick `Dark` for `Theme`; reload; turn Edit on                              | the page is dark; `Theme` shows `Dark`                          |
-| T3   | Edit is on | pick `Dark` for `Theme`; pick `Light` for `Theme`                          | the page is light; `Theme` shows `Light`                        |
-| T4   | Edit is on | pick `Ocean` for `Color`; reload; turn Edit on                             | the accent is the color of `Ocean`; `Color` shows `Ocean`       |
-| T5   | Edit is on | pick `Custom` for `Color`; enter the color `#00695c`                       | the accent is `#00695c`; `Color` shows `Custom`                 |
-| T6   | Edit is on | pick `Custom` for `Color`; enter the color `#00695c`; reload; turn Edit on | the accent is `#00695c`; `Color` shows `Custom`                 |
-| T7   | Edit is on | pick `Ocean` for `Color`; undo                                             | the accent is the color of `FireDial`; `Color` shows `FireDial` |
-| T8   | Edit is on | drag the sidebar's edge right; reload                                      | the sidebar is wider                                            |
-| T9   | Edit is on | drag the sidebar's edge far left; reload                                   | the sidebar is 220 wide                                         |
+| Rule | Given      | Do                                                                         | Then                                                                           |
+| ---- | ---------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| T1   | Edit is on | pick `Dark` for `Theme`                                                    | the page is dark; `Theme` shows `Dark`                                         |
+| T2   | Edit is on | pick `Dark` for `Theme`; reload; turn Edit on                              | the page is dark; `Theme` shows `Dark`                                         |
+| T3   | Edit is on | pick `Dark` for `Theme`; pick `Light` for `Theme`                          | the page is light; `Theme` shows `Light`                                       |
+| T4   | Edit is on | pick `Ocean` for `Color`; reload; turn Edit on                             | the accent is the color of `Ocean`; `Color` shows `Ocean`                      |
+| T5   | Edit is on | pick `Custom` for `Color`; enter the color `#00695c`                       | the accent is `#00695c`; `Color` shows `Custom`                                |
+| T6   | Edit is on | pick `Custom` for `Color`; enter the color `#00695c`; reload; turn Edit on | the accent is `#00695c`; `Color` shows `Custom`                                |
+| T7   | Edit is on | pick `Ocean` for `Color`; undo                                             | the accent is the color of `FireDial`; `Color` shows `FireDial`                |
+| T8   | Edit is on | drag the sidebar's edge right; reload                                      | the sidebar is wider                                                           |
+| T9   | Edit is on | drag the sidebar's edge far left; reload                                   | the sidebar is 220 wide                                                        |
+| T41  | Edit is on | pick `Hide` for `Counts`; reload; turn Edit on                             | no view shows its count; `Counts` shows `Hide`                                 |
+| T42  | Edit is on | pick `Hide` for `Counts`; pick `Show` for `Counts`                         | every view shows its count; `Counts` shows `Show`                              |
+| T43  | Edit is on | pick `Hide` for `Labels`; reload; turn Edit on                             | no spark shows its labels; `Labels` shows `Hide`                               |
+| T44  | Edit is on | pick `Mono` for `Labels`; reload; turn Edit on                             | the labels on the sparks have one color, not the accent; `Labels` shows `Mono` |
+| T45  | Edit is on | pick `Solid` for `Labels`; reload; turn Edit on                            | the labels on the sparks have the accent color; `Labels` shows `Solid`         |
+| T46  | Edit is on | pick `Hide` for `Labels`; pick `Colorful` for `Labels`                     | the labels on the sparks differ in color; `Labels` shows `Colorful`            |
 
 ## Sparks
 
@@ -54,16 +60,17 @@ button of the question has the same name.
 
 ## Built-in views
 
-| Rule | Given      | Do                                                                         | Then                                                                                                |
-| ---- | ---------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| T19  | Edit is on | pick `Hide` for `Empty`; pick `Hide` for `Unlabeled`; reload; turn Edit on | the built-in views are `All`, `Duplicates`, `Offline`; `Empty` shows `Hide`                         |
-| T20  | Edit is on | pick `Hide` for `Offline`; pick `Show` for `Offline`; reload; turn Edit on | the built-in views are `All`, `Duplicates`, `Empty`, `Offline`, `Unlabeled`; `Offline` shows `Show` |
+| Rule | Given                                    | Do                                                                         | Then                                                                                                |
+| ---- | ---------------------------------------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| T19  | Edit is on                               | pick `Hide` for `Empty`; pick `Hide` for `Unlabeled`; reload; turn Edit on | the built-in views are `All`, `Duplicates`, `Offline`; `Empty` shows `Hide`                         |
+| T20  | Edit is on                               | pick `Hide` for `Offline`; pick `Show` for `Offline`; reload; turn Edit on | the built-in views are `All`, `Duplicates`, `Empty`, `Offline`, `Unlabeled`; `Offline` shows `Show` |
+| T47  | there is no view of your own; Edit is on | pick `Hide` for `All`; reload; turn Edit on                                | the built-in views are `All`, `Duplicates`, `Empty`, `Offline`, `Unlabeled`; `All` shows `Hide`     |
 
 ## Merge duplicates
 
 | Rule | Given      | Do                                                                           | Then                                                                                                                                                                                               |
 | ---- | ---------- | ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| T21  | Edit is on | pick `Merge` for the duplicate sparks                                        | the dialog is `Merge duplicates`; the question says `Merge 4 sparks that share a URL into 2, and new ones as they come. A backup is saved to Downloads first.`; `Merge` waits for the box          |
+| T21  | Edit is on | pick `Merge` for the duplicate sparks                                        | the dialog is `Merge duplicates`; the question says `Merge 4 sparks that share a URL into 2, and new ones as they come.`; `Merge` waits for the box                                                |
 | T22  | Edit is on | pick `Merge` for the duplicate sparks; click `Cancel`                        | the sparks are `Alpha`, `Beta`, `Gamma`, `Gamma`, `Delta`, `Delta`, `Docs`, `Docs`; the duplicate sparks show `Allow`                                                                              |
 | T23  | Edit is on | pick `Merge` for the duplicate sparks; confirm `Merge`                       | the sparks are `Alpha`, `Beta`, `Gamma`, `Delta`, `Docs`, `Docs`; `Gamma` has the labels `web`, `wiki`; `Delta` has the labels `help`, `web`; the duplicate sparks show `Merge`; a backup is saved |
 | T24  | Edit is on | pick `Merge` for the duplicate sparks; confirm `Merge`                       | beside Undo it says `4 merged into 2`                                                                                                                                                              |
@@ -81,3 +88,25 @@ button of the question has the same name.
 | T31  | with site access; Edit is on    | pick `Dark` for `Theme`; press `Delete all`; confirm `Delete all`; turn Edit on       | the sparks are nothing; the list is nothing; the labels do not include `Idle`; `Theme` shows `Dark`; the site access button says `Site access allowed` and is off |
 | T32  | with site access; Edit is on    | pick `Dark` for `Theme`; press `Start over`; confirm `Start over`; turn Edit on       | the sparks are nothing; the list is nothing; `Theme` shows `System`; the site access button says `Site access allowed` and is off                                 |
 | T33  | with site access; Edit is on    | pick `Dark` for `Theme`; press `Load examples`; confirm `Load examples`; turn Edit on | `Theme` shows `Dark`; the labels do not include `Idle`                                                                                                            |
+
+## Save without a change
+
+`Save` is on though nothing changed. It closes the dialog and that's all.
+
+| Rule | Given      | Do                                                                | Then                                                                  |
+| ---- | ---------- | ----------------------------------------------------------------- | --------------------------------------------------------------------- |
+| T34  | Edit is on | in the menu of the spark `Alpha` pick `Edit spark`; click `Save`  | no dialog; there is no step to undo; beside Undo it says nothing      |
+| T35  | Edit is on | in the menu of the spark `Alpha` pick `Edit labels`; click `Save` | no dialog; there is no step to undo; beside Undo it says `1 selected` |
+| T36  | Edit is on | in the menu of the view `news` pick `Edit view`; click `Save`     | no dialog; there is no step to undo; beside Undo it says nothing      |
+
+## Export and Restore
+
+The file `full` has the spark `New`, the view `Work` and the theme `Dark`; `settings only` has the
+theme `Dark` and no sparks.
+
+| Rule | Given      | Do                               | Then                                                                                                |
+| ---- | ---------- | -------------------------------- | --------------------------------------------------------------------------------------------------- |
+| T37  | Edit is on | press `Restore`                  | the dialog is `Restore`; `Restore` waits for the box                                                |
+| T38  | Edit is on | restore the file `full`          | the sparks are `New`; the list is `Work`; the labels do not include `Idle`; `Theme` shows `Dark`    |
+| T39  | Edit is on | restore the file `settings only` | the sparks are nothing; the list is nothing; the labels do not include `Idle`; `Theme` shows `Dark` |
+| T40  | Edit is on | press `Export`                   | a backup is saved; the notification says `Backup exported`                                          |

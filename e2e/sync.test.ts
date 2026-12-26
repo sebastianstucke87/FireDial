@@ -576,6 +576,26 @@ test('Delete all, the backup in the cloud fails: no notification says it is ther
   assert.ok(!(await toasts()).includes('Backup saved to Downloads and Google Drive'), await toasts())
 })
 
+test('with sync on, the questions of Reset settings and Merge say that the other browsers follow', async () => {
+  await seed({
+    sparks: [
+      ['Alpha', 'alpha'],
+      ['Alpha', 'alpha']
+    ]
+  })
+  await edit()
+  await start()
+  for (const [selector, question] of [
+    ['[data-action=ask-reset-settings]', 'This will reset all settings to their defaults.'],
+    ['[data-setting=duplicates] [data-value=merge]', 'Merge 2 sparks that share a URL into 1, and new ones as they come.']
+  ] as const) {
+    await real(selector)
+    await is('the question', () => texts('dialog[open] .Modal__text'), [`${question} Your other synced browsers follow.`])
+    await inDialog('[data-close].Button')
+    await is('closed', dialog, '')
+  }
+})
+
 // ---- Stopping and deleting ----
 
 test('Stop sync: a plain question, and both sides keep their sparks', async () => {

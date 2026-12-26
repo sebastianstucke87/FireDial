@@ -116,7 +116,7 @@ test('views, labels or settings without a spark are a backup too', () => {
 })
 
 test('a file with nothing to read is not imported: it would only delete what is there', () => {
-  const nothing = /^Error: The file has no sparks that can be read, so nothing was imported$/
+  const nothing = /^Error: The file has no sparks that can be read, so nothing was restored$/
   assert.throws(() => parseBackup(file([], [])), nothing)
   assert.throws(() => parseBackup(file([{ kind: 'all', title: 'All' }], [])), nothing)
   assert.throws(() => parseBackup(file([], [{ url: '' }])), nothing)

@@ -1,6 +1,9 @@
 // The rules of spec/settings.md.
 
 import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { By, Key, Origin } from 'selenium-webdriver'
 import { NAME, NAMES, namesIn, runRules } from './rules.ts'
 import * as page from './seeded.ts'
@@ -49,6 +52,49 @@ const shownNames = (): Promise<number> =>
   js(`return [...document.querySelectorAll('${spark} .Title')].filter((each) => each.checkVisibility() && each.getBoundingClientRect().width > 1).length`)
 const shownPreviews = (): Promise<number> => page.count(`${spark} .Thumb img`)
 
+// The files of the Restore rules.
+const FILES: Readonly<Record<string, object>> = {
+  full: {
+    prefs: { theme: 'dark' },
+    views: [{ kind: 'normal', title: 'Work' }],
+    sparks: [{ id: 0, title: 'New', url: 'https://example.com/new', labels: ['Work'] }]
+  },
+  'settings only': { prefs: { theme: 'dark' }, views: [], sparks: [] }
+}
+
+async function confirmQuestion(name: string): Promise<void> {
+  await driver.findElement(By.css('dialog[open] .Confirm input, .Confirm[open] input')).click()
+  await click(`//dialog[@open]//${button(name)}`)
+  await until('the question to close', () => js("return document.querySelector('dialog[open].Confirm, dialog[open] .Confirm') === null"))
+}
+
+async function restoreFile(name: string): Promise<void> {
+  await click(`//aside[@id='options']//${button('Restore')}`)
+  // no real file dialog in the test
+  await js("document.querySelector('#importFile').addEventListener('click', (event) => event.preventDefault(), { once: true })")
+  await confirmQuestion('Restore')
+  const folder = mkdtempSync(join(tmpdir(), 'firedial-restore-'))
+  try {
+    const file = join(folder, 'backup.json')
+    writeFileSync(file, JSON.stringify({ format: 'firedial', ...FILES[name] }))
+    await driver.findElement(By.id('importFile')).sendKeys(file)
+    await until('the restore', () => js("return !document.querySelector('#importDone').hidden"))
+    await js("document.querySelector('#importDone').click()")
+  } finally {
+    rmSync(folder, { recursive: true, force: true })
+  }
+}
+
+// The steps to undo, as stored: a marked spark turns Undo on too.
+const steps = async (): Promise<number> => {
+  const history = await page.stored<{ first: number; cursor: number } | undefined>('history')
+  return history ? history.cursor - history.first : 0
+}
+
+const chipColors = (): Promise<string[]> =>
+  js(`return [...document.querySelectorAll('${spark} .Chip')].filter((each) => each.checkVisibility()).map((each) => getComputedStyle(each).backgroundColor)`)
+const countsShown = (): Promise<boolean[]> => js("return [...document.querySelectorAll('.Rail .Group small')].map((each) => each.checkVisibility())")
+
 const offSettings = async (): Promise<string[]> => {
   const off: Readonly<Record<string, string>> = {
     Layout: '#layoutPick .Dropdown__button',
@@ -70,6 +116,7 @@ const labelsKept = async (): Promise<string[]> => (await page.stored<string[] | 
 runRules('settings.md', {
   seed: { previews: true },
   given: [
+    ['there is no view of your own', () => page.seed({ sparks: [['Alpha', 'alpha', 'news']] })],
     ['without site access', removeAccess],
     [
       'with site access',
@@ -117,22 +164,41 @@ runRules('settings.md', {
         await click(`//div[@id='layoutPick']//button[@role='option' and normalize-space()='${name}']`)
       }
     ],
-    [`press ${NAME}`, (name = '') => click(`//aside[@id='options']//${button(name)}`)],
     [
-      `confirm ${NAME}`,
+      `press ${NAME}`,
       async (name = '') => {
-        await driver.findElement(By.css('dialog[open] .Confirm input, .Confirm[open] input')).click()
-        await click(`//dialog[@open]//${button(name)}`)
-        await until('the question to close', () => js("return document.querySelector('dialog[open].Confirm, dialog[open] .Confirm') === null"))
+        backups = await downloads()
+        await click(`//aside[@id='options']//${button(name)}`)
       }
     ],
+    [`confirm ${NAME}`, (name = '') => confirmQuestion(name)],
+    [`restore the file ${NAME}`, (name = '') => restoreFile(name)],
     ['click the site access button', () => driver.findElement(By.id('allowSites')).click()]
   ],
   then: [
+    [`the question says ${NAME}`, (text = '') => is('the question', () => js("return document.querySelector('dialog[open] .Confirm span').textContent"), text)],
+    ['there is no step to undo', () => is('steps to undo', steps, 0)],
+    ['beside Undo it says nothing', () => is('beside Undo', () => js("return document.querySelector('#tally').textContent"), '')],
+    ['no view shows its count', () => until('no counts', async () => (await countsShown()).every((shown) => !shown))],
     [
-      `the question says ${NAME}`,
-      (text = '') => until(`the question ${text}`, () => js("return document.querySelector('dialog[open]').textContent.includes(arguments[0])", text))
+      'every view shows its count',
+      () =>
+        until('the counts', async () => {
+          const shown = await countsShown()
+          return shown.length > 0 && shown.every(Boolean)
+        })
     ],
+    ['no spark shows its labels', () => is('labels on the sparks', chipColors, [])],
+    [
+      'the labels on the sparks have one color, not the accent',
+      async () => {
+        const colors = new Set(await chipColors())
+        assert.equal(colors.size, 1)
+        assert.ok(!colors.has(await accent()))
+      }
+    ],
+    ['the labels on the sparks have the accent color', async () => is('label colors', async () => [...new Set(await chipColors())], [await accent()])],
+    ['the labels on the sparks differ in color', () => until('several colors', async () => new Set(await chipColors()).size > 1)],
     ['the page is (dark|light)', (which) => is('dark', isDark, which === 'dark')],
     [`${NAME} shows ${NAME}`, (name = '', value = '') => is(name, () => pressed(group(name)), value)],
     [`the duplicate sparks show ${NAME}`, (value = '') => is('duplicate sparks', () => pressed(sparksGroup), value)],

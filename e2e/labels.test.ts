@@ -406,7 +406,7 @@ test('Edit labels shows what the marked sparks have, and on how many', async () 
   assert.equal(await js("return document.querySelector('#labelModal .Modal__head').textContent"), 'Edit labels')
   await is('all of theirs', batchChips, ['news', 'web1 of 3', 'wiki1 of 3'])
   await is('the list', batchRows, ['*news 3 of 3', 'web 1 of 3', 'wiki 1 of 3'])
-  assert.equal(await canSave(), false, 'nothing changed')
+  assert.equal(await canSave(), true, 'on, as in every dialog')
   assert.equal(await count('#labelPickList [data-sign=minus]'), 0)
 })
 
