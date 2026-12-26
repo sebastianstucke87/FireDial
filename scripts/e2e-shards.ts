@@ -7,39 +7,41 @@ import { readdirSync, readFileSync } from 'node:fs'
 
 // Chrome and Edge share the last shard, the other files (Firefox) are spread over the ones before.
 const CHROMIUM = ['chrome.test.ts', 'edge.test.ts']
-const FIREFOX_SHARDS = 4
+const FIREFOX_SHARDS = 6
 const SHARDS = FIREFOX_SHARDS + 1
 
-// Seconds per file, the sum of its tests (measured 2026-12-26, Chrome and Edge in CI). A file not named here counts
+// Seconds per file (measured 2026-12-26 with four files at a time, Chrome and Edge in CI). A file not named here counts
 // PER_TEST seconds for each test( in it.
 const MEASURED: Readonly<Record<string, number>> = {
-  'app.test.ts': 72,
+  'app.test.ts': 55,
   'chrome.test.ts': 30,
-  'components.test.ts': 8,
-  'defaults.test.ts': 8,
+  'components.test.ts': 9,
+  'defaults.test.ts': 5,
   'edge.test.ts': 30,
-  'entries.test.ts': 30,
-  'filter.test.ts': 50,
-  'import.test.ts': 8,
-  'keyboard.test.ts': 23,
-  'labels.test.ts': 40,
-  'look.test.ts': 14,
-  'offline.test.ts': 27,
-  'previews.test.ts': 50,
-  'results.test.ts': 25,
-  'shortcuts.test.ts': 13,
+  'entries.test.ts': 26,
+  'filter.test.ts': 36,
+  'import.test.ts': 6,
+  'keyboard.test.ts': 20,
+  'labels.test.ts': 31,
+  'look.test.ts': 74,
+  'offline.test.ts': 21,
+  'previews.test.ts': 51,
+  'results.test.ts': 21,
+  'shortcuts.test.ts': 15,
   'sidebar.test.ts': 22,
-  'spec-built-in.test.ts': 43,
-  'spec-edit.test.ts': 47,
-  'spec-labels.test.ts': 48,
-  'spec-menus.test.ts': 42,
-  'spec-open.test.ts': 45,
-  'spec-settings.test.ts': 42,
-  'spec-views.test.ts': 46,
-  'spec.test.ts': 40,
-  'sync.test.ts': 35,
-  'views.test.ts': 28,
-  'walk.test.ts': 20
+  'spec-built-in.test.ts': 86,
+  'spec-edit.test.ts': 192,
+  'spec-labels.test.ts': 97,
+  'spec-menus.test.ts': 122,
+  'spec-open.test.ts': 92,
+  'spec-settings.test.ts': 86,
+  'spec-views.test.ts': 67,
+  'spec.test.ts': 67,
+  'sync.test.ts': 34,
+  'usertext.test.ts': 9,
+  'views.test.ts': 29,
+  'walk.test.ts': 51,
+  'widths.test.ts': 36
 }
 const PER_TEST = 2
 
