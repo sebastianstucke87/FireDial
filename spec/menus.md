@@ -98,6 +98,10 @@ checkbox when the control that asks it has a "!"; else it is plain.
 
 ## Controls with a "!"
 
+A "!" announces a question with a "!": the control changes or deletes a lot at once. Every control that
+saves a backup first has one. What is easy to take back has none, even if it asks: `Delete` at the bottom,
+`Merge` on what is marked, `Stop sync`.
+
 `Delete from Google Drive` shows only with sync on; its rule shows the button without it.
 
 | Rule | Given                                           | Do                                           | Then                                                                                                                                      |
