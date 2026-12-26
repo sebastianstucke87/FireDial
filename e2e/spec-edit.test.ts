@@ -17,6 +17,10 @@ const BUTTONS: Readonly<Record<string, string>> = {
 }
 const armed = async (): Promise<string[]> => (await armedButtons(driver)).map((id) => BUTTONS[id] ?? id)
 
+const idOf = (button: string): string => Object.keys(BUTTONS).find((id) => BUTTONS[id] === button) ?? button
+const DIMMED =
+  "return [...document.querySelectorAll('#groups .Group.Doomed .Name')].filter((name) => getComputedStyle(name.closest('.Group')).opacity < 1).map((name) => name.textContent)"
+
 const spark = (name: string, key?: string): Promise<void> => mouse.click(['#sparks .Spark', name], key ? { key } : {})
 const search = (): Promise<string> => js("return document.querySelector('#search').value")
 const isEditing = (): Promise<boolean> => js("return document.querySelector('#editToggle').getAttribute('aria-pressed') === 'true'")
@@ -118,6 +122,16 @@ runRules('edit.md', {
       }
     ],
     [`see ${NAME}`, (text = '') => is('beside Undo', () => tallyText(driver), text)],
+    [
+      `point at ${NAME}`,
+      async (name = '') =>
+        driver
+          .actions()
+          .move({ origin: await driver.findElement(By.id(idOf(name))) })
+          .perform()
+    ],
+    // a key held down: the events after the first one say so
+    ['Del repeats', () => js("document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', repeat: true, bubbles: true }))")],
     ['leave the search field', () => js("document.querySelector('#search').blur()")],
     [`focus the chip ${NAME}`, (name = '') => js(`document.querySelector('#searchChips .SearchChip[data-word="${name}"]').focus()`)]
   ],
@@ -128,6 +142,7 @@ runRules('edit.md', {
     [`armed are ${NAMES}`, (names = '') => is('the armed buttons', armed, namesIn(names))],
     [`${NAME} is armed`, (name = '') => until(`${name} armed`, async () => (await armed()).includes(name))],
     [`${NAME} is not armed`, (name = '') => until(`${name} not armed`, async () => !(await armed()).includes(name))],
+    [`dimmed are ${NAMES}`, (names = '') => is('the dimmed rows', () => js(DIMMED), namesIn(names))],
     ['the Undo block shows', () => is('the Undo block', undoShows, true)],
     ['the Undo block is hidden', () => is('the Undo block', undoShows, false)],
     ['the list is closed', () => is('the list below the search', () => page.visible('#suggest'), false)],

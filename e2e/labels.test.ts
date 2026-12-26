@@ -269,7 +269,7 @@ test('Ctrl and Shift mark labels, and the marks go when the list switches to vie
   await is('one more', marked, ['help', 'news', 'wiki'])
   await switchTo('Views')
   assert.equal(await count('#groups .Group--marked'), 0)
-  assert.ok(!(await armedButtons(driver)).includes('trash'), 'nothing marked')
+  assert.ok((await armedButtons(driver)).includes('trash'), 'for the open view')
   await switchTo('Labels')
   await is('not marked any more', marked, [])
 })

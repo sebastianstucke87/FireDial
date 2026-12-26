@@ -1496,6 +1496,17 @@ function asMarks(all: readonly View[]): Marks {
   return nothingElse({ views: all.filter((view) => !isLabelId(view.id)).map((view) => view.id), labels })
 }
 
+// The open view of the user's own or the open label. A search shows none as open.
+function openOwn(): View | undefined {
+  const view = searching() ? undefined : activeView()
+  return view && (isOwn(view) || isLabelId(view.id)) ? view : undefined
+}
+// What Delete takes: what's marked, else the open view or label.
+function deleteHeld(): Marks {
+  const open = openOwn()
+  return markCount() || !open ? marks() : asMarks([open])
+}
+
 // The row at the bottom. Its buttons have fixed places and widths: marks and drags only change their
 // look, Check turns into Cancel while it runs. Which ones there are depends on the page alone.
 function renderBar(): void {
@@ -1560,7 +1571,7 @@ function setText(button: HTMLElement, sentence: Sentence): void {
 
 // What Delete and Merge would take away: dimmed while one of them is pointed at or dragged over.
 function renderGoing(): void {
-  const held = editing ? (drag?.held ?? marks()) : nothingElse({})
+  const held = editing ? (drag?.held ?? deleteHeld()) : nothingElse({})
   const sparks = new Set(held.sparks)
   const joined = viewsToMerge(held)
   const doomed = ownViews().filter((view) => held.views.includes(view.id))
@@ -3764,6 +3775,7 @@ interface BarPart {
   run: (held: Marks) => Promise<void> // with what's marked, or dropped on it
   hint: () => string
   takes?: (held: Marks) => boolean // whether it takes what's dragged
+  held?: () => Marks // what a click acts on, if not just what's marked
 }
 
 const barStart = html('#barStart')
@@ -3773,7 +3785,8 @@ const anySpark = (): boolean => selection.size > 0
 const bar = {
   trash: {
     button: $('#trash', HTMLButtonElement),
-    isArmed: () => markCount() > 0,
+    isArmed: () => markCount() > 0 || openOwn() !== undefined,
+    held: deleteHeld,
     run: deleteItems,
     hint: () =>
       isOnEntry('empty')
@@ -3840,9 +3853,9 @@ new ResizeObserver(() => {
   document.documentElement.style.setProperty('--bars', `${Math.max(barStart.offsetHeight, 40) + 20}px`)
 }).observe(barStart)
 
-function press({ isArmed, run, hint }: BarPart): void {
+function press({ isArmed, run, hint, held = marks }: BarPart): void {
   if (isArmed()) {
-    void run(marks())
+    void run(held())
     return
   }
   const text = hint()
@@ -4162,9 +4175,10 @@ document.addEventListener('keydown', (event) => {
     return
   }
 
-  if (event.key === 'Delete' && editing && markCount()) {
+  // Held down, it deletes once: not the next view or label too.
+  if (event.key === 'Delete' && editing && !event.repeat && bar.trash.isArmed()) {
     event.preventDefault()
-    void deleteItems(marks())
+    void deleteItems(deleteHeld())
     return
   }
 
