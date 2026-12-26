@@ -106,8 +106,7 @@ import {
   withoutChip,
   withoutItem,
   withoutWord,
-  withWord,
-  isForLabel
+  withWord
 } from './search.ts'
 import type { Chip, ChipItem, Search } from './search.ts'
 import { browserKeyValue, Store, webLock } from './store.ts'
@@ -2448,7 +2447,7 @@ function renderSuggest(): void {
     return
   }
   const parsed = parseQuery(text)
-  const labelHits = isForLabel(text) && !parsed.explicit ? offersFor(search, knownLabels(store.doc), MAX_LABEL_HITS) : []
+  const { offers, first } = offersFor(search, knownLabels(store.doc), MAX_LABEL_HITS)
   const url = searchUrl(text)
   const goTo = !url
     ? []
@@ -2461,29 +2460,24 @@ function renderSuggest(): void {
           el('kbd', {}, 'Enter')
         )
       ]
-  const labelItems = labelHits.map(({ label, excluded }) =>
+  const offerItem = (name: string, wanted: Search, iconName: 'tag' | 'search', data: Record<string, string>): HTMLElement =>
     el(
       'div',
-      {
-        class: 'SuggestItem',
-        role: 'option',
-        'data-label': label,
-        'data-exclude': excluded ? '' : undefined
-      },
-      icon('tag'),
-      el('span', {}, excluded ? `Exclude ${label}` : label),
-      el('small', {}, findsHowMany(withChip({ ...search, text: '' }, label, excluded))),
+      { class: 'SuggestItem', role: 'option', ...data },
+      icon(iconName),
+      el('span', {}, name),
+      el('small', {}, findsHowMany(wanted)),
       el('kbd', {}, 'Enter')
     )
-  )
-  const wordItem = el(
-    'div',
-    { class: 'SuggestItem', role: 'option', 'data-word': text },
-    icon('search'),
-    el('span', {}, `FireDial: ${text}`),
-    el('small', {}, findsHowMany(search)),
-    el('kbd', {}, 'Enter')
-  )
+  const offerItems = offers.flatMap((offer) => {
+    if ('word' in offer) return offerItem(`FireDial: ${offer.word}`, search, 'search', { 'data-word': offer.word })
+    if ('names' in offer) return []
+    const { label, excluded } = offer
+    return offerItem(excluded ? `Exclude ${label}` : label, withChip({ ...search, text: '' }, label, excluded), 'tag', {
+      'data-label': label,
+      ...(excluded ? { 'data-exclude': '' } : {})
+    })
+  })
   const webItem = el(
     'div',
     { class: 'SuggestItem', role: 'option' },
@@ -2491,18 +2485,18 @@ function renderSuggest(): void {
     el('span', {}, parsed.engine?.name ? `${parsed.engine.name}: ${parsed.terms}` : parsed.terms),
     el('kbd', {}, 'Enter')
   )
-  // What Enter does comes first: a URL typed opens, all else filters. After a + or - by a label, else by
-  // the text, unless it's a chip already. The web is last, unless its engine is called by its keyword.
-  const filters = isForLabel(text) || hasLabel(search.words, text) ? labelItems : [wordItem]
-  suggestBox.replaceChildren(...goTo, ...(parsed.explicit ? [webItem, ...filters] : [...filters, webItem]))
+  // What Enter does comes first: a URL typed opens, all else filters. The web is last, unless its engine is
+  // called by its keyword. With a text or label that is a chip already, Enter only empties the field.
+  suggestBox.replaceChildren(...goTo, ...(parsed.explicit ? [webItem, ...offerItems] : [...offerItems, webItem]))
   suggestBox.hidden = false
-  highlight(0)
+  highlight(url || parsed.explicit ? 0 : first)
 }
 
 // The highlighted suggestion is the one a screen reader reads out, the focus staying in the field.
+// None for -1.
 function highlight(index: number): void {
   const items = suggestItems()
-  suggestIndex = (index + items.length) % items.length
+  suggestIndex = index
   items.forEach((item, i) => {
     item.id = `suggest-${i}`
     item.classList.toggle('SuggestItem--active', i === suggestIndex)
@@ -2580,11 +2574,16 @@ searchInput.addEventListener('keydown', (event) => {
     } else highlight(suggestIndex + 1)
   } else if (event.key === 'ArrowUp') {
     event.preventDefault()
-    if (open) highlight(suggestIndex - 1)
+    if (open) highlight(suggestIndex > 0 ? suggestIndex - 1 : suggestItems().length - 1)
   } else if (event.key === 'Enter') {
     event.preventDefault()
-    if (open) runSuggestion(suggestItems()[suggestIndex], event.altKey || event.ctrlKey || event.metaKey)
-    else focusFirstSpark()
+    const item = suggestItems()[suggestIndex]
+    if (!open) focusFirstSpark()
+    else if (item) runSuggestion(item, event.altKey || event.ctrlKey || event.metaKey)
+    else {
+      searchInput.value = ''
+      searchFor({ ...search, text: '' })
+    }
   } else if (event.key === 'Escape') {
     event.preventDefault()
     if (open)

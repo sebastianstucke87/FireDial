@@ -30,9 +30,11 @@ const COMPONENTS = `
   import { Confirm } from './confirm.ts'
   import { Dropdown, part } from './dropdown.ts'
   import { editable } from './editable.ts'
+  import { el, icon } from './dom.ts'
+  import { LabelPick } from './labelpick.ts'
   import { Modal } from './modal.ts'
   import { showToast, toastArgs } from './toast.ts'
-  Object.assign(window, { clearable, Confirm, Dropdown, editable, Modal, part, showToast, toastArgs })
+  Object.assign(window, { clearable, Confirm, Dropdown, editable, el, icon, LabelPick, Modal, part, showToast, toastArgs })
   window.log = []
   window.ready = true
 `
@@ -341,6 +343,104 @@ const toast = async (): Promise<WebElement> => {
 }
 const toasts = (): Promise<number> => js("return document.querySelectorAll('#firedial-toasts > *').length")
 const prefs = "{ color: 'ocean', customColor: '#000000' }"
+
+// Label picker
+
+const LABELS = ['a web page', 'news', 'web', 'wiki']
+// texts: as in Edit view, where texts can be picked and labels left out; else as in the label dialogs.
+const openPicker = (texts: boolean, picked: object = {}, some: string[] = []): Promise<void> =>
+  page(`
+    const chip = (name, data, sign) => el('button', { type: 'button', class: 'Chip SearchChip', ...data }, icon(sign), el('span', {}, name))
+    document.querySelector('#pick').style.width = '400px'
+    window.picker = new LabelPick(document.querySelector('#pick'), {
+      name: 'it', title: 'Labels', placeholder: 'Search', plus: ['Add', 'added'], minus: ['Exclude', 'excluded'],
+      labels: () => ${JSON.stringify(LABELS)},
+      count: () => '1',
+      chip: ({ label, excluded }) => chip(label, { 'data-label': label }, excluded ? 'minus' : 'plus'),
+      ${texts ? "canExclude: () => true, texts: { count: () => '2', chip: (word) => chip(word, { 'data-word': word }, 'search') }," : ''}
+      onChange: (what) => log.push(what)
+    })
+    picker.set(${JSON.stringify(picked)}, [], ${JSON.stringify(some)})
+    picker.focus()
+  `)
+const pickerChips = (): Promise<string[]> =>
+  js(
+    "return [...document.querySelectorAll('#itBox .SearchChip')].map((chip) => chip.querySelector('use').getAttribute('href').slice(3) + ' ' + chip.textContent)"
+  )
+// * marks one picked, > the one Enter takes.
+const pickerRows = (): Promise<string[]> =>
+  js(
+    "return [...document.querySelectorAll('#itList .RuleRow')].map((row) => (row.matches('.RuleRow--lit') ? '>' : '') + (row.matches('.RuleRow--on') ? '*' : '') + row.querySelector('span').textContent)"
+  )
+const pickerText = (): Promise<string> => js("return document.querySelector('#itText').value")
+
+test('label picker: with nothing typed every label, a click adds one and takes it out again', async () => {
+  await openPicker(false)
+  assert.deepEqual(await pickerRows(), LABELS)
+  await click('#itList [data-label=web] > span')
+  assert.deepEqual(await pickerChips(), ['plus web'])
+  assert.deepEqual(await pickerRows(), ['a web page', 'news', '*web', 'wiki'])
+  await click('#itList [data-label=web] > span')
+  assert.deepEqual(await pickerChips(), [])
+  await click('#itList [data-label=news] [data-sign=plus]')
+  await click('#itBox .Chip__remove')
+  assert.deepEqual(await pickerChips(), [])
+  assert.equal(await js("return document.querySelectorAll('#itList [data-sign=minus]').length"), 0)
+})
+
+test('label picker: a label picked already is not taken again, nor another one for it', async () => {
+  await openPicker(false, { include: ['web'] })
+  await press('web')
+  assert.deepEqual(await pickerRows(), ['a web page', '*web'], 'nothing lit')
+  assert.equal(await js("return document.querySelector('#itText').hasAttribute('aria-activedescendant')"), false)
+  await press(Key.ENTER)
+  assert.deepEqual(await pickerChips(), ['plus web'])
+  assert.equal(await pickerText(), '')
+  await press('web', Key.ARROW_DOWN)
+  assert.deepEqual(await pickerRows(), ['>a web page', '*web'])
+  await press(Key.ARROW_UP)
+  assert.deepEqual(await pickerRows(), ['a web page', '>*web'])
+  await press(Key.ESCAPE, 'web, new', Key.ENTER)
+  assert.deepEqual(await pickerChips(), ['plus web', 'plus new'], 'only what is not there yet')
+})
+
+test('label picker: one only some have is taken for all', async () => {
+  await openPicker(false, { include: ['web'] }, ['web'])
+  await press('web')
+  assert.deepEqual(await pickerRows(), ['a web page', '>web'])
+  await press(Key.ENTER)
+  assert.deepEqual(await js('return picker.some'), [])
+  assert.deepEqual(await pickerChips(), ['plus web'])
+})
+
+test('label picker: with texts it goes by the rules of the search', async () => {
+  await openPicker(true)
+  await press('web')
+  assert.deepEqual(await pickerRows(), ['>web'], 'the text alone')
+  await press(Key.ENTER)
+  await press('+we')
+  assert.deepEqual(await pickerRows(), ['>web', 'a web page', 'we'])
+  await press('b', Key.ENTER)
+  assert.deepEqual(await pickerChips(), ['search web', 'plus web'])
+  await press('-web', Key.ENTER)
+  assert.deepEqual(await pickerChips(), ['search web', 'minus web'])
+  await press('-we')
+  await click('#itList [data-label="a web page"] > span')
+  assert.deepEqual(await pickerChips(), ['search web', 'minus web', 'minus a web page'], 'a click does what Enter would')
+  await press('+a,b', Key.ENTER)
+  assert.equal(await pickerText(), '+a,b', 'no label can be called so: left to correct')
+})
+
+test('label picker: Save takes what is still typed, and reports it', async () => {
+  await openPicker(true)
+  await js('log.length = 0')
+  await press('x')
+  await js('picker.commit()')
+  assert.deepEqual(await pickerChips(), ['search x'])
+  assert.deepEqual(await logged(), ['text', 'chips'])
+  await js('picker.commit()')
+  assert.deepEqual(await logged(), ['text', 'chips'], 'nothing typed, nothing done')
+})
 
 test('notification: flame, text and dismiss button in the chosen color', async () => {
   await page(`showToast(...toastArgs('Hello', ${prefs}))`)

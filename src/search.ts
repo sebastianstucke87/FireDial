@@ -1,7 +1,7 @@
 // The search: the text typed, matched as it is, and the labels picked as chips. Never one string
 // to parse, so a label may be called anything.
 
-import { carries, chipKey, labelKey, labelOrder, LIMITS, mentions, sameLabel, toLabelName, toWords } from './model.ts'
+import { carries, chipKey, labelKey, labelOrder, LIMITS, mentions, sameLabel, splitLabels, toLabelName, toWords } from './model.ts'
 import type { LabelName, Rule } from './model.ts'
 
 export interface Search {
@@ -88,9 +88,10 @@ export function newLabel(text: string, labels: readonly LabelName[]): LabelName 
 // While a label is typed, the page shows what Enter would do, not the text itself.
 export function meant(search: Search, labels: readonly LabelName[]): Search {
   if (!isForLabel(search.text)) return search
-  const [first] = search.text.length > 1 ? offersFor(search, labels, 1) : []
   const others = { ...search, text: '' }
-  return first ? withChip(others, first.label, first.excluded) : others
+  const { offers, first } = offersFor(search, labels, 1)
+  const offer = offers[first]
+  return offer && 'label' in offer && search.text.length > 1 ? withChip(others, offer.label, offer.excluded) : others
 }
 
 const NAME_ROOM = 10 // characters kept free for the number that tells it from another name
@@ -116,38 +117,58 @@ export function keptChips(search: Search, known: readonly LabelName[], before: r
   return { ...search, include: kept(search.include), exclude: kept(search.exclude) }
 }
 
-// Those with one of these texts in their name: called just so first, then those that start so.
-function named<T>(all: readonly T[], nameOfOne: (one: T) => string, needles: readonly string[]): T[] {
-  const rank = (one: T): number => {
-    const name = labelKey(nameOfOne(one))
+// The labels with one of these texts in their name: called just so first, then those that start so.
+function named(labels: readonly LabelName[], needles: readonly string[]): LabelName[] {
+  const rank = (label: LabelName): number => {
+    const name = labelKey(label)
     const at = needles.indexOf(name)
     if (at >= 0) return at
     return needles.length + (needles.some((needle) => needle && name.startsWith(needle)) ? 0 : 1)
   }
-  return all.filter((one) => needles.some((needle) => labelKey(nameOfOne(one)).includes(needle))).sort((a, b) => rank(a) - rank(b))
+  return labels.filter((label) => needles.some((needle) => labelKey(label).includes(needle))).sort((a, b) => rank(a) - rank(b))
 }
 
-// The labels the list offers for the text: those with it in their name, to include. After a + or -
-// those matching the rest too, to include or exclude, and all of them while there's no rest yet; then
-// the label as typed, if there's none called so.
-export function offersFor(search: Search, labels: readonly LabelName[], max: number): Chip[] {
-  const typed = labelKey(search.text)
-  const rest = labelKey(search.text.slice(1))
-  const isBare = /^[-+]$/.test(typed)
-  const offer = (excluded: boolean, texts: readonly string[]): Chip[] => {
-    const chips = excluded ? search.exclude : search.include
-    return named(
-      labels.filter((label) => !hasLabel(chips, label)),
-      (label) => label,
-      texts.filter((text) => text || isBare)
-    )
-      .slice(0, max)
-      .map((label) => ({ label, excluded }))
+// What a list offers for the text typed: the text itself, a label to include or leave out, or new labels.
+export type Offer = Chip | { word: string } | { names: LabelName[] }
+
+// first: the one Enter takes; NOTHING when what's typed is picked already, so Enter only empties the field.
+export interface Offers {
+  offers: Offer[]
+  first: number
+}
+const NOTHING = -1
+
+// In the search and in Edit view: the text itself, or after a + or - the labels with the rest in their
+// name, best first, at most max, then the label as typed, if there's none called so. A bare sign offers all
+// labels. What's a chip already isn't offered again.
+export function offersFor({ text, include, exclude, words }: Search, labels: readonly LabelName[], max: number): Offers {
+  if (!isForLabel(text)) return hasLabel(words, text) ? { offers: [], first: NOTHING } : { offers: [{ word: text }], first: 0 }
+  const excluded = text.startsWith('-')
+  const chips = excluded ? exclude : include
+  const isLeft = (label: LabelName): boolean => !hasLabel(chips, label)
+  const typed = newLabel(text, labels)
+  const needles = [text.slice(1), text].map(labelKey)
+  const like = named(labels, needles)
+  const called = like.find((label) => needles.includes(labelKey(label))) ?? typed
+  return {
+    offers: [...like.filter(isLeft).slice(0, max), ...(typed && isLeft(typed) ? [typed] : [])].map((label) => ({ label, excluded })),
+    first: called && !isLeft(called) ? NOTHING : 0
   }
-  const isOut = typed.startsWith('-')
-  const label = newLabel(search.text, [...labels, ...(isOut ? search.exclude : search.include)])
-  const asTyped = label ? [{ label, excluded: isOut }] : []
-  return isOut ? [...offer(true, [rest]), ...asTyped, ...offer(false, [typed])] : [...offer(false, typed.startsWith('+') ? [rest, typed] : [typed]), ...asTyped]
+}
+
+// In a dialog that only adds labels, where a sign in front says nothing: the new labels the text makes,
+// then all with it in their name. Enter takes the label called so, else one that starts so and isn't
+// picked yet, else the first row.
+export function labelsFor(text: string, labels: readonly LabelName[], picked: readonly LabelName[]): Offers {
+  const typed = labelKey(text.replace(/^[-+]/, ''))
+  const names = splitLabels(text)
+  const isNew = !names.every((label) => hasLabel(labels, label))
+  const like = labels.filter((label) => labelKey(label).includes(typed))
+  const called = labels.find((label) => sameLabel(label, text)) ?? labels.find((label) => sameLabel(label, typed))
+  const offers: Offer[] = [...(isNew ? [{ names }] : []), ...like.map((label) => ({ label, excluded: false }))]
+  if (called ? hasLabel(picked, called) : names.length > 0 && names.every((label) => hasLabel(picked, label))) return { offers, first: NOTHING }
+  const best = called ?? (typed && like.find((label) => labelKey(label).startsWith(typed) && !hasLabel(picked, label)))
+  return { offers, first: best ? like.indexOf(best) + Number(isNew) : 0 }
 }
 
 // The views and labels with all the texts in their name. Neither has labels: a search by label is

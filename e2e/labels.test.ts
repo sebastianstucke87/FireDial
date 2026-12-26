@@ -440,6 +440,18 @@ test("Edit labels: a row's + does the same, and a label put back as it was is no
   assert.equal(await js("return document.querySelector('#tally').textContent"), '1 edited')
 })
 
+test('Edit labels: a label picked already is not taken again, nor another one for it', async () => {
+  await editLabels('Alpha', 'Beta')
+  await realClick('#labelPickText')
+  await press('new', Key.ENTER)
+  await is('one that starts so, but not the one picked: a new one', batchChips, ['news', 'web1 of 2', 'new'])
+  await press('news', Key.ENTER)
+  await is('nothing taken', batchChips, ['news', 'web1 of 2', 'new'])
+  assert.equal(await js("return document.querySelector('#labelPickText').value"), '')
+  await press('web', Key.ENTER)
+  await is('one only some have: for all', batchChips, ['news', 'web', 'new'])
+})
+
 test('Edit labels of a single spark shows its labels plainly', async () => {
   await editLabels('Alpha')
   await is('its labels', batchChips, ['news', 'web'])

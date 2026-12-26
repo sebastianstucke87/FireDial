@@ -2,10 +2,10 @@
 // some can be left out). For a screen reader the field is a combobox with a grid, as its
 // rows hold buttons: the row Enter takes is read out, the focus staying in the field.
 
-import { labelKey, sameLabel, splitLabels } from '../model.ts'
+import { sameLabel } from '../model.ts'
 import type { LabelName } from '../model.ts'
-import { chipsOf, hasLabel, inOrder, isForLabel, newLabel, noSearch, toggleChip, withChip, withoutChip, withoutItem, withoutWord, withWord } from '../search.ts'
-import type { Chip, Search } from '../search.ts'
+import { chipsOf, hasLabel, inOrder, labelsFor, noSearch, offersFor, toggleChip, withChip, withoutChip, withoutItem, withoutWord, withWord } from '../search.ts'
+import type { Chip, Offer, Offers, Search } from '../search.ts'
 import { $$, closest, el, html, icon } from './dom.ts'
 import { Reveal } from './reveal.ts'
 import { addScrollbar } from './scrollbar.ts'
@@ -23,7 +23,7 @@ interface LabelPickOptions {
   count: (label: LabelName) => string
   // a .SearchChip, a button where a click changes it over. isPartial: only some of the sparks have it
   chip: (chip: Chip, picked: Search, isPartial: boolean) => HTMLElement
-  // Texts can be picked too, the one typed is the first row; else that row makes new labels.
+  // Texts can be picked too, by the rules of the search; else what's typed makes new labels.
   texts?: { count: (text: string) => string; chip: (text: string) => HTMLElement }
   onChange?: (what: 'chips' | 'text') => void
 }
@@ -47,7 +47,8 @@ export class LabelPick {
   private now: Search = noSearch()
   private keys: string[] = []
   private partial: readonly LabelName[] = []
-  private lit = 0
+  private offers: readonly Offer[] = [] // one for each row
+  private lit = -1
 
   constructor(root: HTMLElement, options: LabelPickOptions) {
     this.options = options
@@ -102,8 +103,8 @@ export class LabelPick {
     this.list.addEventListener('click', (event) => {
       const row = closest(event, '.RuleRow')
       const sign = closest(event, '[data-sign]')?.dataset['sign']
-      // a click on the row: included, or neither
-      if (row) this.take(row, sign ? sign === 'minus' : hasLabel(this.now.exclude, row.dataset['label'] ?? ''), true)
+      const offer = row && this.offers[this.rows().indexOf(row)]
+      if (offer) this.take(offer, sign)
     })
   }
 
@@ -139,10 +140,12 @@ export class LabelPick {
     this.options.onChange?.('chips')
   }
 
-  // What Enter does, and Save with something still typed: the row lit is taken.
+  // What Enter does, and Save with something still typed: the row lit is taken. With none lit it's picked already.
   commit(): void {
-    const row = this.rows()[this.lit]
-    if (this.hasText && row) this.take(row, this.canExclude() && this.text.value.trim().startsWith('-'), false)
+    if (!this.hasText) return
+    const offer = this.offers[this.lit]
+    if (offer) this.add(offer)
+    else if (this.lit < 0) this.clear()
   }
 
   private canExclude(): boolean {
@@ -201,7 +204,7 @@ export class LabelPick {
   // The row Enter takes, none for -1.
   private light(index: number): void {
     const rows = this.rows()
-    this.lit = index < 0 ? -1 : index % rows.length
+    this.lit = index < 0 || !rows.length ? index : index % rows.length
     rows.forEach((row, at) => {
       const isLit = at === this.lit
       row.id = `${this.options.name}-${at}`
@@ -258,25 +261,29 @@ export class LabelPick {
     )
   }
 
-  // Where texts can be picked, a + or - says that a label is meant, there already or not.
-  private labelTyped(): LabelName | null {
-    return this.options.texts ? newLabel(this.text.value.trim(), this.options.labels(this.now)) : null
+  private offerRow(offer: Offer): HTMLElement {
+    if ('label' in offer) return this.labelRow(offer.label)
+    if ('names' in offer) {
+      const text = offer.names.join(', ')
+      return this.row({ name: `New label: ${text}`, count: '', icon: icon('tag'), data: { 'data-new': text } }, this.sign('plus', text))
+    }
+    const { word } = offer
+    return this.row(
+      { name: word, count: this.options.texts?.count(word) ?? '', icon: icon('search'), class: ' RuleRow--word', data: { 'data-word': word } },
+      this.sign('plus', `text ${word}`)
+    )
   }
 
-  // While something is typed, on top: the text itself, or the new labels it makes.
-  private typedRow(text: string, labels: readonly LabelName[]): HTMLElement | null {
-    const { texts, plus } = this.options
-    if (texts) {
-      if (isForLabel(text)) return null
-      const isOn = this.now.words.some((word) => sameLabel(word, text))
-      return this.row(
-        { name: text, count: texts.count(text), icon: icon('search'), class: ' RuleRow--word', data: { 'data-word': text }, done: isOn ? plus[1] : '' },
-        this.sign('plus', `text ${text}`, isOn)
-      )
-    }
-    const typed = splitLabels(text)
-    if (typed.every((label) => hasLabel(labels, label))) return null
-    return this.row({ name: `New label: ${typed.join(', ')}`, count: '', icon: icon('tag'), data: { 'data-new': text } }, this.sign('plus', text))
+  // While nothing is typed, every label.
+  private offered(text: string): Offers {
+    const labels = this.options.labels(this.now)
+    if (!text) return { offers: labels.map((label) => ({ label, excluded: false })), first: -1 }
+    if (this.options.texts) return offersFor({ ...this.now, text }, labels, Infinity)
+    return labelsFor(
+      text,
+      labels,
+      this.now.include.filter((label) => !hasLabel(this.partial, label))
+    )
   }
 
   private render(): void {
@@ -292,13 +299,9 @@ export class LabelPick {
     )
     this.text.placeholder = items.length ? '' : options.placeholder
 
-    const text = this.text.value.trim()
-    const typed = labelKey(text.replace(/^[-+]/, ''))
-    const labels = options.labels(this.now)
-    const first = text ? this.typedRow(text, labels) : null
-    const found = labels.filter((label) => labelKey(label).includes(typed))
-    const added = this.labelTyped()
-    const rows = [...(first ? [first] : []), ...[...found, ...(added ? [added] : [])].map((label) => this.labelRow(label))]
+    const { offers, first } = this.offered(this.text.value.trim())
+    this.offers = offers
+    const rows = offers.map((offer) => this.offerRow(offer))
     const top = this.list.scrollTop
     const focused = document.activeElement instanceof HTMLElement && this.list.contains(document.activeElement) ? document.activeElement : null
     const label = focused?.closest<HTMLElement>('.RuleRow')?.dataset['label']
@@ -313,31 +316,37 @@ export class LabelPick {
       )
         .find((button) => button.dataset['sign'] === focused.dataset['sign'])
         ?.focus({ preventScroll: true })
-    // As in the search: the text itself, or after a + or - the label that starts so and isn't picked yet,
-    // else the first row.
-    const isText = options.texts !== undefined && !isForLabel(text)
-    const best = typed && !isText ? rows.findIndex((row) => labelKey(row.dataset['label'] ?? '').startsWith(typed) && !row.matches('.RuleRow--on')) : 0
-    this.light(text && rows.length ? Math.max(best, 0) : -1)
+    this.light(first)
     this.reveal.redraw()
   }
 
-  // A row clicked, or taken by Enter: the text typed for it goes. Enter only adds.
-  private take(row: HTMLElement, excluded: boolean, isClick: boolean): void {
-    const { label, new: names, word } = row.dataset
-    const labels = this.options.labels(this.now)
-    const known = labels.find((each) => each === label) ?? (label === undefined ? undefined : this.labelTyped())
+  // What a row stands for is picked, and the text typed for it goes.
+  private add(offer: Offer): void {
     this.text.value = ''
-    if (known) {
-      const isPicked = hasLabel(excluded ? this.now.exclude : this.now.include, known)
-      if (hasLabel(this.partial, known)) this.change(this.now, known)
-      else this.change(isPicked && isClick ? withoutChip(this.now, known) : withChip(this.now, known, excluded))
-    } else if (names !== undefined)
-      this.change(splitLabels(names).reduce((to, each) => withChip(to, labels.find((there) => sameLabel(there, each)) ?? each, false), this.now))
-    else if (word !== undefined) {
-      const there = this.now.words.find((each) => sameLabel(each, word))
-      this.change(there !== undefined && isClick ? withoutWord(this.now, there) : withWord(this.now, word))
+    if ('word' in offer) {
+      this.change(withWord(this.now, offer.word))
       this.focus()
+    } else if ('names' in offer) {
+      const labels = this.options.labels(this.now)
+      this.change(offer.names.reduce((to, each) => withChip(to, labels.find((there) => sameLabel(there, each)) ?? each, false), this.now))
+    } else if (hasLabel(this.partial, offer.label)) this.change(this.now, offer.label)
+    else this.change(withChip(this.now, offer.label, offer.excluded))
+  }
+
+  // A click on a row does what Enter would, one on its + or - what that says; for a label picked so
+  // already, it takes it out.
+  private take(offer: Offer, sign: string | undefined): void {
+    if (!('label' in offer)) {
+      this.add(offer)
+      return
     }
+    const { label } = offer
+    const isOut = this.hasText ? offer.excluded : hasLabel(this.now.exclude, label)
+    const excluded = sign ? sign === 'minus' : isOut
+    if (!hasLabel(this.partial, label) && hasLabel(excluded ? this.now.exclude : this.now.include, label)) {
+      this.text.value = ''
+      this.change(withoutChip(this.now, label))
+    } else this.add({ label, excluded })
   }
 
   private onKey(event: KeyboardEvent): void {
@@ -348,8 +357,8 @@ export class LabelPick {
       else this.clear() // only spaces
     } else if ((key === 'ArrowDown' || key === 'ArrowUp') && this.hasText) {
       event.preventDefault()
-      const { length } = this.rows()
-      if (length) this.light(this.lit + (key === 'ArrowDown' ? 1 : length - 1))
+      if (key === 'ArrowDown') this.light(this.lit + 1)
+      else this.light(this.lit > 0 ? this.lit - 1 : this.offers.length - 1)
     } else if (key === 'Backspace' && !this.text.value) this.change(withoutItem(this.now, inOrder(this.now, this.keys).items.at(-1)))
     else if (key === 'Escape' && this.text.value) {
       event.preventDefault()

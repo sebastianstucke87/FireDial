@@ -135,16 +135,14 @@ test('typed text has a row of its own, and Enter takes the row lit', async () =>
   const lit = async (): Promise<string> => (await filterRows()).find((each) => each.startsWith('>'))?.split(' ')[0] ?? ''
   await press('+w')
   await is('after a + the label that starts so', lit, '>web')
+  await is('best first, without the one picked', filterRows, ['>web 2', 'wiki 1', 'w 0'])
   await press(Key.ARROW_UP)
-  await is('up', lit, '>news')
-  await press(Key.ESCAPE)
-  await press('w')
-  await is('without it the text', lit, '>?w')
+  await is('round to the end', lit, '>w')
   await press(Key.ARROW_UP)
-  await is('round to the end', lit, '>wiki')
+  await is('up', lit, '>wiki')
+  await press(Key.ARROW_DOWN, Key.ARROW_DOWN)
+  await is('round to the top', lit, '>web')
   await press(Key.ARROW_DOWN)
-  await is('round to the top', lit, '>?w')
-  await press(Key.ARROW_DOWN, Key.ARROW_DOWN, Key.ARROW_DOWN)
   await is('down', lit, '>wiki')
   assert.equal(await count('.RuleRow kbd'), 1)
   await press(Key.ENTER)
@@ -154,16 +152,21 @@ test('typed text has a row of its own, and Enter takes the row lit', async () =>
   await is('excluded by its -', filterChips, ['+news', '?lph', '+wiki', '-help'])
 
   await press('+wik')
-  await is('one picked already is not taken: the label as typed is', filterRows, ['wiki 1', '>wik 0'])
+  await is('one picked already is not taken: the label as typed is', filterRows, ['>wik 0'])
   await press(Key.ESCAPE)
   await is('Esc empties the text', field, '')
   assert.ok(await isOpen(), 'and the dialog stays')
 
-  await press('ne')
+  await press('-ne')
   await sign('news', 'minus')
   await is('a click takes the text too, or Save would add it', field, '')
   await sign('news', 'plus')
   await is('all as before', filterChips, ['+news', '?lph', '+wiki', '-help'])
+
+  await press('-new')
+  await row('news')
+  await is('a click on the row does what Enter would', filterChips, ['-news', '?lph', '+wiki', '-help'])
+  await sign('news', 'plus')
 
   await press('   ', Key.ENTER)
   await is('only spaces: emptied', field, '')
@@ -255,6 +258,31 @@ test('a text without + or - is always searched for: a chip with the magnifier, t
     await is(`${text}: a chip`, searchChips, [`?${text}`])
     await clearSearch()
   }
+})
+
+test('what is a chip already is not taken again: Enter empties the field, the web only by arrow or click', async () => {
+  await seed({ labels: ['a web page'] })
+  const lit = (): Promise<string[]> => texts('#suggest .SuggestItem--active span')
+  for (const text of ['web', '+web', '-web']) {
+    await searchFor(text)
+    await press(Key.ENTER)
+    const chips = await searchChips()
+    await press(text)
+    await is(`${text}: nothing lit`, lit, [])
+    await press(Key.ENTER)
+    await is('no other chip', searchChips, chips)
+    await is('emptied', () => js("return document.querySelector('#search').value"), '')
+    await press(text, Key.ARROW_UP)
+    await is('up: the web', async () => (await lit()).map((each) => each.endsWith(`: ${text}`)), [true])
+    await press(Key.ESCAPE)
+    await clearSearch()
+  }
+  await searchFor('+web')
+  await press(Key.ENTER)
+  await press('+web', Key.ARROW_DOWN)
+  await is('down: the first', lit, ['a web page'])
+  await press(Key.ENTER)
+  await is('taken by arrow', searchChips, ['+web', '+a web page'])
 })
 
 test('after a + or - it is always a label, also when there is none called so yet', async () => {
