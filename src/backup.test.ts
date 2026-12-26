@@ -4,7 +4,7 @@ import * as z from 'zod/mini'
 
 import { backupName, exportParts, importSummary, parseBackup, readBackup } from './backup.ts'
 import { addTo, allocView, emptyDoc, LabelName, LimitError, LIMITS, SparkId, ThumbId, toLabel, toSparkUrl } from './model.ts'
-import type { Doc, Prefs, Rule, Spark, View } from './model.ts'
+import type { Doc, Prefs, Filter, Spark, View } from './model.ts'
 import type { ImportedSpark, ImportedView } from './store.ts'
 
 // Small limits: the limit tests then build 1,000 sparks, not 100,000, which matters for mutation testing.
@@ -324,7 +324,7 @@ test('a backup whose settings lack one, or have it broken: that one takes its de
 })
 
 test('a backup whose view lacks a field, or has it broken: that field takes its default', () => {
-  const none: Rule = { all: false, include: [], exclude: [], words: [], order: [] }
+  const none: Filter = { all: false, include: [], exclude: [], words: [], order: [] }
   const fields: Without<View, Partial<ImportedView>> = {
     id: { broken: null, becomes: { key: Infinity } },
     kind: { broken: 'x', becomes: { kind: 'normal' } },
@@ -333,7 +333,7 @@ test('a backup whose view lacks a field, or has it broken: that field takes its 
     order: { broken: ['x'], becomes: { order: [] } },
     rule: { broken: 'x', becomes: { rule: none } }
   }
-  const rule: Without<Omit<Rule, 'strict'>, Partial<Rule>> = {
+  const rule: Without<Omit<Filter, 'strict'>, Partial<Filter>> = {
     all: { broken: 'x', becomes: { all: false } },
     // the order goes on without the chips that went
     include: { broken: 'Docs', becomes: { include: [], order: ['text rome', 'label old'] } },

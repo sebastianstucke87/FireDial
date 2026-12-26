@@ -39,10 +39,10 @@ const LIST_SORT_CHOICES: Choice<ViewSort>[] = [
   { value: 'name', label: 'Name' }
 ]
 
-// The doc as shown: with the rule being edited in place of the stored one.
+// The doc as shown: with the filter being edited in place of the stored one.
 export function shownDoc(): { views: View[]; sparks: Spark[] } {
   const { views, sparks } = store.doc
-  const draft = state.draftRule
+  const draft = state.draftFilter
   return { views: draft ? views.map((view) => (view.id === draft.view ? { ...view, rule: draft.rule } : view)) : views, sparks }
 }
 
@@ -64,23 +64,23 @@ export function renderViews(): void {
   for (const button of $$('button', HTMLButtonElement, sideSwitch)) button.setAttribute('aria-pressed', String(button.dataset['side'] === state.side))
   // the row held stays in the page, out of sight: gone from it, the browser would end the drag
   const held = dragRow && !listed.some((view) => dragRow && view.id === viewIdOf(dragRow)) ? [dragRow] : []
-  const was = groupsNav.scrollTop
+  const was = listNav.scrollTop
   if (drawnSide !== null) state.listScroll[drawnSide] = was
   const flipped = drawnSide !== state.side
   drawnSide = state.side
-  groupsNav.replaceChildren(sideSwitch, ...listed.map(row), ...held)
+  listNav.replaceChildren(sideSwitch, ...listed.map(row), ...held)
   entriesNav.replaceChildren(...builtIn.map(row))
   entriesNav.hidden = !builtIn.length
-  groupsNav.scrollTop = flipped ? state.listScroll[state.side] : was
+  listNav.scrollTop = flipped ? state.listScroll[state.side] : was
   if (dragRow) dragRow.hidden = lent !== null
   if (focused instanceof HTMLElement) focused.focus()
   if (focusedId !== null) {
     const again = viewRows().find((each) => viewIdOf(each) === focusedId)
     ;(again?.tabIndex === 0 ? again : again?.querySelector<HTMLElement>('.Name'))?.focus({ preventScroll: true })
   }
-  newGroup.title = state.side === 'labels' ? 'Add label' : 'Add view'
-  newGroup.setAttribute('aria-label', newGroup.title)
-  groupsNav.setAttribute('aria-label', state.side === 'labels' ? 'Labels' : 'Views')
+  newButton.title = state.side === 'labels' ? 'Add label' : 'Add view'
+  newButton.setAttribute('aria-label', newButton.title)
+  listNav.setAttribute('aria-label', state.side === 'labels' ? 'Labels' : 'Views')
   const choices = (views: readonly View[]): Choice<ViewId>[] => views.map((view) => ({ value: view.id, label: view.title }))
   viewPick.setParts([
     part('Views', choices([...builtIn, ...own]), state.active, openView),
@@ -236,13 +236,13 @@ function focusView(id: ViewId): void {
   row.focus({ preventScroll: true, focusVisible: true })
 }
 
-export const groupsNav = html('#groups')
+export const listNav = html('#groups')
 export const grid = html('#sparks')
 
 export const viewPick = new Dropdown(html('#groupPick'), 'View')
 export const sortPick = new Dropdown(html('#viewSort'), 'Sort', { lead: 'sort', named: true })
 
-export const newGroup = html('#newGroup')
+export const newButton = html('#newGroup')
 
 export function setUpSidebar(): void {
   sideSwitch.addEventListener('click', (event) => {
@@ -261,9 +261,9 @@ export function setUpSidebar(): void {
   )
   // The view list, the Edit panel and every dialog show when they scroll on; the view list without
   // the chevron: always in sight, it would keep nudging.
-  groupsNav.addEventListener('scroll', () => {
+  listNav.addEventListener('scroll', () => {
     if (drawnSide === null || lent) return
-    state.listScroll[drawnSide] = groupsNav.scrollTop
+    state.listScroll[drawnSide] = listNav.scrollTop
     clearTimeout(scrollSaver)
     scrollSaver = window.setTimeout(() => {
       const next = JSON.stringify(state.listScroll)

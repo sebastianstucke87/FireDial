@@ -22,7 +22,7 @@ import { isStoredImage } from './images.ts'
 import { isSameList, keptOrder, mergeSpark, mergeView, withSameLabels } from './merge.ts'
 import {
   allocViewId,
-  isSameRule,
+  isSameFilter,
   keepExtra,
   keepLabels,
   keepSparkCommas,
@@ -36,7 +36,7 @@ import {
   LIMITS,
   makeView,
   normalViews,
-  RULE_EXTRAS,
+  FILTER_EXTRAS,
   sameLabel,
   SparkId
 } from './model.ts'
@@ -119,7 +119,7 @@ interface Remote {
   version: number
   stamp: Stamp
   doc: Doc
-  written: Doc // as it is on Drive, where the words of rules and their order may be missing: the next push puts that right
+  written: Doc // as it is on Drive, where the words of filters and their order may be missing: the next push puts that right
   files: readonly DriveFile[] // all on Drive, as listed with it
 }
 
@@ -206,7 +206,7 @@ function sameNewViews(base: Doc, local: Doc, remote: Doc): Map<ViewId, ViewId> {
   const left = new Set(there)
   const same = new Map<ViewId, ViewId>()
   for (const view of here ?? []) {
-    const other = [...left].find((each) => sameLabel(each.title, view.title) && isSameRule(each.rule, view.rule))
+    const other = [...left].find((each) => sameLabel(each.title, view.title) && isSameFilter(each.rule, view.rule))
     if (!other) continue
     same.set(view.id, other.id)
     left.delete(other)
@@ -464,7 +464,7 @@ export class Sync {
     // It came with Line, which an older one takes for Panel.
     if (!('viewSort' in prefs) && own.prefs.layout === 'rows' && doc.prefs.layout === 'wide') doc.prefs.layout = 'rows'
     let written = doc
-    const dropped = RULE_EXTRAS.filter((extra) => !knowsExtra(data.doc['views'], extra))
+    const dropped = FILTER_EXTRAS.filter((extra) => !knowsExtra(data.doc['views'], extra))
     // Names with a comma are as old as the order of the labels. They come from what was synced last: a spark
     // made here since may have an id that the older one gave to another.
     const base = 'arranged' in data.doc ? null : await this.base()

@@ -30,7 +30,7 @@ import {
   viewSchema,
   ViewId
 } from './model.ts'
-import type { Doc, Label, LabelName, Prefs, Rule, Sort, SparkId, SparkUrl, View } from './model.ts'
+import type { Doc, Label, LabelName, Prefs, Filter, Sort, SparkId, SparkUrl, View } from './model.ts'
 
 export interface KeyValue {
   get(keys: string | string[]): Promise<Record<string, unknown>>
@@ -105,7 +105,7 @@ export interface ImportedView {
   kind: View['kind']
   title: LabelName
   sort: Sort
-  rule: Rule
+  rule: Filter
   order: number[]
 }
 
@@ -404,7 +404,7 @@ export class Store {
         return { ...view, sort, rule, order: order.flatMap((key) => sparkIds.get(key) ?? []) }
       })
       await this.merge(doc, Object.fromEntries(thumbs))
-      canonicalize(doc) // All gets its own rule
+      canonicalize(doc) // All gets its own filter
       const used = new Set(doc.sparks.map((spark) => spark.thumb))
       for (const id of [...thumbs.keys()]) if (!used.has(id)) thumbs.delete(id) // a merged copy's image isn't stored
       checkLimits(doc)

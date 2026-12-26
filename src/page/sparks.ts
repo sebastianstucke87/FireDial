@@ -43,7 +43,7 @@ import { clearMarks, heldPage, tiles, unmarkAll, viewRows } from './marking.ts'
 import { changePrefs } from './options.ts'
 import { askDeleteViews } from './questions.ts'
 import { clearSearch, searchFor, searchInput } from './searchbox.ts'
-import { groupsNav } from './sidebar.ts'
+import { listNav } from './sidebar.ts'
 import { askIconAccess, findIcons } from './siteicons.ts'
 import { confirm } from './start.ts'
 import {
@@ -415,5 +415,5 @@ export const revealSpark = (id: SparkId): void => {
 }
 
 export function revealViews(ids: readonly ViewId[]): void {
-  viewReveal.show(() => [{ list: groupsNav, rows: viewRows().filter((row) => ids.some((id) => id === viewIdOf(row))) }])
+  viewReveal.show(() => [{ list: listNav, rows: viewRows().filter((row) => ids.some((id) => id === viewIdOf(row))) }])
 }

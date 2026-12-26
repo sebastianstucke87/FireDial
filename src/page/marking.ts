@@ -162,7 +162,7 @@ export function unmarkAll(): void {
 
 // Only what's in sight is marked: Delete never takes away what can't be seen.
 export function unmarkUnseen(sparks: readonly SparkId[], tiled: readonly View[]): void {
-  if (!markCount() || state.draftRule) return
+  if (!markCount() || state.draftFilter) return
   const seen = new Set(sparks)
   const onPage = asMarks(tiled.filter(isMarkedRow))
   const left: Marks = {

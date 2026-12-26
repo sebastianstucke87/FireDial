@@ -23,10 +23,10 @@ import { $$, closest } from '../ui/dom.ts'
 import { rememberView } from './back.ts'
 import { isRows } from './look.ts'
 import { clearMarks, heldPage, marks, renderBar, renderSelection, tiles } from './marking.ts'
-import { grid, groupsNav, newGroup, renderViews, setSide, sideSwitch } from './sidebar.ts'
+import { grid, listNav, newButton, renderViews, setSide, sideSwitch } from './sidebar.ts'
 import { addSparksTo, includeIn, mergeHeldSparks, reorderLabels, reorderSparks, reorderViews } from './sparks.ts'
 import { hostOf, isOnEntry, markedLabels, markedViews, searching, sparkIdOf, state, store, viewById, viewIdOf } from './state.ts'
-import { startNewGroup, viewFromLabels } from './views.ts'
+import { askNewName, viewFromLabels } from './views.ts'
 
 // Held over the switch, what's dragged opens the other list, until it's dropped.
 export let dragRow: HTMLElement | null = null
@@ -48,7 +48,7 @@ function overSide(to: Side | null): void {
 function startDrag(next: Drag): void {
   state.drag = next
   document.body.classList.add('dragging')
-  newGroup.classList.toggle('Skeleton--target', newViewTakes(next, state.side, store.doc.views))
+  newButton.classList.toggle('Skeleton--target', newViewTakes(next, state.side, store.doc.views))
   sideSwitch.classList.toggle('Side--takes', switchTakes(next))
   renderBar()
 }
@@ -102,7 +102,7 @@ export function endDrag(): void {
   }
   clearDropMarks()
   document.body.classList.remove('dragging')
-  newGroup.classList.remove('Skeleton--target')
+  newButton.classList.remove('Skeleton--target')
   sideSwitch.classList.remove('Side--takes')
   overSide(null)
   for (const button of $$('.BarButton--over', Element)) button.classList.remove('BarButton--over')
@@ -127,7 +127,7 @@ export function setUpDragging(): void {
       lent ??= state.side
       state.side = to // only until the drop: marks stay
       renderViews()
-      newGroup.classList.toggle('Skeleton--target', newViewTakes(state.drag, state.side, store.doc.views))
+      newButton.classList.toggle('Skeleton--target', newViewTakes(state.drag, state.side, store.doc.views))
       renderBar()
     }, HOLD)
   })
@@ -217,7 +217,7 @@ export function setUpDragging(): void {
         action satisfies never
     }
   })
-  groupsNav.addEventListener('dragstart', (event) => {
+  listNav.addEventListener('dragstart', (event) => {
     const viewEl = closest(event, '.Group')
     const id = viewEl ? viewIdOf(viewEl) : null
     if (!viewEl || id === null || closest(event, '.NameInput')) {
@@ -242,7 +242,7 @@ export function setUpDragging(): void {
       if (viewEl.matches('.Group--marked')) for (const row of $$('.Group--marked', Element)) row.classList.add('Group--dragging')
     })
   })
-  groupsNav.addEventListener('dragover', (event) => {
+  listNav.addEventListener('dragover', (event) => {
     const over = closest(event, '.Group')
     const overId = over ? viewIdOf(over) : null
     if (!state.drag || !over || overId === null) return
@@ -251,10 +251,10 @@ export function setUpDragging(): void {
     clearDropMarks()
     if (mark) over.classList.add(ROW_MARKS[mark])
   })
-  groupsNav.addEventListener('dragleave', (event) => {
-    if (!(event.relatedTarget instanceof Node) || !groupsNav.contains(event.relatedTarget)) clearDropMarks()
+  listNav.addEventListener('dragleave', (event) => {
+    if (!(event.relatedTarget instanceof Node) || !listNav.contains(event.relatedTarget)) clearDropMarks()
   })
-  groupsNav.addEventListener('drop', (event) => {
+  listNav.addEventListener('drop', (event) => {
     const over = closest(event, '.Group')
     const target = over ? viewIdOf(over) : null
     if (!state.drag || !over || target === null) return
@@ -283,17 +283,17 @@ export function setUpDragging(): void {
   document.addEventListener('dragend', endDrag)
   // Sparks dropped on the + get a view or a label of their own: only its name is missing.
 
-  newGroup.addEventListener('dragover', (event) => {
+  newButton.addEventListener('dragover', (event) => {
     if (!state.drag || !newViewTakes(state.drag, state.side, store.doc.views)) return
     event.preventDefault()
-    newGroup.classList.add('Group--drop')
+    newButton.classList.add('Group--drop')
   })
-  newGroup.addEventListener('dragleave', clearDropMarks)
-  newGroup.addEventListener('drop', (event) => {
+  newButton.addEventListener('dragleave', clearDropMarks)
+  newButton.addEventListener('drop', (event) => {
     const action = state.drag && newViewDrop(state.drag, state.side, lent, store.doc.views)
     if (!action) return
     event.preventDefault()
-    if (action.do === 'name') startNewGroup(action.sparks)
+    if (action.do === 'name') askNewName(action.sparks)
     if (action.unmark) {
       const gone = action.unmark === 'views' ? markedViews : markedLabels
       gone.clear()

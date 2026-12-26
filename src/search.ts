@@ -1,8 +1,8 @@
 // The search: the text typed, matched as it is, and the labels picked as chips. Never one string
 // to parse, so a label may be called anything.
 
-import { carries, chipKey, cut, labelKey, labelOrder, LIMITS, mentions, sameLabel, toLabelName, toWords } from './model.ts'
-import type { LabelName, Rule } from './model.ts'
+import { carries, chipKey, cut, labelKey, labelOrder, LIMITS, mentions, sameLabel, toLabelName, toTexts } from './model.ts'
+import type { LabelName, Filter } from './model.ts'
 
 export interface Search {
   text: string
@@ -38,10 +38,10 @@ export function finds({ text, include, exclude, words, among }: Search, spark: {
   )
 }
 
-// The rule of a view that shows what the search finds, later sparks too. The order of its chips is
+// The filter of a view that shows what the search finds, later sparks too. The order of its chips is
 // the search box's to add.
-export function toRule({ text, include, exclude, words }: Search): Omit<Rule, 'order'> {
-  return { all: true, include: [...include], exclude: [...exclude], words: toWords([...words, text]) }
+export function toFilter({ text, include, exclude, words }: Search): Omit<Filter, 'order'> {
+  return { all: true, include: [...include], exclude: [...exclude], words: toTexts([...words, text]) }
 }
 
 // A to Z, included or not, so a chip stays where it is when a click changes it.
@@ -68,11 +68,11 @@ export function toggleChip(search: Search, label: LabelName): Search {
 }
 
 // The text typed becomes a chip.
-export function withWord(search: Search, word: string): Search {
-  return { ...search, text: '', words: toWords([...search.words, word]) }
+export function withText(search: Search, word: string): Search {
+  return { ...search, text: '', words: toTexts([...search.words, word]) }
 }
 
-export function withoutWord(search: Search, word: string): Search {
+export function withoutText(search: Search, word: string): Search {
   return { ...search, words: search.words.filter((each) => each !== word) }
 }
 
@@ -219,5 +219,5 @@ export function inOrder(from: Search, before: readonly string[]): { items: ChipI
 export function withoutItem(from: Search, item: ChipItem | undefined): Search {
   if (!item) return from
   if ('among' in item) return { ...from, among: undefined }
-  return 'word' in item ? withoutWord(from, item.word) : withoutChip(from, item.chip.label)
+  return 'word' in item ? withoutText(from, item.word) : withoutChip(from, item.chip.label)
 }

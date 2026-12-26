@@ -7,7 +7,7 @@ import { entryOf, isListedId, Lists } from '../lists.ts'
 import type { EntryKind, Side } from '../lists.ts'
 import type { Marks } from '../marks.ts'
 import { arrangeViews, isSparkId, isViewId, LabelName, labelOrder, normalViews, ViewId } from '../model.ts'
-import type { Rule, Spark, SparkId, ThumbId, View } from '../model.ts'
+import type { Filter, Spark, SparkId, ThumbId, View } from '../model.ts'
 import { Checks } from '../offline.ts'
 import { isSearching, noSearch } from '../search.ts'
 import type { Chip, Search } from '../search.ts'
@@ -23,7 +23,7 @@ import type { Entry, KeptSearch } from './back.ts'
 // What changes as the page is used, and is written from several files
 interface State {
   active: ViewId
-  draftRule: { view: ViewId; rule: Rule } | null // a rule being edited, shown live
+  draftFilter: { view: ViewId; rule: Filter } | null // a filter being edited, shown live
   search: Search
   arrowed: Chip | null // the label offered that an arrow key highlighted
   editing: boolean
@@ -47,7 +47,7 @@ interface State {
 }
 export const state: State = {
   active: ViewId.parse(0),
-  draftRule: null,
+  draftFilter: null,
   search: noSearch(),
   arrowed: null,
   editing: false,

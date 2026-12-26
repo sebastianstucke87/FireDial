@@ -5,12 +5,12 @@ import { test } from 'vitest'
 
 import { mergeView, withSameLabels } from './merge.ts'
 import { allocSpark, allocView, emptyDoc, joinLabels, LabelName, makeView, SparkUrl, toLabel, ViewId } from './model.ts'
-import type { Rule, View } from './model.ts'
+import type { Filter, View } from './model.ts'
 
 const name = (text: string): LabelName => LabelName.parse(text)
 const view = (include: string[], words: string[] = [], all = false): View => ({
   ...makeView(ViewId.parse(1), 'normal', name('V')),
-  rule: { all, include: include.map(name), exclude: [], words, order: [], strict: true } satisfies Rule
+  rule: { all, include: include.map(name), exclude: [], words, order: [], strict: true } satisfies Filter
 })
 
 test('a label spelled anew in the other browser stays so, also when this one changed the list', () => {

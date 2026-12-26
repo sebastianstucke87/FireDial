@@ -1,19 +1,19 @@
 // What the dialogs Edit view and Edit labels start with, and what they save of the labels picked.
 
 import { chipOrder, labelKey, onceEach, sameLabel } from './model.ts'
-import type { Item, LabelName, Rule } from './model.ts'
+import type { Item, LabelName, Filter } from './model.ts'
 
 const isIn = (labels: readonly LabelName[], label: string): boolean => labels.some((each) => sameLabel(each, label))
 
-// What Edit view shows of a rule: every chip in its order.
-export const openedRule = (rule: Rule): Rule => ({ ...rule, order: chipOrder(rule) })
+// What Edit view shows of a filter: every chip in its order.
+export const openedFilter = (rule: Filter): Filter => ({ ...rule, order: chipOrder(rule) })
 
-const chipsAs = ({ all, exclude, order }: Rule): string => JSON.stringify([all, order, exclude.map(labelKey).sort()])
+const chipsAs = ({ all, exclude, order }: Filter): string => JSON.stringify([all, order, exclude.map(labelKey).sort()])
 
-// The rule Edit view saves: the chips are all there is, the grid is what the filter says. Unchanged it
+// The filter Edit view saves: the chips are all there is, the grid is what the filter says. Unchanged it
 // stays what it was.
-export function savedRule(before: Rule, picked: Omit<Rule, 'strict'>): Rule {
-  return chipsAs(picked) === chipsAs(openedRule(before)) ? before : { ...picked, strict: true }
+export function savedFilter(before: Filter, picked: Omit<Filter, 'strict'>): Filter {
+  return chipsAs(picked) === chipsAs(openedFilter(before)) ? before : { ...picked, strict: true }
 }
 
 // The labels on any of some sparks, and on how many of them.

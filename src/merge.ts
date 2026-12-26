@@ -2,7 +2,7 @@
 // the same bit of it, this browser's counts. here: this browser, there: the other one, base: what both had.
 
 import { chipOrder, deleteLabels, joinLabels, knownLabels, labelKey, normalViews, onceEach, toLabelNames } from './model.ts'
-import type { Doc, LabelName, Rule, Spark, View } from './model.ts'
+import type { Doc, LabelName, Filter, Spark, View } from './model.ts'
 
 export function isSameList(a: readonly unknown[], b: readonly unknown[]): boolean {
   return JSON.stringify(a) === JSON.stringify(b)
@@ -51,7 +51,7 @@ export function mergeSpark(base: Spark, here: Spark, there: Spark): Spark {
   }
 }
 
-function mergeRule(base: Rule, here: Rule, there: Rule): Rule {
+function mergeFilter(base: Filter, here: Filter, there: Filter): Filter {
   const [included, excluded] = [mergeNames(base.include, here.include, there.include), mergeNames(base.exclude, here.exclude, there.exclude)]
   const words = mergeNames(base.words, here.words, there.words)
   // Included on one side and excluded on the other: as it is here.
@@ -79,7 +79,7 @@ export function mergeView(base: View, here: View, there: View): View {
     title: pick(base.title, here.title, there.title),
     sort: pick(base.sort, here.sort, there.sort),
     order: mergeOrder(base.order, here.order, there.order),
-    rule: mergeRule(base.rule, here.rule, there.rule)
+    rule: mergeFilter(base.rule, here.rule, there.rule)
   }
 }
 

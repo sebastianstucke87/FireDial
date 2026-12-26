@@ -1,4 +1,4 @@
-// What changes to labels do: views, rules, sparks and the labels kept without a spark follow.
+// What changes to labels do: views, filters, sparks and the labels kept without a spark follow.
 
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
@@ -37,14 +37,14 @@ import {
   viewsOfLabel,
   withOwnLabel
 } from './model.ts'
-import type { Doc, Item, Rule, Shelf, Spark, View, ViewSort } from './model.ts'
+import type { Doc, Item, Filter, Shelf, Spark, View, ViewSort } from './model.ts'
 
 const name = (text: string): LabelName => LabelName.parse(text)
 
-// A shelf from its views' rules and its sparks' labels, each spark titled by its labels. A view asks for
-// its own label too, unless it asks for all or strict is given: true for the rule as it is, false for one
+// A shelf from its views' filters and its sparks' labels, each spark titled by its labels. A view asks for
+// its own label too, unless it asks for all or strict is given: true for the filter as it is, false for one
 // from before strict.
-function shelf(views: Record<string, Partial<Record<keyof Rule, string[] | boolean>>>, sparks: string[], labels: string[] = []): Shelf<Item> {
+function shelf(views: Record<string, Partial<Record<keyof Filter, string[] | boolean>>>, sparks: string[], labels: string[] = []): Shelf<Item> {
   const list = (value: string[] | boolean | undefined): LabelName[] => (Array.isArray(value) ? value.map(name) : [])
   return {
     views: [
@@ -67,8 +67,8 @@ function shelf(views: Record<string, Partial<Record<keyof Rule, string[] | boole
 }
 
 const viewIn = (of: Shelf<Item>, title: string): View => of.views.find((view) => view.title === title) ?? assert.fail(`no view ${title}`)
-// A rule in one line: any +Work +news -old ?rome
-const chipsOf = ({ all, include, exclude, words, strict }: Rule): string =>
+// A filter in one line: any +Work +news -old ?rome
+const chipsOf = ({ all, include, exclude, words, strict }: Filter): string =>
   [
     all ? 'all' : 'any',
     ...include.map((each) => `+${each}`),
@@ -292,7 +292,7 @@ test('a view renamed to the name of another: two views, and their labels are one
 })
 
 test('one of two views of the same name gets another: the label stays as it is, the new one comes in', () => {
-  const start = (rule: Partial<Record<keyof Rule, string[] | boolean>> = {}): { of: Shelf<Item>; view: View; other: View } => {
+  const start = (rule: Partial<Record<keyof Filter, string[] | boolean>> = {}): { of: Shelf<Item>; view: View; other: View } => {
     const of = shelf({ A: {}, B: rule }, ['A', 'x'])
     const [other, view] = [viewIn(of, 'A'), viewIn(of, 'B')]
     view.title = other.title
@@ -515,7 +515,7 @@ test('the filter is all there is: a spark with the own label needs to pass it to
 test('a new view asks for its own label, and a rule from before gets it as its first chip', () => {
   const of = shelf({ New: {} }, ['new', 'x'])
   assert.equal(chipsOf(newView(of, ViewId.parse(50), 'Trip').rule), 'any +Trip')
-  const before = (rule: Partial<Record<keyof Rule, string[] | boolean>>): Rule =>
+  const before = (rule: Partial<Record<keyof Filter, string[] | boolean>>): Filter =>
     withOwnLabel(viewIn(shelf({ Work: { ...rule, strict: rule.strict ?? false } }, []), 'Work'))
   assert.equal(chipsOf(before({})), 'any +Work')
   assert.equal(chipsOf(before({ include: ['x', 'WORK'], exclude: ['work', 'y'], words: ['z'] })), 'any +x +WORK -y ?z')
@@ -531,7 +531,7 @@ test('a new view asks for its own label, and a rule from before gets it as its f
 
 test('a strict filter goes on through renames, a label deleted, and labels included', () => {
   const start = (): Shelf<Item> => shelf({ Work: { include: ['Work', 'x'], exclude: ['z'], strict: true } }, ['work', 'x', 'z work'])
-  const ruleOf = (of: Shelf<Item>, title: string): Rule => viewIn(of, title).rule
+  const ruleOf = (of: Shelf<Item>, title: string): Filter => viewIn(of, title).rule
   const renamed = start()
   renameView(renamed, viewIn(renamed, 'Work'), 'Job')
   assert.deepEqual(ruleOf(renamed, 'Job'), { all: false, include: ['Job', 'x'], exclude: ['z'], words: [], order: [], strict: true })
@@ -562,7 +562,7 @@ test('two views from before that become one show the sparks of both', () => {
 })
 
 test('a spark added to a view gets its label, and the filter asks for it again', () => {
-  const add = (rule: Partial<Record<keyof Rule, string[] | boolean>>, title = 'x'): string => {
+  const add = (rule: Partial<Record<keyof Filter, string[] | boolean>>, title = 'x'): string => {
     const of = shelf({ Work: { strict: true, ...rule } }, [title, 'other'])
     const [spark] = of.sparks
     assert.ok(spark)

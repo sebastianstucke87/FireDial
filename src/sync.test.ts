@@ -28,7 +28,7 @@ import {
   toLabel,
   ViewId
 } from './model.ts'
-import type { Doc, Rule, Spark, View } from './model.ts'
+import type { Doc, Filter, Spark, View } from './model.ts'
 import { backupName } from './backup.ts'
 import { docItems, parseDoc, Store, thumbKey } from './store.ts'
 import type { KeyValue, Lock } from './store.ts'
@@ -1441,7 +1441,7 @@ const commit = (store: Store, change: (doc: Doc) => void): Promise<boolean> =>
     return undefined
   })
 
-// What an older FireDial writes to Drive: no words in the rules nor an order of their chips, no
+// What an older FireDial writes to Drive: no words in the filters nor an order of their chips, no
 // setting for Duplicates.
 function writeAsOlder(drive: FakeDrive): void {
   const state = stateOn(drive)
@@ -1452,7 +1452,7 @@ function writeAsOlder(drive: FakeDrive): void {
   state.props = { ...state.props, version: String(version + 1) }
 }
 
-// The order of a rule's chips is its last field; that of a view's sparks isn't.
+// The order of a filter's chips is its last field; that of a view's sparks isn't.
 const withoutOrder = (content: string): string => content.replaceAll(/,"order":\[[^\]]*\]\}/g, '}')
 
 // The next version of the doc on Drive, written by another FireDial.
@@ -1546,7 +1546,7 @@ test('a rule stays what it is when a FireDial that knows less of it wrote it', a
     [true, [], [], ['rome']],
     [true, [], [], ['rome', 'bus']]
   ] as const) {
-    const rule: Rule = { all, include: labels(...include), exclude: labels(...exclude), words: [...words], order: [], strict: true }
+    const rule: Filter = { all, include: labels(...include), exclude: labels(...exclude), words: [...words], order: [], strict: true }
     const { drive, a, b } = await twoWith((doc) => void (allocView(doc, 'Trip').rule = structuredClone(rule)))
     // One that knows the words, and one from before those.
     for (const write of [(): void => rewrite(drive, (content) => withoutOrder(content.replace(',"strict":true', ''))), (): void => writeAsOlder(drive)]) {
@@ -1861,7 +1861,7 @@ test('a spark deleted in one browser and changed in the other is as the one that
   assert.deepEqual(left(await bothChange(start, remove, rename)), ['one'])
 })
 
-const ruled = (doc: Doc, title: string, rule: Partial<Rule>): View => {
+const ruled = (doc: Doc, title: string, rule: Partial<Filter>): View => {
   const view = allocView(doc, title)
   view.rule = { ...view.rule, ...rule }
   return view

@@ -1,7 +1,7 @@
 // The search field: its chips, its suggestions, its keys.
 
 import { knownLabels, LabelName, plural } from '../model.ts'
-import { chipsOf, finds, inOrder, noSearch, toggleChip, withChip, withoutChip, withoutWord } from '../search.ts'
+import { chipsOf, finds, inOrder, noSearch, toggleChip, withChip, withoutChip, withoutText } from '../search.ts'
 import type { Chip, ChipItem, Search } from '../search.ts'
 import { escapeStep, keyAction, labelOf, suggestionsFor, taken } from '../suggest.ts'
 import type { Engine, Field, Suggestion, WebQuery } from '../suggest.ts'
@@ -71,7 +71,7 @@ export function searchChip({ label, excluded }: Chip): HTMLElement {
 }
 
 // A text taken over: it's searched for, a click changes nothing. The + and - are for labels.
-export function searchWord(word: string): HTMLElement {
+export function searchText(word: string): HTMLElement {
   return el(
     'button',
     { type: 'button', class: 'Chip SearchChip SearchChip--word', 'data-word': word, title: word, 'aria-label': plainText(['Text ', userText(word)]) },
@@ -106,7 +106,7 @@ export function renderChips(): void {
   searchChips.replaceChildren(
     ...items.map((item) => {
       if ('among' in item) return withRemove(searchAmong(item.among), item.among)
-      return 'word' in item ? withRemove(searchWord(item.word), item.word) : withRemove(searchChip(item.chip), item.chip.label)
+      return 'word' in item ? withRemove(searchText(item.word), item.word) : withRemove(searchChip(item.chip), item.chip.label)
     })
   )
   searchInput.placeholder = items.length ? '' : narrow.matches ? 'Search' : 'Search or enter URL'
@@ -132,7 +132,7 @@ function addChip(label: LabelName, excluded: boolean, to: Search): void {
 // The search without this chip.
 function searchWithout(chip: HTMLElement): Search {
   const { word, label } = chip.dataset
-  if (word !== undefined) return withoutWord(state.search, word)
+  if (word !== undefined) return withoutText(state.search, word)
   return label === undefined ? { ...state.search, among: undefined } : withoutChip(state.search, label)
 }
 

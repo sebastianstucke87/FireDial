@@ -22,7 +22,7 @@ import {
   ViewId,
   viewsOfLabel
 } from './model.ts'
-import type { Item, Rule, Shelf, View, ViewSort } from './model.ts'
+import type { Item, Filter, Shelf, View, ViewSort } from './model.ts'
 
 const name = (text: string): LabelName => LabelName.parse(text)
 
@@ -31,7 +31,7 @@ function spark(id: number, title: string, labels: string[] = [], url = `https://
 }
 
 let nextView = 0
-function view(title: string, rule: Partial<Record<keyof Rule, string[] | boolean>> = {}): View {
+function view(title: string, rule: Partial<Record<keyof Filter, string[] | boolean>> = {}): View {
   const made = makeView(ViewId.parse(nextView++), 'normal', name(title))
   const list = (key: 'include' | 'exclude' | 'words'): LabelName[] => {
     const value = rule[key]

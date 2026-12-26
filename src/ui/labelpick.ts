@@ -15,8 +15,8 @@ import {
   withChip,
   withoutChip,
   withoutItem,
-  withoutWord,
-  withWord
+  withoutText,
+  withText
 } from '../search.ts'
 import type { Chip, Offer, Offers, Search } from '../search.ts'
 import { $$, closest, el, html, icon } from './dom.ts'
@@ -39,7 +39,7 @@ interface LabelPickOptions {
   count: (label: LabelName) => string
   // a .SearchChip, a button where a click changes it over. isPartial: only some of the sparks have it
   chip: (chip: Chip, picked: Search, isPartial: boolean) => HTMLElement
-  // Texts can be picked too, by the rules of the search; else what's typed makes a new label.
+  // Texts can be picked too, by the filters of the search; else what's typed makes a new label.
   texts?: { count: (text: string) => string; chip: (text: string) => HTMLElement }
   onChange?: (what: 'chips' | 'text') => void
 }
@@ -209,7 +209,7 @@ export class LabelPick {
 
   private drop(chip: HTMLElement | null | undefined): void {
     const { word, label } = chip?.dataset ?? {}
-    if (word !== undefined) this.change(withoutWord(this.now, word))
+    if (word !== undefined) this.change(withoutText(this.now, word))
     else if (label !== undefined) this.change(withoutChip(this.now, label))
     else return
     this.focus()
@@ -348,7 +348,7 @@ export class LabelPick {
   private add(offer: Offer): void {
     this.text.value = ''
     if ('word' in offer) {
-      this.change(withWord(this.now, offer.word))
+      this.change(withText(this.now, offer.word))
       this.focus()
     } else if ('made' in offer) this.change(withChip(this.now, offer.made, false))
     else if (hasLabel(this.partial, offer.label)) this.change(this.now, offer.label)

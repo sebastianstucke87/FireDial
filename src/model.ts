@@ -75,7 +75,7 @@ export function labelTextSchema() {
 }
 
 // A label as people write it: free text, spaces and capitals stay. Case doesn't tell two labels
-// apart. Once a spark carries it, a view is called by it, a rule names it or it's made in the sidebar,
+// apart. Once a spark carries it, a view is called by it, a filter names it or it's made in the sidebar,
 // a label is there until it's deleted.
 export const LabelName = z.string().brand<'LabelName'>()
 export type LabelName = z.infer<typeof LabelName>
@@ -164,17 +164,17 @@ function sparkLabelsSchema() {
   )
 }
 
-// What a rule searches for, each once: any text, found as the search finds it.
-export function toWords(words: readonly string[]): string[] {
+// What a filter searches for, each once: any text, found as the search finds it.
+export function toTexts(words: readonly string[]): string[] {
   return onceEach(words.map((word) => cut(tidy(word), LIMITS.label)).filter(Boolean))
 }
 
-// all: the base. With it a spark needs every included label and all words, without it any one of
-// them. A rule names as many labels as it likes. order: its chips as they show, by their keys; empty
-// while that's how the lists have them, the labels before the words. strict: the rule is all there is.
+// all: the base. With it a spark needs every included label and all texts, without it any one of
+// them. A filter names as many labels as it likes. order: its chips as they show, by their keys; empty
+// while that's how the lists have them, the labels before the texts. strict: the filter is all there is.
 // One from before that had the view's own label left out, though the sparks with it always showed:
 // withOwnLabel puts it in. It can't where several are needed at once: those views stay so until they're edited.
-export interface Rule {
+export interface Filter {
   all: boolean
   include: LabelName[]
   exclude: LabelName[]
@@ -187,29 +187,29 @@ export function chipKey(kind: 'label' | 'text', name: string): string {
   return `${kind} ${labelKey(name)}`
 }
 
-// Every chip of the rule, once, as the lists have them.
-function chipsIn({ include, exclude, words }: Rule): Set<string> {
+// Every chip of the filter, once, as the lists have them.
+function chipsIn({ include, exclude, words }: Filter): Set<string> {
   return new Set([...[...include, ...exclude].map((label) => chipKey('label', label)), ...words.map((word) => chipKey('text', word))])
 }
 
-// The same in the order they show. Those the rule's order doesn't name go last.
-export function chipOrder(rule: Rule): string[] {
+// The same in the order they show. Those the filter's order doesn't name go last.
+export function chipOrder(rule: Filter): string[] {
   const keys = chipsIn(rule)
   return [...new Set([...rule.order.filter((key) => keys.has(key)), ...keys])]
 }
 
-// The order names the rule's chips and nothing else. One that only repeats the lists is none, or two
-// browsers with the same rule would keep telling each other.
-function withOrder(rule: Rule): Rule {
+// The order names the filter's chips and nothing else. One that only repeats the lists is none, or two
+// browsers with the same filter would keep telling each other.
+function withOrder(rule: Filter): Filter {
   const order = chipOrder(rule)
   const isPlain = [...chipsIn(rule)].every((key, at) => key === order[at])
   return { ...rule, order: isPlain ? [] : order }
 }
 
-function ruleSchema() {
+function filterSchema() {
   const words = z.pipe(
     z.array(z.unknown()),
-    z.transform((items: unknown[]) => toWords(items.filter((item) => typeof item === 'string')))
+    z.transform((items: unknown[]) => toTexts(items.filter((item) => typeof item === 'string')))
   )
   return z.pipe(
     z.object({
@@ -217,13 +217,13 @@ function ruleSchema() {
       include: z.catch(labelListSchema(), []),
       exclude: z.catch(labelListSchema(), []),
       words: z.catch(words, []),
-      order: z.catch(listOf(z.string()), []), // none in a rule from before it was kept
+      order: z.catch(listOf(z.string()), []), // none in a filter from before it was kept
       strict: z.catch(z.optional(z.boolean()), false)
     }),
-    z.transform(({ strict, ...rule }): Rule => withOrder(strict ? { ...rule, strict } : rule))
+    z.transform(({ strict, ...rule }): Filter => withOrder(strict ? { ...rule, strict } : rule))
   )
 }
-function noRule(): Rule {
+function noFilter(): Filter {
   return { all: false, include: [], exclude: [], words: [], order: [] }
 }
 
@@ -238,7 +238,7 @@ export function viewSchema() {
     ),
     sort: z.catch(z.enum(SORTS), 'name'),
     order: z.catch(z.array(SparkId), []), // the view's own order, kept while it's sorted otherwise
-    rule: z.catch(ruleSchema(), noRule())
+    rule: z.catch(filterSchema(), noFilter())
   })
 }
 export type View = z.infer<ReturnType<typeof viewSchema>>
@@ -510,8 +510,8 @@ export function normalizePrefs(raw: unknown): Prefs {
 }
 
 // Views: what the sidebar lists. A view shows the sparks that carry its own label (its title),
-// plus those its rule picks by their labels and by words. All shows every spark.
-// Rules never look at other views, so views can't nest or loop.
+// plus those its filter picks by their labels and by texts. All shows every spark.
+// Filters never look at other views, so views can't nest or loop.
 
 export interface Item {
   id: SparkId
@@ -539,23 +539,23 @@ export function mentions(spark: Omit<Item, 'id'>, text: string): boolean {
 }
 
 export function makeView(id: ViewId, kind: Kind, title: LabelName): View {
-  return { id, kind, title, sort: 'name', order: [], rule: kind === 'all' ? { ...noRule(), all: true } : ownRule(title) }
+  return { id, kind, title, sort: 'name', order: [], rule: kind === 'all' ? { ...noFilter(), all: true } : ownFilter(title) }
 }
 
 // What a new view asks for: its own label.
-function ownRule(title: LabelName): Rule {
-  return { ...noRule(), include: [title], strict: true }
+function ownFilter(title: LabelName): Filter {
+  return { ...noFilter(), include: [title], strict: true }
 }
 
 // A new view with a filter to start with. Any of it: its own label is one more. Where all of it is
 // needed one more would leave nothing.
-export function ruleFor(title: LabelName, rule: Rule): Rule {
+export function filterFor(title: LabelName, rule: Filter): Filter {
   const include = onceEach(rule.all ? rule.include : [title, ...rule.include])
   return withOrder({ ...rule, include, exclude: without(rule.exclude, include), strict: true })
 }
 
-// A rule from before strict says now what it did: the view's own label is one of those it asks for.
-export function withOwnLabel(view: View): Rule {
+// A filter from before strict says now what it did: the view's own label is one of those it asks for.
+export function withOwnLabel(view: View): Filter {
   const { rule, title } = view
   const count = rule.include.length + rule.words.length
   if (view.kind !== 'normal' || rule.strict || (rule.all && count > 1)) return rule
@@ -566,15 +566,15 @@ export function withOwnLabel(view: View): Rule {
   return withOrder({ ...rule, all: false, include, exclude: without(rule.exclude, include), order, strict: true })
 }
 
-// Own sparks always show, unless the rule is strict. Base All: the sparks with every included label and
-// all words, so all of them when there are none; base None: those with any of them. An excluded
+// Own sparks always show, unless the filter is strict. Base All: the sparks with every included label and
+// all texts, so all of them when there are none; base None: those with any of them. An excluded
 // label takes a spark out.
 function inNormal(spark: Omit<Item, 'id'>, view: View): boolean {
   if (!view.rule.strict && carries(spark, view.title)) return true
   return asks(view.rule, spark)
 }
 
-function asks({ all, include, exclude, words }: Rule, spark: Omit<Item, 'id'>): boolean {
+function asks({ all, include, exclude, words }: Filter, spark: Omit<Item, 'id'>): boolean {
   const has = (name: LabelName): boolean => carries(spark, name)
   const says = (word: string): boolean => mentions(spark, word)
   return (all ? include.every(has) && words.every(says) : include.some(has) || words.some(says)) && !exclude.some(has)
@@ -702,7 +702,7 @@ function askForOwn(view: View): void {
   includeLabels(view, [view.title])
 }
 
-// Takes the view's own label away; the sparks its rule still shows stay, and are counted.
+// Takes the view's own label away; the sparks its filter still shows stay, and are counted.
 export function removeFrom(view: View, sparks: readonly Item[]): { changed: number; stillShown: number } {
   if (view.kind !== 'normal') return { changed: 0, stillShown: sparks.length }
   const changed = removeLabels(sparks, [view.title])
@@ -718,13 +718,13 @@ export function viewTitled(views: readonly View[], title: string): View | undefi
 }
 
 // The user's own views that show the spark and have this label of it as their title or in their
-// rule's included labels: where the label puts the spark.
+// filter's included labels: where the label puts the spark.
 export function viewsOfLabel(views: readonly View[], spark: Omit<Item, 'id'>, label: LabelName): View[] {
   const asked = ({ title, rule }: View): LabelName[] => (rule.strict ? rule.include : [title, ...rule.include])
   return normalViews(views).filter((view) => inNormal(spark, view) && isOneOf(asked(view), label))
 }
 
-// Every label, each once, alphabetically: on sparks, in a rule, or kept without a spark. What a rule
+// Every label, each once, alphabetically: on sparks, in a filter, or kept without a spark. What a filter
 // can pick. A view's title alone is none: its label may have been deleted.
 export function knownLabels(shelf: Shelf<Item>): LabelName[] {
   return onceEach([...labelsOfViews(shelf), ...(shelf.labels ?? []), ...shelf.sparks.flatMap((spark) => spark.labels)]).sort(labelOrder())
@@ -796,18 +796,19 @@ function setLabels(shelf: Shelf<Item>, labels: LabelName[]): void {
 }
 
 // With one thing to match, all of it and any of it are the same.
-const isAnyOf = ({ all, include, words }: Rule): boolean => !all || include.length + words.length === 1
+const isAnyOf = ({ all, include, words }: Filter): boolean => !all || include.length + words.length === 1
 
-const chipsAs = ({ all, include, exclude, words }: Rule): string => JSON.stringify([all, ...[include, exclude, words].map((each) => each.map(labelKey).sort())])
-export const isSameRule = (a: Rule, b: Rule): boolean => chipsAs(a) === chipsAs(b)
+const chipsAs = ({ all, include, exclude, words }: Filter): string =>
+  JSON.stringify([all, ...[include, exclude, words].map((each) => each.map(labelKey).sort())])
+export const isSameFilter = (a: Filter, b: Filter): boolean => chipsAs(a) === chipsAs(b)
 
-// One rule that shows what these views show, with the chips of all. A label isn't left out any more
+// One filter that shows what these views show, with the chips of all. A label isn't left out any more
 // when another view asks for it or shows a spark with it. dropped: how many of those one would miss, as
-// not all sparks with them were shown before. One rule can't say "this and that, or something else":
+// not all sparks with them were shown before. One filter can't say "this and that, or something else":
 // views that need all of several aren't merged.
-function joinRules(views: readonly View[], shown: readonly Item[]): { rule: Rule; dropped: number } {
+function joinFilters(views: readonly View[], shown: readonly Item[]): { rule: Filter; dropped: number } {
   const [first] = views
-  if (first?.rule.strict && views.every(({ rule }) => rule.strict && isSameRule(rule, first.rule))) return { rule: first.rule, dropped: 0 }
+  if (first?.rule.strict && views.every(({ rule }) => rule.strict && isSameFilter(rule, first.rule))) return { rule: first.rule, dropped: 0 }
   const whole = views.find(({ rule }) => rule.all && !chipsIn(rule).size) // every spark, those of the others too
   if (whole) return { rule: whole.rule, dropped: 0 }
   if (!views.every(({ rule }) => isAnyOf(rule))) throw new LimitError("Views with Match all can't be merged")
@@ -816,7 +817,7 @@ function joinRules(views: readonly View[], shown: readonly Item[]): { rule: Rule
   const exclude = without(left, include).filter((label) => !shown.some((spark) => carries(spark, label)))
   const isAllShown = (label: LabelName): boolean => views.some(({ rule }) => !rule.exclude.length && isOneOf(rule.include, label))
   const dropped = without(left, exclude).filter((label) => !isAllShown(label)).length
-  const words = toWords(views.flatMap(({ rule }) => rule.words))
+  const words = toTexts(views.flatMap(({ rule }) => rule.words))
   const order = views.some(({ rule }) => rule.order.length) ? views.flatMap(({ rule }) => chipOrder(rule)) : []
   return { rule: withOrder({ all: false, include, exclude, words, order, strict: true }), dropped }
 }
@@ -826,14 +827,14 @@ function joinRules(views: readonly View[], shown: readonly Item[]): { rule: Rule
 export function joinViews<S extends Item>(shelf: Shelf<S>, views: readonly View[]): number {
   const [first, ...others] = views
   if (!first || !others.length) return 0
-  const { rule, dropped } = joinRules(views, [...new Set(views.flatMap((view) => membersOf(shelf, view)))])
+  const { rule, dropped } = joinFilters(views, [...new Set(views.flatMap((view) => membersOf(shelf, view)))])
   first.rule = rule
   shelf.views = shelf.views.filter((view) => !others.includes(view))
   return dropped
 }
 
-// Labels become one, called to: on every spark and in every rule. The views stay, and keep their
-// names. What a rule includes then it no longer excludes: both at once would show nothing.
+// Labels become one, called to: on every spark and in every filter. The views stay, and keep their
+// names. What a filter includes then it no longer excludes: both at once would show nothing.
 export function joinLabels<S extends Item>(shelf: Shelf<S>, from: readonly string[], to: LabelName): void {
   const all = [...from, to] // to as well: spelled one way from now on
   const [isRenamed, isFrom] = [amongLabels(all), amongLabels(from)]
@@ -855,7 +856,7 @@ export function joinLabels<S extends Item>(shelf: Shelf<S>, from: readonly strin
 }
 
 // Its chips are all there is: the view's own label is gone.
-const asIs = (rule: Rule): Rule => ({ ...rule, strict: true })
+const asIs = (rule: Filter): Filter => ({ ...rule, strict: true })
 
 // A label gets a new name, and so do the views called after it; where that name is in use, the two
 // labels become one, spelled as that one is. The name it has then.
@@ -867,7 +868,7 @@ export function renameLabel<S extends Item>(shelf: Shelf<S>, from: string, text:
   return to
 }
 
-// The labels go, from every spark and rule; the sparks and the views stay. A view that asked for
+// The labels go, from every spark and filter; the sparks and the views stay. A view that asked for
 // nothing but them asks for nothing now: with Match all it would show everything.
 export function deleteLabels<S extends Item>(shelf: Shelf<S>, names: readonly string[]): void {
   removeLabels(shelf.sparks, names)
@@ -1037,19 +1038,19 @@ export function canonicalize(doc: Doc): void {
   doc.labels = onceEach(doc.labels)
   doc.arranged = onceEach(doc.arranged)
   for (const view of doc.views) {
-    if (view.kind === 'all') Object.assign(view, { title: LabelName.parse('All'), rule: { ...noRule(), all: true } })
+    if (view.kind === 'all') Object.assign(view, { title: LabelName.parse('All'), rule: { ...noFilter(), all: true } })
     else view.rule = withOrder(withOwnLabel(view))
   }
   normalizeOrders(doc)
 }
 
-// What a rule got later: its words, then the order of its chips, and strict along with that.
-export const RULE_EXTRAS = ['words', 'order'] as const
-type RuleExtra = (typeof RULE_EXTRAS)[number]
+// What a filter got later: its texts, then the order of its chips, and strict along with that.
+export const FILTER_EXTRAS = ['words', 'order'] as const
+type FilterExtra = (typeof FILTER_EXTRAS)[number]
 
 // A FireDial from before one of them drops it from every view it writes. Whether what's stored
 // comes from one that knows it.
-export function knowsExtra(stored: unknown, extra: RuleExtra): boolean {
+export function knowsExtra(stored: unknown, extra: FilterExtra): boolean {
   const known = z.object({ rule: z.object({ [extra]: z.array(z.unknown()) }) })
   return z
     .catch(z.array(z.unknown()), [])
@@ -1057,9 +1058,9 @@ export function knowsExtra(stored: unknown, extra: RuleExtra): boolean {
     .some((view) => known.safeParse(view).success)
 }
 
-// Read without strict, a rule got the view's own label, and one that needs a single thing became one
+// Read without strict, a filter got the view's own label, and one that needs a single thing became one
 // that asks for any: undone where it isn't so here.
-function asKept({ rule, title }: View, kept: Rule): Rule {
+function asKept({ rule, title }: View, kept: Filter): Filter {
   const { strict: _, ...read } = rule
   const include = isOneOf(kept.include, title) ? read.include : without(read.include, [title])
   const exclude = onceEach([...read.exclude, ...kept.exclude.filter((label) => sameLabel(label, title))])
@@ -1067,7 +1068,7 @@ function asKept({ rule, title }: View, kept: Rule): Rule {
   return kept.strict ? { ...read, include, exclude, strict: true } : rule
 }
 
-// Without a view's words its order lost the sparks only they show: those keep their places, the others
+// Without a view's texts its order lost the sparks only they show: those keep their places, the others
 // have the new order in theirs.
 export function keepPlaces(own: readonly SparkId[], read: readonly SparkId[]): SparkId[] {
   const [here, there] = [new Set(own), new Set(read)]
@@ -1076,7 +1077,7 @@ export function keepPlaces(own: readonly SparkId[], read: readonly SparkId[]): S
 }
 
 // It stays as it is here then.
-export function keepExtra(doc: Doc, own: Doc, extra: RuleExtra): void {
+export function keepExtra(doc: Doc, own: Doc, extra: FilterExtra): void {
   for (const view of normalViews(doc.views)) {
     const kept = normalViews(own.views).find((each) => each.id === view.id)
     if (!kept) continue

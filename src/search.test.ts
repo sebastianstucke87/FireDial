@@ -18,13 +18,13 @@ import {
   newLabel,
   noSearch,
   offersFor,
-  toRule,
+  toFilter,
   toggleChip,
   withChip,
   withoutChip,
   withoutItem,
-  withoutWord,
-  withWord
+  withoutText,
+  withText
 } from './search.ts'
 import type { Chip, Offer, Offers, Search } from './search.ts'
 
@@ -57,8 +57,8 @@ test('the text is found in the title, the URL or a label, whatever the case', ()
 })
 
 test('a search makes the rule of a view that finds the same', () => {
-  assert.deepEqual(toRule(search('', ['news', 'web'], ['work'])), { all: true, include: names('news', 'web'), exclude: names('work'), words: [] })
-  assert.deepEqual(toRule(search('Rome,  by bus')), { all: true, include: [], exclude: [], words: ['Rome, by bus'] })
+  assert.deepEqual(toFilter(search('', ['news', 'web'], ['work'])), { all: true, include: names('news', 'web'), exclude: names('work'), words: [] })
+  assert.deepEqual(toFilter(search('Rome,  by bus')), { all: true, include: [], exclude: [], words: ['Rome, by bus'] })
 })
 
 test('a + or - in the text is text', () => {
@@ -316,10 +316,10 @@ test('there too, with what is typed picked already, Enter takes nothing', () => 
 })
 
 test('the text typed becomes a chip of its own, once, and can go again', () => {
-  assert.deepEqual(withWord(search('by bus', ['web'], [], ['rome']), 'by bus'), search('', ['web'], [], ['rome', 'by bus']))
-  assert.deepEqual(withWord(search('rome', [], [], ['rome']), 'rome'), search('', [], [], ['rome']))
-  assert.deepEqual(withoutWord(search('t', ['web'], ['news'], ['a', 'b']), 'a'), search('t', ['web'], ['news'], ['b']))
-  assert.deepEqual(withoutWord(search('t', [], [], ['a']), 'x'), search('t', [], [], ['a']))
+  assert.deepEqual(withText(search('by bus', ['web'], [], ['rome']), 'by bus'), search('', ['web'], [], ['rome', 'by bus']))
+  assert.deepEqual(withText(search('rome', [], [], ['rome']), 'rome'), search('', [], [], ['rome']))
+  assert.deepEqual(withoutText(search('t', ['web'], ['news'], ['a', 'b']), 'a'), search('t', ['web'], ['news'], ['b']))
+  assert.deepEqual(withoutText(search('t', [], [], ['a']), 'x'), search('t', [], [], ['a']))
 })
 
 test('every word is needed, and the text too', () => {
@@ -331,8 +331,8 @@ test('every word is needed, and the text too', () => {
 })
 
 test('the rule of a view has the words before the text', () => {
-  assert.deepEqual(toRule(search('bus', [], [], ['rome', 'by'])), { all: true, include: [], exclude: [], words: ['rome', 'by', 'bus'] })
-  assert.deepEqual(toRule(search('', [], [], ['rome'])).words, ['rome'])
+  assert.deepEqual(toFilter(search('bus', [], [], ['rome', 'by'])), { all: true, include: [], exclude: [], words: ['rome', 'by', 'bus'] })
+  assert.deepEqual(toFilter(search('', [], [], ['rome'])).words, ['rome'])
 })
 
 test('after + or - the search means what Enter would do with a label that is there', () => {

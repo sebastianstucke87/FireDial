@@ -12,7 +12,7 @@ import { besideButton, clearMarks, heldPage, marks, setMarks, tiles, viewRows } 
 import { deleteItems, mergeHeldSparks } from './sparks.ts'
 import { activeView, lists, selectionTrail, sparkIdOf, state, store, viewById, viewIdOf } from './state.ts'
 import { emptyOnes } from './tiles.ts'
-import { openRuleModal } from './viewdialog.ts'
+import { openViewModal } from './viewdialog.ts'
 import { addView } from './views.ts'
 
 // Edit mode: drag a box to select sparks and views of the user's own (Shift adds to it). It starts on empty space,
@@ -70,7 +70,7 @@ export function pressBeside(): void {
       return
     case 'edit view': {
       const view = activeView()
-      if (view) void openRuleModal(view)
+      if (view) void openViewModal(view)
       return
     }
     default:

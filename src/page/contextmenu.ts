@@ -16,8 +16,8 @@ import { openSparkModal } from './sparkdialog.ts'
 import { clearPreviews, deleteItems, removeFromPage } from './sparks.ts'
 import { confirm } from './start.ts'
 import { activeView, listing, narrow, notify, pageLabel, searching, sparkById, sparkIdOf, state, store, viewById, viewIdOf } from './state.ts'
-import { openRuleModal } from './viewdialog.ts'
-import { editLabel, nameNow, nameView, startNewGroup, viewFromLabels, viewFromSearch } from './views.ts'
+import { openViewModal } from './viewdialog.ts'
+import { editLabel, nameNow, nameView, askNewName, viewFromLabels, viewFromSearch } from './views.ts'
 
 async function copyUrl(url: string): Promise<void> {
   await navigator.clipboard.writeText(url)
@@ -123,7 +123,7 @@ export function run(action: MenuAction): void {
       void viewFromSearch()
       return
     case 'add name':
-      startNewGroup(action.sparks)
+      askNewName(action.sparks)
       return
     case 'refresh previews':
       void refreshPreviews(action.sparks)
@@ -135,7 +135,7 @@ export function run(action: MenuAction): void {
       void removeFromPage(action.sparks)
       return
     case 'edit view':
-      void openRuleModal(action.view)
+      void openViewModal(action.view)
       return
     case 'edit label':
       editLabel(action.id)

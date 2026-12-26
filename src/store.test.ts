@@ -19,7 +19,7 @@ import {
   toLabel,
   ViewId
 } from './model.ts'
-import type { Doc, Rule, Spark } from './model.ts'
+import type { Doc, Filter, Spark } from './model.ts'
 import { Store, thumbKey } from './store.ts'
 import type { KeyValue, Lock } from './store.ts'
 
@@ -1043,9 +1043,9 @@ test('the views an older FireDial came with are left out, and undo works', async
   assert.deepEqual(shape(), views)
 })
 
-// The rule of the one view of the user's own.
-const ruleOf = (store: Store): Rule => store.doc.views.find((view) => view.kind === 'normal')?.rule ?? assert.fail('no view')
-const TRIP: Rule = { all: true, include: [LabelName.parse('bus')], exclude: [], words: ['rome'], order: ['text rome', 'label bus'] }
+// The filter of the one view of the user's own.
+const ruleOf = (store: Store): Filter => store.doc.views.find((view) => view.kind === 'normal')?.rule ?? assert.fail('no view')
+const TRIP: Filter = { all: true, include: [LabelName.parse('bus')], exclude: [], words: ['rome'], order: ['text rome', 'label bus'] }
 
 test('the order of the chips and the sort in labels are undone and redone, also after a reload', async () => {
   const kv = memory()

@@ -13,31 +13,31 @@ import {
   nextViewName,
   renameLabel,
   renameView,
-  ruleFor,
+  filterFor,
   sameLabel,
   ViewId,
   viewTitled
 } from '../model.ts'
-import type { Rule, SparkId } from '../model.ts'
-import { hasLabel, inOrder, meant, nameOf, newLabel, noSearch, toRule } from '../search.ts'
+import type { Filter, SparkId } from '../model.ts'
+import { hasLabel, inOrder, meant, nameOf, newLabel, noSearch, toFilter } from '../search.ts'
 import { el } from '../ui/dom.ts'
 import { editable } from '../ui/editable.ts'
 import { change } from './changes.ts'
 import { tell } from './done.ts'
 import { clearMarks, heldPage, viewRows } from './marking.ts'
 import { clearSearch } from './searchbox.ts'
-import { newGroup, renderViews, setSide, visibleSparks } from './sidebar.ts'
+import { newButton, renderViews, setSide, visibleSparks } from './sidebar.ts'
 import { openView, revealViews } from './sparks.ts'
 import { lists, searching, selection, state, store, viewById, viewIdOf } from './state.ts'
 
 // A new view called this gets the sparks. It lights up, and opens if opens says so. Its id. rule: what it
 // shows besides.
-export async function nameView(text: string, sparks: readonly SparkId[], opens: boolean, rule?: Rule): Promise<ViewId | undefined> {
+export async function nameView(text: string, sparks: readonly SparkId[], opens: boolean, rule?: Filter): Promise<ViewId | undefined> {
   const ids = new Set(sparks)
   let id: ViewId | undefined
   const isSaved = await change((doc) => {
     const view = allocView(doc, text)
-    if (rule) view.rule = ruleFor(view.title, rule)
+    if (rule) view.rule = filterFor(view.title, rule)
     addTo(
       doc.sparks.filter((spark) => ids.has(spark.id)),
       view
@@ -143,7 +143,7 @@ export async function viewFromSearch(): Promise<void> {
   const own = from.among ? visibleSparks().map((spark) => spark.id) : []
   state.leaving = { search: state.search, order: state.searchOrder }
   clearSearch(false)
-  const id = await nameView(name, own, true, from.among ? undefined : { ...toRule(from), order })
+  const id = await nameView(name, own, true, from.among ? undefined : { ...toFilter(from), order })
   if (id !== undefined && !isLabelOnly) nameNow(id, true)
 }
 
@@ -205,20 +205,20 @@ export function editLabel(id: ViewId): void {
 
 // The + asks for a name. The sparks dropped on it get the view or the label; the page stays as it is
 // then. Without any, the new one opens.
-export function startNewGroup(sparks: readonly SparkId[] = []): void {
-  if (!newGroup.isConnected) return
+export function askNewName(sparks: readonly SparkId[] = []): void {
+  if (!newButton.isConnected) return
   const to = state.side // as it is now: a drop on the + of the list lent gives it back
   const input = el('input', {
     class: 'NewGroupInput',
     placeholder: to === 'labels' ? 'Add label' : 'Add view', // which list it's for
     'aria-label': to === 'labels' ? 'Label name' : 'View name'
   })
-  newGroup.replaceWith(input)
+  newButton.replaceWith(input)
   input.focus()
   editable(
     input,
     () => {
-      input.replaceWith(newGroup)
+      input.replaceWith(newButton)
       if (!input.value.trim()) return
       if (to === 'labels') void nameLabel(input.value, sparks)
       else void nameView(input.value, sparks, !sparks.length)

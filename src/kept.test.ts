@@ -36,7 +36,7 @@ import {
   removeLabels,
   renameLabel,
   renameView,
-  ruleFor,
+  filterFor,
   shows,
   SparkId,
   sparkSchema,
@@ -44,7 +44,7 @@ import {
   toLabel,
   viewSchema
 } from './model.ts'
-import type { Doc, LabelSort, Prefs, Rule, Sort, Spark, ThumbId, View, ViewSort } from './model.ts'
+import type { Doc, LabelSort, Prefs, Filter, Sort, Spark, ThumbId, View, ViewSort } from './model.ts'
 import { addChecks, readChecks } from './offline.ts'
 import type { Check } from './offline.ts'
 import { docItems, Store } from './store.ts'
@@ -82,7 +82,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 
 const valueOf = (item: object, key: string): unknown => Object.entries<unknown>({ ...item }).find(([each]) => each === key)?.[1]
 
-// { rule: { all } } as rule.all
+// { filter: { all } } as filter.all
 function flat(value: unknown, path: string): [string, unknown][] {
   return isRecord(value) ? Object.entries(value).flatMap(([key, each]) => flat(each, `${path}.${key}`)) : [[path, value]]
 }
@@ -137,7 +137,7 @@ function full(merge: boolean): Sample {
     spark('Copied', 'about:config', '')
   ]
   doc.sparks = [c, a, d, b]
-  const view = (title: string, sort: Sort, rule: Partial<Rule>, order: readonly Spark[]): View => {
+  const view = (title: string, sort: Sort, rule: Partial<Filter>, order: readonly Spark[]): View => {
     const made = allocView(doc, title)
     made.rule = { all: false, include: [], exclude: [], words: [], order: [], ...rule }
     return Object.assign(made, { sort, order: order.map(({ id }) => id) })
@@ -149,7 +149,7 @@ function full(merge: boolean): Sample {
     [a]
   )
   const twice = view('Work', 'date', { include: names('🔥'), words: ['example'], strict: true }, [b, a, c]) // called the same
-  const loose = view('+', 'address', { all: true, include: names('Work', '🔥') }, [a]) // a rule from before strict
+  const loose = view('+', 'address', { all: true, include: names('Work', '🔥') }, [a]) // a filter from before strict
   const none = view('Nothing', 'name', { strict: true }, []) // no filter
   doc.views = [none, twice, ...doc.views.filter(({ kind }) => kind === 'all'), loose, work]
   const all = doc.views.find(({ kind }) => kind === 'all') ?? assert.fail()
@@ -565,7 +565,7 @@ const OLD_LAYOUTS = ['wide', 'tiles', 'square', 'list']
 const Loose = z.record(z.string(), z.unknown())
 const only = (value: unknown, known: readonly string[]): Record<string, unknown> =>
   Object.fromEntries(Object.entries(Loose.parse(value)).filter(([key]) => known.includes(key)))
-// Without words in the rule it shows fewer sparks, and an order holds only those shown.
+// Without words in the filter it shows fewer sparks, and an order holds only those shown.
 function oldView(view: Record<string, unknown>, labels: ReadonlyMap<unknown, readonly LabelName[]>): Record<string, unknown> {
   const rule = only(view['rule'], ['all', 'include', 'exclude'])
   const known = viewSchema().parse({ ...view, id: 0, order: [], rule })
@@ -693,7 +693,7 @@ const CHANGES: Readonly<Record<string, (doc: Doc) => unknown>> = {
   'add a view': (doc) => allocView(doc, 'Work'),
   'add a view from a search': (doc) => {
     const view = allocView(doc, 'Found')
-    view.rule = ruleFor(view.title, {
+    view.rule = filterFor(view.title, {
       all: true,
       include: names('+'),
       exclude: names('-'),
@@ -852,7 +852,7 @@ function randomSample(seed: number): Sample {
     const view = allocView(doc, dice.one(LABELS.slice(0, 6))) // often two of the same name
     const [chosen, words] = [names(...dice.some(LABELS, 4)), dice.some(['+', '-', 'a;b', '🔥', 'example'], 2)]
     const cut = dice.below(chosen.length + 1)
-    const rule: Rule = { all: dice.below(2) === 0, include: chosen.slice(cut), exclude: chosen.slice(0, cut), words, order: [] }
+    const rule: Filter = { all: dice.below(2) === 0, include: chosen.slice(cut), exclude: chosen.slice(0, cut), words, order: [] }
     if (dice.below(5) === 0) Object.assign(rule, { include: [], exclude: [], words: [] })
     if (dice.below(3)) rule.strict = true
     rule.order = dice.below(2) ? chipOrder(rule).toReversed() : []

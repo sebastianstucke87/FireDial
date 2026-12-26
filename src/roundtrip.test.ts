@@ -24,7 +24,7 @@ import {
   SparkUrl,
   toLabel
 } from './model.ts'
-import type { Doc, LabelSort, Prefs, Rule, Sort, Spark, ThumbId, ViewSort } from './model.ts'
+import type { Doc, LabelSort, Prefs, Filter, Sort, Spark, ThumbId, ViewSort } from './model.ts'
 import type { Check } from './offline.ts'
 import { docItems, parseDoc, Store } from './store.ts'
 import type { KeyValue } from './store.ts'
@@ -129,7 +129,7 @@ function sample(seed: number, merge: boolean): Sample {
     view.order = random.shuffled(doc.sparks.map((spark) => spark.id))
     if (view.kind !== 'normal') continue
     const [include, exclude, words] = [random.some(LABELS, 2), random.some(LABELS, 1), random.some(['rome', 'a, b'], 2)]
-    const rule: Rule = { all: random.pick(BOTH), include, exclude, words, order: [] }
+    const rule: Filter = { all: random.pick(BOTH), include, exclude, words, order: [] }
     view.rule = { ...rule, order: random.shuffled(chipOrder(rule)) }
   }
   doc.prefs = {

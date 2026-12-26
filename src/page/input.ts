@@ -23,7 +23,7 @@ import { openAbout, showSiteAccess } from './start.ts'
 import { isListed, isTyping, markedLabels, markedViews, narrow, searching, selection, sparkById, sparkIdOf, state, store, viewById, viewIdOf } from './state.ts'
 import { openAddTile, tiledViews } from './tiles.ts'
 import { askImport, exportData } from './transfer.ts'
-import { startNewGroup, viewFromSearch } from './views.ts'
+import { askNewName, viewFromSearch } from './views.ts'
 import { loadExamples } from './welcome.ts'
 
 const actions: Readonly<Record<string, (event: Event) => void>> = {
@@ -34,7 +34,7 @@ const actions: Readonly<Record<string, (event: Event) => void>> = {
   },
   'new-group': () => {
     if (searching()) void viewFromSearch()
-    else startNewGroup([...selection])
+    else askNewName([...selection])
   },
   'cancel-refresh': () => {
     refreshing?.abort()

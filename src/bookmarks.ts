@@ -18,7 +18,7 @@ import {
   allocSpark,
   allocViewId,
   canonicalize,
-  isSameRule,
+  isSameFilter,
   hasCommas,
   isCalledView,
   keepLabels,
@@ -279,7 +279,7 @@ function matchViews(views: readonly View[], synced: readonly SyncedView[], keys:
   match((item, view) => item.key !== undefined && item.key === keys?.get(view.id))
   const first = isOlder ? views.find((view) => isCalledView(view) && keys?.has(view.id)) : undefined
   match((item, view) => view === first && item.title === 'View')
-  match((item, view) => sameLabel(item.title, view.title) && isSameRule(item.rule, view.rule))
+  match((item, view) => sameLabel(item.title, view.title) && isSameFilter(item.rule, view.rule))
   match((item, view) => sameLabel(item.title, view.title) && (keys === null || keys.has(view.id)))
   match((item) => item.kind !== 'normal')
   return found
@@ -296,7 +296,7 @@ function sparksByAge(synced: readonly SyncedView[]): string[] {
 
 // The views as the bookmarks have them, each with the id it has here. One the bookmarks never had
 // stays. An order names sparks by bookmark id; sparks it doesn't know go to the end.
-// stored: the data as it is. Words of a rule, or the order of its chips, that the FireDial it's from
+// stored: the data as it is. Words of a filter, or the order of its chips, that the FireDial it's from
 // doesn't know stay as they are in this browser.
 function applyViews(doc: Doc, synced: readonly SyncedView[], map: BookmarkMap, stored: unknown): void {
   const [hasWords, hasOrder] = [knowsExtra(stored, 'words'), knowsExtra(stored, 'order')]
@@ -397,7 +397,7 @@ function withFolder(base: Doc, doc: Doc, root: TreeNode, map: BookmarkMap, tree:
   const made = doc.views.filter(({ id }) => !old.has(id))
   const keys = new Set(map.views?.values())
   const isKnown = (view: View): boolean =>
-    keys.has(both.views?.get(view.id) ?? '') || made.some((own) => sameLabel(own.title, view.title) && isSameRule(own.rule, view.rule))
+    keys.has(both.views?.get(view.id) ?? '') || made.some((own) => sameLabel(own.title, view.title) && isSameFilter(own.rule, view.rule))
   const views = folder.views.filter((view) => old.has(view.id) || !isKnown(view))
   const all = new Map([...base.views, ...views].map((view) => [String(view.id), view]))
   const order = mergeByAge(

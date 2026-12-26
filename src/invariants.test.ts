@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { test } from 'vitest'
 
 import { exportParts, parseBackup } from './backup.ts'
-import { openedRule, savedRule } from './dialogs.ts'
+import { openedFilter, savedFilter } from './dialogs.ts'
 import { applySide, diff } from './history.ts'
 import {
   addLabels,
@@ -32,13 +32,13 @@ import {
   removeLabels,
   renameLabel,
   renameView,
-  ruleFor,
+  filterFor,
   sameLabel,
   SparkUrl,
   ThumbId,
   toLabel
 } from './model.ts'
-import type { Doc, Rule, Spark, View } from './model.ts'
+import type { Doc, Filter, Spark, View } from './model.ts'
 import { docItems, parseDoc } from './store.ts'
 import { rebase } from './sync.ts'
 
@@ -81,7 +81,7 @@ const once = <T>(items: readonly T[]): T[] => [...new Set(items)]
 const ids = (sparks: readonly { id: number }[]): number[] => sparks.map(({ id }) => id).sort((a, b) => a - b)
 
 // The chips, read as they stand there.
-function says(rule: Rule, spark: Spark): boolean {
+function says(rule: Filter, spark: Spark): boolean {
   const [labels, text] = [low(spark.labels), [spark.title, spark.url, ...spark.labels].join('\n').toLowerCase()]
   const wanted = [...low(rule.include).map((name) => labels.includes(name)), ...low(rule.words).map((word) => text.includes(word))]
   return (rule.all ? !wanted.includes(false) : wanted.includes(true)) && !low(rule.exclude).some((name) => labels.includes(name))
@@ -100,7 +100,7 @@ function holds(doc: Doc): void {
     assert.ok(!include.some((name) => exclude.includes(name)), `${title}: nothing asked for and left out`)
     const chips = [...[...include, ...exclude].map((name) => `label ${name}`), ...words.map((word) => `text ${word}`)]
     if (rule.order.length) assert.deepEqual([...rule.order].sort(), [...chips].sort(), `${title}: the order names the chips`)
-    assert.deepEqual(savedRule(rule, openedRule(rule)), rule, `${title}: Edit view saves what it opened`)
+    assert.deepEqual(savedFilter(rule, openedFilter(rule)), rule, `${title}: Edit view saves what it opened`)
   }
   const again = structuredClone(doc)
   canonicalize(again)
@@ -114,7 +114,7 @@ function holds(doc: Doc): void {
   )
 }
 
-const ruleIn = ({ one, some, chance }: Dice, names: readonly LabelName[]): Rule => {
+const ruleIn = ({ one, some, chance }: Dice, names: readonly LabelName[]): Filter => {
   const include = onceEach(some(names, 0.3))
   const exclude = onceEach(some(names, 0.12)).filter((name) => !low(include).includes(name.toLowerCase()))
   const words = some(WORDS, 0.2)
@@ -174,7 +174,7 @@ const STEP: Record<string, Step> = {
     const rule = ruleIn(throws, NAMES)
     const view = act(doc, [], () => {
       const made = allocView(doc, throws.one(NAMES))
-      made.rule = ruleFor(made.title, rule)
+      made.rule = filterFor(made.title, rule)
       return made
     })
     if (!rule.all) assert.equal(view.rule.include[0], view.title, 'its label is one of its chips')
@@ -216,14 +216,14 @@ const STEP: Record<string, Step> = {
   'edit view': (doc, throws) => {
     const view = pick(doc, throws)
     if (!view) return undefined
-    const { strict: _, ...opened } = openedRule(view.rule)
+    const { strict: _, ...opened } = openedFilter(view.rule)
     const rule = ruleIn(throws, NAMES)
     const picked = throws.chance(0.5)
       ? rule
       : { ...opened, all: throws.chance(0.2) ? !opened.all : opened.all, include: throws.some(opened.include, 0.7), words: rule.words }
-    const { all, include, exclude, words } = ruleFor(LabelName.parse('-'), { ...picked, all: true }) // each once
+    const { all, include, exclude, words } = filterFor(LabelName.parse('-'), { ...picked, all: true }) // each once
     act(doc, [], () => {
-      view.rule = savedRule(view.rule, { all: picked.all && all, include, exclude, words, order: picked.order })
+      view.rule = savedFilter(view.rule, { all: picked.all && all, include, exclude, words, order: picked.order })
     })
     return `${view.title} ${JSON.stringify(picked)}`
   },

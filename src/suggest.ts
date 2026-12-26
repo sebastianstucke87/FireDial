@@ -3,7 +3,7 @@
 
 import { isBlocked, sameLabel, searchUrl } from './model.ts'
 import type { LabelName } from './model.ts'
-import { completed, isSearching, offersFor, withChip, withoutItem, withWord } from './search.ts'
+import { completed, isSearching, offersFor, withChip, withoutItem, withText } from './search.ts'
 import type { Chip, ChipItem, Offers, Search } from './search.ts'
 import { userText } from './ui/usertext.ts'
 import type { Sentence } from './ui/usertext.ts'
@@ -98,7 +98,7 @@ export type Taken = { do: 'addLabel'; chip: Chip } | { do: 'addText'; search: Se
 export function taken(suggestion: Suggestion, search: Search, labels: readonly LabelName[], engines: readonly Engine[]): Taken {
   const chip = labelOf(suggestion, labels)
   if (chip) return { do: 'addLabel', chip }
-  if (suggestion.kind === 'text') return { do: 'addText', search: withWord(search, suggestion.text) }
+  if (suggestion.kind === 'text') return { do: 'addText', search: withText(search, suggestion.text) }
   if (suggestion.kind === 'url') return { do: 'open', url: suggestion.url }
   return { do: 'searchWeb', query: parseQuery(search.text, engines) }
 }

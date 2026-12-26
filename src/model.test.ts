@@ -43,7 +43,7 @@ import {
   nextViewName,
   normalizePrefs,
   normalizeUrl,
-  toWords,
+  toTexts,
   removeLabels,
   searchUrl,
   shownName,
@@ -814,7 +814,7 @@ test('what is stored knows words, or an order, if any of its views has them', ()
   for (const stored of [[{ rule: {} }], [], 'views']) assert.equal(knowsExtra(stored, 'words'), false)
 })
 
-// A view with this rule.
+// A view with this filter.
 const viewWith = (id: number, title: string, rule: Partial<Record<'include' | 'exclude' | 'words' | 'order', string[]> & { all: boolean }>): View => {
   const { all = false, include = [], exclude = [], words = [], order = [] } = rule
   return { ...makeView(ViewId.parse(id), 'normal', name(title)), rule: { all, include: include.map(name), exclude: exclude.map(name), words, order } }
@@ -965,7 +965,7 @@ test('text that can not be parsed as a URL is never opened', () => {
 test('cutting text at a length limit never leaves half a character', () => {
   const start = 'a'.repeat(LIMITS.label - 1)
   assert.equal(toLabel(`${start}\u{1F525}`), start)
-  assert.deepEqual(toWords([`${start}\u{1F525}`]), [start])
+  assert.deepEqual(toTexts([`${start}\u{1F525}`]), [start])
   assert.equal(toLabel(`${start.slice(1)}\u{1F525}`), `${start.slice(1)}\u{1F525}`)
 })
 
