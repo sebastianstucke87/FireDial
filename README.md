@@ -7,9 +7,9 @@ Minimal speed dial for your bookmarks in Firefox and Chrome! Completely free and
 <img src="browsers/shared/screenshots/light.png" alt="FireDial in light, with the shape Panel"/>
 
 <p>
-  <img width="32%" src="browsers/shared/screenshots/dark.png" alt="FireDial in dark, Violet, tiles"/>
+  <img width="32%" src="browsers/shared/screenshots/dark.png" alt="FireDial in dark, Violet, with the shape Rectangle"/>
   <img width="32%" src="browsers/shared/screenshots/edit.png" alt="FireDial in Edit, dark, Teal"/>
-  <img width="32%" src="browsers/shared/screenshots/list.png" alt="FireDial in light, light blue, list, with colorful labels"/>
+  <img width="32%" src="browsers/shared/screenshots/list.png" alt="FireDial in light, light blue, with the shape Bar and colorful labels"/>
 </p>
 
 ## Install
