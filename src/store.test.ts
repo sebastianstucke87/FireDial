@@ -1171,6 +1171,10 @@ test('an import writes its images a few at a time, each once', async () => {
     [200, 200, 50]
   )
   assert.equal(new Set(images.flat()).size, 450)
+  assert.ok(
+    kv.writes.every((keys) => keys.length),
+    'no write is empty'
+  )
 })
 
 test('imported views leave out the next two ids, which an older FireDial gives to its Unlabeled and Offline', async () => {
@@ -1203,4 +1207,69 @@ test('a change that joins the step before is one to undo with it, unless the sto
   assert.deepEqual(titles(store), ['a', 'b'])
   await store.undo()
   assert.deepEqual(titles(store), [])
+})
+
+test('there is nothing to undo before loading, or with a history that reads as broken', async () => {
+  const kv = memory()
+  assert.equal(new Store(kv, queue()).position, 0)
+  await tabs(1, kv)
+  kv.data.set('history', 'broken')
+  const [store = assert.fail()] = await tabs(1, kv)
+  assert.equal(store.position, 0)
+  assert.equal(store.canUndo, false)
+  await add(store, 'a')
+  assert.equal(store.position, 1)
+})
+
+test('a list of images that reads as broken is empty', async () => {
+  const kv = memory()
+  const [store = assert.fail()] = await tabs(1, kv)
+  kv.data.set('thumbIndex', 'broken')
+  assert.deepEqual([...(await store.thumbIds())], [])
+})
+
+test('a change removes only undo steps that are there', async () => {
+  const kv = memory()
+  const missing: string[] = []
+  const remove = kv.remove.bind(kv)
+  kv.remove = (keys) => {
+    missing.push(...[keys].flat().filter((key) => !kv.data.has(key)))
+    return remove(keys)
+  }
+  const [store = assert.fail()] = await tabs(1, kv)
+  await add(store, 'a')
+  await add(store, 'b')
+  await store.undo()
+  await add(store, 'c')
+  assert.deepEqual(missing, [])
+})
+
+const joining = (store: Store, title: string): Promise<boolean> =>
+  store.commit(
+    (doc) => {
+      addSpark(doc, title)
+      return undefined
+    },
+    { joins: store.revision }
+  )
+
+test('after undo, a change that would join is a step of its own', async () => {
+  const [store = assert.fail()] = await tabs(1)
+  await add(store, 'a')
+  await add(store, 'b')
+  await store.undo()
+  await joining(store, 'c')
+  assert.equal(store.position, 2)
+  await store.undo()
+  assert.deepEqual(titles(store), ['a'])
+})
+
+test('a change that would join a lost step is a step of its own', async () => {
+  const kv = memory()
+  const [store = assert.fail()] = await tabs(1, kv)
+  await add(store, 'a')
+  kv.data.delete('step:0')
+  await joining(store, 'b')
+  assert.equal(store.position, 2)
+  assert.deepEqual(titles(store), ['a', 'b'])
 })

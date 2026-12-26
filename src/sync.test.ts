@@ -25,7 +25,8 @@ import {
   SparkId,
   SparkUrl,
   ThumbId,
-  toLabel
+  toLabel,
+  ViewId
 } from './model.ts'
 import type { Doc, Rule, Spark, View } from './model.ts'
 import { backupName } from './backup.ts'
@@ -2182,4 +2183,64 @@ test('of the views with a comma an older FireDial has one: renamed or deleted th
   assert.deepEqual(await change((doc) => void (view(doc, 'View').title = LabelName.parse('New'))), ['All', 'New', 'Plain', 'three, four'])
   assert.deepEqual(await change((doc) => void (doc.views = doc.views.filter(({ title }) => title !== 'View'))), ['All', 'Plain', 'three, four'])
   assert.deepEqual(await change((doc) => void (doc.sparks = [])), ['All', 'one, two', 'Plain', 'three, four'])
+})
+
+test('a status that is empty reads as off', () => {
+  assert.equal(parseSyncState({ status: '' }).status, 'off')
+})
+
+test('rebase: an order here that only lacks a label leaves the order the remote doc got meanwhile', () => {
+  const base: Doc = { ...emptyDoc(), labels: names('a', 'b', 'c'), arranged: names('a', 'b', 'c') }
+  const local: Doc = { ...structuredClone(base), arranged: names('a', 'c') }
+  const remote: Doc = { ...structuredClone(base), arranged: names('c', 'b', 'a') }
+  assert.deepEqual(rebase(base, local, remote).arranged, ['c', 'b', 'a'])
+})
+
+test('rebase: of two views alike, the one deleted here goes and the other stays itself', () => {
+  const base = emptyDoc()
+  allocView(base, 'Trip')
+  const kept = allocView(base, 'Trip').id
+  const local = structuredClone(base)
+  local.views = local.views.filter((each) => each.kind === 'all' || each.id === kept)
+  const doc = rebase(base, local, structuredClone(base))
+  assert.deepEqual(
+    normalViews(doc.views).map((each) => each.id),
+    [kept]
+  )
+})
+
+test('rebase: All is the same one whatever its id', () => {
+  const base = emptyDoc()
+  const local = structuredClone(base)
+  const remote = structuredClone(base)
+  for (const all of local.views) all.sort = 'date'
+  for (const all of remote.views) all.id = ViewId.parse(7)
+  remote.nextViewId = 8
+  assert.deepEqual(
+    rebase(base, local, remote).views.map(({ id, kind, sort }) => [id, kind, sort]),
+    [[7, 'all', 'date']]
+  )
+})
+
+test('Line stays when an older FireDial takes it for Panel; any other layout on Drive counts', async () => {
+  const drive = new FakeDrive()
+  const a = await synced(drive, 'a')
+  const layoutAfter = async (own: Doc['prefs']['layout'], there: Record<string, unknown>): Promise<string> => {
+    await commit(a.store, (doc) => void (doc.prefs.layout = own))
+    await a.sync.run(false)
+    return (await prefsThere(drive, a, there)).layout
+  }
+  assert.equal(await layoutAfter('rows', { layout: 'wide' }), 'rows')
+  assert.equal(await layoutAfter('rows', { layout: 'wide', viewSort: 'manual' }), 'wide', 'a newer one decides')
+  assert.equal(await layoutAfter('rows', { layout: 'list' }), 'list')
+  assert.equal(await layoutAfter('list', { layout: 'wide' }), 'wide')
+})
+
+test('a label with a comma taken off in another browser is off here too', async () => {
+  const doc = await bothChange(
+    (start) => void (allocSpark(start, { title: toLabel('s'), url: SparkUrl.parse('https://s.example/'), thumb: null }).labels = names('a,b')),
+    () => undefined,
+    (there) => void (sparkOf(there).labels = [])
+  )
+  assert.deepEqual(sparkOf(doc).labels, [])
 })

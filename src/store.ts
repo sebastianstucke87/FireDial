@@ -224,7 +224,7 @@ function parseThumbIndex(raw: unknown): ThumbId[] {
 function makeByAge<Item extends { key: number }, Made>(items: readonly Item[], make: (item: Item) => Made): Made[] {
   return items
     .map((item, place) => ({ item, place }))
-    .sort((a, b) => a.item.key - b.item.key || a.place - b.place)
+    .sort((a, b) => a.item.key - b.item.key) // stable; Infinity - Infinity is NaN, which counts as 0
     .map(({ item, place }) => ({ made: make(item), place }))
     .sort((a, b) => a.place - b.place)
     .map(({ made }) => made)
