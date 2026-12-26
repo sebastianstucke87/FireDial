@@ -13,11 +13,11 @@ import { openLabelModal } from './labeldialog.ts'
 import { changeMarks, marks, setEditing } from './marking.ts'
 import { shownDoc, sparksOf } from './sidebar.ts'
 import { openSparkModal } from './sparkdialog.ts'
-import { clearPreviews, deleteItems, nameView, removeFromPage } from './sparks.ts'
+import { clearPreviews, deleteItems, removeFromPage } from './sparks.ts'
 import { confirm } from './start.ts'
 import { activeView, listing, narrow, notify, pageLabel, searching, sparkById, sparkIdOf, state, store, viewById, viewIdOf } from './state.ts'
 import { openRuleModal } from './viewdialog.ts'
-import { editLabel, nameNow, startNewGroup, viewFromLabels, viewFromSearch } from './views.ts'
+import { editLabel, nameNow, nameView, startNewGroup, viewFromLabels, viewFromSearch } from './views.ts'
 
 async function copyUrl(url: string): Promise<void> {
   await navigator.clipboard.writeText(url)

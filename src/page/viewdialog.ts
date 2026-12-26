@@ -11,9 +11,10 @@ import { change, findView } from './changes.ts'
 import { searchChip, searchWord } from './searchbox.ts'
 import { renderViews, shownDoc } from './sidebar.ts'
 import { markField } from './sparkdialog.ts'
-import { openView, revealViews, tellLabelsMerged } from './sparks.ts'
+import { openView, revealViews } from './sparks.ts'
 import { searching, state, store, viewById } from './state.ts'
 import { render, renderSparks } from './tiles.ts'
+import { tellLabelsMerged } from './views.ts'
 
 // A view's filter: the sparks with all or any of its labels and words, without those it excludes. The
 // view's own label is one of them. The grid shows the result while the dialog is open.

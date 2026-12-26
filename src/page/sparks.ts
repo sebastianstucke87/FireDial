@@ -1,4 +1,4 @@
-// Changes to sparks, views and labels: deleted, merged, labeled, named, sorted.
+// Changes to sparks, views and labels: deleted, merged, labeled, sorted.
 
 import { changedBy, leftOut, newIn, NO_SPARKS, takesSparks } from '../drops.ts'
 import { removedLabel, toMerge, viewsToDelete } from '../held.ts'
@@ -8,14 +8,12 @@ import {
   addLabels,
   addTo,
   allocSpark,
-  allocView,
   deleteLabels,
   deleteView,
   findByAddress,
   includeLabels,
   joinLabels,
   joinViews,
-  keepLabels,
   knownLabels,
   LabelName,
   LIMITS,
@@ -24,22 +22,18 @@ import {
   moveInView,
   moveLabels,
   moveViews,
-  nameTyped,
   normalizeUrl,
   plural,
   removeFrom,
   removeLabels,
-  renameLabel,
-  renameView,
-  ruleFor,
   sameLabel,
   toLabel,
   toSparkUrl,
   ViewId
 } from '../model.ts'
-import type { LabelSort, Rule, Sort, Spark, SparkId, View, ViewSort } from '../model.ts'
+import type { LabelSort, Sort, Spark, SparkId, View, ViewSort } from '../model.ts'
 import { deletedText, mergedText, mergeQuestion, viewsMergedText } from '../said.ts'
-import { hasLabel, noSearch } from '../search.ts'
+import { noSearch } from '../search.ts'
 import { Reveal } from '../ui/reveal.ts'
 import { enterView, rememberView } from './back.ts'
 import { main } from './box.ts'
@@ -69,7 +63,6 @@ import {
   viewIdOf
 } from './state.ts'
 import { render, renderSparks } from './tiles.ts'
-import { naming } from './views.ts'
 
 // Why a URL can't be saved, in words; null when it can.
 export function urlProblem(text: string): string | null {
@@ -357,93 +350,6 @@ export async function reorderSparks(ids: readonly SparkId[], targetId: SparkId |
     if (view) moveInView(doc, view, ids, targetId, after)
     return undefined
   })
-}
-
-// A new view called this gets the sparks. It lights up, and opens if opens says so. Its id. rule: what it
-// shows besides.
-export async function nameView(text: string, sparks: readonly SparkId[], opens: boolean, rule?: Rule): Promise<ViewId | undefined> {
-  const ids = new Set(sparks)
-  let id: ViewId | undefined
-  const isSaved = await change((doc) => {
-    const view = allocView(doc, text)
-    if (rule) view.rule = ruleFor(view.title, rule)
-    addTo(
-      doc.sparks.filter((spark) => ids.has(spark.id)),
-      view
-    )
-    id = view.id
-    return opens ? view.id : undefined
-  })
-  if (!isSaved || id === undefined) return undefined
-  if (ids.size) clearMarks()
-  revealViews([id])
-  return id
-}
-
-// A label that gets the name of another becomes one with it: only Undo tells the two apart again.
-export function tellLabelsMerged(before: readonly LabelName[], from: LabelName, to: string): void {
-  if (sameLabel(from, to) || !hasLabel(before, from) || !hasLabel(before, to)) return
-  if (!hasLabel(knownLabels(store.doc), from)) tell('Labels merged')
-}
-
-export async function renameViewTo(id: ViewId, text: string): Promise<ViewId> {
-  if (isLabelId(id)) return renameLabelTo(id, text)
-  const from = viewById(id)?.title
-  if (from === undefined) return id
-  const joins = naming?.id === id ? naming.revision : undefined
-  const before = knownLabels(store.doc)
-  const isSaved = await change(
-    (doc) => {
-      const view = doc.views.find((item) => item.id === id)
-      if (view) renameView(doc, view, text)
-      return undefined
-    },
-    { gone: [from], ...(joins === undefined ? {} : { joins }) }
-  )
-  if (!isSaved) return id
-  revealViews([id])
-  tellLabelsMerged(before, from, text)
-  return id
-}
-
-async function renameLabelTo(id: ViewId, text: string): Promise<ViewId> {
-  const from = viewById(id)?.title
-  if (from === undefined) return id
-  const before = knownLabels(store.doc)
-  let to: LabelName | undefined
-  await change(
-    (doc) => {
-      const name = renameLabel(doc, from, text)
-      to = name
-      return id === state.active ? lists.idOf(name) : undefined
-    },
-    { gone: [from] }
-  )
-  if (to === undefined) return id
-  revealViews([lists.idOf(to)])
-  tellLabelsMerged(before, from, to)
-  return lists.idOf(to)
-}
-
-// A label without a spark, or with those dropped on the +.
-export async function nameLabel(text: string, sparks: readonly SparkId[]): Promise<void> {
-  const ids = new Set(sparks)
-  let named: LabelName | undefined
-  await change((doc) => {
-    const typed = nameTyped(text)
-    const name = knownLabels(doc).find((label) => sameLabel(label, typed)) ?? typed
-    addLabels(
-      doc.sparks.filter((spark) => ids.has(spark.id)),
-      [name]
-    )
-    keepLabels(doc, [name])
-    named = name
-    return undefined
-  })
-  if (named === undefined) return
-  if (ids.size) clearMarks()
-  else openView(lists.idOf(named))
-  revealViews([lists.idOf(named)])
 }
 
 export async function reorderLabels(names: readonly LabelName[], target: LabelName, after: boolean): Promise<void> {

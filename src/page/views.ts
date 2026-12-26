@@ -1,16 +1,121 @@
-// New views and labels: from a search, from labels, by name.
+// Views and labels made and named: from a search, from labels, by name.
 
 import { labelsHeld } from '../held.ts'
-import { knownLabels, LabelName, nextViewName, sameLabel, ViewId, viewTitled } from '../model.ts'
-import type { SparkId } from '../model.ts'
-import { inOrder, meant, nameOf, newLabel, noSearch, toRule } from '../search.ts'
+import { isLabelId } from '../lists.ts'
+import {
+  addLabels,
+  addTo,
+  allocView,
+  keepLabels,
+  knownLabels,
+  LabelName,
+  nameTyped,
+  nextViewName,
+  renameLabel,
+  renameView,
+  ruleFor,
+  sameLabel,
+  ViewId,
+  viewTitled
+} from '../model.ts'
+import type { Rule, SparkId } from '../model.ts'
+import { hasLabel, inOrder, meant, nameOf, newLabel, noSearch, toRule } from '../search.ts'
 import { el } from '../ui/dom.ts'
 import { editable } from '../ui/editable.ts'
+import { change } from './changes.ts'
+import { tell } from './done.ts'
 import { clearMarks, heldPage, viewRows } from './marking.ts'
 import { clearSearch } from './searchbox.ts'
 import { newGroup, renderViews, setSide, visibleSparks } from './sidebar.ts'
-import { nameLabel, nameView, openView, revealViews } from './sparks.ts'
-import { searching, selection, state, store, viewIdOf } from './state.ts'
+import { openView, revealViews } from './sparks.ts'
+import { lists, searching, selection, state, store, viewById, viewIdOf } from './state.ts'
+
+// A new view called this gets the sparks. It lights up, and opens if opens says so. Its id. rule: what it
+// shows besides.
+export async function nameView(text: string, sparks: readonly SparkId[], opens: boolean, rule?: Rule): Promise<ViewId | undefined> {
+  const ids = new Set(sparks)
+  let id: ViewId | undefined
+  const isSaved = await change((doc) => {
+    const view = allocView(doc, text)
+    if (rule) view.rule = ruleFor(view.title, rule)
+    addTo(
+      doc.sparks.filter((spark) => ids.has(spark.id)),
+      view
+    )
+    id = view.id
+    return opens ? view.id : undefined
+  })
+  if (!isSaved || id === undefined) return undefined
+  if (ids.size) clearMarks()
+  revealViews([id])
+  return id
+}
+
+// A label that gets the name of another becomes one with it: only Undo tells the two apart again.
+export function tellLabelsMerged(before: readonly LabelName[], from: LabelName, to: string): void {
+  if (sameLabel(from, to) || !hasLabel(before, from) || !hasLabel(before, to)) return
+  if (!hasLabel(knownLabels(store.doc), from)) tell('Labels merged')
+}
+
+export async function renameViewTo(id: ViewId, text: string): Promise<ViewId> {
+  if (isLabelId(id)) return renameLabelTo(id, text)
+  const from = viewById(id)?.title
+  if (from === undefined) return id
+  const joins = naming?.id === id ? naming.revision : undefined
+  const before = knownLabels(store.doc)
+  const isSaved = await change(
+    (doc) => {
+      const view = doc.views.find((item) => item.id === id)
+      if (view) renameView(doc, view, text)
+      return undefined
+    },
+    { gone: [from], ...(joins === undefined ? {} : { joins }) }
+  )
+  if (!isSaved) return id
+  revealViews([id])
+  tellLabelsMerged(before, from, text)
+  return id
+}
+
+async function renameLabelTo(id: ViewId, text: string): Promise<ViewId> {
+  const from = viewById(id)?.title
+  if (from === undefined) return id
+  const before = knownLabels(store.doc)
+  let to: LabelName | undefined
+  await change(
+    (doc) => {
+      const name = renameLabel(doc, from, text)
+      to = name
+      return id === state.active ? lists.idOf(name) : undefined
+    },
+    { gone: [from] }
+  )
+  if (to === undefined) return id
+  revealViews([lists.idOf(to)])
+  tellLabelsMerged(before, from, to)
+  return lists.idOf(to)
+}
+
+// A label without a spark, or with those dropped on the +.
+async function nameLabel(text: string, sparks: readonly SparkId[]): Promise<void> {
+  const ids = new Set(sparks)
+  let named: LabelName | undefined
+  await change((doc) => {
+    const typed = nameTyped(text)
+    const name = knownLabels(doc).find((label) => sameLabel(label, typed)) ?? typed
+    addLabels(
+      doc.sparks.filter((spark) => ids.has(spark.id)),
+      [name]
+    )
+    keepLabels(doc, [name])
+    named = name
+    return undefined
+  })
+  if (named === undefined) return
+  if (ids.size) clearMarks()
+  else openView(lists.idOf(named))
+  revealViews([lists.idOf(named)])
+}
 
 // A search becomes a view at once: named by itself, opened, lit up, its name ready to type over.
 export async function viewFromSearch(): Promise<void> {
@@ -69,7 +174,7 @@ export function addView(): void {
 }
 
 // The view just added, while its name is typed: naming it is one to undo with adding it.
-export let naming: { id: ViewId; revision: number } | undefined
+let naming: { id: ViewId; revision: number } | undefined
 
 // Outside Edit too: the row shows its field until it's left.
 export function nameNow(id: ViewId, isNew = false): void {

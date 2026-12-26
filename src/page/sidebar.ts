@@ -17,9 +17,10 @@ import { rememberView } from './back.ts'
 import { dragRow, lent, sideAt } from './dragging.ts'
 import { showsResult } from './look.ts'
 import { renderGoing, renderSelection, unmarkUnseen, viewRows } from './marking.ts'
-import { openView, renameViewTo, setLabelListSort, setLabelSort, setSort, setViewSort, viewReveal } from './sparks.ts'
+import { openView, setLabelListSort, setLabelSort, setSort, setViewSort, viewReveal } from './sparks.ts'
 import { activeView, isOwn, listing, lists, markedLabels, markedViews, pageLabel, searching, selection, state, store, viewIdOf } from './state.ts'
 import { emptyOnes, tiledViews } from './tiles.ts'
+import { renameViewTo } from './views.ts'
 
 // The sparks of a label have no order of their own; one sort for all labels.
 const LABEL_SORT_CHOICES: Choice<LabelSort>[] = [
