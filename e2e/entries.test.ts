@@ -188,7 +188,7 @@ test('twins become one with Merge or by dropping one on the other, with the labe
   await is('two again', tiles, two)
 })
 
-test('Offline has no count before the first Check; Check, only there, asks for access and lists the gone pages', async () => {
+test('Offline has no count before the first Check all; Check all, only there, asks for access and lists the gone pages', async () => {
   await seed({
     sparks: [
       ['Here', 'here'],
@@ -199,7 +199,7 @@ test('Offline has no count before the first Check; Check, only there, asks for a
   await edit()
   for (const name of ['All', 'Duplicates', 'Unlabeled']) {
     await opened(name)
-    assert.notEqual(await js("return document.querySelector('#viewFilter').title"), 'Check', name)
+    assert.notEqual(await js("return document.querySelector('#viewFilter').title"), 'Check all', name)
   }
   await opened('Offline')
   assert.equal(await countOf('Offline'), '')
@@ -210,7 +210,7 @@ test('Offline has no count before the first Check; Check, only there, asks for a
   assert.ok(await js('return browser.permissions.contains({ origins: ["<all_urls>"] })'), 'asked in the click')
 })
 
-test('Check pressed with Enter turns into Cancel and keeps the focus', async () => {
+test('Check all pressed with Enter turns into Cancel and keeps the focus', async () => {
   await seed()
   await edit()
   await opened('Offline')
@@ -220,7 +220,10 @@ test('Check pressed with Enter turns into Cancel and keeps the focus', async () 
     new MutationObserver(() => window.seen.push(check.textContent.trim() + ' ' + document.activeElement.id))
       .observe(check, { childList: true, characterData: true, subtree: true })`)
   await press(Key.ENTER)
-  await is('went and came', () => js('return window.seen.filter((each, index) => each !== window.seen[index - 1])'), ['Cancel viewFilter', 'Check viewFilter'])
+  await is('went and came', () => js('return window.seen.filter((each, index) => each !== window.seen[index - 1])'), [
+    'Cancel viewFilter',
+    'Check all viewFilter'
+  ])
   assert.equal(await js('return document.activeElement.id'), 'viewFilter')
 })
 

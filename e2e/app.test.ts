@@ -627,7 +627,7 @@ test('Esc takes back what was typed in place', async () => {
   await until('the plus again', () => js("return document.querySelector('.AddSpark input') === null"))
   assert.equal(await sparkCount(), 2)
   await click('#newGroup')
-  assert.equal(await js("return document.querySelector('.NewGroupInput').placeholder"), 'Add name')
+  assert.equal(await js("return document.querySelector('.NewGroupInput').placeholder"), 'Add view')
   await press('Nothing', Key.ESCAPE)
   await until('the button again', () => js("return document.querySelector('#newGroup') !== null"))
   assert.equal(await js("return document.querySelectorAll('.Rail .Group').length"), 5, 'what is built in only')
@@ -642,7 +642,7 @@ test('Esc takes back what was typed in place', async () => {
   await edit()
 })
 
-test('Reset settings leaves the sparks, and needs no notification: it shows', async () => {
+test('Reset settings saves a backup first, and leaves the sparks', async () => {
   await home()
   await edit()
   await click('[data-setting="color"] [data-value="ocean"]')
@@ -650,7 +650,7 @@ test('Reset settings leaves the sparks, and needs no notification: it shows', as
   await confirmInSettings('ask-reset-settings')
   await until('the color back', () => js("return document.documentElement.dataset.color === 'firedial'"))
   assert.equal(await sparkCount(), 2)
-  assert.ok(await noNotification())
+  assert.deepEqual(await notifications(), ['Backup saved to Downloads'])
 })
 
 test('Export names the file and says where it went', async () => {
@@ -662,7 +662,7 @@ test('Export names the file and says where it went', async () => {
     const [stack, options, history] = ['#firedial-toasts', '.Options', '#history'].map((selector) => document.querySelector(selector).getBoundingClientRect())
     return [options.left - stack.right, history.top - stack.bottom].map(Math.round)`)
   assert.deepEqual(place, [12, 12], 'clear of the room for the scrollbar')
-  const [file] = saved()
+  const file = saved().find((name) => !name.includes('_autobackup'))
   assert.match(file ?? '', /^firedial_\d{4}-\d{2}-\d{2}_\d{6}\.json$/)
   assert.equal(message, 'Backup exported')
   const backup: unknown = JSON.parse(readFileSync(join(downloads, file ?? ''), 'utf8'))

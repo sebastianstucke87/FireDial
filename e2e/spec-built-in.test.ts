@@ -34,7 +34,7 @@ const says = (): Promise<string> => js("const note = document.querySelector('#ma
 const beside = (): Promise<string> =>
   js("const button = document.querySelector('#viewFilter'); return button.checkVisibility() ? button.textContent.trim() : ''")
 
-// A real click: Check may ask for site access in it.
+// A real click: Check all may ask for site access in it.
 async function check(): Promise<void> {
   await driver.findElement(By.css('#viewFilter')).click()
   await until('the check to be done', async () => (await rowCount('Offline')) !== '' && (await js("return document.querySelector('#checkCard').hidden")))

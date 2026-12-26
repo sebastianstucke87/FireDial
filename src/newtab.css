@@ -607,7 +607,7 @@ input::placeholder {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  container-type: inline-size;
+  container: content / inline-size;
 }
 
 /* the bar in the middle of the space above --first-row; below it, .Main's padding comes on top.
@@ -615,21 +615,36 @@ input::placeholder {
 .Top {
   container: top / inline-size; /* Edit view and the sort follow its width */
   display: grid;
-  grid-template-columns: minmax(132px, 1fr) minmax(0, 600px) minmax(132px, 1fr);
+  grid-template-columns: minmax(var(--view-button), 1fr) [search] minmax(0, 600px) minmax(var(--view-button), 1fr);
   justify-content: center;
   align-items: center;
   gap: 16px;
   padding: calc((var(--first-row) - 48px) / 2) var(--scrollbar) calc((var(--first-row) - 48px) / 2 - 20px) var(--side);
+
+  --view-button: 186px; /* Merge duplicates, the widest */
 }
 
 /* too narrow for a middle: the search takes all but the room for Add view */
-@container (width < 700px) {
+@container content (width < 880px) {
   .Top {
-    grid-template-columns: minmax(0, 1fr) 132px;
+    grid-template-columns: [search] minmax(0, 1fr) var(--view-button);
+  }
+}
+
+/* narrower still, the search needs the room: the button is its icon alone */
+@container content (width < 600px) {
+  .Top {
+    --view-button: 48px;
   }
 
-  .Top .SearchWrap {
-    grid-column: 1;
+  body:not(.editing) .Button.ViewFilter {
+    justify-content: center;
+    width: 48px;
+    padding: 0;
+  }
+
+  body:not(.editing) .ViewFilter span {
+    display: none;
   }
 }
 
@@ -716,7 +731,7 @@ input::placeholder {
 
 /* Edit view and Add view are as wide */
 .ViewFilter span {
-  min-width: 4.8em; /* Merge all fits: every view's button is as wide */
+  min-width: 8.1em; /* Merge duplicates fits: every view's button is as wide */
 }
 
 .Button.ViewFilter:hover {
@@ -846,7 +861,7 @@ input::placeholder {
   --round: 24px;
 
   position: relative;
-  grid-column: 2;
+  grid-column: search;
   width: 100%;
   min-width: 0; /* chips never widen it */
 }

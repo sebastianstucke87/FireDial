@@ -71,7 +71,7 @@ const TWINS: NonNullable<Seed['sparks']> = [
 ]
 const ALL_TWINS = ['Docs', 'Docs', 'News', 'News']
 
-test('Merge all keeps what it merged in Duplicates, through Undo and Redo, and Add view makes a view of it', async () => {
+test('Merge duplicates keeps what it merged in Duplicates, through Undo and Redo, and Add view makes a view of it', async () => {
   await entry('Duplicates', { sparks: TWINS })
   await is('the duplicates', shown, ALL_TWINS)
   await click('#viewFilter')
@@ -111,7 +111,7 @@ test('one group merged is a notification, and a click on it leads to the spark',
   await is('lit up', revealed, ['Docs'])
 })
 
-test('Merge all asks first when the URLs differ', async () => {
+test('Merge duplicates asks first when the URLs differ', async () => {
   await entry('Duplicates', {
     sparks: [
       ['Docs', 'docs'],

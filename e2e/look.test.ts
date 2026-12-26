@@ -418,6 +418,30 @@ test('all sparks of a page have one size, whatever their names and labels are', 
   }
 })
 
+test('beside the search there is room for every button, and its hint is never cut off', async () => {
+  await seed({ sparks: SPARKS })
+  const widths: string[] = []
+  for (const width of [1400, 1121, 1100, 1000, 840, 830, 720]) {
+    await driver.manage().window().setRect({ width, height: 900 })
+    await until(`${width} wide`, () => js('return innerWidth === arguments[0]', width))
+    for (const name of ['Duplicates', 'Empty', 'Offline', 'Unlabeled']) {
+      await open(name)
+      await drawn()
+      const [left, button, isCut, hint, room] = await js<[number, number, boolean, number, number]>(`
+        const [field, button, words] = ['#search', '#viewFilter', '#viewFilter span'].map((each) => document.querySelector(each))
+        const pen = document.createElement('canvas').getContext('2d')
+        pen.font = getComputedStyle(field).font
+        return [button.getBoundingClientRect().left, button.getBoundingClientRect().width, words.scrollWidth > words.clientWidth,
+          pen.measureText(field.placeholder).width, field.clientWidth]`)
+      assert.ok(!isCut, `${name} at ${width}: the button's words are cut off`)
+      assert.ok(hint <= room, `${name} at ${width}: the hint needs ${hint} and has ${room}`)
+      widths.push(`${width}: ${left} ${button}`)
+    }
+  }
+  assert.equal(new Set(widths).size, 7, `one place and size at each width: ${[...new Set(widths)].join(', ')}`)
+  await driver.manage().window().setRect({ width: 1400, height: 900 })
+})
+
 for (const [law, said] of Object.entries(LAWS))
   test(`on every screen ${said}`, () => {
     assert.ok(isDone, `only ${walked.length} screens seen, the last: ${walked.at(-1)}`)

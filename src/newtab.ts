@@ -1553,12 +1553,12 @@ const viewAction = (): MainAction =>
 
 // What a built-in entry is there for: for all their sparks at once, nothing marked.
 function entryAction(): (MainAction & { run: () => void }) | null {
-  if (isOnEntry('duplicates')) return { text: 'Merge all', symbol: '#i-merge', isOff: !lists.of(store.doc).similar.length, run: () => void mergeAll() }
+  if (isOnEntry('duplicates')) return { text: 'Merge duplicates', symbol: '#i-merge', isOff: !lists.of(store.doc).similar.length, run: () => void mergeAll() }
   if (isOnEntry('empty')) return { text: 'Delete empty', symbol: '#i-trash', isOff: !emptyOnes().length, run: () => void deleteItems(asMarks(emptyOnes())) }
   if (isOnEntry('unlabeled')) return { text: 'Label all', symbol: '#i-tag', isOff: !visibleSparks().length, run: () => void labelEach() }
   if (!isOnEntry('offline')) return null
   return {
-    text: checking ? 'Cancel' : 'Check',
+    text: checking ? 'Cancel' : 'Check all',
     symbol: checking ? '#i-x' : '#i-globe-off',
     isOff: !checking && !store.doc.sparks.length,
     run: () => void checkOffline()
@@ -1841,7 +1841,7 @@ async function mergeLabels(labels: readonly LabelName[]): Promise<void> {
 const mergeAll = (): Promise<void> =>
   mergeHeldSparks(
     lists.of(store.doc).similar.map((group) => group.map((spark) => spark.id)),
-    'Merge all'
+    'Merge duplicates'
   )
 
 // Undo takes it back. Sparks of the same name can be different pages though: that's said first.
@@ -2296,7 +2296,7 @@ function startNewGroup(sparks: readonly SparkId[] = []): void {
   const to = side // as it is now: a drop on the + of the list lent gives it back
   const input = el('input', {
     class: 'NewGroupInput',
-    placeholder: 'Add name',
+    placeholder: to === 'labels' ? 'Add label' : 'Add view', // which list it's for
     'aria-label': to === 'labels' ? 'Label name' : 'View name'
   })
   newGroup.replaceWith(input)

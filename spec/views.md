@@ -21,6 +21,7 @@
 | V3   | Edit is on | rename `news` to `press`; undo     | the list is `news`, `Mine`; `Alpha` has the labels `news`           |
 | V5   | Edit is on | rename `Mine` to `Work`            | the list is `news`, `Work`; the filter of `Work` is `+Work`         |
 | V6   |            | add the view `Work`                | the list is `news`, `Mine`, `Work`; the filter of `Work` is `+Work` |
+| V47  |            | click the + of the sidebar         | the new row asks for `Add view`                                     |
 | V7   |            | add the view `web`                 | `web` is open; it shows `Beta`, `Gamma`                             |
 
 ## Deleting a view

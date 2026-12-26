@@ -361,7 +361,7 @@ export async function restore(driver: WebDriver, until: Until, backup: object): 
 
 // FireDial is open, with site access. The most important parts of the sidebar's lists, with the
 // mouse: one label is dragged before another, the two are merged, and the one left is dragged,
-// over Views, onto the +; two duplicates become one, Check finds the gone page, Back returns, and an
+// over Views, onto the +; two duplicates become one, Check all finds the gone page, Back returns, and an
 // entry without sparks says so. For Chrome and Edge: Selenium can't drop in Firefox. base: a local
 // site whose page /gone is gone.
 export async function checkSidebar(driver: WebDriver, until: Until, base: string): Promise<void> {

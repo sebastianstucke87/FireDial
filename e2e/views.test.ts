@@ -318,6 +318,7 @@ test('Remove from a view takes its label, and says what its filter still shows',
   await include('web')
   await click('#ruleModal .Button--primary')
   await until('web in Work, by name', async () => (await sparkTitles()).join() === 'beta.example,gamma.example')
+  await press(Key.ESCAPE) // the right-click marked Work: with it marked, sparks can only be deleted
   await js("[...document.querySelectorAll('#sparks .Spark[data-id]')].find((tile) => tile.querySelector('.Title').textContent === 'gamma.example').click()")
   await clearNotifications()
   await click('#removeFromView')

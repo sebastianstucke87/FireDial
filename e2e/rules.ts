@@ -98,6 +98,7 @@ const DO: readonly Phrase[] = [
     }
   ],
   [`click ${NAME}`, (name = '') => pressButton(name)],
+  ['click the \\+ of the sidebar', () => mouse.click(['#newGroup', null])],
   [`in the menu of the spark ${NAME} pick ${NAME}`, (name = '', entry = '') => menuOf(tile(name), entry)],
   [`in the menu of (?:the )?(?:view|label|entry) ${NAME} pick ${NAME}`, (name = '', entry = '') => menuOf(page.row(name), entry)],
   [`type ${NAME}`, (text = '') => press(text)],
@@ -152,6 +153,7 @@ const THEN: readonly Phrase[] = [
     `marked are ${NAMES}`,
     (names = '') => is('what is marked', async () => sorted([...(await page.markedSparks()), ...(await page.marked())]), sorted(namesIn(names)))
   ],
+  [`the new row asks for ${NAME}`, (text = '') => is('the hint', () => js("return document.querySelector('.NewGroupInput')?.placeholder ?? ''"), text)],
   [`the notification says ${NAME}`, (text = '') => page.told(text)],
   [
     'no notification',

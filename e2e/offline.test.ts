@@ -1,4 +1,4 @@
-// Offline in a real Firefox, an entry at the bottom of the sidebar: Check asks for site access in its click and finds
+// Offline in a real Firefox, an entry at the bottom of the sidebar: Check all asks for site access in its click and finds
 // the sparks whose page is gone or whose site doesn't answer; opening a spark checks nothing;
 // without a connection nothing is marked. The tests build on each other.
 
@@ -106,11 +106,11 @@ async function setEditing(on: boolean): Promise<void> {
   if ((await editing()) !== on) await click('#editToggle')
 }
 
-// Check is done: its progress gone and this many listed.
+// Check all is done: its progress gone and this many listed.
 const checked = (count: string): Promise<void> =>
   waitFor(`${count} offline`, async () => (await countOf()) === count && (await js<boolean>("return document.querySelector('#checkCard').hidden")))
 
-// Check, clicked for real: the click itself may ask for site access.
+// Check all, clicked for real: the click itself may ask for site access.
 async function pressCheck(): Promise<void> {
   await setEditing(false)
   await showOffline()
@@ -152,14 +152,14 @@ test('a fresh FireDial lists Offline, empty and without a count, the same in Edi
   assert.deepEqual(await listedUrls(), [])
   assert.equal(await note(), 'Not checked yet')
   const button = (): Promise<string> => js("const button = document.querySelector('#viewFilter'); return button.checkVisibility() ? button.title : ''")
-  assert.equal(await button(), 'Check', 'outside Edit')
+  assert.equal(await button(), 'Check all', 'outside Edit')
   await setEditing(true)
-  assert.equal(await button(), 'Check', 'in Edit')
+  assert.equal(await button(), 'Check all', 'in Edit')
   assert.equal(await note(), 'Not checked yet')
   await setEditing(false)
 })
 
-test('Check asks for site access in its click, shows how far it is, and finds the gone pages and the site that does not answer', async () => {
+test('Check all asks for site access in its click, shows how far it is, and finds the gone pages and the site that does not answer', async () => {
   await js('return browser.permissions.remove({ origins: ["<all_urls>"] })')
   await js(`window.checkTexts = []
     new MutationObserver(() => {
@@ -175,7 +175,7 @@ test('Check asks for site access in its click, shows how far it is, and finds th
     (await js<string[]>('return window.checkTexts')).some((text) => text.startsWith('Checking sparks')),
     'progress shown'
   )
-  assert.equal(await js("return document.querySelector('#viewFilter').title"), 'Check', 'ready again')
+  assert.equal(await js("return document.querySelector('#viewFilter').title"), 'Check all', 'ready again')
   await setEditing(false)
   await showOffline()
   assert.deepEqual((await listedUrls()).toSorted(), [`${base}/gone`, `${base}/removed`, down].toSorted())
@@ -196,7 +196,7 @@ test('opening a spark checks nothing, however long ago it was checked', async ()
   answers.set('/ok', 200)
 })
 
-test('a second click on Check cancels it: what was found stays, nothing else is marked', async () => {
+test('a second click on Check all cancels it: what was found stays, nothing else is marked', async () => {
   const before = await stored(`check:${base}/removed`)
   const button = (): Promise<string> => js("return document.querySelector('#viewFilter').title")
   isSilent = true
@@ -204,7 +204,7 @@ test('a second click on Check cancels it: what was found stays, nothing else is 
   await pressCheck()
   await until('Cancel', async () => (await button()) === 'Cancel')
   await driver.findElement(By.css('#viewFilter')).click()
-  await until('Check again', async () => (await button()) === 'Check')
+  await until('Check all again', async () => (await button()) === 'Check all')
   isSilent = false
   server.closeAllConnections()
   assert.ok(await js("return document.querySelector('#checkCard').hidden"))
@@ -212,7 +212,7 @@ test('a second click on Check cancels it: what was found stays, nothing else is 
   assert.deepEqual(await stored(`check:${base}/removed`), before)
 })
 
-test('a page back online leaves Offline with the next Check', async () => {
+test('a page back online leaves Offline with the next Check all', async () => {
   await pressCheck()
   await checked('2')
   await setEditing(false)
@@ -221,7 +221,7 @@ test('a page back online leaves Offline with the next Check', async () => {
   assert.equal(await countOf(), '2')
 })
 
-test('Check without a connection says so and marks nothing', async () => {
+test('Check all without a connection says so and marks nothing', async () => {
   server.closeAllConnections()
   await new Promise((resolve) => server.close(resolve))
   await clearNotifications()
