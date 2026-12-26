@@ -119,6 +119,7 @@ const HERE_ONLY: Readonly<Record<string, string>> = {
   nudged: 'the lists scrolled here, which need no hint any more',
   bookmarkMap: "this browser's bookmark ids",
   syncedRev: 'how far the bookmarks are',
+  bookmarkBase: 'how far the bookmarks are',
   sync: 'whether and how this browser syncs',
   syncBase: 'how far the sync is',
   syncIcons: 'how far the sync is',

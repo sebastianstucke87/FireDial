@@ -6,14 +6,18 @@
 // the bookmarks after a change in Firefox. Both only compare and fix, so running either one again
 // changes nothing, and the bookmark events of a push run into a pull that finds nothing to do.
 // Pull goes through the store like any change, so even a deletion in Firefox can be undone.
+// The doc as it was when both were last in step is kept as well: when both changed since, a push first
+// takes in what changed in the folder.
 // Push never removes what it doesn't know: only bookmarks it made or adopted. Folders inside
 // FireDial's folder are left alone.
 
 import * as z from 'zod/mini'
 
+import { diff } from './history.ts'
 import {
   allocSpark,
   allocViewId,
+  canonicalize,
   isSameRule,
   hasCommas,
   isCalledView,
@@ -39,7 +43,9 @@ import {
 } from './model.ts'
 import type { Doc, LabelName, Spark, View } from './model.ts'
 import type { BookmarkTree } from './browser/index.ts'
+import { docItems, parseDoc } from './store.ts'
 import type { KeyValue, Store } from './store.ts'
+import { becomes, rebase } from './sync.ts'
 
 function rootTitle(): string {
   return 'FireDial'
@@ -374,6 +380,41 @@ function applyTree(doc: Doc, root: TreeNode, map: BookmarkMap, tree: BookmarkTre
   return (isOldLabels || isOldViews) && hasCommas(own)
 }
 
+// The doc with what changed in the folder since both were last in step (base) as well; null when nothing did.
+// Where both changed the same thing, the doc's counts. New bookmarks are left for the pull, and what's
+// gone from the folder comes back, as the doc still has it.
+function withFolder(base: Doc, doc: Doc, root: TreeNode, map: BookmarkMap, tree: BookmarkTree): Doc | null {
+  const [had, present] = [new Set(base.sparks.map(({ id }) => id)), new Set(childrenOf(root).map(({ id }) => id))]
+  const both: BookmarkMap = { ...map, sparks: new Map([...map.sparks].filter(([id, bookmarkId]) => had.has(id) && present.has(bookmarkId))) }
+  const shared = new Set(both.sparks.values())
+  const children = childrenOf(root).filter((node) => !isSpark(tree, node) || shared.has(node.id))
+  const folder = structuredClone(base)
+  folder.nextViewId = doc.nextViewId // no new view gets the id of one made here
+  applyTree(folder, { ...root, children }, both, tree)
+
+  // A new view in the folder that isn't new there: an interrupted push wrote it, or it's deleted here.
+  const old = new Set(base.views.map(({ id }) => id))
+  const made = doc.views.filter(({ id }) => !old.has(id))
+  const keys = new Set(map.views?.values())
+  const isKnown = (view: View): boolean =>
+    keys.has(both.views?.get(view.id) ?? '') || made.some((own) => sameLabel(own.title, view.title) && isSameRule(own.rule, view.rule))
+  const views = folder.views.filter((view) => old.has(view.id) || !isKnown(view))
+  const all = new Map([...base.views, ...views].map((view) => [String(view.id), view]))
+  const order = mergeByAge(
+    views.map(({ id }) => String(id)),
+    base.views.map(({ id }) => String(id))
+  )
+  folder.views = order.flatMap((id) => all.get(id) ?? [])
+  canonicalize(folder)
+  if (!diff(base, folder, null, null)) return null
+
+  const { nextViewId } = folder
+  folder.nextViewId = base.nextViewId // else rebase would give the views made here new ids
+  const merged = rebase(base, doc, folder)
+  merged.nextViewId = Math.max(merged.nextViewId, nextViewId)
+  return merged
+}
+
 // The folder with what's in it; undefined once it's deleted.
 async function fetchRoot(api: BookmarkApi, id: string): Promise<TreeNode | undefined> {
   const [root] = await api.getSubTree(id).catch(() => [])
@@ -647,11 +688,27 @@ export class BookmarkSync {
   private async push(): Promise<void> {
     await this.store.load()
     const { map, syncedRev } = await this.readSyncState()
+    if (this.store.revision === syncedRev && map.root !== null) return
+    if (!(await this.takeFolder(map))) {
+      this.wantPush = true // changed meanwhile: once more
+      return
+    }
     const { doc, revision } = this.store
-    if (revision === syncedRev && map.root !== null) return
     const save = (): Promise<void> => this.kv.set({ bookmarkMap: serializeMap(map) })
     await new Pusher(this.api, this.tree, map, save).push(doc)
-    await this.kv.set({ bookmarkMap: serializeMap(map), syncedRev: revision })
+    await this.kv.set({ bookmarkMap: serializeMap(map), syncedRev: revision, bookmarkBase: docItems(doc) })
+  }
+
+  // Takes in what changed in the folder since both were last in step. false when the store changed meanwhile.
+  private async takeFolder(map: BookmarkMap): Promise<boolean> {
+    const root = await mappedRoot(this.api, map)
+    if (!root) {
+      await this.kv.remove('bookmarkBase') // there will be another folder
+      return true
+    }
+    const base = z.record(z.string(), z.unknown()).safeParse((await this.kv.get('bookmarkBase'))['bookmarkBase'])
+    const merged = base.success ? withFolder(parseDoc(base.data), this.store.doc, root, map, this.tree) : null
+    return !merged || this.store.commit(becomes(merged), { unchecked: true, ifRevision: this.store.revision })
   }
 
   private async pull(): Promise<void> {
@@ -684,7 +741,12 @@ export class BookmarkSync {
     const ids = new Set(sparks.map((spark) => spark.id))
     const isBehind =
       folder.isBehind || [...map.sparks.keys()].some((id) => !ids.has(id)) || normalViews(views).some(({ id }) => map.views && !map.views.has(id))
-    await this.kv.set({ bookmarkMap: serializeMap(map), syncedRev: isBehind ? 0 : this.store.revision })
+    const { doc, revision } = this.store
+    await this.kv.set({
+      bookmarkMap: serializeMap(map),
+      syncedRev: isBehind ? 0 : revision,
+      ...(revision === syncedRev ? {} : { bookmarkBase: docItems(doc) })
+    })
     this.wantPush = true
   }
 }

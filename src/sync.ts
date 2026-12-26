@@ -262,7 +262,7 @@ function renumber(doc: Doc, sparkIds: ReadonlyMap<SparkId, SparkId>, viewIds: Re
 }
 
 // Makes the store's doc this one, as one undo step. Ids never go back: undo may bring back any.
-function becomes(target: Doc) {
+export function becomes(target: Doc) {
   return (doc: Doc): undefined => {
     const copy = structuredClone(target)
     doc.views = copy.views
