@@ -1,7 +1,6 @@
 // FireDial new tab page.
 
 import './start.ts'
-import { setUpState } from './page/state.ts'
 import { setUpBack } from './page/back.ts'
 import { setUpTiles } from './page/tiles.ts'
 import { setUpSidebar } from './page/sidebar.ts'
@@ -23,7 +22,6 @@ import { setUpQuestions } from './page/questions.ts'
 import { setUpWelcome } from './page/welcome.ts'
 
 // In this order: listeners on the document run in the order they are added.
-setUpState()
 setUpBack()
 setUpTiles()
 setUpSidebar()

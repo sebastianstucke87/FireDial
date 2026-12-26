@@ -77,6 +77,11 @@ const nudged = async (): Promise<string[]> => {
   const { nudged: names } = await browserKeyValue.get('nudged')
   return Array.isArray(names) ? names.filter((name) => typeof name === 'string') : []
 }
+// At once, not with the listeners: a dialog asks for it as it's made, and those import this file.
+rememberNudges({
+  scrolled: async (name) => (await nudged()).includes(name),
+  remember: (name) => void nudged().then((names) => browserKeyValue.set({ nudged: [...new Set([...names, name])] }))
+})
 
 const THUMB_MAX_WIDTH = 640
 export const SMALL_IMAGE = 128 // px wide: an icon rather than a screenshot
@@ -234,11 +239,4 @@ export async function shrinkImage(src: string): Promise<string> {
 export const notify = (text: string, to?: { reveal: ToastReveal; run: () => void }): void => {
   showToast(...toastArgs(text, store.doc.prefs, to?.reveal), to?.run)
   raiseToasts()
-}
-
-export function setUpState(): void {
-  rememberNudges({
-    scrolled: async (name) => (await nudged()).includes(name),
-    remember: (name) => void nudged().then((names) => browserKeyValue.set({ nudged: [...new Set([...names, name])] }))
-  })
 }
