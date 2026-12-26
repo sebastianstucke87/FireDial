@@ -9,7 +9,11 @@ const TABLES = [
   ['Spark', 'Labels'],
   ['Rule', 'Typed', 'Chip', 'Finds'],
   ['Rule', 'Steps', 'Chips', 'Finds'],
-  ['Rule', 'Steps', 'Typed', 'Offers', 'Enter takes']
+  ['Rule', 'Steps', 'Typed', 'Offers', 'Enter takes'],
+  ['Spark', 'Labels', 'URL'],
+  ['View'],
+  ['Label'],
+  ['Rule', 'Given', 'Do', 'Then']
 ].map((columns) => columns.join(' | '))
 const OLD_WORDS: Readonly<Record<string, string>> = { word: 'text', group: 'view', address: 'URL', thumbnail: 'preview' }
 const SIGN_READ = /\[(?:\\?-\+|\+\\?-)\]|(?:startsWith|indexOf)\('[-+]'\)|\[0\] === '[-+]'|charAt\(0\) === '[-+]'/
@@ -28,9 +32,9 @@ const seen = new Map<string, string>()
 
 for (const file of specFiles()) {
   const path = `spec/${file}`
-  if (!tests.some((test) => test.includes(`rowsOf('${file}')`))) problems.push(`${path}: no test runs its rules`)
+  if (!tests.some((test) => [`rowsOf('${file}')`, `runRules('${file}'`].some((run) => test.includes(run)))) problems.push(`${path}: no test runs its rules`)
   for (const row of rowsOf(file)) {
-    const { Rule, Steps, Typed } = row
+    const { Rule, Steps, Typed, Then } = row
     const columns = Object.keys(row).join(' | ')
     if (!TABLES.includes(columns)) problems.push(`${path}: unknown table: ${columns}`)
     if (Rule === undefined) continue
@@ -38,6 +42,7 @@ for (const file of specFiles()) {
     if (seen.has(Rule)) problems.push(`${path}: ${Rule} is there twice, also in ${seen.get(Rule) ?? ''}`)
     seen.set(Rule, path)
     if (Typed !== undefined && !/^`[^`]+`$/.test(Typed)) problems.push(`${path}: ${Rule}: what's typed goes in backticks: ${Typed}`)
+    if (Then === '') problems.push(`${path}: ${Rule}: nothing to see for it`)
     for (const step of stepsIn(Steps)) if (!parseStep(step)) problems.push(`${path}: ${Rule}: unknown step: ${step}`)
   }
   linesOf(path).forEach((line, at) => {

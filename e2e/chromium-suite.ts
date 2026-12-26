@@ -12,7 +12,7 @@ import { By, Key } from 'selenium-webdriver'
 import type chromium from 'selenium-webdriver/chromium.js'
 import * as z from 'zod/mini'
 
-import { checkDrops, checkHighlightOutlivesRedraw, checkNoticeAboveWelcome, checkSidebar, checkViewChips, checkViewSort } from './checks.ts'
+import { checkDrops, checkHighlightOutlivesRedraw, checkNoticeAboveWelcome, checkPreviews, checkSidebar, checkViewChips, checkViewSort } from './checks.ts'
 import { startChromium, until as untilIn } from './chromium.ts'
 import type { Chromium } from './chromium.ts'
 
@@ -169,6 +169,8 @@ export function chromiumTests(browser: Chromium, name: string): void {
   test(`the sidebar merges labels and duplicates by drag and drop, checks for gone pages and goes Back in ${name}`, () => withOwn(checkSidebar))
 
   test(`in ${name}, drops add to a view's filter, make views of sparks and labels, and Match all refuses a label`, () => withOwn(checkDrops))
+
+  test(`in ${name}, Refresh takes a page's picture, and none of an error page`, () => withOwn(checkPreviews))
 
   // Runs code in the extension's background worker, over the DevTools protocol: WebDriver can't.
   async function inBackground(expression: string): Promise<unknown> {

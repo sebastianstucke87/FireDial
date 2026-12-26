@@ -148,6 +148,7 @@ export async function seed({
   })
   await open('All')
   await until('All', async () => (await openView()) === 'All')
+  if ((await list()) !== 'Views') await switchTo('Views') // the last test may have left the labels there
 }
 
 // Replaces what's in the field: a click into a name puts the cursor there, selecting nothing.

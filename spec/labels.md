@@ -1,0 +1,85 @@
+# Labels
+
+| Spark | Labels    |
+| ----- | --------- |
+| Alpha | news      |
+| Beta  | web       |
+| Gamma | news, web |
+| Delta |           |
+| Echo  |           |
+
+| View |
+| ---- |
+| news |
+| Mine |
+| Mine |
+
+| Label |
+| ----- |
+| idea  |
+
+## The list of labels
+
+| Rule | Given                             | Do                                                                                                 | Then                                                                               |
+| ---- | --------------------------------- | -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| L1   |                                   | list the labels                                                                                    | the list is `idea`, `Mine`, `news`, `web`                                          |
+| L2   | the labels are listed             | list the views                                                                                     | the list is `news`, `Mine`, `Mine`                                                 |
+| L3   | the labels are listed             | add the label `Zoo`; reload                                                                        | the list is `idea`, `Mine`, `news`, `web`, `Zoo`                                   |
+| L4   | the labels are listed             | add the label `Zoo`; undo                                                                          | the list is `idea`, `Mine`, `news`, `web`                                          |
+| L5   | the labels are listed             | add the label `WEB`                                                                                | the list is `idea`, `Mine`, `news`, `web`                                          |
+| L6   | the labels are listed             | add the label `c++`; add the label `-`; add the label `+web`                                       | listed are also `c++`, `-`, `+web`                                                 |
+| L7   | the labels are listed             | add the label `red, blue`                                                                          | no label has a comma                                                               |
+| L8   | the labels are listed; Edit is on | open `web`; mark the sparks `Beta`, `Gamma`; click `Remove from web`                               | the list is `idea`, `Mine`, `news`, `web`; it shows nothing                        |
+| L9   | the labels are listed; Edit is on | open `web`; mark the sparks `Beta`, `Gamma`; click `Delete`                                        | the list is `idea`, `Mine`, `news`, `web`; the sparks are `Alpha`, `Delta`, `Echo` |
+| L10  | Edit is on                        | list the views; in the menu of the view `news` pick `Delete`; click `Delete view`; list the labels | the list is `idea`, `Mine`, `news`, `web`; `Alpha` has the labels `news`           |
+
+## Rename, merge, delete
+
+| Rule | Given                             | Do                                                | Then                                                                            |
+| ---- | --------------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------- |
+| L11  | the labels are listed; Edit is on | rename `news` to `press`; list the views          | the list is `press`, `Mine`, `Mine`; `Alpha` has the labels `press`             |
+| L12  | the labels are listed; Edit is on | rename `Mine` to `Yours`; list the views          | the list is `news`, `Yours`, `Yours`                                            |
+| L13  | the labels are listed; Edit is on | rename `news` to `web`                            | the list is `idea`, `Mine`, `web`; `Alpha` has the labels `web`                 |
+| L14  | the labels are listed; Edit is on | rename `news` to `web`; undo                      | the list is `idea`, `Mine`, `news`, `web`; `Gamma` has the labels `news`, `web` |
+| L15  | the labels are listed; Edit is on | drag the label `news` onto `web`                  | the list is `idea`, `Mine`, `web`; `Alpha` has the labels `web`; no dialog      |
+| L16  | the labels are listed; Edit is on | drag the label `news` onto `web`; list the views  | the list is `news`, `Mine`, `Mine`                                              |
+| L17  | the labels are listed; Edit is on | mark the labels `web`, `news`; click `Merge`      | the list is `idea`, `Mine`, `web`; `Alpha` has the labels `web`                 |
+| L18  | the labels are listed; Edit is on | drag the label `news` onto `web`; undo            | the list is `idea`, `Mine`, `news`, `web`; `Alpha` has the labels `news`        |
+| L19  | the labels are listed; Edit is on | drag the label `news` onto Delete                 | the list is `idea`, `Mine`, `web`; `Alpha` has the labels nothing; no dialog    |
+| L20  | the labels are listed; Edit is on | drag the label `news` onto Delete; list the views | the list is `news`, `Mine`, `Mine`                                              |
+| L21  | the labels are listed; Edit is on | drag the label `news` onto Delete; undo           | the list is `idea`, `Mine`, `news`, `web`; `Alpha` has the labels `news`        |
+
+## Dropping
+
+| Rule | Given                             | Do                                                                            | Then                                                                 |
+| ---- | --------------------------------- | ----------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| L22  | the labels are listed; Edit is on | drag the spark `Delta` onto `web`                                             | `Delta` has the labels `web`                                         |
+| L23  | the labels are listed; Edit is on | mark the sparks `Alpha`, `Delta`; drag the spark `Delta` onto `idea`          | `Delta` has the labels `idea`; `Alpha` has the labels `idea`, `news` |
+| L24  | the labels are listed; Edit is on | drag the spark `Delta` onto the +; type `Fresh`; press Enter                  | `Delta` has the labels `Fresh`; `All` is open                        |
+| L25  | the labels are listed; Edit is on | drag the label `web` over Views onto `Mine`; list the views; open `Mine`      | it shows `Beta`, `Gamma`; `Beta` has the labels `web`                |
+| L26  | the labels are listed; Edit is on | drag the label `web` over Views onto `news`; list the views; open `news`      | it shows `Alpha`, `Beta`, `Gamma`                                    |
+| L27  | the labels are listed; Edit is on | drag the label `web` over Views onto the +                                    | the list is `news`, `Mine`, `Mine`, `web`                            |
+| L28  | the labels are listed; Edit is on | mark the labels `news`, `web`; click `Add view`                               | there are 4 views; it shows `Alpha`, `Beta`, `Gamma`                 |
+| L29  | Edit is on                        | list the views; open `news`; mark the spark `Alpha`; click `Remove from news` | `Alpha` has the labels nothing; it shows `Gamma`                     |
+
+## Edit labels
+
+| Rule | Given      | Do                                                                                        | Then                                                         |
+| ---- | ---------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| L30  | Edit is on | mark the sparks `Alpha`, `Gamma`; click `Edit labels`                                     | the chips are `news`, `web 1 of 2`; there is no - to pick    |
+| L31  | Edit is on | mark the sparks `Alpha`, `Gamma`; click `Edit labels`; click the chip `web`; click `Save` | `Alpha` has the labels `news`, `web`                         |
+| L32  | Edit is on | mark the sparks `Alpha`, `Gamma`; click `Edit labels`; take off `news`; click `Save`      | `Alpha` has the labels nothing; `Gamma` has the labels `web` |
+| L33  | Edit is on | mark the spark `Delta`; click `Edit labels`; enter `WEB`; click `Save`                    | `Delta` has the labels `web`                                 |
+| L34  | Edit is on | mark the spark `Delta`; click `Edit labels`; enter `we`                                   | the chips are `web`                                          |
+| L35  | Edit is on | mark the spark `Delta`; click `Edit labels`; enter `zoo`; click `Save`                    | `Delta` has the labels `zoo`                                 |
+| L36  | Edit is on | mark the spark `Alpha`; click `Edit labels`; enter `NEWS`                                 | the chips are `news`                                         |
+| L37  | Edit is on | mark the spark `Delta`; click `Edit labels`; enter `c++`; click `Save`                    | `Delta` has the labels `c++`                                 |
+
+## Label all
+
+| Rule | Given               | Do                                                                             | Then                                                         |
+| ---- | ------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------ |
+| L38  | `Unlabeled` is open | click `Label all`; enter `web`; click `Next`; enter `news`; click `Done`       | `Delta` has the labels `web`; `Echo` has the labels `news`   |
+| L39  | `Unlabeled` is open | click `Label all`; enter `web`; click `Next`; enter `news`; click `Done`; undo | `Delta` has the labels `web`; `Echo` has the labels nothing  |
+| L40  | `Unlabeled` is open | click `Label all`; enter `web`; click `Next`; click `Previous`                 | the chips are `web`                                          |
+| L41  | `Unlabeled` is open | click `Label all`; click `Next`; enter `news`; click `Done`                    | `Delta` has the labels nothing; `Echo` has the labels `news` |

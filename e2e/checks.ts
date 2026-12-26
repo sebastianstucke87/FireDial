@@ -521,3 +521,30 @@ export async function checkDrops(driver: WebDriver, until: Until, base: string):
   assert.deepEqual(made?.rule.include, [made?.title, 'web', 'wiki'])
   await js("document.querySelector('#editToggle').click()")
 }
+
+// With site access: Refresh takes the page's picture in front and goes back to FireDial. A page that's
+// gone, or a site that doesn't answer, leaves the old one. base: as for checkSidebar.
+export async function checkPreviews(driver: WebDriver, until: Until, base: string): Promise<void> {
+  const js = <T>(code: string, ...args: unknown[]): Promise<T> => driver.executeScript<T>(code, ...args)
+  const urls = [`${base}/there`, `${base}/gone`, 'http://127.0.0.1:1/']
+  await restore(driver, until, {
+    prefs: { mergeDuplicates: false },
+    views: [],
+    sparks: urls.map((url, id) => ({ id, title: `Spark ${id}`, url, labels: [], thumb: ICON }))
+  })
+  const home = await driver.getWindowHandle()
+  await js("document.querySelector('#editToggle').click()")
+  await js("document.querySelectorAll('#sparks .Spark[data-id]').forEach((spark) => spark.click())")
+  await driver.findElement(By.id('previewBulk')).click()
+  await driver.findElement(By.css('#previewMenu .Dropdown__option')).click()
+  await until('the result', () => js("return document.querySelector('#firedial-toasts') !== null"))
+  assert.deepEqual(await driver.getAllWindowHandles(), [home], 'the tabs closed')
+  const notice = await driver.findElement(By.css('#firedial-toasts > :last-child')).getShadowRoot()
+  assert.equal(await (await notice.findElement(By.css('span'))).getText(), 'Refreshed 1 of 3 previews')
+  const changed = await driver.executeAsyncScript(
+    `const [old, done] = arguments
+    browser.storage.local.get(null).then((all) => done(all.sparks.toSorted((a, b) => a.id - b.id).map(({ thumb }) => all['thumb:' + thumb] !== old)))`,
+    ICON
+  )
+  assert.deepEqual(changed, [true, false, false])
+}

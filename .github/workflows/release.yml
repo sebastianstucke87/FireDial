@@ -125,7 +125,12 @@ jobs:
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main
           echo "FIREDIAL_VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
 
-      - run: npm test
+      # npm test without the browser tests, which the job e2e runs beside this one.
+      - run: |
+          npm run lint
+          npm run build
+          npx web-ext lint --source-dir dist/firefox
+          npx vitest run
 
       # Mutation testing: the unit tests must notice changed logic, see stryker.config.json for the bar.
       # Incremental: results of the last run are reused, only mutants in changed code or under changed tests run again.
@@ -163,6 +168,35 @@ jobs:
           archive: false
           if-no-files-found: warn
 
+  # The browser tests, split over parallel jobs by scripts/e2e-shards.ts: Firefox in shards 1 to 4,
+  # Chrome and Edge in 5. They build what the release job builds.
+  e2e:
+    name: Browser tests ${{ matrix.shard }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # One per shard of scripts/e2e-shards.ts.
+        shard: [1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - run: npm ci
+      - name: Take the version from the tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: echo "FIREDIAL_VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+      - run: npm run build
+      - run: node scripts/e2e-shards.ts run "$SHARD"
+        env:
+          SHARD: ${{ matrix.shard }}
+          JOBS: ${{ strategy.job-total }}
+
   # A tag mutates everything, split over parallel jobs by scripts/mutation-shards.ts: about 5 min
   # instead of 15. They start with the release job; the job mutation joins their reports.
   mutation-shard:
@@ -198,7 +232,7 @@ jobs:
   # Joins the shards' reports, fails below the bar of stryker.config.json and puts the report on the
   # run page as one HTML file, named like the release job's.
   mutation:
-    needs: mutation-shard
+    needs: [mutation-shard, e2e]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -231,12 +265,12 @@ jobs:
           if-no-files-found: warn
 
   # The Firefox Add-ons keys live in the environment firefox-add-ons, which only v* tags may use.
-  # Runs once the release and mutation jobs tested the tag, builds it the same way and submits it.
+  # Runs once the release, e2e and mutation jobs tested the tag, builds it the same way and submits it.
   # Listed versions need review, usually automatic; waiting for it could outlast this job, so submit
   # and finish.
   firefox-add-ons:
     name: Firefox Add-ons
-    needs: [release, mutation]
+    needs: [release, e2e, mutation]
     if: startsWith(github.ref, 'refs/tags/v') && vars.FIREFOX_ADD_ONS_UPLOAD != 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -260,11 +294,11 @@ jobs:
           WEB_EXT_API_SECRET: ${{ secrets.FIREFOX_ADD_ONS_API_SECRET }}
 
   # The Chrome Web Store's keys live in the environment chrome-web-store, which only v* tags may
-  # use. Runs once the release and mutation jobs tested the tag, builds it the same way and submits
-  # it for review.
+  # use. Runs once the release, e2e and mutation jobs tested the tag, builds it the same way and
+  # submits it for review.
   chrome-web-store:
     name: Chrome Web Store
-    needs: [release, mutation]
+    needs: [release, e2e, mutation]
     if: startsWith(github.ref, 'refs/tags/v') && vars.CHROME_WEB_STORE_UPLOAD != 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -303,12 +337,12 @@ jobs:
           REFRESH_TOKEN: ${{ secrets.CHROME_WEB_STORE_REFRESH_TOKEN }}
 
   # The Edge Add-ons keys live in the environment edge-add-ons, which only v* tags may use. Runs once
-  # the release and mutation jobs tested the tag, builds it the same way, uploads it and submits it
-  # for review.
+  # the release, e2e and mutation jobs tested the tag, builds it the same way, uploads it and
+  # submits it for review.
   # Only once EDGE_ADD_ONS_UPLOAD is 'true': the first version went in by hand, through Partner Center.
   edge-add-ons:
     name: Edge Add-ons
-    needs: [release, mutation]
+    needs: [release, e2e, mutation]
     if: startsWith(github.ref, 'refs/tags/v') && vars.EDGE_ADD_ONS_UPLOAD == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15

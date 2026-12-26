@@ -912,11 +912,11 @@ test('Import saves a backup first, sums up over the result already shown, and le
   )
 })
 
-test('a file without sparks changes nothing, and a broken one says so', async () => {
+test('a file with nothing in it changes nothing, and says so', async () => {
   await home()
   await edit()
   const before = saved()
-  await importFile({ format: 'firedial', views: [{ kind: 'normal', title: 'Empty' }], sparks: [] })
+  await importFile({ format: 'firedial', views: [], sparks: [] })
   assert.deepEqual(await openDialogs(), ['Restore failed'])
   assert.match(await text('#importDetail'), /no sparks/)
   assert.equal(await text('#importDone'), 'Close')

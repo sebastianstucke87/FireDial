@@ -9,7 +9,7 @@
     "build": "node scripts/build.ts",
     "format": "prettier --write . && stylelint --fix \"src/**/*.css\"",
     "mutate": "stryker run",
-    "lint": "tsc && oxlint --type-aware && prettier --check . && stylelint \"src/**/*.css\" && html-validate src && knip && node scripts/check-spec.ts",
+    "lint": "tsc && oxlint --type-aware && prettier --check . && stylelint \"src/**/*.css\" && html-validate src && knip && node scripts/check-spec.ts && node scripts/check-look.ts && node scripts/check-words.ts",
     "test": "npm run lint && npm run build && web-ext lint --source-dir dist/firefox && vitest run && node --test --test-concurrency=1 e2e/"
   },
   "dependencies": {

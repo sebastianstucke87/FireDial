@@ -35,3 +35,10 @@ export function parseStep(step: string): { verb: Verb; name: string } | null {
   if (!isVerb(verb) || (verb === 'press') !== key in KEYS) return null
   return { verb, name: name || key }
 }
+
+// The phrases of a cell, with ; between them. A ; in backticks is part of a name.
+export const cellPhrases = (cell: string | undefined): string[] =>
+  (cell ?? '')
+    .split(/;(?=(?:[^`]*`[^`]*`)*[^`]*$)/)
+    .map((phrase) => phrase.trim())
+    .filter(Boolean)
