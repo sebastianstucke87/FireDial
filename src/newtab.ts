@@ -1790,12 +1790,13 @@ const mergeGroups = (held: Marks): SparkId[][] =>
     : []
 const canMerge = (held: Marks): boolean => [viewsToMerge(held), labelsToMerge(held), mergeGroups(held)].some((each) => each.length > 0)
 
-// The first of what's held stays, with what the others have; it lights up. Undo brings them back. Views
-// that become one leave the labels alone, labels that become one the views.
+// Of views and labels the first of what's held stays, of sparks the newest, with what the others have;
+// it lights up. Undo brings them back. Views that become one leave the labels alone, labels that become
+// one the views.
 async function merge(held: Marks): Promise<void> {
   if (viewsToMerge(held).length) await mergeViews(viewsToMerge(held))
   else if (labelsToMerge(held).length) await mergeLabels(labelsToMerge(held))
-  else await mergeHeldSparks(mergeGroups(held))
+  else await mergeHeldSparks(mergeGroups(held), 'Merge')
 }
 
 async function mergeViews(views: readonly View[]): Promise<void> {
@@ -1834,18 +1835,28 @@ async function mergeLabels(labels: readonly LabelName[]): Promise<void> {
   tell(`${labels.length} merged`)
 }
 
+const mergeAll = (): Promise<void> =>
+  mergeHeldSparks(
+    lists.of(store.doc).similar.map((group) => group.map((spark) => spark.id)),
+    'Merge all'
+  )
+
 // Undo takes it back. Sparks of the same name can be different pages though: that's said first.
-async function mergeAll(): Promise<void> {
-  const groups = (): Spark[][] => lists.of(store.doc).similar
-  const lost = groups().filter((group) => !isOnePage(group)).length
-  const text = `Merge ${groups().flat().length} sparks into ${groups().length}? In ${plural(lost, 'group')} the URLs differ: only the newest one is kept.`
-  if (lost && !(await confirm.ask({ title: 'Merge all', text, button: 'Merge', plain: true }))) return
-  // the newest stays, as when duplicates are merged by themselves
-  await mergeHeldSparks(groups().map((group) => group.map((spark) => spark.id).toSorted((a, b) => b - a)))
+function askToMerge(groups: readonly SparkId[][], title: string): Promise<boolean> {
+  const lost = groups.filter((group) => !isOnePage(group.flatMap((id) => sparkById(id) ?? []))).length
+  if (!lost) return Promise.resolve(true)
+  const count = groups.flat().length
+  const text =
+    groups.length > 1
+      ? `Merge ${count} sparks into ${groups.length}? In ${plural(lost, 'group')} the URLs differ: only the newest one is kept.`
+      : `Merge ${count} sparks into 1? The URLs differ: only the newest one is kept.`
+  return confirm.ask({ title, text, button: 'Merge', plain: true })
 }
 
-async function mergeHeldSparks(groups: readonly SparkId[][]): Promise<void> {
-  if (!groups.length) return
+async function mergeHeldSparks(held: readonly SparkId[][], title: string): Promise<void> {
+  if (!held.length || !(await askToMerge(held, title))) return
+  // the newest stays, as when duplicates are merged by themselves
+  const groups = held.map((group) => group.toSorted((a, b) => b - a))
   const isSaved = await change((doc) => {
     for (const group of groups) mergeSparks(doc, group)
     return undefined
@@ -3657,7 +3668,7 @@ grid.addEventListener('drop', (event) => {
   const after = targetId !== null && afterHalf(over, event, isRows())
   endDrag()
   if (isListedId(active)) {
-    if (targetId !== null) void mergeHeldSparks(mergeGroups(nothingElse({ sparks: [targetId, ...sparks] })))
+    if (targetId !== null) void mergeHeldSparks(mergeGroups(nothingElse({ sparks: [targetId, ...sparks] })), 'Merge')
     return
   }
   void reorderSparks(sparks, targetId, after)

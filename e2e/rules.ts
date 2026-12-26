@@ -91,6 +91,12 @@ const DO: readonly Phrase[] = [
       for (const name of namesIn(names)) await page.open(name, Key.CONTROL)
     }
   ],
+  [
+    `mark both sparks ${NAME}`,
+    async (name = '') => {
+      for (const at of [0, 1]) await js(`${page.tile(name, at)}.click()`)
+    }
+  ],
   [`click ${NAME}`, (name = '') => pressButton(name)],
   [`in the menu of the spark ${NAME} pick ${NAME}`, (name = '', entry = '') => menuOf(tile(name), entry)],
   [`in the menu of (?:the )?(?:view|label|entry) ${NAME} pick ${NAME}`, (name = '', entry = '') => menuOf(page.row(name), entry)],

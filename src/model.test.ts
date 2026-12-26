@@ -358,15 +358,30 @@ function similar(...sparks: (readonly [string, string])[]): number[][] {
 }
 const pair = (a: string, b: string): boolean => similar(['a', a], ['b', b]).length === 1
 
-test('similar: the same title, whatever the case and spaces; sparks without one are not', () => {
-  assert.deepEqual(similar(['Foo  Bar', 'https://a.example/'], ['foo bar ', 'https://b.example/'], ['Foo', 'https://c.example/']), [[0, 1]])
-  assert.deepEqual(similar(['', 'https://a.example/'], ['', 'https://b.example/'], ['  ', 'https://c.example/'], [' ', 'https://d.example/']), [])
+test('similar: the same title on one domain, whatever the case and spaces; sparks without one are not', () => {
+  assert.deepEqual(similar(['Foo  Bar', 'https://a.example/1'], ['foo bar ', 'https://a.example/2'], ['Foo', 'https://a.example/3']), [[0, 1]])
+  assert.deepEqual(similar(['', 'https://a.example/1'], ['', 'https://a.example/2'], ['  ', 'https://a.example/3'], [' ', 'https://a.example/4']), [])
   assert.deepEqual(similar(), [])
 })
 
-test('similar: the same page, whatever the scheme, www or a slash at the end', () => {
+test('similar: the same title on different domains is not: subdomain and port count, http or https does not', () => {
+  const named = (a: string, b: string): boolean => similar(['a', a], ['a', b]).length === 1
+  assert.ok(named('https://a.example/x', 'http://a.example/y'))
+  assert.ok(named('https://a.example:443/x', 'https://A.example/y'))
+  assert.ok(named('file:///C:/x', 'file:///C:/y'))
+  assert.ok(named('about:config', 'about:addons'))
+  assert.ok(!named('https://a.example/x', 'https://b.example/x'))
+  assert.ok(!named('https://a.example/x', 'https://www.a.example/x'))
+  assert.ok(!named('https://a.example/x', 'https://sub.a.example/x'))
+  assert.ok(!named('https://a.example/x', 'https://a.example:8080/x'))
+  assert.ok(!named('file:///C:/x', 'about:config'))
+  assert.ok(!named('file:///C:/x', 'https://file/x'))
+})
+
+test('similar: the same page, whatever the scheme or a slash at the end', () => {
   assert.ok(pair('https://a.example/x', 'http://a.example/x'))
-  assert.ok(pair('https://www.a.example/x', 'https://a.example/x/'))
+  assert.ok(pair('https://a.example/x', 'https://a.example/x/'))
+  assert.ok(!pair('https://www.a.example/x', 'https://a.example/x'))
   assert.ok(pair('https://a.example', 'https://A.example/'))
   assert.ok(pair('https://a.example/x', 'https://a.example/x'))
   assert.ok(!pair('https://a.example/x', 'https://a.example/y'))
@@ -374,7 +389,6 @@ test('similar: the same page, whatever the scheme, www or a slash at the end', (
   assert.ok(!pair('https://a.example/x/y', 'https://a.example/xy'))
   assert.ok(!pair('https://a.example/', 'https://b.example/'))
   assert.ok(!pair('https://sub.a.example/', 'https://a.example/'))
-  assert.ok(!pair('https://a.www.example/', 'https://a.example/'), 'www only in front')
   assert.ok(!pair('https://a.example:8080/', 'https://a.example/'))
   assert.ok(!pair('ftp://a.example/', 'https://a.example/'), 'another scheme is another page')
   assert.ok(!pair('ftp://www.a.example/', 'ftp://a.example/'))
@@ -426,11 +440,11 @@ test('similar: what is linked by others is one group, however long the chain', (
   assert.deepEqual(
     similar(
       ['a', 'https://a.example/'],
-      ['b', 'http://www.a.example'],
-      ['B', 'https://b.example/?x=1'],
-      ['c', 'https://b.example/'],
-      ['d', 'https://c.example/'],
-      ['d', 'https://d.example/'],
+      ['b', 'http://a.example'],
+      ['B', 'https://a.example/b?x=1'],
+      ['c', 'https://a.example/b'],
+      ['d', 'https://c.example/1'],
+      ['d', 'https://c.example/2'],
       ['e', 'https://e.example/']
     ),
     [
@@ -448,11 +462,11 @@ test('similar: groups and their sparks go by name, by the address without one, t
     similar(
       ['zoo', 'https://a.example/'],
       ['Yak', 'https://a.example/?a'],
-      ['b', 'https://1.example/'],
-      ['', 'https://www.ant.example/?a'],
+      ['b', 'https://1.example/1'],
+      ['', 'https://ant.example/?a'],
       ['', 'https://ant.example/'],
-      ['B', 'https://2.example/'],
-      ['b', 'https://3.example/']
+      ['B', 'https://1.example/2'],
+      ['b', 'https://1.example/3']
     ),
     [
       [4, 3],

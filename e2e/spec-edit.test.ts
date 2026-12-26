@@ -98,12 +98,6 @@ runRules('edit.md', {
         await press(Key.SPACE)
       }
     ],
-    [
-      `mark both sparks ${NAME}`,
-      async (name = '') => {
-        for (const at of [0, 1]) await js(`${tile(name, at)}.click()`)
-      }
-    ],
     [`click the pencil of ${NAME}`, (name = '') => js(`${tile(name)}.querySelector('.EditSpark').click()`)],
     [
       'click the notification',

@@ -20,11 +20,13 @@ async function store(change: (sparks: Stored[]) => Stored[]): Promise<void> {
   await page.home()
   await page.open('All')
 }
+// A path on the test site, or a whole address that is never opened.
+const address = (path: string): string => (path.includes('://') ? path : `${page.base}/${path}`)
 const also = (title: string, path: string): Promise<void> =>
   store((sparks) => {
     const [first] = sparks
     const id = Math.max(...sparks.map((spark) => spark.id)) + 1
-    return first ? [...sparks, { ...first, id, title, url: `${page.base}/${path}`, labels: [] }] : sparks
+    return first ? [...sparks, { ...first, id, title, url: address(path), labels: [] }] : sparks
   })
 
 const rowCount = (name: string): Promise<string> => js(`return ${page.row(name)}?.querySelector('small')?.textContent ?? ''`)
@@ -66,6 +68,7 @@ runRules('built-in.md', {
   do: [
     [`hide ${NAME} in the settings`, (name = '') => page.click(`[data-setting=${name === 'All' ? 'all' : `show-${name.toLowerCase()}`}] [data-value=off]`)],
     ['check the sparks', check],
+    [`drop the spark ${NAME} on the spark ${NAME}`, (name = '', to = '') => page.drag(page.tile(name), page.tile(to))],
     [`visit the spark ${NAME}`, (name = '') => visit(name)],
     [`give it ${NAME}`, (label = '') => press(label, Key.ENTER)],
     ['click the notification', () => driver.findElement(By.css('#firedial-toasts > :last-child')).click()],
@@ -89,7 +92,7 @@ runRules('built-in.md', {
       `${NAME} is at ${NAME}`,
       (name = '', path = '') =>
         is(`the URL of ${name}`, async () => (await page.stored<Stored[]>('sparks')).filter(({ title }) => title === name).map(({ url }) => url), [
-          `${page.base}/${path}`
+          address(path)
         ])
     ],
     [`the built-in views are ${NAMES}`, (names = '') => is('the built-in views', () => page.texts('#entries .Name'), namesIn(names))],

@@ -1171,15 +1171,16 @@ export function mergeDuplicates(doc: Doc, sharpness: ReadonlyMap<ThumbId, number
   return gone
 }
 
-// What two URLs of one page have in common, and what else each has: its parameters and the part
-// after #. Neither the scheme of a website, nor www, nor a slash at the end makes another page.
-function pageParts(url: string): { page: string; extras: Set<string> } {
+// The domain of a URL, with subdomain and port, or the scheme of one without a host. Then what two
+// URLs of one page have in common, and what else each has: its parameters and the part after #.
+// Neither the scheme of a website nor a slash at the end makes another page.
+function pageParts(url: string): { domain: string; page: string; extras: Set<string> } {
   const parsed = URL.parse(url)
-  if (!parsed) return { page: url, extras: new Set() }
+  if (!parsed) return { domain: url, page: url, extras: new Set() }
   const { protocol, host, pathname, searchParams, hash } = parsed
-  const site = /^https?:/.test(protocol) ? host.replace(/^www\./, '') : `${protocol}//${host}`
+  const site = /^https?:/.test(protocol) ? host : `${protocol}//${host}`
   const params = [...searchParams].map(([name, value]) => `${name}=${value}`)
-  return { page: `${site}${pathname.replace(/\/$/, '')}`, extras: new Set(hash ? [...params, hash] : params) }
+  return { domain: host || protocol, page: `${site}${pathname.replace(/\/$/, '')}`, extras: new Set(hash ? [...params, hash] : params) }
 }
 
 // The first of these whose URL has all the parameters of the others, all being the same page.
@@ -1193,8 +1194,8 @@ export function isOnePage(sparks: readonly Item[]): boolean {
   return !sparks.length || fullestOf(sparks) !== undefined
 }
 
-// Sparks that look like duplicates, for the user to decide: the same title, or the same page, one
-// URL having all the parameters of the other. Groups and their sparks by name.
+// Sparks that look like duplicates, for the user to decide: the same title on the same domain, or the
+// same page, one URL having all the parameters of the other. Groups and their sparks by name.
 export function similarGroups<S extends Item>(sparks: readonly S[]): S[][] {
   const parent = new Map<S, S>()
   const top = (spark: S): S => {
@@ -1206,12 +1207,12 @@ export function similarGroups<S extends Item>(sparks: readonly S[]): S[][] {
     const [first, second] = [top(a), top(b)]
     if (first !== second) parent.set(second, first)
   }
-  const titled = Map.groupBy(
-    sparks.filter((spark) => spark.title.trim()),
-    (spark) => labelKey(spark.title)
-  )
-  for (const [first, ...rest] of titled.values()) for (const spark of rest) if (first) join(first, spark)
   const parts = sparks.map((spark) => ({ spark, ...pageParts(spark.url) }))
+  const titled = Map.groupBy(
+    parts.filter(({ spark }) => spark.title.trim()),
+    ({ spark, domain }) => `${domain}\n${labelKey(spark.title)}`
+  )
+  for (const [first, ...rest] of titled.values()) for (const { spark } of rest) if (first) join(first.spark, spark)
   for (const group of Map.groupBy(parts, ({ page }) => page).values()) {
     if (group.length < 2) continue
     const having = new Map<string, typeof group>()
