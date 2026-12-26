@@ -360,14 +360,14 @@ async function setting(name: 'labels' | 'titles', value: string, on: string): Pr
   await until(`${name} ${value}`, () => js('return document.documentElement.dataset[arguments[0]] === arguments[1]', name, on))
 }
 
-// The sizes of the sparks and the + tile, by layout, Names, Labels and mode: each one size only.
+// The sizes of the sparks and the + tile, by shape, Names, Labels and mode: each one size only.
 async function sizes(mode: string, seen: Map<string, string>): Promise<void> {
-  for (const name of ['Tiles', 'Square', 'List', 'Rows', 'Wide']) {
+  for (const name of Object.keys(SHAPES)) {
     await layout(name)
     for (const names of ['on', 'off'])
       for (const labels of ['colorful', 'hide']) {
-        // a list and rows never hide both
-        if (names === 'off' && labels === 'hide' && (name === 'List' || name === 'Rows')) continue
+        // a bar and a line never hide both
+        if (names === 'off' && labels === 'hide' && (name === 'Bar' || name === 'Line')) continue
         await setting('labels', labels, labels === 'hide' ? 'off' : 'on')
         await setting('titles', names, names)
         await drawn()

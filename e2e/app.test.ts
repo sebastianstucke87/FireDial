@@ -89,7 +89,7 @@ async function addView(name: string): Promise<void> {
 
 // The question a view's delete asks: the view only, or its sparks too.
 async function answerDelete(choice: 'view' | 'sparks'): Promise<void> {
-  await until('the question', async () => (await openDialogs()).some((label) => label.startsWith('Delete ')))
+  await until('the question', async () => (await openDialogs()).some((label) => label.startsWith('Delete')))
   await click(`#deleteViewModal [value="${choice}"]`)
 }
 
