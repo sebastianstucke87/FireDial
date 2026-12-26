@@ -2,6 +2,7 @@
 // on each. A failure says where (state), which law and which element.
 
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { By, Key } from 'selenium-webdriver'
 import { SHAPES } from './checks.ts'
@@ -20,7 +21,8 @@ const LAWS = {
   cut: 'no text is cut off without an ellipsis',
   inside: 'nothing sticks out of its dialog or scrolls sideways',
   dialog: 'a dialog has flame, title and close, Cancel left and the primary action right',
-  words: 'a status is said in words'
+  words: 'a status is said in words',
+  axe: 'axe finds nothing to complain about'
 } as const
 type Law = keyof typeof LAWS
 
@@ -154,6 +156,23 @@ const LOOK = `
   }
   return seen`
 
+// Accessibility rules: all of axe-core's defaults.
+const AXE = readFileSync(new URL('../node_modules/axe-core/axe.min.js', import.meta.url), 'utf8')
+
+// Runs in the page.
+const AXE_RUN = `
+  const done = arguments[arguments.length - 1]
+  window.axe.run(document, { resultTypes: ['violations'] }).then(
+    ({ violations }) => done(violations.flatMap((rule) => rule.nodes.map((node) =>
+      rule.id + ' ' + node.target.join(' ') + ' :: ' + node.failureSummary.replace(/\\s+/g, ' ')))),
+    (error) => done(['run ' + error]))`
+
+async function axe(state: string): Promise<void> {
+  // once for each load of the page
+  if (!(await js('return !!window.axe'))) await driver.executeScript(`${AXE}\nwindow.axe = axe`)
+  for (const found of await driver.executeAsyncScript<string[]>(AXE_RUN)) note('axe', `${state}: ${found}`)
+}
+
 const broken = new Map<Law, Set<string>>()
 const heights = new Map<string, [height: number, where: string]>()
 const walked: string[] = []
@@ -179,6 +198,7 @@ async function look(state: string): Promise<Seen['places']> {
       note(law, `${state} (${kind}): ${element} is ${height} px, not ${first[0]} px as in ${first[1]}`)
     }
   }
+  await axe(state)
   walked.push(state)
   return seen.places
 }

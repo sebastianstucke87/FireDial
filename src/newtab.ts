@@ -4352,6 +4352,7 @@ browser.permissions.onRemoved.addListener(() => void showSiteAccess())
 
 const aboutModal = new Modal($('#aboutModal', HTMLDialogElement), 'About FireDial')
 html('.Modal__title', aboutModal.dialog).replaceChildren($('.Logo', SVGElement).cloneNode(true))
+html('.Modal__body', aboutModal.dialog).tabIndex = 0 // it has nothing to focus, so keys couldn't scroll it
 const confirm = new Confirm()
 
 // The browser's bookmarks, once: read only, into labels and views; then each site's icon, which is
@@ -4843,8 +4844,7 @@ function partialChip(label: LabelName, batch: LabelBatch): HTMLElement {
       class: 'Chip SearchChip',
       'data-label': label,
       style: chipStyle(label),
-      title: plainText(['Add ', userText(label), ' to all']),
-      'aria-label': plainText(['Add ', userText(label), ` to all, on ${count}`])
+      title: plainText(['Add ', userText(label), ' to all']) // the name is the text on it, this says what a click does
     },
     icon('plus'),
     el('span', {}, label),

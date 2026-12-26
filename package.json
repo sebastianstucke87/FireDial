@@ -21,6 +21,7 @@
     "@types/firefox-webext-browser": "^143.0.1",
     "@types/node": "^26.6.12",
     "@types/selenium-webdriver": "^4.35.7",
+    "axe-core": "^4.14.1",
     "chrome-webstore-upload-cli": "^4.0.2",
     "esbuild": "^0.28.2",
     "html-validate": "^11.29.0",

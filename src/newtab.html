@@ -65,7 +65,7 @@
 
     <section class="Content">
       <div class="Top">
-        <div class="SearchWrap">
+        <search class="SearchWrap">
           <div class="Input Search">
             <svg class="icon"><use href="#i-search"/></svg>
             <div class="SearchChips" id="searchChips"></div>
@@ -73,15 +73,15 @@
           </div>
           <!-- [html-validate-disable-next prefer-native-element: search suggestions, not a select] -->
           <div class="Suggest" id="suggest" role="listbox" hidden></div>
-        </div>
-        <div class="GroupPick" id="groupPick"></div>
+        </search>
+        <nav class="GroupPick" id="groupPick" aria-label="View"></nav>
         <div class="TopEnd">
           <button type="button" class="Button ViewFilter" id="viewFilter" data-action="filter-view" hidden><svg class="icon"><use href="#i-funnel"/></svg><span>Edit view</span></button>
           <div class="ViewSort" id="viewSort"></div>
         </div>
       </div>
       <div class="BootError" id="bootError" role="alert" hidden>FireDial couldn't load your data. <button type="button" class="Button" data-action="reload">Reload</button></div>
-      <main class="Main" id="main"><div class="Sparks" id="sparks"></div></main>
+      <main class="Main" id="main"><h1 class="VisuallyHidden">FireDial</h1><div class="Sparks" id="sparks"></div></main>
       <div class="Cards" id="cards">
       <div class="RefreshCard" id="syncCard" role="status" hidden><span id="syncCardText"></span><progress id="syncBar" max="1" value="0"></progress></div>
       <div class="RefreshCard" id="iconCard" role="status" hidden><span id="iconCardText"></span><progress id="iconBar" max="1" value="0"></progress></div>
@@ -246,7 +246,9 @@
     <button type="button" class="Button EditToggle" id="editToggle" data-action="toggle-edit" aria-pressed="false"><svg class="icon"><use href="#i-edit"/></svg><span>Edit</span></button>
   </div>
 
-  <div class="ContextMenu" role="menu" tabindex="-1" hidden></div>
+  <section aria-label="Context menu">
+    <div class="ContextMenu" role="menu" tabindex="-1" hidden></div>
+  </section>
 
   <dialog class="Modal Modal--steady" id="sparkModal">
     <form method="dialog" novalidate>

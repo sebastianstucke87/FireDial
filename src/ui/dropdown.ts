@@ -56,6 +56,7 @@ abstract class Flyout {
     button.setAttribute('aria-expanded', 'false')
     root.classList.add('Dropdown')
     root.append(button, this.list)
+    this.list.setAttribute('aria-label', button.getAttribute('aria-label') ?? '') // the list is named as its button
     addScrollbar(this.list)
     this.list.addEventListener('click', (event) => {
       const at = this.options().findIndex((option) => option === closest(event, '.Dropdown__option'))

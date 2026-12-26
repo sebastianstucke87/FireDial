@@ -189,6 +189,16 @@ select {
   outline-offset: 2px;
 }
 
+/* said to screen readers only */
+.VisuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 /* in a list that scrolls, inside its box: the list's edge would cut it off */
 :is(.Groups, .Options__body, .Modal__body, .RuleList, .ContextMenu, .Dropdown__list) :focus-visible {
   outline-offset: -2px;
@@ -2655,6 +2665,12 @@ body:has(#trash:is(:hover, :focus-visible, .BarButton--over)) .Doomed {
 }
 
 /* ---------- context menu ---------- */
+
+/* its landmark is there only while it's open */
+section:has(> .ContextMenu[hidden]) {
+  display: none;
+}
+
 .ContextMenu {
   position: fixed;
   z-index: 100;
@@ -2745,6 +2761,10 @@ body:has(#trash:is(:hover, :focus-visible, .BarButton--over)) .Doomed {
   margin: -4px -24px;
   padding: 4px 24px;
   overflow: auto;
+}
+
+.Modal__body:focus-visible {
+  outline-offset: -2px; /* or the dialog's edge would cut it off */
 }
 
 /* dialogs with label fields keep one height while their lists open and close */
