@@ -84,6 +84,7 @@ The page of `gone` is gone, all others are there.
 | B55  | also the spark `News` at `news`; also the spark `News` at `news-old`; also the spark `Post` at `news-old`; Edit is on; `Duplicates` is open | mark the sparks `News`, `Post`; click `Merge`; click `Merge` | the sparks are `Alpha`, `Beta`, `Gamma`, `Delta`, `Docs`, `Docs`, `News`, `Post`; `Post` is at `news-old`          |
 | B56  | also the spark `News` at `news`; also the spark `News` at `news-old`; also the spark `Post` at `news-old`; Edit is on; `Duplicates` is open | drop the spark `News` on the spark `Post`                    | the dialog is `Merge`; it asks `Merge 2 sparks into 1? The URLs differ: only the newest one is kept.`              |
 | B57  | also the spark `News` at `news`; also the spark `News` at `news-old`; `Duplicates` is open                                                  | click `Merge duplicates`                                     | it asks `Merge 4 sparks into 2? In 1 group the URLs differ: only the newest one is kept.`                          |
+| B58  | Edit is on; `Duplicates` is open                                                                                                            | click `Merge duplicates`                                     | no dialog; the notification says `2 merged`; `Docs` has the labels `help`, `wiki`; `Duplicates` is open            |
 
 ## Unlabeled
 
@@ -93,16 +94,19 @@ The page of `gone` is gone, all others are there.
 | B31  | `Unlabeled` is open             | click `Label all`; give it `web`; click `Next`; click `Done`                         | the notification says `1 labeled`; it shows `Delta`                                                               |
 | B32  | `Unlabeled` is open             | click `Label all`; give it `web`; click `Next`; click `Done`; click the notification | `All` is open; `Beta` is lit                                                                                      |
 | B33  | Edit is on; `Unlabeled` is open | mark the sparks `Beta`, `Delta`; click `Edit labels`; give it `web`; click `Save`    | `Unlabeled` is open; the search has the chip `Labeled`; it shows `Beta`, `Delta`                                  |
+| B59  | Edit is on; `Unlabeled` is open | click `Label all`; give it `web`; click `Next`; give it `web`; click `Done`          | `Unlabeled` is open; the search has the chip `Labeled`; it shows `Beta`, `Delta`; beside Undo it says `2 labeled` |
 
 ## Empty and Offline
 
-| Rule | Given             | Do                                         | Then                                                                                |
-| ---- | ----------------- | ------------------------------------------ | ----------------------------------------------------------------------------------- |
-| B34  | `Empty` is open   | click `Delete empty`                       | it asks `Delete 2 views and 2 labels?`                                              |
-| B35  | `Empty` is open   | click `Delete empty`; click `Delete`       | the page says `No empty views or labels`; `Delete empty` is off; the list is `news` |
-| B36  | `Empty` is open   | click `Delete empty`; click `Delete`; undo | the tiles are `Mine`, `Mine`, `Idle`, `Mine`                                        |
-| B37  |                   | visit the spark `Gamma`; open `Offline`    | `Offline` has no count; the page says `Not checked yet`                             |
-| B38  | `Offline` is open | check the sparks                           | it shows `Gamma`; `Offline` counts `1`                                              |
+| Rule | Given                         | Do                                         | Then                                                                                |
+| ---- | ----------------------------- | ------------------------------------------ | ----------------------------------------------------------------------------------- |
+| B34  | `Empty` is open               | click `Delete empty`                       | it asks `Delete 2 views and 2 labels?`                                              |
+| B35  | `Empty` is open               | click `Delete empty`; click `Delete`       | the page says `No empty views or labels`; `Delete empty` is off; the list is `news` |
+| B36  | `Empty` is open               | click `Delete empty`; click `Delete`; undo | the tiles are `Mine`, `Mine`, `Idle`, `Mine`                                        |
+| B37  |                               | visit the spark `Gamma`; open `Offline`    | `Offline` has no count; the page says `Not checked yet`                             |
+| B38  | `Offline` is open             | check the sparks                           | it shows `Gamma`; `Offline` counts `1`                                              |
+| B60  | Edit is on; `Empty` is open   | click `Delete empty`; click `Delete`       | the page says `No empty views or labels`; `Delete empty` is off; the list is `news` |
+| B61  | Edit is on; `Offline` is open | check the sparks                           | it shows `Gamma`; `Offline` counts `1`                                              |
 
 ## Pages without sparks
 

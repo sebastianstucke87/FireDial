@@ -22,7 +22,9 @@ export function rowsOf(file: string): Row[] {
   })
 }
 
-export const specFiles = (): string[] => readdirSync('spec').filter((file) => file.endsWith('.md'))
+// What has no rule, and why: no rules in it.
+export const NOT_HERE = 'not-here.md'
+export const specFiles = (): string[] => readdirSync('spec').filter((file) => file.endsWith('.md') && file !== NOT_HERE)
 export const listed = (cell: string | undefined): string[] => (cell === 'nothing' || !cell ? [] : cell.split(', '))
 
 // A step of a rule: what to do with which text, label or key, e.g. add `+web`.

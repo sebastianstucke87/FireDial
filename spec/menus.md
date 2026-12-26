@@ -27,6 +27,8 @@ checkbox when the control that asks it has a "!"; else it is plain.
 | M6   |                                   | right-click the view `Mine`                                                                        | the menu is `Open all (off)`, `Edit view`, `Delete`                                                                                                       |
 | M7   | the labels are listed             | right-click the label `web`                                                                        | the menu is `Open all`, `Edit label`, `Add view`, `Delete`                                                                                                |
 | M8   | the labels are listed; Edit is on | mark the labels `news`, `web`; right-click the label `web`                                         | the menu is `Open all`, `Add view`, `Delete`                                                                                                              |
+| M86  | Edit is on                        | right-click the view `news`                                                                        | the menu is `Open all`, `Edit view`, `Delete`; marked are `news`                                                                                          |
+| M87  | the labels are listed; Edit is on | right-click the label `web`                                                                        | the menu is `Open all`, `Edit label`, `Add view`, `Delete`; marked are `web`                                                                              |
 | M79  | Edit is on                        | search `e`; mark the view tile `news`; mark the label tile `web`; right-click the view tile `news` | the menu is `Open all`, `Delete`                                                                                                                          |
 | M80  | Edit is on                        | search `e`; mark the view tile `news`; mark the label tile `web`; right-click the label tile `web` | the menu is `Open all`, `Delete`                                                                                                                          |
 
@@ -46,6 +48,9 @@ checkbox when the control that asks it has a "!"; else it is plain.
 | M18  | the labels are listed; Edit is on                                         | mark the labels `news`, `web`; right-click the label `web`; pick `Add view`                                     | the open view shows `Alpha`, `Beta`, `Gamma`                               |
 | M81  | the labels are listed                                                     | right-click the label `news`; pick `Add view`; list the views                                                   | the list is `news`, `Mine`; `news` is open; it shows `Alpha`, `Gamma`      |
 | M82  | add the view `news web`; `All` is open; the labels are listed; Edit is on | mark the labels `news`, `web`; click `Add view`; press Enter; list the views                                    | the list is `news`, `Mine`, `news web`, `news web 2`; `news web 2` is open |
+| M88  | the labels are listed; Edit is on; `web` is open                          | click `Add view`; list the views                                                                                | the list is `news`, `Mine`, `web`; it shows `Beta`, `Gamma`                |
+| M89  | the labels are listed; Edit is on                                         | mark the spark `Delta`; click `Add view`; name it `Work`; list the views                                        | the list is `news`, `Mine`, `Work`; `Work` is open; it shows `Delta`       |
+| M90  | Edit is on; `news` is open                                                | click `Edit view`                                                                                               | the dialog is `Edit view`                                                  |
 
 ## Deleting from a menu
 
@@ -92,13 +97,15 @@ checkbox when the control that asks it has a "!"; else it is plain.
 
 ## Other menus
 
-| Rule | Given                      | Do                                                                          | Then                                                     |
-| ---- | -------------------------- | --------------------------------------------------------------------------- | -------------------------------------------------------- |
-| M57  | Edit is on                 | mark the views `news`, `Mine`; right-click the view `Mine`                  | the menu is `Open all`, `Delete`                         |
-| M58  | Edit is on                 | mark the views `news`, `Mine`; right-click the view `Mine`; pick `Open all` | tabs open of `Alpha`, `Gamma`                            |
-| M59  |                            | right-click the page                                                        | the menu is `Add spark`, `Add view`, `Edit`              |
-| M60  | Edit is on; `news` is open | right-click the page                                                        | the menu is `Add spark`, `Add view`, `Edit view`, `Done` |
-| M61  |                            | right-click the view `All`                                                  | the menu is `Open all`                                   |
+| Rule | Given                             | Do                                                                          | Then                                                     |
+| ---- | --------------------------------- | --------------------------------------------------------------------------- | -------------------------------------------------------- |
+| M57  | Edit is on                        | mark the views `news`, `Mine`; right-click the view `Mine`                  | the menu is `Open all`, `Delete`                         |
+| M58  | Edit is on                        | mark the views `news`, `Mine`; right-click the view `Mine`; pick `Open all` | tabs open of `Alpha`, `Gamma`                            |
+| M59  |                                   | right-click the page                                                        | the menu is `Add spark`, `Add view`, `Edit`              |
+| M60  | Edit is on; `news` is open        | right-click the page                                                        | the menu is `Add spark`, `Add view`, `Edit view`, `Done` |
+| M91  | the labels are listed             | right-click the page                                                        | the menu is `Add spark`, `Add label`, `Edit`             |
+| M92  | the labels are listed; Edit is on | right-click the page                                                        | the menu is `Add spark`, `Add label`, `Done`             |
+| M61  |                                   | right-click the view `All`                                                  | the menu is `Open all`                                   |
 
 ## Controls with a "!"
 

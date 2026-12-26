@@ -72,12 +72,14 @@
 
 ## Add view from a search
 
-| Rule | Given      | Do                                                                                                                                    | Then                                                                            |
-| ---- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| V27  |            | search `+web`; add a view from the search                                                                                             | the list is `news`, `Mine`, `web`; `web` is open; the filter of `web` is `+web` |
-| V28  |            | search `alp`; add a view from the search                                                                                              | the list is `news`, `Mine`, `alp`; `alp` is open; it shows `Alpha`              |
-| V29  |            | search `+news`; search `+web`; add a view from the search                                                                             | it shows `Gamma`                                                                |
-| V30  | Edit is on | search `+web`; add a view from the search; open `All`; list the labels; drag the spark `Delta` onto `web`; list the views; open `web` | it shows `Beta`, `Gamma`, `Delta`                                               |
+| Rule | Given                             | Do                                                                                                                                    | Then                                                                            |
+| ---- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| V27  |                                   | search `+web`; add a view from the search                                                                                             | the list is `news`, `Mine`, `web`; `web` is open; the filter of `web` is `+web` |
+| V28  |                                   | search `alp`; add a view from the search                                                                                              | the list is `news`, `Mine`, `alp`; `alp` is open; it shows `Alpha`              |
+| V29  |                                   | search `+news`; search `+web`; add a view from the search                                                                             | it shows `Gamma`                                                                |
+| V30  | Edit is on                        | search `+web`; add a view from the search; open `All`; list the labels; drag the spark `Delta` onto `web`; list the views; open `web` | it shows `Beta`, `Gamma`, `Delta`                                               |
+| V48  | the labels are listed             | search `+web`; add a view from the search; list the views                                                                             | the list is `news`, `Mine`, `web`; `web` is open                                |
+| V49  | the labels are listed; Edit is on | search `+web`; add a view from the search; list the views                                                                             | the list is `news`, `Mine`, `web`; `web` is open                                |
 
 ## The order of the views
 

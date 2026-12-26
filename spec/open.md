@@ -27,6 +27,7 @@
 | O7   | Edit is on                        | middle click the spark `Alpha`                          | new tabs open on `alpha`; FireDial stays; marked are nothing |
 | O8   | Edit is on                        | middle click the view `news`                            | new tabs open on `alpha`, `gamma`; marked are nothing        |
 | O9   | the labels are listed; Edit is on | middle click the label `web`                            | new tabs open on `beta`, `gamma`; marked are nothing         |
+| O60  | Edit is on                        | press Enter on the spark `Alpha`                        | marked are `Alpha`; FireDial stays; no new tab               |
 
 ## Opening several
 
@@ -80,14 +81,15 @@
 
 ## Arrow keys
 
-| Rule | Given | Do                                               | Then                              |
-| ---- | ----- | ------------------------------------------------ | --------------------------------- |
-| O50  |       | press `/`; press Down                            | the focus is on the spark `Alpha` |
-| O51  |       | type in the search `gam`; press Down; press Down | the focus is on the spark `Gamma` |
-| O52  |       | press `/`; press Down; press Right; press Right  | the focus is on the spark `Delta` |
-| O53  |       | press `/`; press Down; press Right; press Left   | the focus is on the spark `Alpha` |
-| O54  |       | press `/`; press Down; press Up                  | the focus is on the search        |
-| O55  |       | press `/`; press Down; press Left                | the focus is on the search        |
+| Rule | Given      | Do                                               | Then                              |
+| ---- | ---------- | ------------------------------------------------ | --------------------------------- |
+| O50  |            | press `/`; press Down                            | the focus is on the spark `Alpha` |
+| O51  |            | type in the search `gam`; press Down; press Down | the focus is on the spark `Gamma` |
+| O52  |            | press `/`; press Down; press Right; press Right  | the focus is on the spark `Delta` |
+| O53  |            | press `/`; press Down; press Right; press Left   | the focus is on the spark `Alpha` |
+| O54  |            | press `/`; press Down; press Up                  | the focus is on the search        |
+| O55  |            | press `/`; press Down; press Left                | the focus is on the search        |
+| O61  | Edit is on | press `/`; press Down; press Right; press Right  | the focus is on the spark `Delta` |
 
 ## The key /
 
