@@ -247,7 +247,7 @@ export function chromiumTests(browser: Chromium, name: string): void {
   test(`the search bar searches with ${name}'s default engine`, async () => {
     await home()
     await driver.findElement(By.id('search')).click()
-    await press('firedial cats', Key.ENTER)
+    await press('firedial cats', Key.ARROW_DOWN, Key.ENTER)
     await until('the search', async () => (await driver.getCurrentUrl()).includes('firedial+cats'))
   })
 

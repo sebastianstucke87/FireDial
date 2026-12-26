@@ -33,9 +33,6 @@ export const noSearch = (): Search => ({ text: '', include: [], exclude: [], wor
 export const isSearching = ({ text, include, exclude, words, excludeWords, among }: Search): boolean =>
   text !== '' || include.length + exclude.length + words.length + excludeWords.length > 0 || among !== undefined
 
-// What's typed is for FireDial first, not for the web: after a + or -, and beside a chip.
-export const isFiltering = (search: Search): boolean => /^[-+]/.test(search.text) || isSearching({ ...search, text: '' })
-
 // The text is in the title, the URL or a label; every included label is there, no excluded one, and
 // no text left out.
 export function finds(
@@ -99,11 +96,11 @@ export function toggleWord(search: Search, word: string): Search {
 // The text to look for: a + or - in front only says what's to be done with it.
 export const wordOf = (text: string): string => text.replace(/^[-+]/, '').trim()
 
-// While something is typed for a chip, the page shows what Enter would do, not the text itself.
+// While a label or text is typed after a + or -, the page shows what Enter would do, not the text itself.
 export function meant(search: Search, labels: readonly LabelName[]): Search {
   const { text } = search
-  if (!text || !isFiltering(search)) return search
-  if (text.length === 1 && /[-+]/.test(text)) return { ...search, text: '' }
+  if (!/^[-+]/.test(text)) return search
+  if (text.length === 1) return { ...search, text: '' }
   const [first] = offersFor(search, labels, 1)
   return first ? withChip({ ...search, text: '' }, first.label, first.excluded) : withWord(search, wordOf(text), text.startsWith('-'))
 }

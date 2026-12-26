@@ -7,7 +7,6 @@ import {
   finds,
   hasLabel,
   inOrder,
-  isFiltering,
   isSearching,
   keptChips,
   meant,
@@ -48,16 +47,6 @@ test('a search is on with text or any chip', () => {
   assert.equal(isSearching(search('', [], ['a'])), true)
   assert.equal(isSearching(search('', [], [], ['a'])), true)
   assert.equal(isSearching(search('', [], [], [], ['a'])), true)
-})
-
-test('what is typed is for a chip after a + or -, and beside any chip', () => {
-  for (const text of ['', 'foo', 'a+b', 'a -b']) assert.equal(isFiltering(search(text)), false, text)
-  for (const text of ['+', '-', '+foo', '-foo']) assert.equal(isFiltering(search(text)), true, text)
-  assert.equal(isFiltering(search('foo', ['a'])), true)
-  assert.equal(isFiltering(search('foo', [], ['a'])), true)
-  assert.equal(isFiltering(search('foo', [], [], ['a'])), true)
-  assert.equal(isFiltering(search('foo', [], [], [], ['a'])), true)
-  assert.equal(isFiltering({ ...search('foo'), among: { name: 'Merged', ids: new Set([1]) } }), true)
 })
 
 test('the text is found in the title, the URL or a label, whatever the case', () => {
@@ -253,13 +242,9 @@ test('after + or - the search means what Enter would do', () => {
   assert.deepEqual(meant(search('x-tra'), labels), search('x-tra'))
 })
 
-test('beside a chip a plain text means the same as after a +', () => {
-  const labels = names('news', 'travel', 'trains')
-  for (const chips of [search('', ['news']), search('', [], ['news']), search('', [], [], ['w']), search('', [], [], [], ['w'])])
-    for (const text of ['tra', 'zzz', 'z-z']) assert.deepEqual(meant({ ...chips, text }, labels), meant({ ...chips, text: `+${text}` }, labels), text)
-  assert.deepEqual(meant(search('tra', ['news']), labels), search('', ['news', 'travel']))
-  assert.deepEqual(meant(search('z', ['news']), labels), search('', ['news'], [], ['z']), 'a single character too')
-  assert.deepEqual(meant(search('', ['news']), labels), search('', ['news']))
+test('a plain text is only that, also beside a chip and with a label called so', () => {
+  for (const chips of [search(), search('', ['news']), search('', [], ['news']), search('', [], [], ['w'], ['v'])])
+    for (const text of ['travel', 'tra', 'zzz', 'z-z']) assert.deepEqual(meant({ ...chips, text }, names('travel')), { ...chips, text })
 })
 
 test('the preview after + takes the label offered first, one that starts so', () => {

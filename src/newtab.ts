@@ -93,7 +93,6 @@ import {
   finds,
   hasLabel,
   inOrder,
-  isFiltering,
   isSearching,
   keptChips,
   meant,
@@ -2254,8 +2253,8 @@ function startNewGroup(sparks: readonly SparkId[] = []): void {
 }
 
 // Search: while typed, the page shows the sparks, views and labels it finds. The list below the field
-// has only what the page can't: the web, a URL to open and, after a + or -, the labels to add or leave
-// out. "@keyword " or an engine's alias picks the search engine.
+// has what can be done with it: a URL to open, the text as a filter, the web and, after a + or -, the
+// labels to add or leave out. "@keyword " or an engine's alias picks the search engine.
 
 interface Engine {
   name: string
@@ -2328,13 +2327,14 @@ function searchChip({ label, excluded }: Chip): HTMLElement {
   )
 }
 
-// A text taken over.
+// A text taken over: the magnifier tells it from a label.
 function searchWord({ word, excluded }: WordChip): HTMLElement {
   const action = `${excluded ? 'Include' : 'Exclude'} text ${word}`
   return el(
     'button',
     { type: 'button', class: 'Chip SearchChip SearchChip--word', 'data-word': word, title: action, 'aria-label': action },
     icon(excluded ? 'minus' : 'plus'),
+    icon('search'),
     el('span', {}, word)
   )
 }
@@ -2387,7 +2387,7 @@ function searchFor(next: Search): void {
 function addChip(label: LabelName, excluded: boolean, to: Search): void {
   searchInput.value = ''
   searchFor(withChip({ ...to, text: '' }, label, excluded))
-  chipButton(label)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  chipButton(label)?.closest('.RuleChip')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) // with its ×
 }
 
 // The field keeps the focus, whatever in its box is clicked; only a chip takes it, for Del.
@@ -2453,8 +2453,7 @@ function renderSuggest(): void {
     return
   }
   const parsed = parseQuery(text)
-  const isFilter = isFiltering(search) && !parsed.explicit // the web comes last then
-  const labelHits = isFilter ? offersFor(search, knownLabels(store.doc), MAX_LABEL_HITS) : []
+  const labelHits = /^[-+]/.test(text) && !parsed.explicit ? offersFor(search, knownLabels(store.doc), MAX_LABEL_HITS) : []
   const url = searchUrl(text)
   const goTo = !url
     ? []
@@ -2499,11 +2498,12 @@ function renderSuggest(): void {
     el('span', {}, parsed.engine?.name ? `${parsed.engine.name}: ${parsed.terms}` : parsed.terms),
     el('kbd', {}, 'Enter')
   )
-  // What Enter does comes first: a URL typed opens, all else goes to the web. What makes a chip is next,
-  // and first after a + or - and beside a chip. A text that's a chip already isn't offered again.
+  // What Enter does comes first: a URL typed opens, all else filters. A plain text is only that, a label
+  // needs a + or -. A text that's a chip already isn't offered again. The web is last, unless its
+  // engine is called by its keyword.
   const isChip = hasLabel(isOut ? search.excludeWords : search.words, word)
   const chips = [...labelItems, ...(word && !isChip ? [wordItem] : [])]
-  suggestBox.replaceChildren(...goTo, ...(isFilter ? [...chips, webItem] : [webItem, ...chips]))
+  suggestBox.replaceChildren(...goTo, ...(parsed.explicit ? [webItem, ...chips] : [...chips, webItem]))
   suggestBox.hidden = false
   highlight(0)
 }

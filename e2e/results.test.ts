@@ -373,7 +373,7 @@ const find = async (text: string): Promise<void> => {
 }
 const NEW = ['Sparks:', 'Alpha', 'Gamma', 'Views:', 'news', 'renewal', 'Labels:', 'news', 'renewal']
 
-test('typing shows the sparks, views and labels found; the list has the web and FireDial, and only while the field is used', async () => {
+test('typing shows the sparks, views and labels found; the list has the text and the web, and only while the field is used', async () => {
   await seed({ views: ['renewal', 'news', 'web'] })
   await find('new')
   await is('all at once', found, NEW)
@@ -382,8 +382,8 @@ test('typing shows the sparks, views and labels found; the list has the web and 
   await is('each with its count', counts, ['2 sparks', '0 sparks', '2 sparks', '0 sparks'])
   await js("document.documentElement.dataset.counts = 'off'")
   assert.deepEqual(await counts(), [], 'unless counts are hidden')
-  await until('the web, then FireDial', async () => (await offered()).length === 2 && (await isListOpen()))
-  assert.equal((await offered())[1], 'FireDial: new')
+  await until('the text, then the web', async () => (await offered()).length === 2 && (await isListOpen()))
+  assert.equal((await offered())[0], 'FireDial: new')
   await press(Key.ESCAPE)
   await is('Esc closes the list', isListOpen, false)
   assert.deepEqual([await typed(), await found()], ['new', NEW])

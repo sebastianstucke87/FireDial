@@ -323,7 +323,7 @@ export class LabelPick {
       )
         .find((button) => button.dataset['sign'] === focused.dataset['sign'])
         ?.focus({ preventScroll: true })
-    // As in the search: the label that starts as typed and isn't picked yet, else the first row.
+    // As after a + in the search: the label that starts as typed and isn't picked yet, else the first row.
     const best = typed ? rows.findIndex((row) => labelKey(row.dataset['label'] ?? '').startsWith(typed) && !row.matches('.RuleRow--on')) : 0
     this.light(text && rows.length ? Math.max(best, 0) : -1)
     this.reveal.redraw()

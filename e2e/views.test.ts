@@ -594,21 +594,21 @@ const enterRuns = async (): Promise<string> => (await rows('.SuggestItem--active
 const wordChips = (): Promise<string[]> => js("return [...document.querySelectorAll('#searchChips [data-word]')].map((chip) => chip.dataset.word)")
 const found = (): Promise<string> => js("return document.querySelector('.SearchCount').textContent")
 
-test('Enter searches the web, FireDial is next; beside a chip it is first; a URL opens', async () => {
+test('Enter takes the text over, the web is last; a URL opens', async () => {
   await typeSearch('nothing like it')
-  assert.deepEqual(await rows(), ['web', 'word'])
-  assert.equal(await enterRuns(), 'web')
+  assert.deepEqual(await rows(), ['word', 'web'])
+  assert.equal(await enterRuns(), 'word')
   await clearSearch()
   await typeSearch('wo')
-  assert.deepEqual(await rows(), ['web', 'word'])
-  assert.equal(await enterRuns(), 'web', 'also with something found')
+  assert.deepEqual(await rows(), ['word', 'web'])
+  assert.equal(await enterRuns(), 'word', 'also with something found')
   await clearSearch()
   await typeSearch('+web', Key.ENTER)
   await press('gamma')
   assert.deepEqual([await rows(), await enterRuns()], [['word', 'web'], 'word'], 'within a search')
   await clearSearch()
   await typeSearch('alpha.example')
-  assert.deepEqual(await rows(), ['url', 'web', 'word'])
+  assert.deepEqual(await rows(), ['url', 'word', 'web'])
   assert.equal(await enterRuns(), 'url')
   await clearSearch()
 })
@@ -778,6 +778,10 @@ test('the search field keeps its size with any number of chips, at any width', a
       await typeSearch(`+${label}`, Key.ENTER)
       await until('the chip', async () => (await searchChips()).length === index + 1)
       if (index === 0 || index === 7) assert.deepEqual(await boxes(), empty, `${index + 1} chips at ${width}`)
+      const cut = await js<number>(
+        "const last = [...document.querySelectorAll('#searchChips .RuleChip')].at(-1); return last.getBoundingClientRect().right - last.parentElement.getBoundingClientRect().right"
+      )
+      assert.ok(cut < 1, `${label}: the whole chip, its × too, ${cut}`)
       const [cursor, inside] = await room()
       assert.ok(cursor >= 100 && inside, `${index + 1} chips at ${width}: ${cursor} ${inside}`)
     }
