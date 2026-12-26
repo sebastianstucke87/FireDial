@@ -115,11 +115,6 @@ runRules('built-in.md', {
           namesIn(names)
         )
     ],
-    [
-      `${NAME} is off`,
-      (name = '') =>
-        is(`${name} off`, () => js("const button = document.querySelector('#viewFilter'); return button.disabled ? button.textContent.trim() : ''"), name)
-    ],
     [`the search has the chip ${NAME}`, (name = '') => is('the chips', () => page.texts('#searchChips .SearchChip'), [name])],
     ['the search has no chip', () => is('the chips', () => page.texts('#searchChips .SearchChip'), [])],
     [`${NAME} is lit`, (name = '') => until(`${name} lit`, async () => (await page.texts('#sparks .Spark--reveal .Title')).includes(name))]

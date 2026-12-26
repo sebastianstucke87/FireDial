@@ -163,6 +163,12 @@ const THEN: readonly Phrase[] = [
   ],
   [`beside Undo it says ${NAME}`, (text = '') => is('beside Undo', () => tallyText(driver), text)],
   ['beside Undo it says nothing', () => is('beside Undo', () => tallyText(driver), '')],
+  // the button beside the search
+  [
+    `${NAME} is off`,
+    (name = '') =>
+      is(`${name} off`, () => js("const button = document.querySelector('#viewFilter'); return button.disabled ? button.textContent.trim() : ''"), name)
+  ],
   [`it asks ${NAME}`, (text = '') => until(`the question ${text}`, async () => (await visibleText('dialog[open] .Modal__text')).includes(text))],
   [`the dialog is ${NAME}`, (name = '') => is('the dialog', () => js(`return ${inDialog}?.getAttribute('aria-label') ?? ''`), name)],
   ['no dialog', () => is('no dialog', () => js(`return ${inDialog} === null`), true)]

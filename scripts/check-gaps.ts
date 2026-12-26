@@ -274,6 +274,12 @@ for (const file of specFiles())
       before = step
       stateBefore = state
     }
+    // a button that's off can't be clicked: that it's off is what there is to say of it
+    for (const phrase of cellPhrases(Then)) {
+      const button = /^(`[^`]+`) is off$/.exec(phrase)?.[1]
+      const action = STEPS.find(([, pattern]) => new RegExp(`^(?:${pattern})$`).test(`click ${button ?? ''}`))?.[0]
+      if (action !== undefined) had.push({ action, state: walk.state })
+    }
     const key = [file, cellPhrases(Given).toSorted().join(';'), cellPhrases(Do).join(';')].join('|')
     same.set(key, [...(same.get(key) ?? []), { id: Rule, then: Then }])
   }

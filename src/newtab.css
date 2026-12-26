@@ -725,6 +725,7 @@ input::placeholder {
 
 .Button.ViewFilter {
   flex: none;
+  justify-content: flex-start; /* the words beside the icon, as in the sort */
   gap: 8px;
   height: 48px;
   padding: 0 18px 0 16px;
@@ -742,6 +743,7 @@ input::placeholder {
 /* Edit view and Add view are as wide */
 .ViewFilter span {
   min-width: 8.1em; /* Merge duplicates fits: every view's button is as wide */
+  text-align: left;
 }
 
 .Button.ViewFilter:hover {

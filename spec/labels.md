@@ -20,21 +20,22 @@
 
 ## The list of labels
 
-| Rule | Given                             | Do                                                                                                       | Then                                                                               |
-| ---- | --------------------------------- | -------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| L1   |                                   | list the labels                                                                                          | the list is `idea`, `Mine`, `news`, `web`                                          |
-| L2   | the labels are listed             | list the views                                                                                           | the list is `news`, `Mine`, `Mine`                                                 |
-| L67  | the labels are listed             | open `web`                                                                                               | `web` is open; it shows `Beta`, `Gamma`                                            |
-| L3   | the labels are listed             | add the label `Zoo`; reload                                                                              | the list is `idea`, `Mine`, `news`, `web`, `Zoo`                                   |
-| L66  | the labels are listed             | click the + of the sidebar                                                                               | the new row asks for `Add label`                                                   |
-| L4   | the labels are listed             | add the label `Zoo`; undo                                                                                | the list is `idea`, `Mine`, `news`, `web`                                          |
-| L68  | the labels are listed             | add the label `Zoo`; undo; redo                                                                          | the list is `idea`, `Mine`, `news`, `web`, `Zoo`                                   |
-| L5   | the labels are listed             | add the label `WEB`                                                                                      | the list is `idea`, `Mine`, `news`, `web`                                          |
-| L6   | the labels are listed             | add the label `c++`; add the label `-`; add the label `+web`; add the label `red, blue`                  | listed are also `c++`, `-`, `+web`, `red, blue`                                    |
-| L7   | the labels are listed             | add the label `'; DROP TABLE sparks; --`; add the label `<img src=x>`; add the label `__proto__`; reload | listed are also `'; DROP TABLE sparks; --`, `<img src=x>`, `__proto__`             |
-| L8   | the labels are listed; Edit is on | open `web`; mark the sparks `Beta`, `Gamma`; click `Remove from web`                                     | the list is `idea`, `Mine`, `news`, `web`; it shows nothing                        |
-| L9   | the labels are listed; Edit is on | open `web`; mark the sparks `Beta`, `Gamma`; click `Delete`                                              | the list is `idea`, `Mine`, `news`, `web`; the sparks are `Alpha`, `Delta`, `Echo` |
-| L10  | Edit is on                        | list the views; in the menu of the view `news` pick `Delete`; click `Delete view`; list the labels       | the list is `idea`, `Mine`, `news`, `web`; `Alpha` has the labels `news`           |
+| Rule | Given                                | Do                                                                                                       | Then                                                                               |
+| ---- | ------------------------------------ | -------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| L1   |                                      | list the labels                                                                                          | the list is `idea`, `Mine`, `news`, `web`                                          |
+| L2   | the labels are listed                | list the views                                                                                           | the list is `news`, `Mine`, `Mine`                                                 |
+| L75  | the labels are listed; `web` is open | list the views                                                                                           | the list is `news`, `Mine`, `Mine`; it shows `Beta`, `Gamma`                       |
+| L67  | the labels are listed                | open `web`                                                                                               | `web` is open; it shows `Beta`, `Gamma`                                            |
+| L3   | the labels are listed                | add the label `Zoo`; reload                                                                              | the list is `idea`, `Mine`, `news`, `web`, `Zoo`                                   |
+| L66  | the labels are listed                | click the + of the sidebar                                                                               | the new row asks for `Add label`                                                   |
+| L4   | the labels are listed                | add the label `Zoo`; undo                                                                                | the list is `idea`, `Mine`, `news`, `web`                                          |
+| L68  | the labels are listed                | add the label `Zoo`; undo; redo                                                                          | the list is `idea`, `Mine`, `news`, `web`, `Zoo`                                   |
+| L5   | the labels are listed                | add the label `WEB`                                                                                      | the list is `idea`, `Mine`, `news`, `web`                                          |
+| L6   | the labels are listed                | add the label `c++`; add the label `-`; add the label `+web`; add the label `red, blue`                  | listed are also `c++`, `-`, `+web`, `red, blue`                                    |
+| L7   | the labels are listed                | add the label `'; DROP TABLE sparks; --`; add the label `<img src=x>`; add the label `__proto__`; reload | listed are also `'; DROP TABLE sparks; --`, `<img src=x>`, `__proto__`             |
+| L8   | the labels are listed; Edit is on    | open `web`; mark the sparks `Beta`, `Gamma`; click `Remove from web`                                     | the list is `idea`, `Mine`, `news`, `web`; it shows nothing                        |
+| L9   | the labels are listed; Edit is on    | open `web`; mark the sparks `Beta`, `Gamma`; click `Delete`                                              | the list is `idea`, `Mine`, `news`, `web`; the sparks are `Alpha`, `Delta`, `Echo` |
+| L10  | Edit is on                           | list the views; in the menu of the view `news` pick `Delete`; click `Delete view`; list the labels       | the list is `idea`, `Mine`, `news`, `web`; `Alpha` has the labels `news`           |
 
 ## Rename, merge, delete
 
@@ -56,18 +57,21 @@
 
 ## Dropping
 
-| Rule | Given                             | Do                                                                            | Then                                                                        |
-| ---- | --------------------------------- | ----------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| L22  | the labels are listed; Edit is on | drag the spark `Delta` onto `web`                                             | `Delta` has the labels `web`                                                |
-| L23  | the labels are listed; Edit is on | mark the sparks `Alpha`, `Delta`; drag the spark `Delta` onto `idea`          | `Delta` has the labels `idea`; `Alpha` has the labels `idea`, `news`        |
-| L24  | the labels are listed; Edit is on | drag the spark `Delta` onto the +; type `Fresh`; press Enter                  | `Delta` has the labels `Fresh`; `All` is open                               |
-| L71  | Edit is on                        | drag the spark `Delta` onto the +; type `Fresh`; press Enter                  | the list is `news`, `Mine`, `Mine`, `Fresh`; `Delta` has the labels `Fresh` |
-| L25  | the labels are listed; Edit is on | drag the label `web` over Views onto `Mine`; list the views; open `Mine`      | it shows `Beta`, `Gamma`; `Beta` has the labels `web`                       |
-| L26  | the labels are listed; Edit is on | drag the label `web` over Views onto `news`; list the views; open `news`      | it shows `Alpha`, `Beta`, `Gamma`                                           |
-| L27  | the labels are listed; Edit is on | drag the label `web` over Views onto the +                                    | the list is `news`, `Mine`, `Mine`, `web`                                   |
-| L28  | the labels are listed; Edit is on | mark the labels `news`, `web`; click `Add view`                               | there are 4 views; it shows `Alpha`, `Beta`, `Gamma`                        |
-| L29  | Edit is on                        | list the views; open `news`; mark the spark `Alpha`; click `Remove from news` | `Alpha` has the labels nothing; it shows `Gamma`                            |
-| L62  | the labels are listed; Edit is on | mark the labels `web`, `news`; click `Add view`                               | the list is `news`, `Mine`, `Mine`, `web news`; `web news` is open          |
+| Rule | Given                             | Do                                                                                            | Then                                                                                                   |
+| ---- | --------------------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| L22  | the labels are listed; Edit is on | drag the spark `Delta` onto `web`                                                             | `Delta` has the labels `web`                                                                           |
+| L23  | the labels are listed; Edit is on | mark the sparks `Alpha`, `Delta`; drag the spark `Delta` onto `idea`                          | `Delta` has the labels `idea`; `Alpha` has the labels `idea`, `news`                                   |
+| L24  | the labels are listed; Edit is on | drag the spark `Delta` onto the +; type `Fresh`; press Enter                                  | `Delta` has the labels `Fresh`; `All` is open                                                          |
+| L71  | Edit is on                        | drag the spark `Delta` onto the +; type `Fresh`; press Enter                                  | the list is `news`, `Mine`, `Mine`, `Fresh`; `Delta` has the labels `Fresh`                            |
+| L72  | Edit is on                        | list the views; mark the spark `Delta`; click the + of the sidebar; type `Fresh`; press Enter | the list is `news`, `Mine`, `Mine`, `Fresh`; `Delta` has the labels `Fresh`; marked are nothing        |
+| L73  | the labels are listed; Edit is on | mark the spark `Delta`; click the + of the sidebar; type `Fresh`; press Enter                 | the list is `Fresh`, `idea`, `Mine`, `news`, `web`; `Delta` has the labels `Fresh`; marked are nothing |
+| L25  | the labels are listed; Edit is on | drag the label `web` over Views onto `Mine`; list the views; open `Mine`                      | it shows `Beta`, `Gamma`; `Beta` has the labels `web`                                                  |
+| L26  | the labels are listed; Edit is on | drag the label `web` over Views onto `news`; list the views; open `news`                      | it shows `Alpha`, `Beta`, `Gamma`                                                                      |
+| L27  | the labels are listed; Edit is on | drag the label `web` over Views onto the +                                                    | the list is `news`, `Mine`, `Mine`, `web`                                                              |
+| L28  | the labels are listed; Edit is on | mark the labels `news`, `web`; click `Add view`                                               | there are 4 views; it shows `Alpha`, `Beta`, `Gamma`                                                   |
+| L29  | Edit is on                        | list the views; open `news`; mark the spark `Alpha`; click `Remove from news`                 | `Alpha` has the labels nothing; it shows `Gamma`                                                       |
+| L62  | the labels are listed; Edit is on | mark the labels `web`, `news`; click `Add view`                                               | the list is `news`, `Mine`, `Mine`, `web news`; `web news` is open                                     |
+| L74  | the labels are listed; Edit is on | mark the spark `Delta`; mark the label `web`                                                  | `Add view` is off                                                                                      |
 
 ## Edit labels
 

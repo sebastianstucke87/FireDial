@@ -24,6 +24,7 @@
 | O4   |                                   | middle click the spark `Alpha`                          | new tabs open on `alpha`; FireDial stays                     |
 | O5   |                                   | in the menu of the spark `Alpha` pick `Open in new tab` | new tabs open on `alpha`; FireDial stays                     |
 | O6   | Edit is on                        | click the spark `Alpha`                                 | marked are `Alpha`; FireDial stays; no new tab               |
+| O62  | Edit is on                        | Ctrl+click the spark `Alpha`                            | marked are `Alpha`; FireDial stays; no new tab               |
 | O7   | Edit is on                        | middle click the spark `Alpha`                          | new tabs open on `alpha`; FireDial stays; marked are nothing |
 | O8   | Edit is on                        | middle click the view `news`                            | new tabs open on `alpha`, `gamma`; marked are nothing        |
 | O9   | the labels are listed; Edit is on | middle click the label `web`                            | new tabs open on `beta`, `gamma`; marked are nothing         |

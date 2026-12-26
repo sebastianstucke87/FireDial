@@ -1012,7 +1012,7 @@ function flipTo(next: Side): void {
   sidedFor = active
   const same = label === null ? undefined : next === 'labels' ? lists.label(store.doc, label) : viewTitled(store.doc.views, label)
   if (same) {
-    openView(same.id)
+    openView(same.id, true)
     return
   }
   rememberView()
@@ -2145,9 +2145,10 @@ function setViewSort(sort: ViewSort): void {
   })
 }
 
-// Opens a view as a click on it does: without a search. Another page starts with nothing marked.
-function openView(id: ViewId): void {
-  if (id !== active) unmarkAll()
+// Opens a view as a click on it does: without a search. Another page starts with nothing marked, unless
+// it's the same in the other list: there what's still in sight stays marked.
+function openView(id: ViewId, keepsMarks = false): void {
+  if (id !== active && !keepsMarks) unmarkAll()
   enterView(id)
   rememberView()
   clearSearch(false)
@@ -2229,9 +2230,10 @@ function labelsHeld(): LabelName[] {
   const label = pageLabel()
   return isLabelId(active) && label !== null && !selection.size ? [label] : []
 }
-const canAddView = (): boolean => searching() || labelsHeld().length > 0 || selection.size > 0
+// Either sparks or labels: a mix can only be deleted.
+const canAddView = (): boolean => searching() || (markedLabels.size > 0 ? !selection.size : labelsHeld().length > 0 || selection.size > 0)
 const addsView = (): boolean => searching() || side === 'labels'
-const addViewTakes = ({ sparks, labels }: Marks): boolean => addsView() && (sparks.length > 0 || labels.length > 0)
+const addViewTakes = ({ sparks, labels }: Marks): boolean => addsView() && sparks.length > 0 !== labels.length > 0
 
 // One view with all of these. A single label's is its own view; when there's one already, it opens.
 async function viewFromLabels(labels: readonly LabelName[], sparks: readonly SparkId[] = []): Promise<void> {

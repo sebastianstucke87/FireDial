@@ -98,15 +98,17 @@ The page of `gone` is gone, all others are there.
 
 ## Empty and Offline
 
-| Rule | Given                         | Do                                         | Then                                                                                |
-| ---- | ----------------------------- | ------------------------------------------ | ----------------------------------------------------------------------------------- |
-| B34  | `Empty` is open               | click `Delete empty`                       | it asks `Delete 2 views and 2 labels?`                                              |
-| B35  | `Empty` is open               | click `Delete empty`; click `Delete`       | the page says `No empty views or labels`; `Delete empty` is off; the list is `news` |
-| B36  | `Empty` is open               | click `Delete empty`; click `Delete`; undo | the tiles are `Mine`, `Mine`, `Idle`, `Mine`                                        |
-| B37  |                               | visit the spark `Gamma`; open `Offline`    | `Offline` has no count; the page says `Not checked yet`                             |
-| B38  | `Offline` is open             | check the sparks                           | it shows `Gamma`; `Offline` counts `1`                                              |
-| B60  | Edit is on; `Empty` is open   | click `Delete empty`; click `Delete`       | the page says `No empty views or labels`; `Delete empty` is off; the list is `news` |
-| B61  | Edit is on; `Offline` is open | check the sparks                           | it shows `Gamma`; `Offline` counts `1`                                              |
+| Rule | Given                         | Do                                                                                                                                                                             | Then                                                                                |
+| ---- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------- |
+| B34  | `Empty` is open               | click `Delete empty`                                                                                                                                                           | it asks `Delete 2 views and 2 labels?`                                              |
+| B35  | `Empty` is open               | click `Delete empty`; click `Delete`                                                                                                                                           | the page says `No empty views or labels`; `Delete empty` is off; the list is `news` |
+| B36  | `Empty` is open               | click `Delete empty`; click `Delete`; undo                                                                                                                                     | the tiles are `Mine`, `Mine`, `Idle`, `Mine`                                        |
+| B62  |                               | in the menu of the view `Mine` pick `Delete`; click `Delete view`; in the menu of the view `Mine` pick `Delete`; click `Delete view`; open `Empty`; click `Delete empty`       | no dialog; the page says `No empty views or labels`                                 |
+| B63  |                               | in the menu of the view `Mine` pick `Delete`; click `Delete view`; in the menu of the view `Mine` pick `Delete`; click `Delete view`; open `Empty`; click `Delete empty`; undo | the tiles are `Idle`, `Mine`                                                        |
+| B37  |                               | visit the spark `Gamma`; open `Offline`                                                                                                                                        | `Offline` has no count; the page says `Not checked yet`                             |
+| B38  | `Offline` is open             | check the sparks                                                                                                                                                               | it shows `Gamma`; `Offline` counts `1`                                              |
+| B60  | Edit is on; `Empty` is open   | click `Delete empty`; click `Delete`                                                                                                                                           | the page says `No empty views or labels`; `Delete empty` is off; the list is `news` |
+| B61  | Edit is on; `Offline` is open | check the sparks                                                                                                                                                               | it shows `Gamma`; `Offline` counts `1`                                              |
 
 ## Pages without sparks
 
