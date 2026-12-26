@@ -445,3 +445,32 @@ test('Edit labels of a single spark shows its labels plainly', async () => {
   await is('its labels', batchChips, ['news', 'web'])
   await is('the usual counts', batchRows, ['*news 3', '*web 1', 'wiki 1'])
 })
+
+test("a label's menu has Edit label: its name to type over in its row, outside Edit and from a search too", async () => {
+  const entries = (): Promise<string[]> => texts('.ContextMenu__item')
+  const menuOn = async (node: string): Promise<void> => {
+    await js(`${node}.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 9, clientY: 9 }))`)
+    await until('the menu', () => visible('.ContextMenu'))
+  }
+  const editLabel = (): Promise<void> => js("[...document.querySelectorAll('.ContextMenu__item')].find((each) => each.textContent === 'Edit label').click()")
+  const isNaming = (): Promise<boolean> => js("return document.activeElement?.matches('.Group--naming .NameInput') === true")
+  await labelled({ views: ['news'] }, { editing: false })
+  await menuOn(row('news'))
+  await is('after Open all, as Edit view is', entries, ['Open all', 'Edit label', 'Add view', 'Delete'])
+  await editLabel()
+  await until('its field', isNaming)
+  await type('press')
+  await is('renamed', rows, ['help', 'press', 'web', 'wiki'])
+  await until('the field gone', async () => !(await isNaming()))
+
+  await switchTo('Views')
+  await js("document.querySelector('#search').focus()")
+  await press('wik')
+  await until('found', () => js("return document.querySelector('#sparks .ViewTile') !== null"))
+  await menuOn("document.querySelector('#sparks .ViewTile')")
+  await editLabel()
+  await until('its field in the other list', isNaming)
+  await is('the labels', list, 'Labels')
+  await type('guide')
+  await is('renamed too', rows, ['guide', 'help', 'press', 'web'])
+})

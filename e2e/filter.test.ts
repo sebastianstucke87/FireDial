@@ -41,8 +41,8 @@ const chipsIn = (selector: string): Promise<string[]> =>
   js(
     `return [...document.querySelectorAll(arguments[0])].map((chip) => {
       const { label, word } = chip.dataset
-      if (word !== undefined) return '?' + word
-      return (chip.querySelector('use').getAttribute('href') === '#i-minus' ? '-' : '+') + label
+      const isOut = chip.querySelector('use').getAttribute('href') === '#i-minus'
+      return word !== undefined ? (isOut ? '-?' : '?') + word : (isOut ? '-' : '+') + label
     })`,
     selector
   )
@@ -215,7 +215,7 @@ const offers = (): Promise<string[]> =>
   js(
     `return [...document.querySelectorAll('#suggest .SuggestItem')].map((item) => {
       const { label, word, url, exclude } = item.dataset
-      if (word !== undefined) return 'text ' + word
+      if (word !== undefined) return (exclude === undefined ? 'text ' : 'exclude text ') + word
       if (label !== undefined) return (exclude === undefined ? 'include ' : 'exclude ') + label
       return url !== undefined ? 'url' : 'web'
     })`
@@ -247,8 +247,11 @@ test('typed text can always be added as a chip, also with nothing found or like 
   await clearSearch()
 
   await searchFor('-zzz')
-  await is('no label to leave out: no text either', offers, ['web'])
-  await press(Key.ESCAPE, Key.ESCAPE)
+  await is('no label to leave out: the text', offers, ['exclude text zzz', 'web'])
+  await is('as Enter would do', tiles, ['Alpha', 'Beta', 'Gamma', 'Delta', 'Docs', 'Docs'].sort())
+  await press(Key.ENTER)
+  await is('left out', searchChips, ['-?zzz'])
+  await clearSearch()
   await searchFor('-web')
   await is('a label to leave out', async () => (await offers())[0], 'exclude web')
   await press(Key.ENTER)
@@ -270,6 +273,65 @@ test("the search's chips stay in the order added, and a click turns a label's + 
   await is('left out, in its place', searchChips, ['-web', '?lph', '-help'])
   await realClick(first)
   await is('included again', searchChips, ['+web', '?lph', '-help'])
+})
+
+test('a text is left out with -, in the search and in the view made from it, and changes over by a click', async () => {
+  await seed()
+  await searchFor('-lph')
+  await is('shown at once', tiles, ['Beta', 'Delta', 'Docs', 'Docs', 'Gamma'])
+  await is('as many as are left', () => texts('#suggest small'), ['5 sparks'])
+  await press(Key.ENTER)
+  await is('its chip', searchChips, ['-?lph'])
+  await realClick('#searchChips [data-word=lph]')
+  await is('changed over', searchChips, ['?lph'])
+  await is('what has it', tiles, ['Alpha'])
+  await realClick('#searchChips [data-word=lph]')
+  await is('and back', searchChips, ['-?lph'])
+  await realClick('#search')
+  await press('+a', Key.ARROW_DOWN)
+  await press(Key.ESCAPE, Key.ESCAPE)
+  await is('the chips go with a second Esc', searchChips, [])
+  await searchFor('-lph')
+  await press(Key.ENTER)
+  await click('#viewFilter')
+  await is('the view', openView, 'Without lph')
+  await is('the same sparks', async () => (await tiles()).sort(), ['Beta', 'Delta', 'Docs', 'Docs', 'Gamma'])
+  await press(Key.ENTER)
+  await openFilter()
+  await is('in Edit view', filterChips, ['-?lph'])
+  await press('-gam')
+  await is('typed after -: the text itself', async () => (await filterRows())[0], '>?gam 1')
+  await press(Key.ENTER)
+  await is('two', filterChips, ['-?lph', '-?gam'])
+  await is('four left', found, '4 sparks')
+  await realClick('#ruleBox [data-word=lph]')
+  await is('a click includes it', filterChips, ['?lph', '-?gam'])
+  await is('one left', found, '1 spark')
+  await press(Key.DELETE)
+  await is('Del takes it off', filterChips, ['-?gam'])
+  await realClick('#ruleModal [type=submit]')
+  await until('saved', async () => (await stored<{ rule: { excludeWords: string[] } }[]>('views')).some((view) => view.rule.excludeWords.join() === 'gam'))
+  await is('all but Gamma', async () => (await tiles()).sort(), ['Alpha', 'Beta', 'Delta', 'Docs', 'Docs'])
+})
+
+test('typed text is for the web first, FireDial second; beside a chip it is as after a +', async () => {
+  await seed()
+  await searchFor('lph')
+  await is('no chip', offers, ['web', 'text lph'])
+  await is('each says whose it is', async () => (await texts('#suggest .SuggestItem span'))[1], 'FireDial: lph')
+  await press(Key.ARROW_DOWN)
+  await press(Key.ENTER)
+  await is('taken over', searchChips, ['?lph'])
+  await press('new')
+  await is('the label, the text, then the web', offers, ['include news', 'text new', 'web'])
+  await is('each with what Enter finds', () => texts('#suggest small'), ['1 spark', '1 spark'])
+  await is('the page shows what Enter does', tiles, ['Alpha'])
+  await press(Key.ENTER)
+  await is('the label', searchChips, ['?lph', '+news'])
+  await press('zzz', Key.ENTER)
+  await is('else the text', searchChips, ['?lph', '+news', '?zzz'])
+  await is('nothing has all', tiles, [])
+  await clearSearch()
 })
 
 test('Add view from one label that has a view opens it; from two labels, one view', async () => {

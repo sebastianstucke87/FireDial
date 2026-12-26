@@ -298,7 +298,7 @@ for (const merge of STATES) {
     const [store] = await tabs(1, kv)
     assert.ok(store)
     await merging(kv, store, merge)
-    const rule = { all: false, include: [], exclude: [], words: [], order: [] }
+    const rule = { all: false, include: [], exclude: [], words: [], excludeWords: [], order: [] }
     const view = (key: number, title: string) => ({ key, kind: 'normal' as const, title: LabelName.parse(title), sort: 'manual' as const, rule, order: [] })
     const spark = (key: number) => ({ key, title: toLabel(`s${key}`), url: url(`https://s${key}.example/`), src: '', labels: [] })
     await store.replaceAll({
@@ -648,7 +648,7 @@ for (const merge of STATES) {
     )
     await store.saveColors(new Map([[old, '#000000']]))
     const many = 450
-    const rule = { all: false, include: [], exclude: [], words: [], order: [] }
+    const rule = { all: false, include: [], exclude: [], words: [], excludeWords: [], order: [] }
     const one = LabelName.parse('One')
     const first = await store.replaceAll({
       views: [
@@ -716,7 +716,7 @@ for (const merge of STATES) {
       { thumbs: { [same]: 'data:same', [twice]: 'data:same', [gone]: 'data:gone' } }
     )
     kv.writes.length = 0
-    const rule = { all: false, include: [], exclude: [], words: [], order: [] }
+    const rule = { all: false, include: [], exclude: [], words: [], excludeWords: [], order: [] }
     const spark = (key: number, src: string) => ({ key, title: toLabel(`s${key}`), url: url('https://s.example/'), src, labels: [] })
     await store.replaceAll({
       views: [{ key: 0, kind: 'all', title: LabelName.parse('All'), sort: 'name', rule, order: [] }],
@@ -1004,7 +1004,7 @@ function old(): ReturnType<typeof memory> {
     title,
     sort: 'name',
     order: [],
-    rule: { all: kind === 'all', include: [], exclude: [], words: [] }
+    rule: { all: kind === 'all', include: [], exclude: [], words: [], excludeWords: [] }
   })
   const unlabeled = view(1, 'unlabeled', 'Unlabeled')
   const side = (value: object | null, prefs: object): object => ({ sparks: [], views: [{ id: 1, value }], sparkOrder: null, viewOrder: null, prefs, active: 1 })
@@ -1039,7 +1039,7 @@ test('the views an older FireDial came with are left out, and undo works', async
 
 // The rule of the one view of the user's own.
 const ruleOf = (store: Store): Rule => store.doc.views.find((view) => view.kind === 'normal')?.rule ?? assert.fail('no view')
-const TRIP: Rule = { all: true, include: [LabelName.parse('bus')], exclude: [], words: ['rome'], order: ['text rome', 'label bus'] }
+const TRIP: Rule = { all: true, include: [LabelName.parse('bus')], exclude: [], words: ['rome'], excludeWords: [], order: ['text rome', 'label bus'] }
 
 test('the order of the chips and the sort in labels are undone and redone, also after a reload', async () => {
   const kv = memory()
@@ -1101,7 +1101,10 @@ test('what an older FireDial stored has no order of chips, and labels by name; i
   const kv = memory({
     schema: 4,
     rev: 9,
-    views: [{ id: 0, kind: 'all', title: 'All', sort: 'name', order: [], rule: { all: true, include: [], exclude: [], words: [] } }, trip('Trip')],
+    views: [
+      { id: 0, kind: 'all', title: 'All', sort: 'name', order: [], rule: { all: true, include: [], exclude: [], words: [], excludeWords: [] } },
+      trip('Trip')
+    ],
     sparks: [],
     labels: [],
     prefs,

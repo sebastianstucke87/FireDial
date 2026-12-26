@@ -127,7 +127,7 @@ function sample(seed: number, merge: boolean): Sample {
     view.order = random.shuffled(doc.sparks.map((spark) => spark.id))
     if (view.kind !== 'normal') continue
     const [include, exclude, words] = [random.some(LABELS, 2), random.some(LABELS, 1), random.some(['rome', 'a, b'], 2)]
-    const rule: Rule = { all: random.pick(BOTH), include, exclude, words, order: [] }
+    const rule: Rule = { all: random.pick(BOTH), include, exclude, words, excludeWords: random.some(['bus', 'c, d'], 2), order: [] }
     view.rule = { ...rule, order: random.shuffled(chipOrder(rule)) }
   }
   doc.prefs = {

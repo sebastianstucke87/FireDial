@@ -4,8 +4,8 @@
 
 import { labelKey, sameLabel, splitLabels } from '../model.ts'
 import type { LabelName } from '../model.ts'
-import { chipsOf, hasLabel, inOrder, noSearch, toggleChip, withChip, withoutChip, withoutItem, withoutWord, withWord } from '../search.ts'
-import type { Chip, Search } from '../search.ts'
+import { chipsOf, hasLabel, inOrder, noSearch, toggleChip, toggleWord, withChip, withoutChip, withoutItem, withoutWord, withWord, wordOf } from '../search.ts'
+import type { Chip, Search, WordChip } from '../search.ts'
 import { $$, closest, el, html, icon } from './dom.ts'
 import { Reveal } from './reveal.ts'
 import { addScrollbar } from './scrollbar.ts'
@@ -24,7 +24,7 @@ interface LabelPickOptions {
   // a .SearchChip, a button where a click changes it over. isPartial: only some of the sparks have it
   chip: (chip: Chip, picked: Search, isPartial: boolean) => HTMLElement
   // Texts can be picked too, the one typed is the first row; else that row makes new labels.
-  texts?: { count: (text: string) => string; chip: (text: string) => HTMLElement }
+  texts?: { count: (text: string) => string; chip: (chip: WordChip) => HTMLElement }
   onChange?: (what: 'chips' | 'text') => void
 }
 
@@ -87,7 +87,7 @@ export class LabelPick {
     })
     this.box.addEventListener('click', (event) => {
       if (closest(event, '.Chip__remove')) this.drop(closest(event, '.RuleChip')?.querySelector<HTMLElement>('.SearchChip'))
-      else if (closest(event, 'button.SearchChip')) this.toggle(closest(event, '.SearchChip')?.dataset['label'])
+      else if (closest(event, 'button.SearchChip')) this.toggle(closest(event, '.SearchChip')?.dataset ?? {})
     })
     this.box.addEventListener('keydown', (event) => {
       if (event.key !== 'Delete' && event.key !== 'Backspace') return
@@ -103,7 +103,7 @@ export class LabelPick {
       const row = closest(event, '.RuleRow')
       const sign = closest(event, '[data-sign]')?.dataset['sign']
       // a click on the row: included, or neither
-      if (row) this.take(row, sign ? sign === 'minus' : hasLabel(this.now.exclude, row.dataset['label'] ?? ''), true)
+      if (row) this.take(row, sign ? sign === 'minus' : this.isOut(row.dataset), true)
     })
   }
 
@@ -145,6 +145,10 @@ export class LabelPick {
     if (this.hasText && row) this.take(row, this.canExclude() && this.text.value.trim().startsWith('-'), false)
   }
 
+  private isOut({ label, word }: DOMStringMap): boolean {
+    return word === undefined ? hasLabel(this.now.exclude, label ?? '') : hasLabel(this.now.excludeWords, word)
+  }
+
   private canExclude(): boolean {
     return this.options.canExclude?.() ?? false
   }
@@ -172,7 +176,10 @@ export class LabelPick {
       chipsOf(next).flatMap(({ label, excluded }) => (old.some((each) => each.label === label && each.excluded === excluded) ? [] : [label]))
     )
     if (full) labels.add(full)
-    const words = new Set(next.words.filter((word) => !before.words.includes(word)))
+    const words = new Set([
+      ...next.words.filter((word) => !before.words.includes(word)),
+      ...next.excludeWords.filter((word) => !before.excludeWords.includes(word))
+    ])
     const isNew = ({ dataset: { label, word } }: HTMLElement): boolean => labels.has(label ?? '') || words.has(word ?? '')
     if (labels.size + words.size)
       this.reveal.show(() => [{ list: this.box, rows: $$('.RuleChip', HTMLElement, this.box).filter((box) => isNew(html('.SearchChip', box))) }])
@@ -188,13 +195,14 @@ export class LabelPick {
   }
 
   // The chip clicked keeps the focus, for Del.
-  private toggle(label: string | undefined): void {
+  private toggle({ label, word }: DOMStringMap): void {
     const chip = chipsOf(this.now).find((each) => each.label === label)
-    if (!chip) return
-    if (hasLabel(this.partial, chip.label)) this.change(this.now, chip.label)
+    if (word !== undefined) this.change(toggleWord(this.now, word))
+    else if (!chip) return
+    else if (hasLabel(this.partial, chip.label)) this.change(this.now, chip.label)
     else this.change(toggleChip(this.now, chip.label))
     this.chips()
-      .find((each) => each.dataset['label'] === label)
+      .find(({ dataset }) => dataset['label'] === label && dataset['word'] === word)
       ?.focus()
   }
 
@@ -260,12 +268,22 @@ export class LabelPick {
 
   // While something is typed, on top: the text itself, or the new labels it makes.
   private typedRow(text: string, labels: readonly LabelName[]): HTMLElement | null {
-    const { texts, plus } = this.options
+    const { texts, plus, minus } = this.options
     if (texts) {
-      const isOn = this.now.words.some((word) => sameLabel(word, text))
+      const word = wordOf(text)
+      if (!word) return null
+      const [isIn, isOut] = [hasLabel(this.now.words, word), hasLabel(this.now.excludeWords, word)]
       return this.row(
-        { name: text, count: texts.count(text), icon: icon('search'), class: ' RuleRow--word', data: { 'data-word': text }, done: isOn ? plus[1] : '' },
-        this.sign('plus', `text ${text}`, isOn)
+        {
+          name: word,
+          count: texts.count(word),
+          icon: icon('search'),
+          class: ' RuleRow--word',
+          data: { 'data-word': word },
+          done: isIn ? plus[1] : isOut ? minus[1] : ''
+        },
+        this.sign('plus', `text ${word}`, isIn),
+        ...(this.canExclude() ? [this.sign('minus', `text ${word}`, isOut)] : [])
       )
     }
     const typed = splitLabels(text)
@@ -281,7 +299,7 @@ export class LabelPick {
     this.text.before(
       ...items.flatMap((item) => {
         if ('chip' in item) return withRemove(options.chip(item.chip, this.now, hasLabel(this.partial, item.chip.label)), item.chip.label)
-        return 'word' in item && options.texts ? withRemove(options.texts.chip(item.word), item.word) : []
+        return 'word' in item && options.texts ? withRemove(options.texts.chip(item), item.word) : []
       })
     )
     this.text.placeholder = items.length ? '' : options.placeholder
@@ -324,8 +342,8 @@ export class LabelPick {
     } else if (names !== undefined)
       this.change(splitLabels(names).reduce((to, each) => withChip(to, labels.find((there) => sameLabel(there, each)) ?? each, false), this.now))
     else if (word !== undefined) {
-      const there = this.now.words.find((each) => sameLabel(each, word))
-      this.change(there !== undefined && isClick ? withoutWord(this.now, there) : withWord(this.now, word))
+      const isPicked = hasLabel(excluded ? this.now.excludeWords : this.now.words, word)
+      this.change(isPicked && isClick ? withoutWord(this.now, word) : withWord(this.now, word, excluded))
       this.focus()
     }
   }

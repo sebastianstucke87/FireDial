@@ -538,7 +538,7 @@ html:has(.App--options, .History:not([hidden])) {
   cursor: pointer;
 }
 
-/* a view just made from the search: its name can be typed over, outside Edit too */
+/* a view just made, or Edit label: the name can be typed over, outside Edit too */
 .Rail .Group--naming .Name {
   display: none;
 }
@@ -3119,6 +3119,7 @@ kbd {
   border-top: 0;
   background: var(--surface);
   box-shadow: 0 16px 40px rgb(0 0 0 / 14%);
+  clip-path: inset(0 -60px -60px); /* no shadow on the button, or it would be darker than its list */
 }
 
 .Dropdown__list {
@@ -3189,6 +3190,8 @@ kbd {
   border-top: 2px solid var(--accent-mark);
   border-bottom: 0;
   border-radius: 22px 22px 0 0;
+  box-shadow: 0 -16px 40px rgb(0 0 0 / 14%);
+  clip-path: inset(-60px -60px 0);
 }
 
 .BootError {
@@ -3502,7 +3505,7 @@ kbd {
   cursor: pointer;
 }
 
-.RuleChip .SearchChip[data-word] {
+.RuleChip .SearchChip[data-among] {
   cursor: default;
 }
 

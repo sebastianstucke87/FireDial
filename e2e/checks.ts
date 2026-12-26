@@ -440,7 +440,7 @@ export async function checkSidebar(driver: WebDriver, until: Until, base: string
 export async function checkDrops(driver: WebDriver, until: Until, base: string): Promise<void> {
   const js = <T>(code: string, ...args: unknown[]): Promise<T> => driver.executeScript<T>(code, ...args)
   const mouse = mouseOf(driver)
-  const rule = (all: boolean, ...include: string[]): object => ({ all, include, exclude: [], words: [] })
+  const rule = (all: boolean, ...include: string[]): object => ({ all, include, exclude: [], words: [], excludeWords: [] })
   await restore(driver, until, {
     prefs: { mergeDuplicates: false },
     views: [

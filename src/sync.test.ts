@@ -1402,7 +1402,7 @@ function writeAsOlder(drive: FakeDrive): void {
   const { version, doc, ...rest } = z.looseObject({ version: z.number(), doc: z.looseObject({ prefs: z.looseObject({}) }) }).parse(JSON.parse(state.content))
   const { showDuplicates: _, ...prefs } = doc.prefs
   const content = JSON.stringify({ ...rest, version: version + 1, doc: { ...doc, prefs } })
-  state.content = withoutOrder(content.replaceAll(/,"words":\[[^\]]*\]/g, '').replaceAll(',"strict":true', ''))
+  state.content = withoutOrder(content.replaceAll(/,"(?:words|excludeWords)":\[[^\]]*\]/g, '').replaceAll(',"strict":true', ''))
   state.props = { ...state.props, version: String(version + 1) }
 }
 
@@ -1450,8 +1450,8 @@ test('an older FireDial drops the words of a view: they stay here, and the next 
 })
 
 test('an older FireDial drops the order of the chips: it stays here, and comes back to Drive at once', async () => {
-  const order = ['text rome', 'label bus']
-  const rule = { all: true, include: [LabelName.parse('bus')], exclude: [], words: ['rome'], order }
+  const order = ['text rome', 'label bus', 'text zoo']
+  const rule = { all: true, include: [LabelName.parse('bus')], exclude: [], words: ['rome'], excludeWords: ['zoo'], order }
   const { drive, a, b } = await twoWith((doc) => void (allocView(doc, 'Trip').rule = rule))
   const rulesHere = (): unknown[] => [a, b].map(({ store }) => view(store.doc, 'Trip').rule)
   assert.deepEqual(rulesHere(), [rule, rule])
@@ -1460,7 +1460,7 @@ test('an older FireDial drops the order of the chips: it stays here, and comes b
     write()
     assert.doesNotMatch(stateOn(drive).content, /label bus/)
     await a.sync.run(true)
-    assert.match(stateOn(drive).content, /"words":\["rome"\],"order":\["text rome","label bus"\]/)
+    assert.match(stateOn(drive).content, /"words":\["rome"\],"excludeWords":\["zoo"\],"order":\["text rome","label bus","text zoo"\]/)
     const { content } = stateOn(drive)
     for (const { sync } of [b, a, b]) await sync.run(true)
     assert.equal(stateOn(drive).content, content, 'then nothing more goes there')
@@ -1486,7 +1486,7 @@ test('a strict rule goes to Drive and back, and an older FireDial leaves it so',
 
 test('a rule stays what it is when a FireDial that knows less of it wrote it', async () => {
   const labels = (...names: string[]): LabelName[] => names.map((each) => LabelName.parse(each))
-  for (const [all, include, exclude, words = []] of [
+  for (const [all, include, exclude, words = [], excludeWords = []] of [
     [false, ['x'], []],
     [false, ['x'], ['y', 'Trip']],
     [false, ['x', 'Trip'], ['y']],
@@ -1498,9 +1498,19 @@ test('a rule stays what it is when a FireDial that knows less of it wrote it', a
     [false, ['x'], [], ['rome']],
     [true, ['x'], [], ['rome']],
     [true, [], [], ['rome']],
-    [true, [], [], ['rome', 'bus']]
+    [true, [], [], ['rome', 'bus']],
+    [false, ['x'], [], ['rome'], ['bus']],
+    [true, [], [], [], ['bus']]
   ] as const) {
-    const rule: Rule = { all, include: labels(...include), exclude: labels(...exclude), words: [...words], order: [], strict: true }
+    const rule: Rule = {
+      all,
+      include: labels(...include),
+      exclude: labels(...exclude),
+      words: [...words],
+      excludeWords: [...excludeWords],
+      order: [],
+      strict: true
+    }
     const { drive, a, b } = await twoWith((doc) => void (allocView(doc, 'Trip').rule = structuredClone(rule)))
     // One that knows the words, and one from before those.
     for (const write of [(): void => rewrite(drive, (content) => withoutOrder(content.replace(',"strict":true', ''))), (): void => writeAsOlder(drive)]) {

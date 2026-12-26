@@ -78,9 +78,16 @@ const low = (names: readonly string[]): string[] => names.map((name) => name.toL
 const once = <T>(items: readonly T[]): T[] => [...new Set(items)]
 const ids = (sparks: readonly { id: number }[]): number[] => sparks.map(({ id }) => id).sort((a, b) => a - b)
 
-// The chips, read as they stand there.
-function says(rule: Rule, spark: Spark): boolean {
+// A text the rule leaves out is somewhere on the spark, but for the view's own label.
+function hasLeftOut(rule: Rule, spark: Spark, own: string): boolean {
+  const beside = [spark.title, spark.url, ...low(spark.labels).filter((name) => name !== own.toLowerCase())].join('\n').toLowerCase()
+  return low(rule.excludeWords).some((word) => beside.includes(word))
+}
+
+// The chips of the view called own, read as they stand there.
+function says(rule: Rule, spark: Spark, own: string): boolean {
   const [labels, text] = [low(spark.labels), [spark.title, spark.url, ...spark.labels].join('\n').toLowerCase()]
+  if (hasLeftOut(rule, spark, own)) return false
   const wanted = [...low(rule.include).map((name) => labels.includes(name)), ...low(rule.words).map((word) => text.includes(word))]
   return (rule.all ? !wanted.includes(false) : wanted.includes(true)) && !low(rule.exclude).some((name) => labels.includes(name))
 }
@@ -91,12 +98,13 @@ function holds(doc: Doc): void {
     const { rule, title } = view
     const isLoose = !rule.strict
     assert.ok(!isLoose || rule.all, `${title}: only one that needs all can be from before`)
-    const expected = doc.sparks.filter((spark) => says(rule, spark) || (isLoose && low(spark.labels).includes(title.toLowerCase())))
+    const expected = doc.sparks.filter((spark) => says(rule, spark, title) || (isLoose && low(spark.labels).includes(title.toLowerCase())))
     assert.deepEqual(ids(membersOf(doc, view)), ids(expected), `${title} shows what its chips say`)
-    const [include, exclude, words] = [low(rule.include), low(rule.exclude), low(rule.words)]
-    for (const list of [include, exclude, words]) assert.equal(once(list).length, list.length, `${title}: a chip once`)
+    const [include, exclude, words, left] = [low(rule.include), low(rule.exclude), low(rule.words), low(rule.excludeWords)]
+    for (const list of [include, exclude, words, left]) assert.equal(once(list).length, list.length, `${title}: a chip once`)
     assert.ok(!include.some((name) => exclude.includes(name)), `${title}: nothing asked for and left out`)
-    const chips = [...[...include, ...exclude].map((name) => `label ${name}`), ...words.map((word) => `text ${word}`)]
+    assert.ok(!words.some((word) => left.includes(word)), `${title}: no text asked for and left out`)
+    const chips = [...[...include, ...exclude].map((name) => `label ${name}`), ...[...words, ...left].map((word) => `text ${word}`)]
     if (rule.order.length) assert.deepEqual([...rule.order].sort(), [...chips].sort(), `${title}: the order names the chips`)
     assert.deepEqual(savedRule(rule, openedRule(rule)), rule, `${title}: Edit view saves what it opened`)
   }
@@ -116,8 +124,9 @@ const ruleIn = ({ one, some, chance }: Dice, names: readonly LabelName[]): Rule 
   const include = onceEach(some(names, 0.3))
   const exclude = onceEach(some(names, 0.12)).filter((name) => !low(include).includes(name.toLowerCase()))
   const words = some(WORDS, 0.2)
+  const excludeWords = some(WORDS, 0.12).filter((word) => !words.includes(word))
   const order = chance(0.5) ? [] : [...words.map((word) => `text ${word}`), ...include.map((name) => `label ${name.toLowerCase()}`)]
-  return { all: one([true, false]), include, exclude, words, order }
+  return { all: one([true, false]), include, exclude, words, excludeWords, order }
 }
 
 type Step = (doc: Doc, dice: Dice) => string | undefined // what it did, undefined when there was nothing to do
@@ -190,7 +199,10 @@ const STEP: Record<string, Step> = {
     assert.ok(!view.rule.strict || !isIn(view.rule.exclude, view.title))
     const asksForAny = !view.rule.all || view.rule.include.length + view.rule.words.length === 0
     if (asksForAny)
-      for (const { id, labels } of sparks) assert.ok(now.includes(id) || view.rule.exclude.some((name) => isIn(labels, name)), 'shown, unless left out')
+      for (const spark of sparks) {
+        const isLeftOut: boolean = view.rule.exclude.some((name) => isIn(spark.labels, name)) || hasLeftOut(view.rule, spark, view.title)
+        assert.ok(now.includes(spark.id) || isLeftOut, 'shown, unless left out')
+      }
     if (!view.rule.exclude.length) for (const id of before) assert.ok(now.includes(id))
     return `${sparks.length} to ${view.title}`
   },
@@ -218,10 +230,16 @@ const STEP: Record<string, Step> = {
     const rule = ruleIn(throws, NAMES)
     const picked = throws.chance(0.5)
       ? rule
-      : { ...opened, all: throws.chance(0.2) ? !opened.all : opened.all, include: throws.some(opened.include, 0.7), words: rule.words }
-    const { all, include, exclude, words } = ruleFor(LabelName.parse('-'), { ...picked, all: true }) // each once
+      : {
+          ...opened,
+          all: throws.chance(0.2) ? !opened.all : opened.all,
+          include: throws.some(opened.include, 0.7),
+          words: rule.words,
+          excludeWords: rule.excludeWords
+        }
+    const { all, include, exclude, words, excludeWords } = ruleFor(LabelName.parse('-'), { ...picked, all: true }) // each once
     act(doc, [], () => {
-      view.rule = savedRule(view.rule, { all: picked.all && all, include, exclude, words, order: picked.order })
+      view.rule = savedRule(view.rule, { all: picked.all && all, include, exclude, words, excludeWords, order: picked.order })
     })
     return `${view.title} ${JSON.stringify(picked)}`
   },
@@ -377,7 +395,7 @@ function start(throws: Dice): Doc {
       const shown = ids(membersOf(doc, before))
       canonicalize(doc)
       const isLeftOut = low(rule.exclude).includes(title.toLowerCase())
-      if (!isLeftOut && !rule.exclude.length) assert.deepEqual(ids(membersOf(doc, view)), shown, 'an update changes nothing')
+      if (!isLeftOut && !rule.exclude.length && !rule.excludeWords.length) assert.deepEqual(ids(membersOf(doc, view)), shown, 'an update changes nothing')
     }
   canonicalize(doc)
   return doc

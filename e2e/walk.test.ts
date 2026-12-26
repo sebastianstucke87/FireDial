@@ -16,6 +16,7 @@ interface Rule {
   include: string[]
   exclude: string[]
   words: string[]
+  excludeWords: string[]
   order: string[]
   strict?: boolean
 }
@@ -53,8 +54,11 @@ const two = <T>(from: readonly T[]): [T, T] => {
 const low = (names: readonly string[]): string[] => names.map((name) => name.toLowerCase())
 
 // The chips, read as they stand there.
-function says({ all, include, exclude, words }: Rule, spark: Spark): boolean {
+function says({ title, rule: { all, include, exclude, words, excludeWords } }: View, spark: Spark): boolean {
   const [labels, text] = [low(spark.labels), [spark.title, spark.url, ...spark.labels].join('\n').toLowerCase()]
+  // the view's own label may say what it leaves out
+  const beside = [spark.title, spark.url, ...low(spark.labels).filter((name) => name !== title.toLowerCase())].join('\n').toLowerCase()
+  if (low(excludeWords).some((word) => beside.includes(word))) return false
   const wanted = [...low(include).map((name) => labels.includes(name)), ...low(words).map((word) => text.includes(word))]
   return (all ? !wanted.includes(false) : wanted.includes(true)) && !low(exclude).some((name) => labels.includes(name))
 }
@@ -75,12 +79,14 @@ const known = ({ views, sparks, labels }: State): string[] => [
 const chips = (): Promise<string[]> =>
   js(`return [...document.querySelectorAll('#ruleBox .SearchChip, #ruleBox .RuleChip [data-word]')].map((chip) => {
     const { label, word } = chip.dataset
-    return word !== undefined ? '?' + word : (chip.querySelector('use').getAttribute('href') === '#i-minus' ? '-' : '+') + label
+    const sign = chip.querySelector('use').getAttribute('href') === '#i-minus' ? '-' : '+'
+    return sign + (word !== undefined ? '?' + word : label)
   })`)
-const chipsOf = ({ include, exclude, words }: Rule): string[] => [
+const chipsOf = ({ include, exclude, words, excludeWords }: Rule): string[] => [
   ...include.map((name) => `+${name}`),
   ...exclude.map((name) => `-${name}`),
-  ...words.map((word) => `?${word}`)
+  ...words.map((word) => `+?${word}`),
+  ...excludeWords.map((word) => `-?${word}`)
 ]
 
 interface Shown {
@@ -99,7 +105,7 @@ const shown = (): Promise<Shown> =>
 function wanted({ views, sparks }: State, open: string): Shown {
   const members = (view: View): string[] =>
     sparks
-      .filter((spark) => says(view.rule, spark))
+      .filter((spark) => says(view, spark))
       .map((spark) => spark.title)
       .sort()
   const view = views.find((each) => each.title === open)
@@ -209,7 +215,7 @@ const STEP: Record<string, (of: State) => Promise<string | false>> = {
           sign
         )
       } else if (roll < 0.8) {
-        const word = one(['alp', 'news', 'docs', 'trip'])
+        const word = one(['alp', 'news', 'docs', 'trip', '-alp', '-example/b', '-trip'])
         did.push(word)
         await driver.findElement(By.css('#ruleText')).click()
         await press(word, Key.ENTER)
@@ -235,7 +241,7 @@ const STEP: Record<string, (of: State) => Promise<string | false>> = {
   merge: async (of) => {
     if (of.views.length < 2) return false
     const [first, second] = two(of.views)
-    const members = [first, second].map((view) => of.sparks.filter((spark) => says(view.rule, spark)))
+    const members = [first, second].map((view) => of.sparks.filter((spark) => says(view, spark)))
     await show(first.title)
     await tap(second.title, true)
     await click('#merge')
@@ -254,7 +260,7 @@ const STEP: Record<string, (of: State) => Promise<string | false>> = {
     await until('one view', async () => (await now()).views.length === of.views.length - 1)
     const after = await now()
     const left = after.views.find((view) => view.id === first.id) ?? assert.fail('the first marked stays')
-    const titlesIn = after.sparks.filter((spark) => says(left.rule, spark)).map((spark) => spark.title + spark.url)
+    const titlesIn = after.sparks.filter((spark) => says(left, spark)).map((spark) => spark.title + spark.url)
     for (const spark of members.flat()) assert.ok(titlesIn.includes(spark.title + spark.url), `${spark.title} is still there`)
     if (!first.rule.all && !second.rule.all) {
       for (const { rule } of [first, second]) {
@@ -288,7 +294,7 @@ const STEP: Record<string, (of: State) => Promise<string | false>> = {
     const after = await now()
     const [dropped, on] = [after.sparks.find((each) => each.title === spark.title), after.views.find((each) => each.id === view.id)]
     assert.ok(dropped && on)
-    if (!on.rule.all && !on.rule.exclude.some((name) => isIn(dropped.labels, name))) assert.ok(says(on.rule, dropped), 'it shows there')
+    if (!on.rule.all && !on.rule.exclude.some((name) => isIn(dropped.labels, name))) assert.ok(says(on, dropped), 'it shows there')
     return `${spark.title} on ${view.title}`
   },
   'a label on a view': async (of) => {

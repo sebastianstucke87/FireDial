@@ -55,7 +55,7 @@ export const counted = (): Promise<string[]> =>
 export const marked = (): Promise<string[]> => texts('#groups .Group--marked .Name')
 export const markedSparks = (): Promise<string[]> => texts('#sparks .Spark--selected .Title')
 export const list = (): Promise<string> => js("return document.querySelector('.Side [aria-pressed=true]').textContent")
-export const openView = (): Promise<string> => js("return document.querySelector('.Rail .Group--active .Name').textContent")
+export const openView = (): Promise<string> => js("return document.querySelector('.Rail .Group--active .Name')?.textContent ?? ''")
 export const tiles = (): Promise<string[]> => texts('#sparks .Spark[data-id] .Title')
 export const sparks = async (): Promise<string[]> =>
   (await stored<{ title: string; labels: string[] }[]>('sparks')).map((spark) => `${spark.title}: ${spark.labels.toSorted().join()}`)

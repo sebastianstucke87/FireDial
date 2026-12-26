@@ -7,6 +7,7 @@ import {
   finds,
   hasLabel,
   inOrder,
+  isFiltering,
   isSearching,
   keptChips,
   meant,
@@ -16,6 +17,7 @@ import {
   offersFor,
   toRule,
   toggleChip,
+  toggleWord,
   withChip,
   withoutChip,
   withoutItem,
@@ -29,11 +31,12 @@ const names = (...labels: string[]): LabelName[] => labels.map((label) => LabelN
 const [web, news, work] = names('web', 'news', 'work')
 assert.ok(web && news && work)
 
-const search = (text = '', include: string[] = [], exclude: string[] = [], words: string[] = []): Search => ({
+const search = (text = '', include: string[] = [], exclude: string[] = [], words: string[] = [], excludeWords: string[] = []): Search => ({
   text,
   include: names(...include),
   exclude: names(...exclude),
-  words
+  words,
+  excludeWords
 })
 const spark = { title: 'The Times', url: 'https://paper.example/today', labels: names('News', 'Daily read') }
 
@@ -44,6 +47,17 @@ test('a search is on with text or any chip', () => {
   assert.equal(isSearching(search('', ['a'])), true)
   assert.equal(isSearching(search('', [], ['a'])), true)
   assert.equal(isSearching(search('', [], [], ['a'])), true)
+  assert.equal(isSearching(search('', [], [], [], ['a'])), true)
+})
+
+test('what is typed is for a chip after a + or -, and beside any chip', () => {
+  for (const text of ['', 'foo', 'a+b', 'a -b']) assert.equal(isFiltering(search(text)), false, text)
+  for (const text of ['+', '-', '+foo', '-foo']) assert.equal(isFiltering(search(text)), true, text)
+  assert.equal(isFiltering(search('foo', ['a'])), true)
+  assert.equal(isFiltering(search('foo', [], ['a'])), true)
+  assert.equal(isFiltering(search('foo', [], [], ['a'])), true)
+  assert.equal(isFiltering(search('foo', [], [], [], ['a'])), true)
+  assert.equal(isFiltering({ ...search('foo'), among: { name: 'Merged', ids: new Set([1]) } }), true)
 })
 
 test('the text is found in the title, the URL or a label, whatever the case', () => {
@@ -54,8 +68,14 @@ test('the text is found in the title, the URL or a label, whatever the case', ()
 })
 
 test('a search makes the rule of a view that finds the same', () => {
-  assert.deepEqual(toRule(search('', ['news', 'web'], ['work'])), { all: true, include: names('news', 'web'), exclude: names('work'), words: [] })
-  assert.deepEqual(toRule(search('Rome,  by bus')), { all: true, include: [], exclude: [], words: ['Rome, by bus'] })
+  assert.deepEqual(toRule(search('', ['news', 'web'], ['work'])), {
+    all: true,
+    include: names('news', 'web'),
+    exclude: names('work'),
+    words: [],
+    excludeWords: []
+  })
+  assert.deepEqual(toRule(search('Rome,  by bus')), { all: true, include: [], exclude: [], words: ['Rome, by bus'], excludeWords: [] })
 })
 
 test('a + or - in the text is text', () => {
@@ -159,6 +179,9 @@ test('views and labels are found by all the texts in their name, but not beside 
   assert.deepEqual(like(search('Home', [], [], ['work'])), ['Homework', 'Works at home'])
   assert.deepEqual(like(search('', [], [], ['s at', 'HOME'])), ['Works at home'])
   assert.deepEqual(like(search('nothing', [], [], ['work'])), [])
+  assert.deepEqual(like(search('work', [], [], [], ['HOME'])), ['WORK'])
+  assert.deepEqual(like(search('work', [], [], [], ['at home', 'zoo'])), ['Homework', 'WORK'])
+  assert.deepEqual(like(search('', [], [], [], ['home'])), [], 'nothing asked for')
   assert.deepEqual(like(search('')), [])
   assert.deepEqual(like(search('work', ['web'])), [])
   assert.deepEqual(like(search('work', [], ['web'])), [])
@@ -194,8 +217,26 @@ test('every word is needed, and the text too', () => {
   assert.equal(finds(search('times', [], [], ['nothing']), spark), false)
 })
 
+test('a text left out is in neither the title, the URL nor a label', () => {
+  for (const word of ['TIMES', 'paper.ex', 'daily  read']) assert.equal(finds(search('', [], [], [], [word]), spark), false, word)
+  assert.equal(finds(search('', [], [], [], ['nothing']), spark), true)
+  assert.equal(finds(search('', [], [], [], ['nothing', 'news']), spark), false)
+  assert.equal(finds(search('times', ['news'], [], ['paper'], ['nothing']), spark), true)
+})
+
+test('a text is one chip only: added the other way, or clicked, it changes over', () => {
+  assert.deepEqual(withWord(search('bus', [], [], ['rome']), 'bus', true), search('', [], [], ['rome'], ['bus']))
+  assert.deepEqual(withWord(search('-ROME', [], [], ['rome', 'a']), 'ROME', true), search('', [], [], ['a'], ['ROME']))
+  assert.deepEqual(withWord(search('rome', [], [], [], ['Rome', 'b']), 'rome'), search('', [], [], ['rome'], ['b']))
+  assert.deepEqual(withoutWord(search('t', [], [], ['a'], ['b', 'c']), 'B'), search('t', [], [], ['a'], ['c']))
+  const once = toggleWord(search('typed', ['web'], [], ['rome']), 'rome')
+  assert.deepEqual(once, search('typed', ['web'], [], [], ['rome']))
+  assert.deepEqual(toggleWord(once, 'rome'), search('typed', ['web'], [], ['rome']))
+})
+
 test('the rule of a view has the words before the text', () => {
-  assert.deepEqual(toRule(search('bus', [], [], ['rome', 'by'])), { all: true, include: [], exclude: [], words: ['rome', 'by', 'bus'] })
+  assert.deepEqual(toRule(search('', [], [], ['rome'], ['bus'])), { all: true, include: [], exclude: [], words: ['rome'], excludeWords: ['bus'] })
+  assert.deepEqual(toRule(search('bus', [], [], ['rome', 'by'])), { all: true, include: [], exclude: [], words: ['rome', 'by', 'bus'], excludeWords: [] })
   assert.deepEqual(toRule(search('', [], [], ['rome'])).words, ['rome'])
 })
 
@@ -205,11 +246,20 @@ test('after + or - the search means what Enter would do', () => {
   assert.deepEqual(meant(search('+tra'), labels), search('', ['travel']))
   assert.deepEqual(meant(search('-', ['news']), labels), search('', ['news']))
   assert.deepEqual(meant(search('+'), labels), search(''))
-  assert.deepEqual(meant(search('-zzz'), labels), search('-zzz'))
-  assert.deepEqual(meant(search('+zzz', ['news']), labels), search('zzz', ['news']))
-  assert.deepEqual(meant(search('+ zzz'), labels), search('zzz'))
+  assert.deepEqual(meant(search('-zzz'), labels), search('', [], [], [], ['zzz']))
+  assert.deepEqual(meant(search('+zzz', ['news']), labels), search('', ['news'], [], ['zzz']))
+  assert.deepEqual(meant(search('+ zzz'), labels), search('', [], [], ['zzz']))
   assert.deepEqual(meant(search('tra'), labels), search('tra'))
   assert.deepEqual(meant(search('x-tra'), labels), search('x-tra'))
+})
+
+test('beside a chip a plain text means the same as after a +', () => {
+  const labels = names('news', 'travel', 'trains')
+  for (const chips of [search('', ['news']), search('', [], ['news']), search('', [], [], ['w']), search('', [], [], [], ['w'])])
+    for (const text of ['tra', 'zzz', 'z-z']) assert.deepEqual(meant({ ...chips, text }, labels), meant({ ...chips, text: `+${text}` }, labels), text)
+  assert.deepEqual(meant(search('tra', ['news']), labels), search('', ['news', 'travel']))
+  assert.deepEqual(meant(search('z', ['news']), labels), search('', ['news'], [], ['z']), 'a single character too')
+  assert.deepEqual(meant(search('', ['news']), labels), search('', ['news']))
 })
 
 test('the preview after + takes the label offered first, one that starts so', () => {
@@ -219,12 +269,13 @@ test('the preview after + takes the label offered first, one that starts so', ()
   assert.deepEqual(meant(search('+tra'), labels), search('', ['travel']))
 })
 
-test('a + in front is no part of the text to look for', () => {
+test('a + or - in front is no part of the text to look for', () => {
   assert.equal(wordOf('+rome'), 'rome')
   assert.equal(wordOf('+ rome '), 'rome')
   assert.equal(wordOf(' rome '), 'rome')
   assert.equal(wordOf('++a'), '+a')
-  assert.equal(wordOf('-rome'), '-rome')
+  assert.equal(wordOf('- rome'), 'rome')
+  assert.equal(wordOf('+-rome'), '-rome')
   assert.equal(wordOf('c++'), 'c++')
   assert.equal(wordOf('+'), '')
 })
@@ -261,6 +312,8 @@ test('a view made from a search is called what it asks for, then what it leaves 
   assert.equal(nameOf(search('', ['Food'], [], ['Cooking'])), 'Food Cooking')
   assert.equal(nameOf(search('box', [], ['Travel'])), 'box without Travel')
   assert.equal(nameOf(search('', [], ['Travel', 'Work'])), 'Without Travel Work')
+  assert.equal(nameOf(search('', [], ['Travel'], ['box'], ['bus'])), 'box without Travel bus')
+  assert.equal(nameOf(search('', [], [], [], ['bus'])), 'Without bus')
   assert.equal(nameOf(search('Rome,by  bus,')), 'Rome by bus')
   assert.equal(nameOf(noSearch()), '')
   assert.equal(nameOf(search(' , ')), '')
@@ -273,23 +326,27 @@ test('a long name is cut so that a number still fits', () => {
 })
 
 test('chips show in the order added, labels and texts mixed, new ones last', () => {
-  const from = search('typed', ['web'], ['news'], ['rome', 'web'])
+  const from = search('typed', ['web'], ['news'], ['rome', 'web'], ['bus'])
   const shown = (before: string[], of = from): string[] =>
     inOrder(of, before).items.map((item) =>
-      'chip' in item ? `${item.chip.excluded ? '-' : '+'}${item.chip.label}` : 'word' in item ? `?${item.word}` : `among ${item.among}`
+      'chip' in item
+        ? `${item.chip.excluded ? '-' : '+'}${item.chip.label}`
+        : 'word' in item
+          ? `${item.excluded ? '-' : ''}?${item.word}`
+          : `among ${item.among}`
     )
-  assert.deepEqual(shown([]), ['-news', '+web', '?rome', '?web'])
-  const before = ['text web', 'label gone', 'label web']
-  assert.deepEqual(shown(before), ['?web', '+web', '-news', '?rome'])
-  assert.deepEqual(inOrder(from, before).order, ['text web', 'label web', 'label news', 'text rome'])
+  assert.deepEqual(shown([]), ['-news', '+web', '?rome', '?web', '-?bus'])
+  const before = ['text bus', 'text web', 'label gone', 'label web']
+  assert.deepEqual(shown(before), ['-?bus', '?web', '+web', '-news', '?rome'])
+  assert.deepEqual(inOrder(from, before).order, ['text bus', 'text web', 'label web', 'label news', 'text rome'])
   const some = { ...from, among: { name: 'Merged', ids: new Set([1]) } }
-  assert.deepEqual(shown([], some), ['among Merged', '-news', '+web', '?rome', '?web'])
+  assert.deepEqual(shown([], some), ['among Merged', '-news', '+web', '?rome', '?web', '-?bus'])
   assert.deepEqual(inOrder(some, []).order[0], 'among')
   assert.deepEqual(inOrder(noSearch(), before), { items: [], order: [] })
 })
 
 test('each kind of chip goes by itself, a text not with the label of the same name', () => {
-  const from = { ...search('typed', ['web'], ['news'], ['web']), among: { name: 'Merged', ids: new Set([1]) } }
+  const from = { ...search('typed', ['web'], ['news'], ['web'], ['bus']), among: { name: 'Merged', ids: new Set([1]) } }
   const without = (key: string): Search =>
     withoutItem(
       from,
@@ -297,6 +354,7 @@ test('each kind of chip goes by itself, a text not with the label of the same na
     )
   assert.deepEqual(without('among'), { ...from, among: undefined })
   assert.deepEqual(without('text web'), { ...from, words: [] })
+  assert.deepEqual(without('text bus'), { ...from, excludeWords: [] })
   assert.deepEqual(without('label web'), { ...from, include: [] })
   assert.deepEqual(without('label news'), { ...from, exclude: [] })
   assert.equal(withoutItem(from, undefined), from)

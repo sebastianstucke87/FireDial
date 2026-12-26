@@ -8,7 +8,8 @@ const isIn = (labels: readonly LabelName[], label: string): boolean => labels.so
 // What Edit view shows of a rule: every chip in its order.
 export const openedRule = (rule: Rule): Rule => ({ ...rule, order: chipOrder(rule) })
 
-const chipsAs = ({ all, exclude, order }: Rule): string => JSON.stringify([all, order, exclude.map(labelKey).sort()])
+const chipsAs = ({ all, exclude, excludeWords, order }: Rule): string =>
+  JSON.stringify([all, order, ...[exclude, excludeWords].map((each) => each.map(labelKey).sort())])
 
 // The rule Edit view saves: the chips are all there is, the grid is what the filter says. Unchanged it
 // stays what it was.

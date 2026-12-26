@@ -276,7 +276,7 @@ function sparksByAge(synced: readonly SyncedView[]): string[] {
 // stored: the data as it is. Words of a rule, or the order of its chips, that the FireDial it's from
 // doesn't know stay as they are in this browser.
 function applyViews(doc: Doc, synced: readonly SyncedView[], map: BookmarkMap, stored: unknown): void {
-  const [hasWords, hasOrder] = [knowsExtra(stored, 'words'), knowsExtra(stored, 'order')]
+  const [hasWords, hasExcluded, hasOrder] = [knowsExtra(stored, 'words'), knowsExtra(stored, 'excludeWords'), knowsExtra(stored, 'order')]
   const sparkIds = reversed(map.sparks)
   const old = map.views
   const views = matchViews(doc.views, synced, old)
@@ -289,8 +289,9 @@ function applyViews(doc: Doc, synced: readonly SyncedView[], map: BookmarkMap, s
     const view = views.get(item)
     if (!view) return []
     if (item.kind === 'normal') keys.set(view.id, item.key ?? old?.get(view.id) ?? crypto.randomUUID())
-    const { words, order, strict } = view.rule
-    const rule = { ...item.rule, ...(hasWords ? {} : { words }), ...(hasOrder ? {} : { order, ...(strict ? { strict } : {}) }) }
+    const { words, excludeWords, order, strict } = view.rule
+    const texts = { ...(hasWords ? {} : { words }), ...(hasExcluded ? {} : { excludeWords }) }
+    const rule = { ...item.rule, ...texts, ...(hasOrder ? {} : { order, ...(strict ? { strict } : {}) }) }
     return { ...view, title: item.title, sort: item.sort, rule, order: item.order.flatMap((id) => sparkIds.get(id) ?? []) }
   })
   map.views = keys
