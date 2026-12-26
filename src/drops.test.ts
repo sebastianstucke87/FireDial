@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { test } from 'vitest'
 
 import {
-  addedSays,
   afterHalf,
   changedBy,
   droppedOn,
@@ -196,6 +195,7 @@ test('the + takes sparks, several labels, or one without a view; in Labels only 
     [labels('News'), 'views', false],
     [labels(), 'views', false],
     [views(1), 'views', false],
+    [{ type: 'view', held: nothingElse({ sparks: [spark(1)], views: [news.id] }) }, 'views', false],
     [{ type: 'view', held: mixed('view').held }, 'views', false],
     [sparks(1), 'labels', true],
     [labels('idea'), 'labels', false],
@@ -239,12 +239,4 @@ test('the sparks the filter leaves out are told', () => {
   assert.equal(leftOut([item(1, 'Mine', 'web')], strict), null)
   assert.equal(leftOut([item(1, 'Mine'), item(2, 'Mine', 'web')], strict), '1 spark left out by the filter')
   assert.equal(leftOut([item(1), item(2)], strict), '2 sparks left out by the filter')
-})
-
-test('after a drop: what was left out, else how many were added, else that all were there', () => {
-  const given = [item(1, 'news')]
-  assert.deepEqual(addedSays(1, given, news), { by: 'tell', text: '1 added' })
-  assert.deepEqual(addedSays(2, given, undefined), { by: 'tell', text: '2 added' })
-  assert.deepEqual(addedSays(0, given, news), { by: 'notify', text: 'Already added' })
-  assert.deepEqual(addedSays(1, given, mine), { by: 'notify', text: '1 spark left out by the filter' })
 })

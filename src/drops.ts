@@ -74,15 +74,9 @@ export function sparkMark(
   return after && over !== null ? 'after' : 'before'
 }
 
-export type SparkDrop = { do: 'merge'; groups: readonly (readonly SparkId[])[] } | { do: 'reorder'; sparks: SparkId[]; target: SparkId | null; after: boolean }
+export type SparkDrop = { do: 'merge'; groups: SparkId[][] } | { do: 'reorder'; sparks: SparkId[]; target: SparkId | null; after: boolean }
 
-export function sparkDrop(
-  { type, held }: Drag,
-  target: SparkId | null,
-  { active, searching }: Page,
-  merged: readonly (readonly SparkId[])[],
-  after: boolean
-): SparkDrop | null {
+export function sparkDrop({ type, held }: Drag, target: SparkId | null, { active, searching }: Page, merged: SparkId[][], after: boolean): SparkDrop | null {
   if (type !== 'spark' || searching) return null
   if (isListedId(active)) return { do: 'merge', groups: merged }
   return { do: 'reorder', sparks: held.sparks, target, after: after && target !== null }
@@ -173,12 +167,4 @@ export function changedBy(sparks: readonly Item[], view: View): number {
 export function leftOut(sparks: readonly Item[], view: View): string | null {
   const count = sparks.filter((spark) => !shows(view, spark)).length
   return count ? `${plural(count, 'spark')} left out by the filter` : null
-}
-
-// What's said once they're added. changed: changedBy from before. now: the view as it is then, none
-// for a label. tell: with Undo.
-export function addedSays(changed: number, sparks: readonly Item[], now: View | undefined): { by: 'tell' | 'notify'; text: string } {
-  const left = now && leftOut(sparks, now)
-  if (left) return { by: 'notify', text: left }
-  return changed ? { by: 'tell', text: `${changed} added` } : { by: 'notify', text: 'Already added' }
 }

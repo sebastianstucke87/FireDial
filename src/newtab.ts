@@ -75,7 +75,6 @@ import {
   ruleFor,
   sameLabel,
   shownName,
-  shows,
   toHexColor,
   toLabel,
   toSparkUrl,
@@ -84,6 +83,26 @@ import {
   viewTitled
 } from './model.ts'
 import type { LabelSort, Prefs, Rule, Sort, Spark, SparkId, ThumbId, View, ViewSort } from './model.ts'
+import {
+  afterHalf,
+  changedBy,
+  droppedOn,
+  leftOut,
+  newIn,
+  newViewDrop,
+  newViewTakes,
+  NO_SPARKS,
+  overSwitch,
+  rowDrop,
+  rowMark,
+  sparkDrag,
+  sparkDrop as dropOnSpark,
+  sparkMark,
+  switchTakes,
+  takesSparks,
+  viewDrag
+} from './drops.ts'
+import type { Drag, RowMark, SparkMark } from './drops.ts'
 import { entryOf, isLabelId, isListedId, Lists } from './lists.ts'
 import type { EntryKind, Side } from './lists.ts'
 import { marksOnSpark, marksOnView, pageMenu, previewEntries, sparkMenu, viewMenu } from './menus.ts'
@@ -184,11 +203,6 @@ const selection = new Set<SparkId>()
 const markedViews = new Set<ViewId>()
 const markedLabels = new Set<LabelName>()
 const selectionTrail = new SelectionTrail<Marks>((a, b) => sameItems(a.sparks, b.sparks) && sameItems(a.views, b.views) && sameItems(a.labels, b.labels))
-
-interface Drag {
-  type: 'spark' | 'view' | 'label'
-  held: Marks
-}
 
 let active = ViewId.parse(0)
 let draftRule: { view: ViewId; rule: Rule } | null = null // a rule being edited, shown live
@@ -1043,17 +1057,19 @@ function overSide(to: Side | null): void {
 }
 sideSwitch.addEventListener('dragover', (event) => {
   const to = sideAt(event)
-  if (!drag || !to || drag.type === 'view' || (to === side && !lent)) return
+  if (!drag || !to) return
+  const over = overSwitch(drag, to, side, lent)
+  if (!over) return
   event.preventDefault() // the pointer says so too
   overSide(to)
-  if (rest || to === side) return
+  if (rest || over === 'over') return
   rest = window.setTimeout(() => {
     rest = 0
     if (!drag) return
     lent ??= side
     side = to // only until the drop: marks stay
     renderViews()
-    newGroup.classList.toggle('Skeleton--target', newViewTakes(drag))
+    newGroup.classList.toggle('Skeleton--target', newViewTakes(drag, side, store.doc.views))
     renderBar()
   }, HOLD)
 })
@@ -1067,7 +1083,7 @@ sideSwitch.addEventListener('dragleave', (event) => {
 // Dropped on the switch itself: that list stays open.
 sideSwitch.addEventListener('drop', (event) => {
   const to = sideAt(event)
-  if (!drag || !to || drag.type === 'view') return
+  if (!drag || !to || !switchTakes(drag)) return
   event.preventDefault()
   if (lent) side = lent
   lent = null
@@ -1457,7 +1473,10 @@ async function addSparkFromUrl(text: string, label: LabelName | null): Promise<v
   const spark = sparkById(id ?? null)
   const view = open && findView(open, store.doc.views)
   if (gone !== undefined && spark) notify('Added without a label')
-  else if (spark && view) tellLeftOut([spark], view)
+  else if (spark && view) {
+    const left = leftOut([spark], view)
+    if (left) notify(left)
+  }
   if (known !== undefined) revealSpark(known)
 }
 
@@ -1861,18 +1880,11 @@ function viewWith(spark: Spark): ViewId {
   return [...builtIn.filter((view) => !isListedId(view.id)), ...own, ...labels, ...entries].find(isIn)?.id ?? firstViewId()
 }
 
-// Sparks that have the view's label now but don't show there: its filter doesn't ask for it.
-function tellLeftOut(sparks: readonly Spark[], view: View): boolean {
-  const count = sparks.filter((spark) => !shows(view, spark)).length
-  if (count) notify(`${plural(count, 'spark')} left out by the filter`)
-  return count > 0
-}
-
 // A drop on a view adds the sparks to it: they stay where they are too.
 async function addSparksTo(sparks: readonly SparkId[], viewId: ViewId): Promise<void> {
   const view = viewById(viewId)
-  if (view?.kind !== 'normal') {
-    notify('Built-in views take no sparks: drop them on a view of your own')
+  if (!takesSparks(view)) {
+    notify(NO_SPARKS)
     return
   }
   const ids = new Set(sparks)
@@ -1881,21 +1893,21 @@ async function addSparksTo(sparks: readonly SparkId[], viewId: ViewId): Promise<
     const target = isLabelId(viewId) ? view : doc.views.find((each) => each.id === viewId)
     if (!target) return undefined
     const dropped = doc.sparks.filter((spark) => ids.has(spark.id))
-    count = dropped.filter((spark) => !carries(spark, target.title) || !shows(target, spark)).length
+    count = changedBy(dropped, target)
     addTo(dropped, target)
     return undefined
   })
   if (!isSaved) return
   const now = isLabelId(viewId) ? undefined : viewById(viewId)
-  if (
+  // those the view's filter leaves out are told instead
+  const left =
     now &&
-    tellLeftOut(
+    leftOut(
       store.doc.sparks.filter((spark) => ids.has(spark.id)),
       now
     )
-  )
-    return
-  if (count) tell(`${count} added`)
+  if (left) notify(left)
+  else if (count) tell(`${count} added`)
   else notify('Already added')
 }
 
@@ -3463,40 +3475,28 @@ sparkDrop.addEventListener('drop', (event) => {
 function startDrag(next: Drag): void {
   drag = next
   document.body.classList.add('dragging')
-  newGroup.classList.toggle('Skeleton--target', newViewTakes(next))
-  sideSwitch.classList.toggle('Side--takes', next.type !== 'view')
+  newGroup.classList.toggle('Skeleton--target', newViewTakes(next, side, store.doc.views))
+  sideSwitch.classList.toggle('Side--takes', switchTakes(next))
   renderBar()
 }
 
-// The + makes a view of sparks, of several labels, or of one that has none yet. A mix can only be deleted.
-function newViewTakes({ type, held }: Drag): boolean {
-  if (held.sparks.length && held.labels.length) return false
-  if (side === 'labels') return held.sparks.length > 0
-  return type !== 'view' && (held.sparks.length > 0 || held.labels.length > 1 || held.labels.some((label) => !viewTitled(store.doc.views, label)))
-}
-
-// What's dragged is one, or all that's marked if it is.
-const heldSpark = (id: SparkId): Marks => (selection.has(id) ? marks() : nothingElse({ sparks: [id] }))
-function heldView(id: ViewId): Marks {
-  const view = viewById(id)
-  if (view && isMarkedRow(view)) return marks()
-  return nothingElse(view && isLabelId(id) ? { labels: [view.title] } : { views: [id] })
-}
-
-const DROP_MARKS = ['Spark--drop', 'Spark--twin', 'Spark--dropAfter', 'Group--drop', 'Group--dropBefore', 'Group--dropAfter']
+// Where the mark goes, on a spark and on a row.
+const SPARK_MARKS: Readonly<Record<SparkMark, string>> = { before: 'Spark--drop', after: 'Spark--dropAfter', twin: 'Spark--twin' }
+const ROW_MARKS: Readonly<Record<RowMark, string>> = { before: 'Group--dropBefore', after: 'Group--dropAfter', into: 'Group--drop' }
+const DROP_MARKS = [...Object.values(SPARK_MARKS), ...Object.values(ROW_MARKS)]
 
 function clearDropMarks(): void {
   for (const node of $$(DROP_MARKS.map((mark) => `.${mark}`).join(', '), Element)) node.classList.remove(...DROP_MARKS)
 }
 
-function afterHalf(node: Element, event: MouseEvent, vertical: boolean): boolean {
-  const rect = node.getBoundingClientRect()
-  return vertical ? event.clientY > rect.top + rect.height / 2 : event.clientX > rect.left + rect.width / 2
-}
-
 // As its row in the sidebar.
 function dragViewTile(tile: HTMLElement, id: ViewId, event: DragEvent): void {
-  startDrag({ type: isLabelId(id) ? 'label' : 'view', held: heldView(id) })
+  const next = viewDrag(viewById(id), marks())
+  if (!next) {
+    event.preventDefault()
+    return
+  }
+  startDrag(next)
   if (event.dataTransfer) {
     const rect = tile.getBoundingClientRect()
     event.dataTransfer.effectAllowed = 'move'
@@ -3521,9 +3521,9 @@ grid.addEventListener('dragstart', (event) => {
     event.preventDefault()
     return
   }
-  const held = heldSpark(id)
-  const ids = new Set(held.sparks)
-  startDrag({ type: 'spark', held })
+  const next = sparkDrag(id, marks())
+  const ids = new Set(next.held.sparks)
+  startDrag(next)
   if (event.dataTransfer) {
     const rect = tile.getBoundingClientRect()
     event.dataTransfer.effectAllowed = 'copyMove'
@@ -3543,39 +3543,43 @@ grid.addEventListener('dragstart', (event) => {
   })
 })
 
+const sparkPage = (): { active: ViewId; searching: boolean } => ({ active, searching: searching() })
+
+// What a drop on the spark would merge: only Duplicates has any.
+const mergedOn = (target: SparkId | null, current: Drag): SparkId[][] =>
+  current.type === 'spark' && isOnEntry('duplicates') ? mergeGroups(heldPage(), droppedOn(target, current).sparks) : []
+
+const isAfter = (node: Element, event: MouseEvent, vertical: boolean): boolean => afterHalf(node.getBoundingClientRect(), event, vertical)
+
 grid.addEventListener('dragover', (event) => {
-  if (drag?.type !== 'spark' || searching()) return
   const over = closest(event, '.Spark')
-  if (!over) return
-  const overId = sparkIdOf(over)
-  if (overId !== null && drag.held.sparks.includes(overId)) return
-  if (isListedId(active)) {
-    // labels have no order of their own; a duplicate dropped on its twin becomes one with it
-    if (overId === null || !mergeGroups(heldPage(), [overId, ...drag.held.sparks]).some((group) => group[0] === overId)) return
-    event.preventDefault()
-    clearDropMarks()
-    over.classList.add('Spark--twin')
-    return
-  }
+  if (!drag || !over) return
+  const target = sparkIdOf(over)
+  const mark = sparkMark(drag, target, sparkPage(), mergedOn(target, drag), isAfter(over, event, isRows()))
+  if (!mark) return
   event.preventDefault()
-  const after = overId !== null && afterHalf(over, event, isRows())
   clearDropMarks()
-  over.classList.add(after ? 'Spark--dropAfter' : 'Spark--drop')
+  over.classList.add(SPARK_MARKS[mark])
 })
 
 grid.addEventListener('drop', (event) => {
   const over = closest(event, '.Spark')
-  if (drag?.type !== 'spark' || !over || searching()) return
+  if (!drag || !over) return
+  const target = sparkIdOf(over)
+  const action = dropOnSpark(drag, target, sparkPage(), mergedOn(target, drag), isAfter(over, event, isRows()))
+  if (!action) return
   event.preventDefault()
-  const { sparks } = drag.held
-  const targetId = sparkIdOf(over)
-  const after = targetId !== null && afterHalf(over, event, isRows())
   endDrag()
-  if (isListedId(active)) {
-    if (targetId !== null) void mergeHeldSparks(mergeGroups(heldPage(), [targetId, ...sparks]), 'Merge')
-    return
+  switch (action.do) {
+    case 'merge':
+      void mergeHeldSparks(action.groups, 'Merge')
+      return
+    case 'reorder':
+      void reorderSparks(action.sparks, action.target, action.after)
+      return
+    default:
+      action satisfies never
   }
-  void reorderSparks(sparks, targetId, after)
 })
 
 groupsNav.addEventListener('dragstart', (event) => {
@@ -3585,15 +3589,17 @@ groupsNav.addEventListener('dragstart', (event) => {
     event.preventDefault()
     return
   }
-  if (viewById(id)?.kind !== 'normal') {
+  const view = viewById(id)
+  const next = viewDrag(view, marks())
+  if (!next) {
     event.preventDefault()
     return
   }
-  startDrag({ type: isLabelId(id) ? 'label' : 'view', held: heldView(id) })
+  startDrag(next)
   dragRow = viewEl
   if (event.dataTransfer) {
     event.dataTransfer.effectAllowed = 'move'
-    event.dataTransfer.setData('text/plain', viewById(id)?.title ?? '')
+    event.dataTransfer.setData('text/plain', view?.title ?? '')
     event.dataTransfer.setDragImage(viewEl, 16, viewEl.offsetHeight / 2)
   }
   requestAnimationFrame(() => {
@@ -3602,36 +3608,14 @@ groupsNav.addEventListener('dragstart', (event) => {
   })
 })
 
-// Views are put in order, and so are labels; sparks go into views and labels; a view shows a label
-// dropped on it too.
-function takesHeld(target: View, { type, held }: Drag): boolean {
-  if (target.kind !== 'normal') return false
-  if (type === 'view') return !isLabelId(target.id) && !held.views.includes(target.id)
-  if (type === 'spark') return true
-  if (held.labels.some((name) => sameLabel(name, target.title))) return false
-  return isLabelId(target.id) || newIn(target, held.labels).length > 0
-}
-
-const putsInOrder = ({ type }: Drag, target: ViewId): boolean => type === 'view' || (type === 'label' && isLabelId(target))
-
-// Which of these labels a drop on the view would change: with Match all one more would show less, so
-// there it only takes back what it excludes.
-const newIn = ({ rule }: View, labels: readonly LabelName[]): LabelName[] =>
-  labels.filter((label) => hasLabel(rule.exclude, label) || (!rule.all && !hasLabel(rule.include, label)))
-
 groupsNav.addEventListener('dragover', (event) => {
   const over = closest(event, '.Group')
   const overId = over ? viewIdOf(over) : null
   if (!drag || !over || overId === null) return
-  const target = viewById(overId)
-  if (!target || !takesHeld(target, drag)) {
-    clearDropMarks()
-    return
-  }
-  event.preventDefault()
+  const mark = rowMark(drag, viewById(overId), isAfter(over, event, true))
+  if (mark) event.preventDefault()
   clearDropMarks()
-  if (!putsInOrder(drag, overId)) over.classList.add('Group--drop')
-  else over.classList.add(afterHalf(over, event, true) ? 'Group--dropAfter' : 'Group--dropBefore')
+  if (mark) over.classList.add(ROW_MARKS[mark])
 })
 
 groupsNav.addEventListener('dragleave', (event) => {
@@ -3643,21 +3627,25 @@ groupsNav.addEventListener('drop', (event) => {
   const target = over ? viewIdOf(over) : null
   if (!drag || !over || target === null) return
   event.preventDefault()
-  const current = drag
-  const after = afterHalf(over, event, true)
-  const onto = viewById(target)
+  const action = rowDrop(drag, viewById(target), isAfter(over, event, true))
   endDrag()
-  if (!onto || !takesHeld(onto, current)) return
-  if (current.type === 'label') {
-    if (isLabelId(target)) void reorderLabels(current.held.labels, onto.title, after)
-    else void includeIn(target, current.held.labels)
-    return
-  }
-  if (current.type === 'spark') {
-    clearMarks()
-    void addSparksTo(current.held.sparks, target)
-  } else {
-    void reorderViews(current.held.views, target, after)
+  if (!action) return
+  switch (action.do) {
+    case 'addSparks':
+      clearMarks()
+      void addSparksTo(action.sparks, action.view)
+      return
+    case 'include':
+      void includeIn(action.view, action.labels)
+      return
+    case 'orderViews':
+      void reorderViews(action.views, action.target, action.after)
+      return
+    case 'orderLabels':
+      void reorderLabels(action.labels, action.target, action.after)
+      return
+    default:
+      action satisfies never
   }
 })
 
@@ -3688,7 +3676,7 @@ document.addEventListener('dragend', endDrag)
 // Sparks dropped on the + get a view or a label of their own: only its name is missing.
 
 newGroup.addEventListener('dragover', (event) => {
-  if (!drag || !newViewTakes(drag)) return
+  if (!drag || !newViewTakes(drag, side, store.doc.views)) return
   event.preventDefault()
   newGroup.classList.add('Group--drop')
 })
@@ -3696,13 +3684,12 @@ newGroup.addEventListener('dragover', (event) => {
 newGroup.addEventListener('dragleave', clearDropMarks)
 
 newGroup.addEventListener('drop', (event) => {
-  if (!drag || !newViewTakes(drag)) return
+  const action = drag && newViewDrop(drag, side, lent, store.doc.views)
+  if (!action) return
   event.preventDefault()
-  const { sparks, labels } = drag.held
-  const isLabels = drag.type === 'label'
-  if (!isLabels) startNewGroup(sparks)
-  if (lent) {
-    const gone = side === 'labels' ? markedViews : markedLabels
+  if (action.do === 'name') startNewGroup(action.sparks)
+  if (action.unmark) {
+    const gone = action.unmark === 'views' ? markedViews : markedLabels
     gone.clear()
     lent = null // the list lent stays open: it shows what's made
     sidedFor = active
@@ -3710,7 +3697,7 @@ newGroup.addEventListener('drop', (event) => {
     setTimeout(renderViews)
   }
   endDrag()
-  if (isLabels) void viewFromLabels(labels)
+  if (action.do !== 'name') void viewFromLabels(action.labels)
 })
 
 // The buttons of the row at the bottom, by data-action. What they're on for, held.ts says.
