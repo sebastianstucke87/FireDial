@@ -7,9 +7,9 @@ Minimal speed dial for your bookmarks in Firefox and Chrome! Completely free and
 <img src="browsers/shared/screenshots/views.png" alt="The view Open Web in light, with a screenshot of each page"/>
 
 <p>
-  <img width="32%" src="browsers/shared/screenshots/search.png" alt="A search in dark, Violet: the sparks, views and labels it finds"/>
-  <img width="32%" src="browsers/shared/screenshots/labels.png" alt="All sparks in light, Ocean, with their colorful labels"/>
-  <img width="32%" src="browsers/shared/screenshots/edit.png" alt="The duplicates in dark, Teal: four sparks selected, the settings beside them"/>
+  <img width="32%" src="browsers/shared/screenshots/search.png" alt="A search in dark, lime: the sparks, views and labels it finds"/>
+  <img width="32%" src="browsers/shared/screenshots/labels.png" alt="All sparks in light, pink, with their colorful labels"/>
+  <img width="32%" src="browsers/shared/screenshots/edit.png" alt="The duplicates in dark, cyan: four sparks selected, the settings with the custom color beside them"/>
 </p>
 
 ## Install
