@@ -89,6 +89,8 @@ import {
 import type { LabelSort, Prefs, Rule, Sort, Spark, SparkId, ThumbId, View, ViewSort } from './model.ts'
 import { entryOf, isLabelId, isListedId, Lists } from './lists.ts'
 import type { EntryKind, Side } from './lists.ts'
+import { asMarks, isMixed, nothingElse } from './marks.ts'
+import type { Marks } from './marks.ts'
 import { shortUrl } from './contents.ts'
 import {
   chipsOf,
@@ -176,14 +178,6 @@ const store = new Store(browserKeyValue, webLock)
 const thumbs = new Map<ThumbId, string>() // images never change, so this never goes stale
 const colors = new Map<ThumbId, string>()
 const lists = new Lists()
-
-// What's marked, or held while dragging.
-interface Marks {
-  sparks: SparkId[]
-  views: ViewId[]
-  labels: LabelName[]
-}
-const isMixed = ({ sparks, views, labels }: Marks): boolean => [sparks, views, labels].filter((each) => each.length).length > 1
 
 const selection = new Set<SparkId>()
 const markedViews = new Set<ViewId>()
@@ -1494,12 +1488,6 @@ function renderSelection(): void {
 
 const marks = (): Marks => ({ sparks: [...selection], views: [...markedViews], labels: [...markedLabels] })
 const markCount = (): number => selection.size + markedViews.size + markedLabels.size
-const nothingElse = (some: Partial<Marks>): Marks => ({ sparks: [], views: [], labels: [], ...some })
-// Views and labels, each as what it is.
-function asMarks(all: readonly View[]): Marks {
-  const labels = all.filter((view) => isLabelId(view.id)).map((view) => view.title)
-  return nothingElse({ views: all.filter((view) => !isLabelId(view.id)).map((view) => view.id), labels })
-}
 
 // The open view of the user's own or the open label. A search shows none as open.
 function openOwn(): View | undefined {
