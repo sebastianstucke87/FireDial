@@ -88,7 +88,7 @@ export function labelKey(name: string): string {
   const known = keys.get(name)
   if (known !== undefined) return known
   const key = tidy(name).toLocaleLowerCase()
-  if (keys.size > 10_000) keys.clear() // texts typed in the search pass here too
+  if (keys.size > 2 * LIMITS.labels) keys.clear() // typed texts too; room for every label, or each key is made again
   keys.set(name, key)
   return key
 }
@@ -674,7 +674,8 @@ export function addLabels(sparks: readonly Item[], names: readonly LabelName[]):
 }
 
 export function removeLabels(sparks: readonly Item[], names: readonly string[]): number {
-  return relabel(sparks, (labels) => labels.filter((label) => !names.some((name) => sameLabel(label, name))))
+  const isGone = amongLabels(names)
+  return relabel(sparks, (labels) => labels.filter((label) => !isGone(label)))
 }
 
 // Adding to a view gives its own label, and a view that didn't ask for it does now. All has none:
@@ -772,8 +773,15 @@ function isOneOf(names: readonly string[], name: string): boolean {
   return names.some((each) => sameLabel(each, name))
 }
 
+// isOneOf for many names against a long list: the list is gone through once, not for every name.
+function amongLabels(names: readonly string[]): (name: string) => boolean {
+  const keys = new Set(names.map(labelKey))
+  return (name) => keys.has(labelKey(name))
+}
+
 function without(names: readonly LabelName[], gone: readonly string[]): LabelName[] {
-  return names.filter((name) => !isOneOf(gone, name))
+  const isGone = amongLabels(gone)
+  return names.filter((name) => !isGone(name))
 }
 
 function setLabels(shelf: Shelf<Item>, labels: LabelName[]): void {
@@ -821,7 +829,8 @@ export function joinViews<S extends Item>(shelf: Shelf<S>, views: readonly View[
 // names. What a rule includes then it no longer excludes: both at once would show nothing.
 export function joinLabels<S extends Item>(shelf: Shelf<S>, from: readonly string[], to: LabelName): void {
   const all = [...from, to] // to as well: spelled one way from now on
-  const rename = (names: readonly LabelName[]): LabelName[] => onceEach(names.map((name) => (isOneOf(all, name) ? to : name)))
+  const [isRenamed, isFrom] = [amongLabels(all), amongLabels(from)]
+  const rename = (names: readonly LabelName[]): LabelName[] => onceEach(names.map((name) => (isRenamed(name) ? to : name)))
   const [old, renamed] = [new Set(all.map((name) => chipKey('label', name))), chipKey('label', to)]
   const others = from.filter((name) => !sameLabel(name, to))
   // one there already stays in its place, also where it was never put in order
@@ -833,7 +842,7 @@ export function joinLabels<S extends Item>(shelf: Shelf<S>, from: readonly strin
   for (const view of normalViews(shelf.views)) {
     const [include, exclude] = [rename(view.rule.include), rename(view.rule.exclude)]
     const order = view.rule.order.map((key) => (old.has(key) ? renamed : key))
-    const rule = isOneOf(from, view.title) ? asIs(view.rule) : view.rule
+    const rule = isFrom(view.title) ? asIs(view.rule) : view.rule
     view.rule = withOrder({ ...rule, include, exclude: isOneOf(include, to) ? without(exclude, [to]) : exclude, order })
   }
 }
@@ -858,11 +867,13 @@ export function deleteLabels<S extends Item>(shelf: Shelf<S>, names: readonly st
   removeLabels(shelf.sparks, names)
   setLabels(shelf, without(shelf.labels ?? [], names))
   if (shelf.arranged) shelf.arranged = without(shelf.arranged, names)
+  const isGone = amongLabels(names)
+  const left = (labels: readonly LabelName[]): LabelName[] => labels.filter((label) => !isGone(label))
   for (const view of normalViews(shelf.views)) {
-    const rule = isOneOf(names, view.title) ? asIs(view.rule) : view.rule
-    const include = without(rule.include, names)
+    const rule = isGone(view.title) ? asIs(view.rule) : view.rule
+    const include = left(rule.include)
     const isEmpty = rule.include.length > 0 && include.length + rule.words.length === 0
-    view.rule = withOrder({ ...rule, all: rule.all && !isEmpty, include, exclude: without(rule.exclude, names) })
+    view.rule = withOrder({ ...rule, all: rule.all && !isEmpty, include, exclude: left(rule.exclude) })
   }
 }
 

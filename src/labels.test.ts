@@ -732,6 +732,17 @@ test('thousands of labels move at once without a wait', () => {
   assert.deepEqual([doc.arranged[0], doc.arranged[5000], doc.arranged.at(-1)], ['l5000', 'l0', 'l4999'])
 })
 
+test('thousands of labels are merged and deleted without a wait', () => {
+  const labels = Array.from({ length: 10_000 }, (_, index) => `l${index}`)
+  const doc = ordered(labels)
+  wear(doc, ...labels.slice(0, 30))
+  const started = performance.now()
+  joinLabels(doc, labels.slice(1, 5000).map(name), name('l0'))
+  deleteLabels(doc, labels.slice(5000, 9000))
+  assert.ok(performance.now() - started < 2000)
+  assert.deepEqual([doc.labels.length, doc.labels[0], doc.labels[1], doc.sparks[0]?.labels], [1001, 'l0', 'l9000', ['l0']])
+})
+
 test('only what an older FireDial wrote keeps the labels with a comma it does not have', () => {
   const [own, next] = [ordered(['x', 'a, b']), emptyDoc()]
   wear(own, 'a, b', 'c, d')
