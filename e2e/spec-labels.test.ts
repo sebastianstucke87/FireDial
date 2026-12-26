@@ -2,9 +2,10 @@
 
 import assert from 'node:assert/strict'
 import { By, Key } from 'selenium-webdriver'
-import { inDialog, NAME, NAMES, namesIn, runRules } from './rules.ts'
+import { inDialog, NAME, NAMES, namesIn, runRules, show } from './rules.ts'
+import type { Phrase } from './rules.ts'
 import * as page from './seeded.ts'
-import { driver, is, js, node, press, row, until } from './seeded.ts'
+import { driver, is, js, mouse, node, press, row, until } from './seeded.ts'
 
 const realClick = (selector: string): Promise<void> => driver.findElement(By.css(selector)).click()
 const viewsSide = node('.Side [data-side=views]')
@@ -18,8 +19,32 @@ async function typeIn(...keys: string[]): Promise<void> {
   await press(...keys)
 }
 
+// Into the name of a view or label, a field in Edit once it's open.
+async function inName(name: string): Promise<void> {
+  await show(name)
+  await mouse.click(['#groups .Group', name, '.NameInput'])
+  await until('the field', () => js("return document.activeElement?.matches('#groups .NameInput') === true"))
+}
+const NAMING: readonly Phrase[] = [
+  [
+    `empty the name of the (?:view|label) ${NAME}`,
+    async (name = '') => {
+      await inName(name)
+      await page.type(Key.BACK_SPACE)
+    }
+  ],
+  [
+    `rename ${NAME} to a name of (\\d+) characters`,
+    async (name = '', length = '') => {
+      await inName(name)
+      await page.type('x'.repeat(Number(length)))
+    }
+  ]
+]
+
 runRules('labels.md', {
   do: [
+    ...NAMING,
     [`drag the label ${NAME} onto Delete`, (name = '') => page.drag(row(name), node('#trash'))],
     [`drag the label ${NAME} over Views onto ${NAME}`, (name = '', to = '') => page.drag(row(name), row(to), viewsSide)],
     [`drag the label ${NAME} over Views onto the \\+`, (name = '') => page.drag(row(name), node('#newGroup'), viewsSide)],

@@ -153,3 +153,10 @@
 | Rule | Given      | Do                                                                                             | Then                            |
 | ---- | ---------- | ---------------------------------------------------------------------------------------------- | ------------------------------- |
 | E99  | Edit is on | in the menu of the spark `Alpha` pick `Edit spark`; name the spark `+a, <b> "c"`; click `Save` | a spark is called `+a, <b> "c"` |
+
+## A URL over the limit
+
+| Rule | Given      | Do                                                                       | Then                                                                                  |
+| ---- | ---------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
+| E100 | Edit is on | add a spark with a URL of 4001 characters                                | it says `URLs can't be over 4000 characters`; no URL is stored over or near the limit |
+| E101 | Edit is on | click the pencil of `Alpha`; type a URL of 4001 characters; click `Save` | it says `URLs can't be over 4000 characters`; no URL is stored over or near the limit |

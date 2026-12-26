@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { By, Key } from 'selenium-webdriver'
 import { inDialog, NAME, NAMES, namesIn, runRules, show } from './rules.ts'
 import type { Phrase } from './rules.ts'
-import { click, driver, js, press, row, type as typeName, until } from './seeded.ts'
+import { click, driver, is, js, mouse, press, row, type as typeName, until } from './seeded.ts'
 import * as page from './seeded.ts'
 
 const AT: Readonly<Record<string, number>> = { first: 0, second: 1 }
@@ -68,9 +68,42 @@ const FILTERS: readonly Phrase[] = [
   [`${NAME} matches all`, (name = '') => editView(row(name), () => click('#ruleMatch [data-value="on"]'))]
 ]
 
+// Into the name of a view or label, a field in Edit once it's open.
+async function inName(name: string): Promise<void> {
+  await show(name)
+  await mouse.click(['#groups .Group', name, '.NameInput'])
+  await until('the field', () => js("return document.activeElement?.matches('#groups .NameInput') === true"))
+}
+const NAMING: readonly Phrase[] = [
+  [
+    `empty the name of the (?:view|label) ${NAME}`,
+    async (name = '') => {
+      await inName(name)
+      await page.type(Key.BACK_SPACE)
+    }
+  ],
+  [
+    `rename ${NAME} to a name of (\\d+) characters`,
+    async (name = '', length = '') => {
+      await inName(name)
+      await page.type('x'.repeat(Number(length)))
+    }
+  ]
+]
+
+async function inViewName(name: string, keys: string): Promise<void> {
+  await menuEntry(row(name), 'Edit view')
+  await until('Edit view', () => js(`return ${inDialog}?.id === 'ruleModal'`))
+  await driver.findElement(By.css('#ruleModal [name=title]')).click()
+  await page.retype(keys)
+}
+
 runRules('views.md', {
   given: FILTERS,
   do: [
+    ...NAMING,
+    [`in Edit view of ${NAME} empty the name`, (name = '') => inViewName(name, Key.BACK_SPACE)],
+    [`in Edit view of ${NAME} type a name of (\\d+) characters`, (name = '', length = '') => inViewName(name, 'x'.repeat(Number(length)))],
     [`open the (first|second) view ${NAME}`, (at = '', name = '') => openAt(name, at)],
     [`in the menu of the (first|second) view ${NAME} pick ${NAME}`, (at = '', name = '', entry = '') => menuEntry(rowAt(name, at), entry)],
     [
@@ -99,6 +132,10 @@ runRules('views.md', {
     ]
   ],
   then: [
+    [
+      `Edit view says ${NAME}`,
+      (text = '') => is('under the name', () => js("return document.querySelector('#viewNameError:not([hidden])')?.textContent.trim() ?? ''"), text)
+    ],
     [
       `the filter of ${NAME} is ${NAMES}`,
       async (name = '', chips = '') => {

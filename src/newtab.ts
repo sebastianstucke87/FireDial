@@ -2549,7 +2549,7 @@ function renderSuggest(): void {
     'div',
     { class: 'SuggestItem', role: 'option' },
     icon('globe'),
-    el('span', {}, ...(parsed.engine?.name ? [`${parsed.engine.name}: `, userText(parsed.terms)] : [parsed.terms])),
+    el('span', {}, ...(parsed.engine?.name ? [userText(parsed.engine.name), ': ', userText(parsed.terms)] : [parsed.terms])),
     el('kbd', {}, 'Enter')
   )
   // What Enter does comes first: a URL typed opens, all else filters. The web is last, unless its engine is

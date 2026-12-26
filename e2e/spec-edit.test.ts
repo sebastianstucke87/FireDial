@@ -79,6 +79,8 @@ const buttonLooks = (): Promise<string[]> =>
     })`
   )
 let noted: string[] = []
+// A URL that long in all.
+const urlOf = (length: string): string => 'https://a.example/'.padEnd(Number(length), 'x')
 
 runRules('edit.md', {
   given: [
@@ -87,6 +89,21 @@ runRules('edit.md', {
     [`${NAME} also filters ${NAME}`, (name = '', text = '') => alsoFilters(name, text)]
   ],
   do: [
+    [
+      'add a spark with a URL of (\\d+) characters',
+      async (length = '') => {
+        await page.click('#sparks .AddSpark')
+        await until('the field', () => js("return document.activeElement?.matches('#sparks .AddSpark input') === true"))
+        await press(urlOf(length), Key.ENTER)
+      }
+    ],
+    [
+      'type a URL of (\\d+) characters',
+      async (length = '') => {
+        await driver.findElement(By.css('#sparkModal [name=url]')).click()
+        await page.retype(urlOf(length))
+      }
+    ],
     [`click the spark ${NAME}`, (name = '') => clickSpark(name)],
     [
       `Ctrl-click the spark ${NAME}`,
@@ -153,6 +170,23 @@ runRules('edit.md', {
     [`focus the chip ${NAME}`, (name = '') => js(`document.querySelector('#searchChips .SearchChip[data-word="${name}"]').focus()`)]
   ],
   then: [
+    [
+      `it says ${NAME}`,
+      (text = '') =>
+        until(text, () =>
+          js('return [...document.querySelectorAll(".Field__error")].some((each) => each.checkVisibility() && each.textContent.trim() === arguments[0])', text)
+        )
+    ],
+    [
+      'no URL is stored over or near the limit',
+      async () => {
+        const stored = await page.stored<{ url: string }[]>('sparks')
+        assert.deepEqual(
+          stored.filter(({ url }) => url.length > 1000),
+          []
+        )
+      }
+    ],
     ['Edit is (on|off)', (state = '') => is('Edit', isEditing, state === 'on')],
     [`the button reads ${NAME}`, (text = '') => is('the button', () => js("return document.querySelector('#editToggle span').textContent"), text)],
     [`the page ${NAME} opens`, (path = '') => is('the page opened', () => Promise.resolve(opened), `${page.base}/${path}`)],

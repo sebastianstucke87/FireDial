@@ -35,14 +35,15 @@
 
 ## Merging views
 
-| Rule | Given                                                          | Do                                        | Then                                                                                      |
-| ---- | -------------------------------------------------------------- | ----------------------------------------- | ----------------------------------------------------------------------------------------- |
-| V12  | Edit is on; drag the spark `Delta` onto `Mine`; `news` is open | mark the view `Mine`; click `Merge`       | the list is `news`; it shows `Alpha`, `Gamma`, `Delta`                                    |
-| V13  | Edit is on; drag the spark `Delta` onto `Mine`; `news` is open | mark the view `Mine`; click `Merge`       | `Alpha` has the labels `news`; `Delta` has the labels `Mine`; there is the label `Mine`   |
-| V14  | Edit is on; `news` is open                                     | mark the view `Mine`; click `Merge`       | the filter of `news` is `+news`, `+Mine`                                                  |
-| V15  | Edit is on; `news` is open                                     | mark the view `Mine`; click `Merge`; undo | the list is `news`, `Mine`; the filter of `news` is `+news`                               |
-| V16  | `news` also filters `+web`; `news` matches all; Edit is on     | mark the view `Mine`; click `Merge`       | a notification comes; the list is `news`, `Mine`; the filter of `news` is `+news`, `+web` |
-| V17  | `news` matches all; Edit is on; `news` is open                 | mark the view `Mine`; click `Merge`       | the list is `news`                                                                        |
+| Rule | Given                                                          | Do                                           | Then                                                                                      |
+| ---- | -------------------------------------------------------------- | -------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| V12  | Edit is on; drag the spark `Delta` onto `Mine`; `news` is open | mark the view `Mine`; click `Merge`          | the list is `news`; it shows `Alpha`, `Gamma`, `Delta`                                    |
+| V13  | Edit is on; drag the spark `Delta` onto `Mine`; `news` is open | mark the view `Mine`; click `Merge`          | `Alpha` has the labels `news`; `Delta` has the labels `Mine`; there is the label `Mine`   |
+| V14  | Edit is on; `news` is open                                     | mark the view `Mine`; click `Merge`          | the filter of `news` is `+news`, `+Mine`                                                  |
+| V15  | Edit is on; `news` is open                                     | mark the view `Mine`; click `Merge`; undo    | the list is `news`, `Mine`; the filter of `news` is `+news`                               |
+| V16  | `news` also filters `+web`; `news` matches all; Edit is on     | mark the view `Mine`; click `Merge`          | a notification comes; the list is `news`, `Mine`; the filter of `news` is `+news`, `+web` |
+| V17  | `news` matches all; Edit is on; `news` is open                 | mark the view `Mine`; click `Merge`          | the list is `news`                                                                        |
+| V40  | Edit is on                                                     | mark the views `Mine`, `news`; click `Merge` | the list is `Mine`; the filter of `Mine` is `+Mine`, `+news`                              |
 
 ## Nothing disappears by itself
 
@@ -97,3 +98,13 @@ The second `news` also filters `+web`, to tell the two apart.
 | V37  | add the view `news`; the second `news` also filters `+web` | open the second view `news`                                                          | it shows `Alpha`, `Beta`, `Gamma`                                                                                                            |
 | V38  | add the view `news`; Edit is on                            | rename the second view `news` to `Work`                                              | the list is `news`, `Mine`, `Work`; the filter of `Work` is `+news`, `+Work`; the filter of `news` is `+news`; `Alpha` has the labels `news` |
 | V39  | add the view `news`; the second `news` also filters `+web` | in the menu of the first view `news` pick `Delete`; click `Delete view`; open `news` | the list is `Mine`, `news`; it shows `Alpha`, `Beta`, `Gamma`                                                                                |
+
+## Any text is a name
+
+| Rule | Given      | Do                                                                                           | Then                                                                            |
+| ---- | ---------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| V41  | Edit is on | add the view `<img src=x>`; add the view `red, blue`; add the view `'; DROP TABLE x`; reload | the list is `news`, `Mine`, `<img src=x>`, `red, blue`, `'; DROP TABLE x`       |
+| V42  | Edit is on | empty the name of the view `Mine`                                                            | the list is `news`, `Mine`                                                      |
+| V43  | Edit is on | in Edit view of `Mine` empty the name; click `Save`                                          | Edit view says `Add a name`; the list is `news`, `Mine`                         |
+| V44  | Edit is on | rename `Mine` to a name of 401 characters                                                    | the notification says `at most 400 characters`; the list is `news`, `Mine`      |
+| V45  | Edit is on | in Edit view of `Mine` type a name of 401 characters; click `Save`                           | Edit view says `A label has at most 400 characters`; the list is `news`, `Mine` |
