@@ -400,6 +400,24 @@ test('typing shows the sparks, views and labels found; the list has the text and
   await is('over', typed, '')
 })
 
+test('a page without sparks has its picture in the middle of where they would be, also beside the settings', async () => {
+  await seed({ sparks: [['Alpha', 'a']] })
+  await show('Duplicates')
+  const middle = (selector: string): Promise<number> =>
+    js('const { x, width } = document.querySelector(arguments[0]).getBoundingClientRect(); return Math.round(x + width / 2)', selector)
+  for (const width of [1800, 1400, 1100, 900]) {
+    await driver.manage().window().setRect({ width, height: 900 })
+    const closed = await middle('#sparks')
+    await is(`${width} px`, () => middle('#main > .Empty .icon'), closed)
+    await edit()
+    const beside = await middle('#sparks')
+    assert.ok(beside < closed, 'the settings take room')
+    await is(`${width} px, beside the settings`, () => middle('#main > .Empty .icon'), beside)
+    await edit()
+  }
+  await driver.manage().window().setRect({ width: 1400, height: 900 })
+})
+
 test('a view found is opened, and Back leads to the search again, as does a reload', async () => {
   await seed({ views: ['renewal', 'news', 'web'] })
   await switchTo('Labels')

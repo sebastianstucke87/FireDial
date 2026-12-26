@@ -3925,10 +3925,11 @@ kbd {
 
 /* ---------- a page without sparks ---------- */
 
-/* in its upper third, where the eye is; clicks, drops and the menu go through to the page */
+/* in its upper third, where the eye is, and in the middle of where the sparks would be: beside the
+   settings it moves with them; clicks, drops and the menu go through to the page */
 .Empty {
   position: absolute;
-  inset: 20px 0 0;
+  inset: 20px var(--scrollbar) 0 var(--side);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -3941,18 +3942,10 @@ kbd {
   pointer-events: none;
 }
 
-/* always in the middle of the page as the settings leave it: Edit doesn't move it */
-@media (width > 1000px) {
-  body:not(.editing) .Empty {
-    padding-right: var(--options);
-  }
-}
-
 /* here the settings lie over the page: it stays clear of them, as the sparks do */
 @media (width <= 1000px) {
   .App--options .Empty {
-    padding-right: calc(var(--options) + var(--scrollbar));
-    padding-left: var(--side);
+    padding-right: var(--options);
     text-align: center;
   }
 }
