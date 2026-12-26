@@ -3510,7 +3510,7 @@ kbd {
   cursor: pointer;
 }
 
-.RuleChip .SearchChip[data-among] {
+.RuleChip .SearchChip:is([data-word], [data-among]) {
   cursor: default;
 }
 

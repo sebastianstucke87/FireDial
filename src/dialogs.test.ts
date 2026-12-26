@@ -10,10 +10,10 @@ const names = (text: string): LabelName[] =>
     .split(' ')
     .filter(Boolean)
     .map((each) => LabelName.parse(each))
-const rule = (parts: Partial<Rule> = {}): Rule => ({ all: false, include: [], exclude: [], words: [], excludeWords: [], order: [], ...parts })
+const rule = (parts: Partial<Rule> = {}): Rule => ({ all: false, include: [], exclude: [], words: [], order: [], ...parts })
 
 test('Edit view opens with every chip of the rule, in its order', () => {
-  const plain = rule({ include: names('Work a'), exclude: names('b'), words: ['x'], excludeWords: [], strict: true })
+  const plain = rule({ include: names('Work a'), exclude: names('b'), words: ['x'], strict: true })
   assert.deepEqual(openedRule(plain), { ...plain, order: ['label work', 'label a', 'label b', 'text x'] })
   const own = { ...plain, order: ['text x', 'label a'] }
   assert.deepEqual(openedRule(own).order, ['text x', 'label a', 'label work', 'label b'])
@@ -32,18 +32,9 @@ test('each change counts, and makes the filter all there is', () => {
     { all: true },
     { include: names('a b c'), order: ['label a', 'label b', 'label c'] },
     { include: names('a'), exclude: names('b') },
-    { order: ['label b', 'label a'] },
-    { excludeWords: ['a'], order: ['label a', 'label b', 'text a'] }
+    { order: ['label b', 'label a'] }
   ]
   for (const change of changes) assert.deepEqual(savedRule(before, { ...opened, ...change }), { ...opened, ...change, strict: true })
-})
-
-test('a text changed over from included to left out is a change', () => {
-  const before = rule({ words: ['rome'] })
-  const picked = { ...openedRule(before), words: [], excludeWords: ['rome'] }
-  assert.deepEqual(savedRule(before, picked), { ...picked, strict: true })
-  const out = rule({ excludeWords: ['b', 'a'] })
-  assert.equal(savedRule(out, { ...openedRule(out), excludeWords: ['A', 'B'] }), out)
 })
 
 test('a batch counts each label once, whatever its case, and tells those only some have', () => {

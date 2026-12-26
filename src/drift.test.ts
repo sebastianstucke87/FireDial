@@ -38,14 +38,7 @@ const VIEW: Required<Omit<View, 'id' | 'kind'>> = {
   title: LabelName.parse('Trip'),
   sort: 'date',
   order: [SparkId.parse(1), SparkId.parse(0)],
-  rule: {
-    all: true,
-    include: [LabelName.parse('Work')],
-    exclude: [LabelName.parse('Home')],
-    words: ['rome'],
-    excludeWords: ['bus'],
-    order: ['text rome', 'text bus', 'label home', 'label work']
-  }
+  rule: { all: true, include: [LabelName.parse('Work')], exclude: [LabelName.parse('Home')], words: ['rome'], order: ['text rome', 'label home', 'label work'] }
 }
 const SPARK: Required<Omit<Spark, 'id'>> = {
   title: toLabel('Changed'),

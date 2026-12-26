@@ -187,7 +187,6 @@ export async function checkViewChips(driver: WebDriver, until: Until): Promise<v
   await click('#editToggle')
   await click('#entries .Group[data-kind=all] .Name')
   const [start, untouched] = [await views(), await kept()]
-  // A label of its own: the view's filter takes what's typed as a label only if there is one.
   await click('.Side [data-side=labels]')
   await click('#newGroup')
   await press('bus', Key.ENTER)
@@ -202,7 +201,7 @@ export async function checkViewChips(driver: WebDriver, until: Until): Promise<v
   }
   await click('#viewFilter')
   await until('the view dialog', () => open('#ruleModal'))
-  await type('#ruleText', 'bus', 'Bar chips')
+  await type('#ruleText', '+bus', '+Bar chips')
   assert.equal(await js("return document.querySelector('#ruleModal .icon[role=img]') === null"), true, 'only the spark dialog marks them')
   await click('#ruleModal [type=submit]')
   await until('the view saved', async () => !(await open('#ruleModal')))
@@ -440,7 +439,7 @@ export async function checkSidebar(driver: WebDriver, until: Until, base: string
 export async function checkDrops(driver: WebDriver, until: Until, base: string): Promise<void> {
   const js = <T>(code: string, ...args: unknown[]): Promise<T> => driver.executeScript<T>(code, ...args)
   const mouse = mouseOf(driver)
-  const rule = (all: boolean, ...include: string[]): object => ({ all, include, exclude: [], words: [], excludeWords: [] })
+  const rule = (all: boolean, ...include: string[]): object => ({ all, include, exclude: [], words: [] })
   await restore(driver, until, {
     prefs: { mergeDuplicates: false },
     views: [

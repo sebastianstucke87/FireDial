@@ -102,15 +102,14 @@ import {
   offersFor,
   toRule,
   toggleChip,
-  toggleWord,
   withChip,
   withoutChip,
   withoutItem,
   withoutWord,
   withWord,
-  wordOf
+  isForLabel
 } from './search.ts'
-import type { Chip, ChipItem, Search, WordChip } from './search.ts'
+import type { Chip, ChipItem, Search } from './search.ts'
 import { browserKeyValue, Store, webLock } from './store.ts'
 import { FRAME_KEY, THEME_KEY } from './theme-key.ts'
 import type { CommitOptions, ImportedData, Mutate } from './store.ts'
@@ -524,7 +523,6 @@ const KeptSearch = z.object({
   include: z.array(LabelName),
   exclude: z.array(LabelName),
   words: z.array(z.string()),
-  excludeWords: z.array(z.string()),
   text: z.string()
 })
 const Entry = z.object({ view: KeptView, scroll: z.number(), search: z.optional(KeptSearch) })
@@ -537,8 +535,8 @@ function currentEntry(): Entry {
   if (arrival) return arrival
   const view = keptView(active)
   if (search.among) return { view, scroll: 0 } // what was just merged or labeled isn't kept
-  const { include, exclude, words, excludeWords, text } = search
-  return { view, scroll: main.scrollTop, ...(searching() ? { search: { include, exclude, words, excludeWords, text } } : {}) }
+  const { include, exclude, words, text } = search
+  return { view, scroll: main.scrollTop, ...(searching() ? { search: { include, exclude, words, text } } : {}) }
 }
 
 function keepEntry(): void {
@@ -622,9 +620,12 @@ const thumbOf = (spark: Spark): string => (spark.thumb ? (thumbs.get(spark.thumb
 
 // Rendering
 
+let labelsBefore: readonly LabelName[] = []
 function render(): Promise<void> {
   applyPrefs()
-  search = keptChips(search, knownLabels(store.doc)) // a label gone takes its chip along
+  const known = knownLabels(store.doc)
+  search = keptChips(search, known, labelsBefore) // a label gone takes its chip along
+  labelsBefore = known
   renderChips()
   renderViews()
   renderSelection()
@@ -1792,7 +1793,7 @@ async function mergeViews(views: readonly View[]): Promise<void> {
   if (!isSaved) return
   clearMarks()
   revealViews([first.id])
-  if (dropped) notify(`${views.length} merged, ${plural(dropped, 'exclusion')} dropped`)
+  if (dropped) notify(`${views.length} merged, ${plural(dropped, 'excluded label')} dropped`)
   else tell(`${views.length} merged`)
 }
 
@@ -2196,7 +2197,7 @@ async function viewFromLabels(labels: readonly LabelName[], sparks: readonly Spa
   const taken = (name: string): boolean => viewTitled(store.doc.views, name) !== undefined || knownLabels(store.doc).some((label) => sameLabel(label, name))
   let name = wanted
   for (let count = 2; taken(name); count++) name = `${wanted} ${count}`
-  const id = await nameView(name, sparks, true, { all: false, include: [...labels], exclude: [], words: [], excludeWords: [], order: [] })
+  const id = await nameView(name, sparks, true, { all: false, include: [...labels], exclude: [], words: [], order: [] })
   clearMarks()
   if (id !== undefined) nameNow(id)
 }
@@ -2327,16 +2328,14 @@ function searchChip({ label, excluded }: Chip): HTMLElement {
   )
 }
 
-// A text taken over: the magnifier, where a label has its +, tells it's searched for. One left out has a -.
-function searchWord({ word, excluded }: WordChip): HTMLElement {
-  const action = `${excluded ? 'Include' : 'Exclude'} text ${word}`
-  return el(
+// A text taken over: it's searched for, a click changes nothing. The + and - are for labels.
+const searchWord = (word: string): HTMLElement =>
+  el(
     'button',
-    { type: 'button', class: 'Chip SearchChip SearchChip--word', 'data-word': word, title: action, 'aria-label': action },
-    icon(excluded ? 'minus' : 'search'),
+    { type: 'button', class: 'Chip SearchChip SearchChip--word', 'data-word': word, title: word, 'aria-label': `Text ${word}` },
+    icon('search'),
     el('span', {}, word)
   )
-}
 // Only the sparks just merged or labeled.
 const searchAmong = (name: string): HTMLElement =>
   el(
@@ -2366,7 +2365,7 @@ function renderChips(): void {
   searchChips.replaceChildren(
     ...items.map((item) => {
       if ('among' in item) return withRemove(searchAmong(item.among), item.among)
-      return 'word' in item ? withRemove(searchWord(item), item.word) : withRemove(searchChip(item.chip), item.chip.label)
+      return 'word' in item ? withRemove(searchWord(item.word), item.word) : withRemove(searchChip(item.chip), item.chip.label)
     })
   )
   searchInput.placeholder = items.length ? '' : narrow.matches ? 'Search' : 'Search or enter URL'
@@ -2408,14 +2407,11 @@ searchChips.addEventListener('click', (event) => {
     searchInput.focus()
     return
   }
-  const { label, word } = closest(event, '.SearchChip')?.dataset ?? {}
+  const label = closest(event, '.SearchChip')?.dataset['label']
   const chip = chipsOf(search).find((each) => each.label === label)
-  if (word !== undefined) searchFor(toggleWord(search, word))
-  else if (chip) searchFor(toggleChip(search, chip.label))
-  else return
-  chipButtons()
-    .find(({ dataset }) => dataset['label'] === label && dataset['word'] === word)
-    ?.focus()
+  if (!chip) return
+  searchFor(toggleChip(search, chip.label))
+  chipButton(chip.label)?.focus()
 })
 searchChips.addEventListener('keydown', (event) => {
   const chip = closest(event, '.SearchChip')
@@ -2452,7 +2448,7 @@ function renderSuggest(): void {
     return
   }
   const parsed = parseQuery(text)
-  const labelHits = /^[-+]/.test(text) && !parsed.explicit ? offersFor(search, knownLabels(store.doc), MAX_LABEL_HITS) : []
+  const labelHits = isForLabel(text) && !parsed.explicit ? offersFor(search, knownLabels(store.doc), MAX_LABEL_HITS) : []
   const url = searchUrl(text)
   const goTo = !url
     ? []
@@ -2480,14 +2476,12 @@ function renderSuggest(): void {
       el('kbd', {}, 'Enter')
     )
   )
-  const word = wordOf(text)
-  const isOut = text.startsWith('-')
   const wordItem = el(
     'div',
-    { class: 'SuggestItem', role: 'option', 'data-word': word, 'data-exclude': isOut ? '' : undefined },
+    { class: 'SuggestItem', role: 'option', 'data-word': text },
     icon('search'),
-    el('span', {}, isOut ? `Exclude ${word}` : `FireDial: ${word}`),
-    el('small', {}, findsHowMany(withWord(search, word, isOut))),
+    el('span', {}, `FireDial: ${text}`),
+    el('small', {}, findsHowMany(search)),
     el('kbd', {}, 'Enter')
   )
   const webItem = el(
@@ -2497,12 +2491,10 @@ function renderSuggest(): void {
     el('span', {}, parsed.engine?.name ? `${parsed.engine.name}: ${parsed.terms}` : parsed.terms),
     el('kbd', {}, 'Enter')
   )
-  // What Enter does comes first: a URL typed opens, all else filters. A plain text is only that, a label
-  // needs a + or -. A text that's a chip already isn't offered again. The web is last, unless its
-  // engine is called by its keyword.
-  const isChip = hasLabel(isOut ? search.excludeWords : search.words, word)
-  const chips = [...labelItems, ...(word && !isChip ? [wordItem] : [])]
-  suggestBox.replaceChildren(...goTo, ...(parsed.explicit ? [webItem, ...chips] : [...chips, webItem]))
+  // What Enter does comes first: a URL typed opens, all else filters. After a + or - by a label, else by
+  // the text, unless it's a chip already. The web is last, unless its engine is called by its keyword.
+  const filters = isForLabel(text) || hasLabel(search.words, text) ? labelItems : [wordItem]
+  suggestBox.replaceChildren(...goTo, ...(parsed.explicit ? [webItem, ...filters] : [...filters, webItem]))
   suggestBox.hidden = false
   highlight(0)
 }
@@ -2528,12 +2520,12 @@ new MutationObserver(() => {
 function runSuggestion(item: HTMLElement | null | undefined, newTab: boolean): void {
   if (!item) return
   const { url, label } = item.dataset
-  const known = label === undefined ? undefined : knownLabels(store.doc).find((each) => sameLabel(each, label))
-  if (known) {
-    addChip(known, item.dataset['exclude'] !== undefined, search)
+  const asked = label === undefined ? null : (knownLabels(store.doc).find((each) => sameLabel(each, label)) ?? toLabelName(label))
+  if (asked) {
+    addChip(asked, item.dataset['exclude'] !== undefined, search)
   } else if (item.dataset['word'] !== undefined) {
     searchInput.value = ''
-    searchFor(withWord(search, item.dataset['word'], item.dataset['exclude'] !== undefined))
+    searchFor(withWord(search, item.dataset['word']))
     searchChips.scrollLeft = searchChips.scrollWidth
   } else if (url) {
     openUrl(url, newTab)
@@ -4888,15 +4880,8 @@ ruleMatch.addEventListener('click', (event) => {
 function previewRule(): void {
   const view = ruleView === null ? undefined : viewById(ruleView)
   if (!view || !ruleBefore) return
-  const { include, exclude, words, excludeWords } = rulePick.picked
-  const picked = {
-    all: matchesAll,
-    include: [...include],
-    exclude: [...exclude],
-    words: [...words],
-    excludeWords: [...excludeWords],
-    order: [...rulePick.order]
-  }
+  const { include, exclude, words } = rulePick.picked
+  const picked = { all: matchesAll, include: [...include], exclude: [...exclude], words: [...words], order: [...rulePick.order] }
   draftRule = { view: view.id, rule: savedRule(ruleBefore, picked) }
   renderViews()
   void renderSparks()
@@ -4911,8 +4896,8 @@ async function openRuleModal(view: View): Promise<void> {
   refreshViewNameClear()
   matchesAll = view.rule.all
   ruleBefore = view.rule
-  const { include, exclude, words, excludeWords, order } = openedRule(view.rule)
-  rulePick.set({ include, exclude, words, excludeWords }, order)
+  const { include, exclude, words, order } = openedRule(view.rule)
+  rulePick.set({ include, exclude, words }, order)
   ruleView = view.id
   showRule()
   const closed = ruleModal.open()

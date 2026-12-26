@@ -41,8 +41,9 @@ const chipsIn = (selector: string): Promise<string[]> =>
   js(
     `return [...document.querySelectorAll(arguments[0])].map((chip) => {
       const { label, word } = chip.dataset
-      const isOut = chip.querySelector('use').getAttribute('href') === '#i-minus'
-      return word !== undefined ? (isOut ? '-?' : '?') + word : (isOut ? '-' : '+') + label
+      const icon = chip.querySelector('use').getAttribute('href')
+      if (word !== undefined) return (icon === '#i-search' ? '?' : icon) + word
+      return ({ '#i-minus': '-', '#i-plus': '+' })[icon] + label
     })`,
     selector
   )
@@ -131,13 +132,14 @@ test('typed text has a row of its own, and Enter takes the row lit', async () =>
   await is('a text chip', filterChips, ['+news', '?lph'])
   assert.equal(await field(), '')
 
-  await press('w')
   const lit = async (): Promise<string> => (await filterRows()).find((each) => each.startsWith('>'))?.split(' ')[0] ?? ''
-  await is('the label that starts so', lit, '>web')
+  await press('+w')
+  await is('after a + the label that starts so', lit, '>web')
   await press(Key.ARROW_UP)
   await is('up', lit, '>news')
-  await press(Key.ARROW_UP)
-  await is('up to the text', lit, '>?w')
+  await press(Key.ESCAPE)
+  await press('w')
+  await is('without it the text', lit, '>?w')
   await press(Key.ARROW_UP)
   await is('round to the end', lit, '>wiki')
   await press(Key.ARROW_DOWN)
@@ -151,8 +153,8 @@ test('typed text has a row of its own, and Enter takes the row lit', async () =>
   await press('-he', Key.ENTER)
   await is('excluded by its -', filterChips, ['+news', '?lph', '+wiki', '-help'])
 
-  await press('wik')
-  await is('one picked already is not taken: the text is', lit, '>?wik')
+  await press('+wik')
+  await is('one picked already is not taken: the label as typed is', filterRows, ['wiki 1', '>wik 0'])
   await press(Key.ESCAPE)
   await is('Esc empties the text', field, '')
   assert.ok(await isOpen(), 'and the dialog stays')
@@ -215,7 +217,7 @@ const offers = (): Promise<string[]> =>
   js(
     `return [...document.querySelectorAll('#suggest .SuggestItem')].map((item) => {
       const { label, word, url, exclude } = item.dataset
-      if (word !== undefined) return (exclude === undefined ? 'text ' : 'exclude text ') + word
+      if (word !== undefined) return 'text ' + word
       if (label !== undefined) return (exclude === undefined ? 'include ' : 'exclude ') + label
       return url !== undefined ? 'url' : 'web'
     })`
@@ -229,42 +231,73 @@ const clearSearch = async (): Promise<void> => {
   await is('no chips', searchChips, [])
 }
 
-test('typed text can always be added as a chip, also with nothing found or like a URL', async () => {
+test('a text without + or - is always searched for: a chip with the magnifier, the web last', async () => {
   await seed()
-  for (const text of ['zzz', 'github.com', 'https://example.org/a']) {
-    await searchFor(`+${text}`)
-    await until(`${text}: its row`, async () => (await offers()).includes(`text ${text}`))
-    assert.equal(await js("return document.querySelector('#suggest [data-word] small').textContent"), '0 sparks')
+  const icons = (): Promise<string[]> => js("return [...document.querySelectorAll('#searchChips .SearchChip use')].map((use) => use.getAttribute('href'))")
+  await searchFor('news') // a label is called so
+  await is('the text, then the web', offers, ['text news', 'web'])
+  await is('it says whose it is', async () => (await texts('#suggest .SuggestItem span'))[0], 'FireDial: news')
+  await press(Key.ENTER)
+  await press('web')
+  await is('the same beside a chip', offers, ['text web', 'web'])
+  await is('the page shows it', tiles, ['Gamma'])
+  await press(Key.ENTER)
+  await is('two texts', searchChips, ['?news', '?web'])
+  await is('one icon each', icons, ['#i-search', '#i-search'])
+  await realClick('#searchChips [data-word=news]')
+  await is('a click leaves it a text', icons, ['#i-search', '#i-search'])
+  await clearSearch()
+  for (const text of ['github.com', 'https://example.org/a']) {
+    await searchFor(text)
+    await is('also like a URL', offers, ['url', `text ${text}`, 'web'])
+    await is('nothing found', () => texts('#suggest [data-word] small'), ['0 sparks'])
     await realClick('#suggest [data-word]')
     await is(`${text}: a chip`, searchChips, [`?${text}`])
-    await is('nothing found', tiles, [])
     await clearSearch()
   }
-  await searchFor('+zzz')
-  await is('+ first of all', async () => (await offers())[0], 'text zzz')
-  await press(Key.ENTER)
-  await is('without the +', searchChips, ['?zzz'])
-  await clearSearch()
+})
 
-  await searchFor('-zzz')
-  await is('no label to leave out: the text', offers, ['exclude text zzz', 'web'])
-  await is('as Enter would do', tiles, ['Alpha', 'Beta', 'Gamma', 'Delta', 'Docs', 'Docs'].sort())
+test('after a + or - it is always a label, also when there is none called so yet', async () => {
+  await seed()
+  await searchFor('+web')
+  await is('the label, the web', offers, ['include web', 'web'])
   await press(Key.ENTER)
-  await is('left out', searchChips, ['-?zzz'])
-  await clearSearch()
-  await searchFor('-web')
-  await is('a label to leave out', async () => (await offers())[0], 'exclude web')
+  await press('+bar')
+  await is('one not there yet', offers, ['include bar', 'web'])
   await press(Key.ENTER)
-  await is('excluded', searchChips, ['-web'])
-  await clearSearch()
+  await is('with a +', searchChips, ['+web', '+bar'])
+  await is('no spark has it', tiles, [])
+  await realClick('#searchChips [data-label=bar]')
+  await is('a click leaves it out', searchChips, ['+web', '-bar'])
+  await is('the others show', tiles, ['Beta', 'Gamma'])
+  await realClick('#search')
+  await press('-baz', Key.ENTER)
+  await is('with a -', searchChips, ['+web', '-bar', '-baz'])
+  await press('-ne')
+  await is('the one that starts so first, each with what Enter leaves', offers, ['exclude news', 'exclude ne', 'web'])
+  await is('as many as are left', () => texts('#suggest small'), ['1 spark', '2 sparks'])
+  await press(Key.ENTER)
+  await click('#viewFilter')
+  await until('a view of it', async () =>
+    (await stored<{ rule: { exclude: string[] } }[]>('views')).some((view) => view.rule.exclude.join() === 'bar,baz,news')
+  )
+  await press(Key.ENTER)
+  await openFilter()
+  await is('the same in Edit view', filterChips, ['+web', '-bar', '-baz', '-news'])
+  await press('+qux')
+  await is('typed there too', filterRows, ['>qux 0'])
+  await press(Key.ENTER)
+  await is('a label with a +', filterChips, ['+web', '-bar', '-baz', '-news', '+qux'])
+  await press('web', Key.ENTER)
+  await is('a text without', filterChips, ['+web', '-bar', '-baz', '-news', '+qux', '?web'])
+  await realClick('#ruleModal [data-close]')
 })
 
 test("the search's chips stay in the order added, and a click turns a label's + into - and back", async () => {
   await seed()
   await searchFor('+web')
   await press(Key.ENTER)
-  await press('+lph', Key.ARROW_DOWN)
-  await press(Key.ARROW_UP, Key.ENTER)
+  await press('lph', Key.ENTER)
   await is('a label, a text', searchChips, ['+web', '?lph'])
   await press('-help', Key.ENTER)
   await is('and a label left out', searchChips, ['+web', '?lph', '-help'])
@@ -273,72 +306,6 @@ test("the search's chips stay in the order added, and a click turns a label's + 
   await is('left out, in its place', searchChips, ['-web', '?lph', '-help'])
   await realClick(first)
   await is('included again', searchChips, ['+web', '?lph', '-help'])
-})
-
-test('a text is left out with -, in the search and in the view made from it, and changes over by a click', async () => {
-  await seed()
-  await searchFor('-lph')
-  await is('shown at once', tiles, ['Beta', 'Delta', 'Docs', 'Docs', 'Gamma'])
-  await is('as many as are left', () => texts('#suggest small'), ['5 sparks'])
-  await press(Key.ENTER)
-  await is('its chip', searchChips, ['-?lph'])
-  await realClick('#searchChips [data-word=lph]')
-  await is('changed over', searchChips, ['?lph'])
-  await is('what has it', tiles, ['Alpha'])
-  await realClick('#searchChips [data-word=lph]')
-  await is('and back', searchChips, ['-?lph'])
-  await realClick('#search')
-  await press('+a', Key.ARROW_DOWN)
-  await press(Key.ESCAPE, Key.ESCAPE)
-  await is('the chips go with a second Esc', searchChips, [])
-  await searchFor('-lph')
-  await press(Key.ENTER)
-  await click('#viewFilter')
-  await is('the view', openView, 'Without lph')
-  await is('the same sparks', async () => (await tiles()).sort(), ['Beta', 'Delta', 'Docs', 'Docs', 'Gamma'])
-  await press(Key.ENTER)
-  await openFilter()
-  await is('in Edit view', filterChips, ['-?lph'])
-  await press('-gam')
-  await is('typed after -: the text itself', async () => (await filterRows())[0], '>?gam 1')
-  await press(Key.ENTER)
-  await is('two', filterChips, ['-?lph', '-?gam'])
-  await is('four left', found, '4 sparks')
-  await realClick('#ruleBox [data-word=lph]')
-  await is('a click includes it', filterChips, ['?lph', '-?gam'])
-  await is('one left', found, '1 spark')
-  await press(Key.DELETE)
-  await is('Del takes it off', filterChips, ['-?gam'])
-  await realClick('#ruleModal [type=submit]')
-  await until('saved', async () => (await stored<{ rule: { excludeWords: string[] } }[]>('views')).some((view) => view.rule.excludeWords.join() === 'gam'))
-  await is('all but Gamma', async () => (await tiles()).sort(), ['Alpha', 'Beta', 'Delta', 'Docs', 'Docs'])
-})
-
-test('a plain text is searched for, whatever labels there are, with the web last; so it is beside chips', async () => {
-  await seed()
-  await searchFor('news')
-  await is('the text, then the web', offers, ['text news', 'web'])
-  await is('each says whose it is', async () => (await texts('#suggest .SuggestItem span'))[0], 'FireDial: news')
-  await press(Key.ENTER)
-  await is('taken over', searchChips, ['?news'])
-  const icons = (): Promise<string[]> => js("return [...document.querySelectorAll('#searchChips .SearchChip use')].map((use) => use.getAttribute('href'))")
-  await is('with the magnifier, nothing else', icons, ['#i-search'])
-  await realClick('#searchChips .SearchChip')
-  await is('left out, with a -', icons, ['#i-minus'])
-  await realClick('#searchChips .SearchChip')
-  await is('and back', icons, ['#i-search'])
-  await realClick('#search')
-  await press('web')
-  await is('the same beside it', offers, ['text web', 'web'])
-  await is('the page shows it', tiles, ['Gamma'])
-  await press(Key.ENTER)
-  await is('two texts', searchChips, ['?news', '?web'])
-  await press('+web')
-  await is('a label with a +', offers, ['include web', 'web'])
-  await press(Key.ENTER)
-  await is('its chip', searchChips, ['?news', '?web', '+web'])
-  await is('one icon each', icons, ['#i-search', '#i-search', '#i-plus'])
-  await clearSearch()
 })
 
 test('Add view from one label that has a view opens it; from two labels, one view', async () => {
@@ -588,11 +555,9 @@ test('a text can be added although a label is called the same, before it and aft
   await filteringWork()
   await realClick('#ruleText')
   await press('news')
-  await is('the label first', lit, '>news 2')
-  await press(Key.ARROW_UP)
-  await is('up: the text', lit, '>?news 2')
+  await is('the text, whether the label is in or not', lit, '>?news 2')
   await press(Key.ENTER)
-  await press('news', Key.ENTER)
+  await press('+news', Key.ENTER)
   await both('+Work', '?news', '+news')
 
   await filteringWork()

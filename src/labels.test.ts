@@ -41,16 +41,9 @@ function shelf(views: Record<string, Partial<Record<keyof Rule, string[] | boole
   return {
     views: [
       makeView(ViewId.parse(100), 'all', name('All')),
-      ...Object.entries(views).map(([title, { all, include, exclude, words, excludeWords, order, strict }], id) => {
+      ...Object.entries(views).map(([title, { all, include, exclude, words, order, strict }], id) => {
         const view = makeView(ViewId.parse(id), 'normal', name(title))
-        const rule = {
-          all: all === true,
-          include: list(include),
-          exclude: list(exclude),
-          words: list(words),
-          excludeWords: list(excludeWords),
-          order: list(order)
-        }
+        const rule = { all: all === true, include: list(include), exclude: list(exclude), words: list(words), order: list(order) }
         view.rule = strict === false ? rule : strict || all ? { ...rule, strict: true as const } : withOwnLabel({ ...view, rule })
         return view
       })
@@ -67,13 +60,12 @@ function shelf(views: Record<string, Partial<Record<keyof Rule, string[] | boole
 
 const viewIn = (of: Shelf<Item>, title: string): View => of.views.find((view) => view.title === title) ?? assert.fail(`no view ${title}`)
 // A rule in one line: any +Work +news -old ?rome
-const chipsOf = ({ all, include, exclude, words, excludeWords, strict }: Rule): string =>
+const chipsOf = ({ all, include, exclude, words, strict }: Rule): string =>
   [
     all ? 'all' : 'any',
     ...include.map((each) => `+${each}`),
     ...exclude.map((each) => `-${each}`),
     ...words.map((each) => `?${each}`),
-    ...excludeWords.map((each) => `-?${each}`),
     ...(strict ? [] : ['(loose)'])
   ].join(' ')
 const chips = (of: Shelf<Item>, title: string): string => chipsOf(viewIn(of, title).rule)
@@ -409,10 +401,9 @@ test('random merges change no label, lose no spark, and show the same now and la
       const include = some(pool, 0.3)
       const exclude = some(pool, 0.12).filter((label) => !include.includes(label))
       const words = ['news', 'shop'].filter(() => next() < 0.2)
-      const excludeWords = ['news', 'shop'].filter((word) => next() < 0.1 && !words.includes(word))
       return {
         ...makeView(ViewId.parse(at + 1), 'normal', name(title)),
-        rule: { all: next() < 0.2, include, exclude, words, excludeWords, order: [], strict: true as const }
+        rule: { all: next() < 0.2, include, exclude, words, order: [], strict: true as const }
       }
     })
     const sparks = structuredClone(every.filter(() => next() < 0.6))
@@ -443,43 +434,11 @@ test('random merges change no label, lose no spark, and show the same now and la
       continue
     }
     assert.deepEqual(after, today, said)
-    if (views.some(({ rule }) => rule.exclude.length + rule.excludeWords.length)) continue
+    if (views.some(({ rule }) => rule.exclude.length)) continue
     count.clean += 1
     assert.deepEqual(ids(every, [left]), tomorrow, said)
   }
   assert.ok(count.clean > 100 && count.refused > 50 && count.dropped > 10, JSON.stringify(count))
-})
-
-test('a text left out by a merged view goes on being left out, unless another one asks for it or shows it', () => {
-  const join = (sparks: string[], a: string[], b: { include?: string[]; words?: string[] }): string => {
-    const of = shelf({ A: { include: ['x'], excludeWords: a }, B: b }, sparks)
-    const dropped = merge(of, 'A', 'B')
-    return `${chips(of, 'A')}, ${dropped} dropped`
-  }
-  assert.equal(join(['x', 'x zoo', 'y'], ['zoo'], { include: ['y'] }), 'any +A +x +B +y -?zoo, 0 dropped')
-  assert.equal(join(['x', 'y zoo'], ['zoo', 'bus'], { include: ['y'] }), 'any +A +x +B +y -?bus, 1 dropped')
-  assert.equal(join(['x'], ['zoo'], { include: ['Zoos'] }), 'any +A +x +B +Zoos, 1 dropped', 'a label with it in its name')
-  assert.equal(join(['x'], ['Zoo'], { words: ['zoo'] }), 'any +A +x +B ?zoo, 0 dropped', 'all with it were shown')
-  const both = shelf({ A: { words: ['x'], excludeWords: ['zoo'] }, B: { words: ['zoo'], excludeWords: ['x'] } }, ['x zoo', 'x', 'zoo'])
-  assert.equal(merge(both, 'A', 'B'), 2, 'x zoo shows now')
-  const labels = shelf({ A: { exclude: ['q'], excludeWords: ['zoo'] }, B: { words: ['zoo'], exclude: ['r'] } }, [])
-  assert.equal(merge(labels, 'A', 'B'), 1, 'not all with it were shown')
-})
-
-test("a view's own label may say what the view leaves out", () => {
-  const of = shelf({ 'Rome without bus': { all: true, words: ['rome'], excludeWords: ['bus'] } }, [])
-  const [view] = of.views.filter((each) => each.kind === 'normal')
-  assert.ok(view)
-  const shows = (title: string, ...labels: string[]): boolean =>
-    membersOf({ views: [view], sparks: [{ id: SparkId.parse(0), title, url: 'https://a.example/', labels: labels.map(name) }] }, view).length === 1
-  assert.equal(shows('Rome'), true)
-  assert.equal(shows('Rome', 'rome WITHOUT bus'), true)
-  assert.equal(shows('Rome by bus', 'Rome without bus'), false)
-  assert.equal(shows('Rome', 'Rome without bus', 'bus trips'), false)
-  const own = shelf({ Busless: { include: ['x'], excludeWords: ['bus'] }, B: { include: ['y'] } }, ['y'])
-  Object.assign(own.sparks[0] ?? {}, { labels: ['Busless', 'y'].map(name) })
-  assert.equal(merge(own, 'Busless', 'B'), 0)
-  assert.equal(chips(own, 'Busless'), 'any +Busless +x +B +y -?bus', 'nor when views are merged')
 })
 
 test('sparks of one page lose no URL when merged', () => {
@@ -550,7 +509,7 @@ test('a new view asks for its own label, and a rule from before gets it as its f
   const before = (rule: Partial<Record<keyof Rule, string[] | boolean>>): Rule =>
     withOwnLabel(viewIn(shelf({ Work: { ...rule, strict: rule.strict ?? false } }, []), 'Work'))
   assert.equal(chipsOf(before({})), 'any +Work')
-  assert.equal(chipsOf(before({ include: ['x', 'WORK'], exclude: ['work', 'y'], words: ['z'], excludeWords: [] })), 'any +x +WORK -y ?z')
+  assert.equal(chipsOf(before({ include: ['x', 'WORK'], exclude: ['work', 'y'], words: ['z'] })), 'any +x +WORK -y ?z')
   assert.deepEqual(before({ include: ['x'], words: ['z'], order: ['text z', 'label x'] }).order, ['label work', 'text z', 'label x'])
   assert.deepEqual(before({ include: ['x'] }).order, [])
   assert.equal(chipsOf(before({ all: true, include: ['x'], words: ['z'] })), 'all +x ?z (loose)', 'one more needed would show less')
@@ -566,7 +525,7 @@ test('a strict filter goes on through renames, a label deleted, and labels inclu
   const ruleOf = (of: Shelf<Item>, title: string): Rule => viewIn(of, title).rule
   const renamed = start()
   renameView(renamed, viewIn(renamed, 'Work'), 'Job')
-  assert.deepEqual(ruleOf(renamed, 'Job'), { all: false, include: ['Job', 'x'], exclude: ['z'], words: [], excludeWords: [], order: [], strict: true })
+  assert.deepEqual(ruleOf(renamed, 'Job'), { all: false, include: ['Job', 'x'], exclude: ['z'], words: [], order: [], strict: true })
   assert.deepEqual(shown(renamed, 'Job'), ['work', 'x'])
 
   const excluding = shelf({ Work: { include: ['x'], exclude: ['Work'], strict: true } }, ['work x', 'x'])
@@ -576,11 +535,11 @@ test('a strict filter goes on through renames, a label deleted, and labels inclu
 
   const less = start()
   deleteLabels(less, ['x'])
-  assert.deepEqual(ruleOf(less, 'Work'), { all: false, include: ['Work'], exclude: ['z'], words: [], excludeWords: [], order: [], strict: true })
+  assert.deepEqual(ruleOf(less, 'Work'), { all: false, include: ['Work'], exclude: ['z'], words: [], order: [], strict: true })
 
   const more = shelf({ Work: { include: ['x'], strict: true }, Loose: { include: ['x'] } }, [])
   includeLabels(viewIn(more, 'Work'), [name('work'), name('y')])
-  assert.deepEqual(ruleOf(more, 'Work'), { all: false, include: ['x', 'work', 'y'], exclude: [], words: [], excludeWords: [], order: [], strict: true })
+  assert.deepEqual(ruleOf(more, 'Work'), { all: false, include: ['x', 'work', 'y'], exclude: [], words: [], order: [], strict: true })
   includeLabels(viewIn(more, 'Loose'), [name('loose'), name('y')])
   assert.deepEqual(ruleOf(more, 'Loose').include, ['Loose', 'x', 'y'], 'it has its own already')
 })

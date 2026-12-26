@@ -481,7 +481,7 @@ test('a fresh install picks up an existing FireDial folder: sparks, labels, view
     home.sort = 'name'
     moveInView(doc, viewOf(doc, 'Linux'), [], null, false)
     const morning = allocView(doc, 'Morning')
-    morning.rule = { all: false, include: [LabelName.parse('linux')], exclude: [LabelName.parse('Home')], words: [], excludeWords: [], order: [] }
+    morning.rule = { all: false, include: [LabelName.parse('linux')], exclude: [LabelName.parse('Home')], words: [], order: [] }
     addLabels(doc.sparks.slice(0, 1), [LabelName.parse('Trip to Rome')])
     return undefined
   })
@@ -985,7 +985,7 @@ test('label data keeps only valid labels, each once', () => {
 })
 
 test('view data reads back, and broken views are left out', () => {
-  const rule = { all: false, include: [LabelName.parse('a')], exclude: [], words: [], excludeWords: [], order: [] }
+  const rule = { all: false, include: [LabelName.parse('a')], exclude: [], words: [], order: [] }
   const urls = viewDataUrls([{ kind: 'normal', title: LabelName.parse('Work'), sort: 'name', rule, order: ['b1', 'b2'] }])
   const nodes: TreeNode[] = urls.map((url, index) => ({ id: `v${index}`, title: 'FireDial views', type: 'bookmark', url }))
   assert.deepEqual(readViewData(nodes), [{ kind: 'normal', title: 'Work', sort: 'name', rule, order: ['b1', 'b2'] }])
@@ -1273,26 +1273,26 @@ test('All renamed on an older device is called All here', async () => {
 test('view data without words, from an older FireDial, leaves them as they are; data with them brings them', async () => {
   const first = await seeded()
   const second = await secondDevice(first.api)
-  const search = async (words: string[], excludeWords: string[]): Promise<void> => {
+  const search = async (words: string[]): Promise<void> => {
     await first.store.commit((doc) => {
-      Object.assign(viewOf(doc, 'Home').rule, { words, excludeWords })
+      viewOf(doc, 'Home').rule.words = words
       return undefined
     })
     await first.settle()
   }
-  await search(['rome'], ['bus'])
+  await search(['rome'])
   await second.settle()
-  const words = (store: Store): string[][] => [viewOf(store.doc, 'Home').rule.words, viewOf(store.doc, 'Home').rule.excludeWords]
-  assert.deepEqual(words(second.store), [['rome'], ['bus']])
+  const words = (store: Store): string[] => viewOf(store.doc, 'Home').rule.words
+  assert.deepEqual(words(second.store), ['rome'])
   olderViews(first.api, ({ rule, ...each }) => {
-    const { words: _, excludeWords: __, ...old } = z.looseObject({}).parse(rule)
+    const { words: _, ...old } = z.looseObject({}).parse(rule)
     return [{ ...each, rule: old }]
   })
   await settled(first, second)
-  for (const { store } of [first, second]) assert.deepEqual(words(store), [['rome'], ['bus']])
-  await search([], [])
+  for (const { store } of [first, second]) assert.deepEqual(words(store), ['rome'])
+  await search([])
   await second.settle()
-  assert.deepEqual(words(second.store), [[], []])
+  assert.deepEqual(words(second.store), [])
 })
 
 test('view data without an order of the chips, from an older FireDial, leaves it as it is; data with one brings it', async () => {
@@ -1301,7 +1301,7 @@ test('view data without an order of the chips, from an older FireDial, leaves it
   const setRule = async (words: string[], order: string[]): Promise<void> => {
     await first.store.commit((doc) => {
       const include = ['Home', 'x'].map((label) => LabelName.parse(label))
-      viewOf(doc, 'Home').rule = { all: false, include, exclude: [], words, excludeWords: ['zoo'], order, strict: true }
+      viewOf(doc, 'Home').rule = { all: false, include, exclude: [], words, order, strict: true }
       return undefined
     })
     await first.settle()
@@ -1314,8 +1314,7 @@ test('view data without an order of the chips, from an older FireDial, leaves it
     include: ['Home', 'x'],
     exclude: [],
     words: ['rome', 'bus'],
-    excludeWords: ['zoo'],
-    order: ['label home', 'text bus', 'label x', 'text rome', 'text zoo'],
+    order: ['label home', 'text bus', 'label x', 'text rome'],
     strict: true
   }
   assert.deepEqual(rules(), [rule, rule])
@@ -1332,7 +1331,7 @@ test('view data without an order of the chips, from an older FireDial, leaves it
   olderRules(['new', 'bus'])
   await first.settle()
   await second.settle()
-  const changed = { ...rule, words: ['new', 'bus'], order: ['label home', 'text bus', 'label x', 'text zoo', 'text new'] }
+  const changed = { ...rule, words: ['new', 'bus'], order: ['label home', 'text bus', 'label x', 'text new'] }
   assert.deepEqual(rules(), [changed, changed])
   // One that repeats the lists is none, and brings the others back to it.
   await setRule(['new', 'bus'], ['label home', 'label x', 'text new', 'text bus'])
@@ -1347,7 +1346,7 @@ test('a strict rule reaches the other device, and view data from an older FireDi
   const first = await seeded()
   const second = await secondDevice(first.api)
   await first.store.commit((doc) => {
-    viewOf(doc, 'Home').rule = { all: false, include: [LabelName.parse('x')], exclude: [], words: [], excludeWords: [], order: [], strict: true }
+    viewOf(doc, 'Home').rule = { all: false, include: [LabelName.parse('x')], exclude: [], words: [], order: [], strict: true }
     return undefined
   })
   await first.settle()

@@ -164,9 +164,8 @@ export function toWords(words: readonly string[]): string[] {
 }
 
 // all: the base. With it a spark needs every included label and all words, without it any one of
-// them. One with an excluded label, or that has one of excludeWords, never shows. A rule names as many
-// labels as it likes. order: its chips as they show, by their keys; empty while that's how the lists
-// have them, the labels before the words. strict: the rule is all there is.
+// them. A rule names as many labels as it likes. order: its chips as they show, by their keys; empty
+// while that's how the lists have them, the labels before the words. strict: the rule is all there is.
 // One from before that had the view's own label left out, though the sparks with it always showed:
 // withOwnLabel puts it in. It can't where several are needed at once: those views stay so until they're edited.
 export interface Rule {
@@ -174,7 +173,6 @@ export interface Rule {
   include: LabelName[]
   exclude: LabelName[]
   words: string[]
-  excludeWords: string[]
   order: string[]
   strict?: true
 }
@@ -184,9 +182,8 @@ export function chipKey(kind: 'label' | 'text', name: string): string {
 }
 
 // Every chip of the rule, once, as the lists have them.
-function chipsIn({ include, exclude, words, excludeWords }: Rule): Set<string> {
-  const labels = [...include, ...exclude].map((label) => chipKey('label', label))
-  return new Set([...labels, ...[...words, ...excludeWords].map((word) => chipKey('text', word))])
+function chipsIn({ include, exclude, words }: Rule): Set<string> {
+  return new Set([...[...include, ...exclude].map((label) => chipKey('label', label)), ...words.map((word) => chipKey('text', word))])
 }
 
 // The same in the order they show. Those the rule's order doesn't name go last.
@@ -214,7 +211,6 @@ function ruleSchema() {
       include: z.catch(labelListSchema(), []),
       exclude: z.catch(labelListSchema(), []),
       words: z.catch(words, []),
-      excludeWords: z.catch(words, []),
       order: z.catch(listOf(z.string()), []), // none in a rule from before it was kept
       strict: z.catch(z.optional(z.boolean()), false)
     }),
@@ -222,7 +218,7 @@ function ruleSchema() {
   )
 }
 function noRule(): Rule {
-  return { all: false, include: [], exclude: [], words: [], excludeWords: [], order: [] }
+  return { all: false, include: [], exclude: [], words: [], order: [] }
 }
 
 export function viewSchema() {
@@ -550,15 +546,10 @@ export function withOwnLabel(view: View): Rule {
 
 // Own sparks always show, unless the rule is strict. Base All: the sparks with every included label and
 // all words, so all of them when there are none; base None: those with any of them. An excluded
-// label or word takes a spark out.
+// label takes a spark out.
 function inNormal(spark: Omit<Item, 'id'>, view: View): boolean {
   if (!view.rule.strict && carries(spark, view.title)) return true
-  return asks(view.rule, spark) && !view.rule.excludeWords.some((word) => mentionsBeside(spark, word, view.title))
-}
-
-// The view's own label doesn't count: its name may well say what the view leaves out.
-function mentionsBeside(spark: Omit<Item, 'id'>, word: string, own = ''): boolean {
-  return mentions({ ...spark, labels: without(spark.labels, [own]) }, word)
+  return asks(view.rule, spark)
 }
 
 function asks({ all, include, exclude, words }: Rule, spark: Omit<Item, 'id'>): boolean {
@@ -732,13 +723,12 @@ function setLabels(shelf: Shelf<Item>, labels: LabelName[]): void {
 // With one thing to match, all of it and any of it are the same.
 const isAnyOf = ({ all, include, words }: Rule): boolean => !all || include.length + words.length === 1
 
-const chipsAs = ({ all, include, exclude, words, excludeWords }: Rule): string =>
-  JSON.stringify([all, ...[include, exclude, words, excludeWords].map((each) => each.map(labelKey).sort())])
+const chipsAs = ({ all, include, exclude, words }: Rule): string => JSON.stringify([all, ...[include, exclude, words].map((each) => each.map(labelKey).sort())])
 export const isSameRule = (a: Rule, b: Rule): boolean => chipsAs(a) === chipsAs(b)
 
-// One rule that shows what these views show, with the chips of all. A label or word isn't left out any
-// more when another view asks for it or shows a spark with it. dropped: how many of those one would
-// miss, as not all sparks with them were shown before. One rule can't say "this and that, or something else":
+// One rule that shows what these views show, with the chips of all. A label isn't left out any more
+// when another view asks for it or shows a spark with it. dropped: how many of those one would miss, as
+// not all sparks with them were shown before. One rule can't say "this and that, or something else":
 // views that need all of several aren't merged.
 function joinRules(views: readonly View[], shown: readonly Item[]): { rule: Rule; dropped: number } {
   const [first] = views
@@ -749,23 +739,15 @@ function joinRules(views: readonly View[], shown: readonly Item[]): { rule: Rule
   const include = onceEach(views.flatMap(({ rule }) => rule.include))
   const left = onceEach(views.flatMap(({ rule }) => rule.exclude))
   const exclude = without(left, include).filter((label) => !shown.some((spark) => carries(spark, label)))
+  const isAllShown = (label: LabelName): boolean => views.some(({ rule }) => !rule.exclude.length && isOneOf(rule.include, label))
+  const dropped = without(left, exclude).filter((label) => !isAllShown(label)).length
   const words = toWords(views.flatMap(({ rule }) => rule.words))
-  const wordsLeft = toWords(views.flatMap(({ rule }) => rule.excludeWords))
-  const asked = [...without(include, [first?.title ?? '']), ...words].map(labelKey) // see mentionsBeside
-  const excludeWords = wordsLeft.filter(
-    (word) => !asked.some((each) => each.includes(labelKey(word))) && !shown.some((spark) => mentionsBeside(spark, word, first?.title))
-  )
-  const isAllShown = (kind: 'include' | 'words', name: string): boolean =>
-    views.some(({ rule }) => !rule.exclude.length && !rule.excludeWords.length && isOneOf(rule[kind], name))
-  const dropped =
-    without(left, exclude).filter((label) => !isAllShown('include', label)).length +
-    wordsLeft.filter((word) => !excludeWords.includes(word) && !isAllShown('words', word)).length
   const order = views.some(({ rule }) => rule.order.length) ? views.flatMap(({ rule }) => chipOrder(rule)) : []
-  return { rule: withOrder({ all: false, include, exclude, words, excludeWords, order, strict: true }), dropped }
+  return { rule: withOrder({ all: false, include, exclude, words, order, strict: true }), dropped }
 }
 
 // The first of the views shows what all of them do, the others go. The labels stay as they are. How many
-// labels and words are no longer left out.
+// labels are no longer left out.
 export function joinViews<S extends Item>(shelf: Shelf<S>, views: readonly View[]): number {
   const [first, ...others] = views
   if (!first || !others.length) return 0
@@ -962,8 +944,8 @@ export function canonicalize(doc: Doc): void {
   normalizeOrders(doc)
 }
 
-// What a rule got later: its words, those it leaves out, the order of its chips, and strict along with that.
-export const RULE_EXTRAS = ['words', 'excludeWords', 'order'] as const
+// What a rule got later: its words, then the order of its chips, and strict along with that.
+export const RULE_EXTRAS = ['words', 'order'] as const
 type RuleExtra = (typeof RULE_EXTRAS)[number]
 
 // A FireDial from before one of them drops it from every view it writes. Whether what's stored

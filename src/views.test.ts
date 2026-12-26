@@ -33,18 +33,11 @@ function spark(id: number, title: string, labels: string[] = [], url = `https://
 let nextView = 0
 function view(title: string, rule: Partial<Record<keyof Rule, string[] | boolean>> = {}): View {
   const made = makeView(ViewId.parse(nextView++), 'normal', name(title))
-  const list = (key: 'include' | 'exclude' | 'words' | 'excludeWords'): LabelName[] => {
+  const list = (key: 'include' | 'exclude' | 'words'): LabelName[] => {
     const value = rule[key]
     return Array.isArray(value) ? value.map(name) : []
   }
-  made.rule = {
-    all: rule.all === true,
-    include: list('include'),
-    exclude: list('exclude'),
-    words: list('words'),
-    excludeWords: list('excludeWords'),
-    order: []
-  }
+  made.rule = { all: rule.all === true, include: list('include'), exclude: list('exclude'), words: list('words'), order: [] }
   return made
 }
 
@@ -141,15 +134,11 @@ test('words are found in the title, the URL and the labels: base None shows thos
   const mixed = [
     view('Either', { include: ['trip'], words: ['cat'] }),
     view('Needs', { all: true, include: ['trip'], words: ['rome'] }),
-    view('Less', { all: true, exclude: ['trip'], words: ['rome'] }),
-    view('But', { include: ['trip'], words: ['cat', 'bus'], excludeWords: ['ROME'] }),
-    view('AllBut', { all: true, excludeWords: ['rome', 'dog'] })
+    view('Less', { all: true, exclude: ['trip'], words: ['rome'] })
   ]
   assert.deepEqual(shown({ views: mixed, sparks }, 'Either'), ['Rome', 'Cat'])
   assert.deepEqual(shown({ views: mixed, sparks }, 'Needs'), ['Rome'])
   assert.deepEqual(shown({ views: mixed, sparks }, 'Less'), ['Map', 'Cat'])
-  assert.deepEqual(shown({ views: mixed, sparks }, 'But'), ['Bus'])
-  assert.deepEqual(shown({ views: mixed, sparks }, 'AllBut'), ['Bus'])
 })
 
 test('a spark put into a view shows there even when the rule leaves it out', () => {
