@@ -72,11 +72,9 @@ import {
   removeFrom,
   removeLabels,
   renameLabel,
-  toLabelName,
   renameView,
   ruleFor,
   sameLabel,
-  searchUrl,
   shownName,
   shows,
   toHexColor,
@@ -94,7 +92,6 @@ import type { Marks } from './marks.ts'
 import { shortUrl } from './contents.ts'
 import {
   chipsOf,
-  completed,
   finds,
   hasLabel,
   inOrder,
@@ -105,16 +102,13 @@ import {
   namedLike,
   newLabel,
   noSearch,
-  offersFor,
   toRule,
   toggleChip,
   withChip,
   withoutChip,
-  withoutItem,
-  withoutWord,
-  withWord
+  withoutWord
 } from './search.ts'
-import type { Chip, ChipItem, Offers, Search } from './search.ts'
+import type { Chip, ChipItem, Search } from './search.ts'
 import { browserKeyValue, Store, webLock } from './store.ts'
 import { FRAME_KEY, THEME_KEY } from './theme-key.ts'
 import type { CommitOptions, ImportedData, Mutate } from './store.ts'
@@ -141,6 +135,8 @@ import { acrossBrowsers, cloudName, initSync, isSyncing, saveToDrive } from './u
 import { showToast, toastArgs } from './ui/toast.ts'
 import type { Reveal as ToastReveal } from './ui/toast.ts'
 import { urlField as openUrlField } from './ui/urlfield.ts'
+import { escapeStep, keyAction, labelOf, suggestionsFor, taken } from './suggest.ts'
+import type { Engine, Field, Suggestion, WebQuery } from './suggest.ts'
 import { partsOf, plainText, userText } from './ui/usertext.ts'
 import type { Sentence } from './ui/usertext.ts'
 
@@ -169,7 +165,6 @@ const DENSITIES: readonly (readonly [string, number])[] = [
   ['Airy', 36]
 ]
 const WIDTH_STEP = 10 // px per arrow key, for the sidebar
-const MAX_LABEL_HITS = 3
 const byLabel = labelOrder() // made once: making a comparer is slow
 const darkScheme = matchMedia('(prefers-color-scheme: dark)')
 const narrow = matchMedia('(max-width: 700px)') // read-only view; the same width as in newtab.css
@@ -2309,18 +2304,6 @@ function startNewGroup(sparks: readonly SparkId[] = []): void {
 // has what can be done with it: a URL to open, the text as a filter, the web and, after a + or -, the
 // labels to add or leave out. "@keyword " or an engine's alias picks the search engine.
 
-interface Engine {
-  name: string
-  isDefault: boolean
-  alias?: string | undefined
-}
-
-interface ParsedQuery {
-  engine: Engine | undefined
-  terms: string
-  explicit: boolean
-}
-
 const searchInput = $('#search', HTMLInputElement)
 const suggestBox = html('#suggest')
 const searchBox = html('.Search')
@@ -2333,6 +2316,7 @@ const refreshSearchClear = clearable(searchInput, {
   }
 })
 let engines: Engine[] = []
+let suggestions: Suggestion[] = [] // those drawn, one per item of the list
 let suggestIndex = 0
 
 async function loadEngines(): Promise<void> {
@@ -2344,18 +2328,7 @@ async function loadEngines(): Promise<void> {
   }
 }
 
-const engineKeywords = (engine: Engine): string[] =>
-  [engine.alias, `@${engine.name.split(/\s+/)[0] ?? ''}`].filter((keyword) => keyword !== undefined).map((keyword) => keyword.toLowerCase())
-
-function parseQuery(text: string): ParsedQuery {
-  const match = /^(\S+)\s+(.*)$/s.exec(text)
-  const keyword = match?.[1]?.toLowerCase() ?? ''
-  const engine = keyword ? engines.find((item) => engineKeywords(item).includes(keyword)) : undefined
-  if (engine) return { engine, terms: (match?.[2] ?? '').trim(), explicit: true }
-  return { engine: engines.find((item) => item.isDefault) ?? engines[0], terms: text, explicit: false }
-}
-
-async function webSearch({ engine, terms }: ParsedQuery, newTab: boolean): Promise<void> {
+async function webSearch({ engine, terms }: WebQuery, newTab: boolean): Promise<void> {
   if (!terms) return
   const tab = newTab ? await browser.tabs.create({ url: 'about:blank', active: false }) : undefined
   await thisBrowser.searchWeb(browser.search, terms, engine?.name, tab?.id)
@@ -2495,57 +2468,35 @@ searchChips.addEventListener(
 
 const findsHowMany = (wanted: Search): string => plural(store.doc.sparks.filter((spark) => finds(wanted, spark)).length, 'spark')
 
+function suggestItem(suggestion: Suggestion): HTMLElement {
+  const data: Record<string, string> = {}
+  if (suggestion.kind === 'url') data['data-url'] = suggestion.url
+  if (suggestion.kind === 'text') data['data-word'] = suggestion.text
+  if (suggestion.kind === 'label') {
+    data['data-label'] = suggestion.chip.label
+    if (suggestion.chip.excluded) data['data-exclude'] = ''
+  }
+  return el(
+    'div',
+    { class: 'SuggestItem', role: 'option', ...data },
+    icon(suggestion.icon),
+    el('span', {}, ...partsOf(suggestion.says)),
+    'finds' in suggestion && el('small', {}, findsHowMany(suggestion.finds)),
+    el('kbd', {}, 'Enter')
+  )
+}
+
 function renderSuggest(): void {
   lightByKey(null)
-  const { text } = search // what's typed; the web and a URL take that alone
-  if (!text || document.activeElement !== searchInput) {
+  const list = search.text && document.activeElement === searchInput ? suggestionsFor(search, knownLabels(store.doc), engines) : null
+  if (!list) {
     suggestBox.hidden = true
     return
   }
-  const parsed = parseQuery(text)
-  const { offers, first } = offersFor(search, knownLabels(store.doc), MAX_LABEL_HITS)
-  const url = searchUrl(text)
-  const goTo = !url
-    ? []
-    : [
-        el(
-          'div',
-          { class: 'SuggestItem', role: 'option', 'data-url': url },
-          icon(isBlocked(url) ? 'copy' : 'open'),
-          el('span', {}, isBlocked(url) ? 'Copy ' : 'Go to ', userText(url)),
-          el('kbd', {}, 'Enter')
-        )
-      ]
-  const offerItem = (name: Sentence, wanted: Search, iconName: 'tag' | 'search', data: Record<string, string>): HTMLElement =>
-    el(
-      'div',
-      { class: 'SuggestItem', role: 'option', ...data },
-      icon(iconName),
-      el('span', {}, ...partsOf(name)),
-      el('small', {}, findsHowMany(wanted)),
-      el('kbd', {}, 'Enter')
-    )
-  const offerItems = offers.flatMap((offer) => {
-    if ('word' in offer) return offerItem(['FireDial: ', userText(offer.word)], search, 'search', { 'data-word': offer.word })
-    if ('made' in offer) return []
-    const { label, excluded } = offer
-    return offerItem(excluded ? ['Exclude ', userText(label)] : label, withChip({ ...search, text: '' }, label, excluded), 'tag', {
-      'data-label': label,
-      ...(excluded ? { 'data-exclude': '' } : {})
-    })
-  })
-  const webItem = el(
-    'div',
-    { class: 'SuggestItem', role: 'option' },
-    icon('globe'),
-    el('span', {}, ...(parsed.engine?.name ? [userText(parsed.engine.name), ': ', userText(parsed.terms)] : [parsed.terms])),
-    el('kbd', {}, 'Enter')
-  )
-  // What Enter does comes first: a URL typed opens, all else filters. The web is last, unless its engine is
-  // called by its keyword. With a text or label that is a chip already, Enter only empties the field.
-  suggestBox.replaceChildren(...goTo, ...(parsed.explicit ? [webItem, ...offerItems] : [...offerItems, webItem]))
+  suggestions = list.suggestions
+  suggestBox.replaceChildren(...suggestions.map(suggestItem))
   suggestBox.hidden = false
-  highlight(url || parsed.explicit ? 0 : first)
+  highlight(list.lit)
 }
 
 // The highlighted suggestion is the one a screen reader reads out, the focus staying in the field.
@@ -2568,34 +2519,30 @@ function lightByKey(chip: Chip | null): void {
   renderFound()
 }
 
-// The label a suggestion stands for.
-function labelOf(item: HTMLElement | undefined): Chip | null {
-  const { label, exclude } = item?.dataset ?? {}
-  if (label === undefined) return null
-  const known = knownLabels(store.doc).find((each) => sameLabel(each, label)) ?? toLabelName(label)
-  return known && { label: known, excluded: exclude !== undefined }
-}
-
 // The field says whether its list is open, however the list opens or closes.
 new MutationObserver(() => {
   searchInput.setAttribute('aria-expanded', String(!suggestBox.hidden))
   if (suggestBox.hidden) searchInput.removeAttribute('aria-activedescendant')
 }).observe(suggestBox, { attributes: true, attributeFilter: ['hidden'] })
 
-function runSuggestion(item: HTMLElement | null | undefined, newTab: boolean): void {
-  if (!item) return
-  const { url } = item.dataset
-  const asked = labelOf(item)
-  if (asked) {
-    addChip(asked.label, asked.excluded, search)
-  } else if (item.dataset['word'] !== undefined) {
-    searchInput.value = ''
-    searchFor(withWord(search, item.dataset['word']))
-    searchChips.scrollLeft = searchChips.scrollWidth
-  } else if (url) {
-    openUrl(url, newTab)
-  } else {
-    void webSearch(parseQuery(search.text), newTab)
+function runSuggestion(suggestion: Suggestion | undefined, newTab: boolean): void {
+  if (!suggestion) return
+  const action = taken(suggestion, search, knownLabels(store.doc), engines)
+  switch (action.do) {
+    case 'addLabel':
+      addChip(action.chip.label, action.chip.excluded, search)
+      break
+    case 'addText':
+      searchInput.value = ''
+      searchFor(action.search)
+      searchChips.scrollLeft = searchChips.scrollWidth
+      break
+    case 'open':
+      openUrl(action.url, newTab)
+      break
+    case 'searchWeb':
+      void webSearch(action.query, newTab)
+      break
   }
 }
 
@@ -2617,10 +2564,21 @@ function clearSearch(rerender = true): void {
 
 // Each Esc does one step: the list (the sparks it filters show), the marks, the search.
 function escapeSearch(): void {
-  if (!suggestBox.hidden) suggestBox.hidden = true
-  else if (markCount()) changeMarks({})
-  else if (searchInput.value || searching()) clearSearch()
-  else searchInput.blur()
+  const step = escapeStep({ value: searchInput.value, isOpen: !suggestBox.hidden, search }, markCount() > 0)
+  switch (step) {
+    case 'closeList':
+      suggestBox.hidden = true
+      break
+    case 'unmark':
+      changeMarks({})
+      break
+    case 'clearSearch':
+      clearSearch()
+      break
+    case 'leave':
+      searchInput.blur()
+      break
+  }
 }
 
 const focusFirstSpark = (): void => {
@@ -2641,48 +2599,60 @@ function searchTyped(): void {
 }
 searchInput.addEventListener('input', searchTyped)
 
-function moveLight(index: number): void {
-  highlight(index)
-  lightByKey(labelOf(suggestItems()[index]))
+// The field as a key finds it. The chips and labels are read only if the key asks for them.
+function fieldFor(event: KeyboardEvent): Field {
+  const isOpen = !suggestBox.hidden
+  return {
+    value: searchInput.value,
+    isOpen,
+    suggestions,
+    lit: suggestIndex,
+    isCompleting: isOpen && isCompleting(event, searchInput),
+    search,
+    get chips() {
+      return inOrder(search, searchOrder).items
+    },
+    get labels() {
+      return knownLabels(store.doc)
+    }
+  }
 }
 
 searchInput.addEventListener('keydown', (event) => {
-  const open = !suggestBox.hidden
-  // Nothing typed yet (the box has the focus from the start): the page's keys work
-  const idle = event.key === 'Escape' ? !searching() : event.key === 'Delete' || event.ctrlKey || event.metaKey
-  if (searchInput.value === '' && !open && idle) return
+  const action = keyAction(event, fieldFor(event))
+  if (action.do === 'page') return
   event.stopPropagation()
-  const offered = (): Offers => offersFor(search, knownLabels(store.doc), MAX_LABEL_HITS)
-  const full = open && isCompleting(event, searchInput) ? completed(search.text, offered(), labelOf(suggestItems()[suggestIndex])) : null
-  if (full !== null) {
-    event.preventDefault()
-    searchInput.value = full
-    searchTyped()
-  } else if (event.key === 'Backspace' && searchInput.value === '' && chipButtons().length) {
-    event.preventDefault()
-    searchFor(withoutItem(search, searchItems().at(-1)))
-    searchChips.scrollLeft = searchChips.scrollWidth
-  } else if (event.key === 'ArrowDown') {
-    event.preventDefault()
-    if (!open || suggestIndex === suggestItems().length - 1) {
+  if (action.do === 'type') return
+  event.preventDefault()
+  switch (action.do) {
+    case 'nothing':
+      break
+    case 'complete':
+      searchInput.value = action.text
+      searchTyped()
+      break
+    case 'removeChip':
+      searchFor(action.search)
+      searchChips.scrollLeft = searchChips.scrollWidth
+      break
+    case 'emptyField':
+      searchInput.value = ''
+      searchFor(action.search)
+      break
+    case 'light':
+      highlight(action.index)
+      lightByKey(labelOf(suggestions[action.index], knownLabels(store.doc)))
+      break
+    case 'toSparks':
       suggestBox.hidden = true
       focusFirstSpark()
-    } else moveLight(suggestIndex + 1)
-  } else if (event.key === 'ArrowUp') {
-    event.preventDefault()
-    if (open) moveLight(suggestIndex > 0 ? suggestIndex - 1 : suggestItems().length - 1)
-  } else if (event.key === 'Enter') {
-    event.preventDefault()
-    const item = suggestItems()[suggestIndex]
-    if (!open) focusFirstSpark()
-    else if (item) runSuggestion(item, event.altKey || event.ctrlKey || event.metaKey)
-    else if (offered().isPicked) {
-      searchInput.value = ''
-      searchFor({ ...search, text: '' })
-    }
-  } else if (event.key === 'Escape') {
-    event.preventDefault()
-    escapeSearch()
+      break
+    case 'take':
+      runSuggestion(action.suggestion, action.newTab)
+      break
+    case 'escape':
+      escapeSearch()
+      break
   }
 })
 
@@ -2707,7 +2677,8 @@ suggestBox.addEventListener('mousemove', (event) => {
   if (item) highlight(suggestItems().indexOf(item))
 })
 suggestBox.addEventListener('click', (event) => {
-  runSuggestion(closest(event, '.SuggestItem'), event.ctrlKey || event.metaKey)
+  const item = closest(event, '.SuggestItem')
+  if (item) runSuggestion(suggestions[suggestItems().indexOf(item)], event.ctrlKey || event.metaKey)
 })
 
 // Options: applied immediately, saved to prefs, undoable

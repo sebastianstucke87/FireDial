@@ -141,7 +141,7 @@ export function keyAction(pressed: Pressed, field: Field): KeyAction {
     case 'Backspace':
       return backspace(field)
     case 'ArrowDown':
-      return arrowDuserText(field)
+      return arrowDown(field)
     case 'ArrowUp':
       return arrowUp(field)
     case 'Enter':
@@ -162,15 +162,17 @@ function isForPage({ key, ctrlKey, metaKey }: Pressed, { value, isOpen, search }
 const offered = ({ search, labels }: Field): Offers => offersFor(search, labels, MAX_LABELS)
 
 function completion(field: Field): string | null {
-  const { isOpen, isCompleting, search, suggestions, lit, labels } = field
-  return isOpen && isCompleting ? completed(search.text, offered(field), labelOf(suggestions[lit], labels)) : null
+  // the labels are asked for only when needed: every key typed comes by here
+  if (!field.isOpen || !field.isCompleting) return null
+  const { search, suggestions, lit, labels } = field
+  return completed(search.text, offered(field), labelOf(suggestions[lit], labels))
 }
 
 function backspace({ value, search, chips }: Field): KeyAction {
   return value === '' && chips.length ? { do: 'removeChip', search: withoutItem(search, chips.at(-1)) } : { do: 'type' }
 }
 
-function arrowDuserText({ isOpen, suggestions, lit }: Field): KeyAction {
+function arrowDown({ isOpen, suggestions, lit }: Field): KeyAction {
   return !isOpen || lit === suggestions.length - 1 ? { do: 'toSparks' } : { do: 'light', index: lit + 1 }
 }
 
