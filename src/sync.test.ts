@@ -16,6 +16,7 @@ import {
   joinLabels,
   keepingLabels,
   knownLabels,
+  labelsByAge,
   LabelName,
   LIMITS,
   newThumbId,
@@ -663,6 +664,15 @@ test('rebase: labels kept without a spark come and go on both sides; without a c
   assert.deepEqual(rebase(base, base, doc('theirs')).labels, ['theirs'])
   assert.deepEqual(rebase(base, doc(), base).labels, [])
   assert.deepEqual(rebase(base, doc('STAYS', 'gone here', 'gone there'), base).labels, ['STAYS', 'gone here', 'gone there'], 'spelled anew')
+})
+
+test('rebase: a label made here is the newest, also when no label was listed before', () => {
+  const base = emptyDoc()
+  wear(base, 'one', 'z', 'a')
+  const local = structuredClone(base)
+  addLabels(local.sparks, names('new'))
+  local.labels = names('z', 'a', 'new') // as every change lists them
+  assert.deepEqual(labelsByAge(rebase(base, local, structuredClone(base))), ['z', 'a', 'new'])
 })
 
 test('rebase: the same new view on both sides is one; one with another filter, or a second one of its own, is not', () => {

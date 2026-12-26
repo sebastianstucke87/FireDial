@@ -27,7 +27,6 @@ import {
   keepLabels,
   knownLabels,
   knowsExtra,
-  labelKey,
   LEFT_OUT,
   LimitError,
   LIMITS,
@@ -170,14 +169,10 @@ export function rebase(...docs: [base: Doc, local: Doc, remote: Doc]): Doc {
   side.labels = rebaseLabels(base, local, remote)
   // Labels only renamed or deleted here: the order the remote doc got meanwhile counts.
   if (!isSameList(base.arranged, remote.arranged) && keptOrder(base.arranged, local.arranged)) side.arranged = null
-  if (side.prefs) side.prefs = rebasePrefs(base, local, remote)
+  side.prefs = rebasePrefs(base, local, remote)
   applySide(doc, side)
   // One that lost its last spark only by what both sides did together is still there.
-  const isKnown = new Set(knownLabels(remote).map(labelKey))
-  keepLabels(
-    doc,
-    knownLabels(local).filter((label) => isKnown.has(labelKey(label)))
-  )
+  keepLabels(doc, knownLabels(local))
   return doc
 }
 
@@ -222,12 +217,11 @@ function builtInIds(doc: Doc, remote: Doc): Map<ViewId, ViewId> {
   return ids
 }
 
-// The labels: those of the remote doc, less the ones that went here, and the ones that came.
-// Not every label is listed in a doc: one in use counts as well. A list that only changed here is as it is here.
+// The labels: those of the remote doc and the ones that came here, which are newer. The ones gone in either
+// are gone in both already (withSameLabels). A list that only changed here is as it is here.
 function rebaseLabels(base: Doc, local: Doc, remote: Doc): LabelName[] {
   if (base.labels.length && isSameList(base.labels, remote.labels)) return local.labels
-  const [old, own] = [new Set(knownLabels(base)), new Set(knownLabels(local))]
-  return [...remote.labels.filter((name) => own.has(name) || !old.has(name)), ...local.labels.filter((name) => !old.has(name))]
+  return [...remote.labels, ...local.labels]
 }
 
 // Setting by setting: those changed here, the others as they are there.

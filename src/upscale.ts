@@ -13,11 +13,11 @@ const UPSCALE_TO = 192 // px wide at least, once upscaled: sharp in Square, on s
 const SAME = 480 // a distance under this is the same color
 
 // An image of pixels that each came doubled (Chrome's copies at 64 px are its 32 px ones), halved
-// back, as often as it was doubled.
+// back, as often as it was doubled. An odd size is never doubled: its last pixels have none after them.
 export function undouble(image: Pixels): Pixels {
   let { data, width, height } = image
   for (;;) {
-    if (width % 2 || height % 2 || width <= 16) return { data, width, height }
+    if (width <= 16) return { data, width, height }
     for (let y = 0; y < height; y += 2) {
       for (let x = 0; x < width; x += 2) {
         const at = (y * width + x) * 4
@@ -38,28 +38,12 @@ export function undouble(image: Pixels): Pixels {
 
 // Premultiplied colors, 4 numbers a pixel.
 function premultiplied(data: Uint8ClampedArray): Float32Array {
-  const out = new Float32Array(data.length)
-  for (let at = 0; at < data.length; at += 4) {
-    const alpha = (data[at + 3] ?? 0) / 255
-    out[at] = (data[at] ?? 0) * alpha
-    out[at + 1] = (data[at + 1] ?? 0) * alpha
-    out[at + 2] = (data[at + 2] ?? 0) * alpha
-    out[at + 3] = data[at + 3] ?? 0
-  }
-  return out
+  return new Float32Array(data).map((value, at) => (at % 4 === 3 ? value : value * ((data[at | 3] ?? 0) / 255)))
 }
 
 function straight(data: Float32Array): Uint8ClampedArray {
-  const out = new Uint8ClampedArray(data.length)
-  for (let at = 0; at < data.length; at += 4) {
-    const alpha = data[at + 3] ?? 0
-    const scale = alpha > 0 ? 255 / alpha : 0
-    out[at] = (data[at] ?? 0) * scale
-    out[at + 1] = (data[at + 1] ?? 0) * scale
-    out[at + 2] = (data[at + 2] ?? 0) * scale
-    out[at + 3] = alpha
-  }
-  return out
+  // A pixel seen through all the way has no color either: 0 / 0, which comes out as 0.
+  return new Uint8ClampedArray(data.map((value, at) => (at % 4 === 3 ? value : value * (255 / (data[at | 3] ?? 0)))))
 }
 
 // The neighbours of a pixel xBR looks at, as (x, y) steps for its bottom right corner; the other
@@ -98,7 +82,7 @@ function steps(): { stepX: Int8Array; stepY: Int8Array; cells: Uint8Array } {
     stepY: Int8Array.from(turned, ([, y]) => y),
     cells: Uint8Array.from(
       [0, 1, 2, 3].flatMap((times) => [turn([1, 1], times), turn([-1, 1], times), turn([1, -1], times)]),
-      ([x, y]) => (x > 0 ? 1 : 0) + (y > 0 ? 2 : 0)
+      ([x, y]) => (x + 1) / 2 + (y + 1)
     )
   }
 }
@@ -129,6 +113,7 @@ function double(src: Float32Array, width: number, height: number): Float32Array 
     for (let k = 0; k < 4; k++) out[cell + k] = (out[cell + k] ?? 0) * (1 - amount) + (src[from + k] ?? 0) * amount
   }
   const p = new Int32Array(12)
+  const corners = [0, 1, 2, 3]
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const at = (y * width + x) * 4
@@ -140,11 +125,7 @@ function double(src: Float32Array, width: number, height: number): Float32Array 
         out[top + outWidth * 4 + k] = value
         out[top + outWidth * 4 + 4 + k] = value
       }
-    }
-  }
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      for (let times = 0; times < 4; times++) {
+      for (const times of corners) {
         const at = (n: number): number => {
           const dx = stepX[times * 12 + n] ?? 0
           const dy = stepY[times * 12 + n] ?? 0
