@@ -35,10 +35,12 @@ import {
   ruleFor,
   sameLabel,
   SparkUrl,
+  ThumbId,
   toLabel
 } from './model.ts'
 import type { Doc, Rule, Spark, View } from './model.ts'
 import { docItems, parseDoc } from './store.ts'
+import { rebase } from './sync.ts'
 
 const RUNS = Number(process.env['FIREDIAL_RUNS'] ?? 40)
 const FROM = Number(process.env['FIREDIAL_FROM'] ?? 0)
@@ -416,3 +418,86 @@ test('whatever is done in which order: every view shows what its chips say, and 
   }
   assert.deepEqual([...done].sort(), Object.keys(STEP).sort(), 'every step was taken')
 }, 20_000) // 2 to 5 s alone, longer beside other work
+
+// Each side's own names: a label may get another spelling, but no other meaning.
+const isGoneIn = (doc: Doc, base: Doc): string[] => low(knownLabels(base)).filter((name) => !isIn(knownLabels(doc), name))
+
+// What came on either side is in, what went on either side is out.
+function bothOf(base: readonly string[], here: readonly string[], there: readonly string[]): string[] {
+  const [old, own, other] = [low(base), low(here), low(there)]
+  return once([...own, ...other])
+    .filter((name) => (old.includes(name) ? own.includes(name) && other.includes(name) : true))
+    .sort()
+}
+
+// The value of the side that changed it, this browser's where both did.
+const oneOf = <T>(base: T, here: T, there: T): T => (here === base ? there : here)
+
+const EDIT_SPARK: Step = (doc, { one, chance }) => {
+  if (!doc.sparks.length) return undefined
+  const spark = one(doc.sparks)
+  if (chance(0.5)) spark.title = toLabel(`Named ${one(NAMES)}`)
+  if (chance(0.3)) spark.url = SparkUrl.parse(`https://${one(WORDS)}.example/`)
+  if (chance(0.3)) spark.thumb = ThumbId.parse(one(WORDS))
+  return spark.title
+}
+
+test('whatever two browsers change before they sync: each has the changes of both', () => {
+  let [plain, renamed] = [0, 0]
+  for (let run = FROM; run < 5 * RUNS; run++) {
+    const throws = dice(run)
+    const base = start(throws)
+    const said: string[] = [`run ${run}`]
+    const change = (who: string): Doc => {
+      const doc = structuredClone(base)
+      for (let step = 0; step < 4; step++) {
+        const [name, act] = throws.one([...Object.entries(STEP), ['edit spark', EDIT_SPARK] as const])
+        said.push(`${who}: ${name} ${act(doc, throws) ?? '-'}`)
+        canonicalize(doc)
+      }
+      return doc
+    }
+    const [there, here] = [change('there'), change('here')]
+    try {
+      const doc = rebase(base, here, there)
+      holds(doc)
+      assert.deepEqual(rebase(there, there, doc), doc, 'the other browser has the same then')
+      const gone = [here, there].flatMap((each) => isGoneIn(each, base))
+      for (const name of isGoneIn(here, base)) assert.ok(!isIn(knownLabels(doc), name), `${name} is gone`)
+      if (gone.length) renamed += 1
+      else plain += 1
+      for (const old of base.sparks) {
+        const [own, other, spark] = [here, there, doc].map((each) => each.sparks.find(({ id }) => id === old.id))
+        if (!own || !other) continue
+        assert.ok(spark)
+        for (const key of ['title', 'url', 'thumb'] as const) assert.equal(spark[key], oneOf(old[key], own[key], other[key]), `${old.title}: ${key}`)
+        if (!gone.length) assert.deepEqual(low(spark.labels).sort(), bothOf(old.labels, own.labels, other.labels), `${old.title}: labels`)
+      }
+      for (const old of normalViews(base.views)) {
+        const [own, other, view] = [here, there, doc].map((each) => each.views.find(({ id }) => id === old.id))
+        if (!own || !other) continue
+        assert.ok(view)
+        assert.equal(view.title, oneOf(old.title, own.title, other.title))
+        assert.equal(view.sort, oneOf(old.sort, own.sort, other.sort), `${old.title}: sort`)
+        const rules = [old, own, other].map(({ rule }) => rule)
+        if (gone.length || rules.some((rule) => !rule.strict)) continue
+        const lists = (key: 'include' | 'exclude' | 'words'): string[] => bothOf(old.rule[key], own.rule[key], other.rule[key])
+        const both = lists('include').filter((name) => lists('exclude').includes(name))
+        assert.deepEqual(
+          low(view.rule.include).sort(),
+          lists('include').filter((name) => !both.includes(name) || isIn(own.rule.include, name))
+        )
+        assert.deepEqual(
+          low(view.rule.exclude).sort(),
+          lists('exclude').filter((name) => !both.includes(name) || isIn(own.rule.exclude, name))
+        )
+        assert.deepEqual(low(view.rule.words).sort(), lists('words'))
+        if (view.rule.include.length + view.rule.words.length) assert.equal(view.rule.all, oneOf(old.rule.all, own.rule.all, other.rule.all))
+      }
+    } catch (error) {
+      if (error instanceof Error) error.message = `${said.join('\n')}\n${error.message}`
+      throw error
+    }
+  }
+  assert.ok(plain && renamed, 'with and without labels renamed or deleted')
+}, 20_000)

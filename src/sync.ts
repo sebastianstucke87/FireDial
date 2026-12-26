@@ -19,6 +19,7 @@ import { addIcons, iconsFrom, readIcons, sitesOf } from './icons.ts'
 import { addChecks, checksFrom, readChecks } from './offline.ts'
 import type { Check } from './offline.ts'
 import { isStoredImage } from './images.ts'
+import { isSameList, keptOrder, mergeSpark, mergeView, withSameLabels } from './merge.ts'
 import {
   allocViewId,
   isSameRule,
@@ -33,6 +34,7 @@ import {
   LEFT_OUT,
   LimitError,
   LIMITS,
+  makeView,
   normalViews,
   RULE_EXTRAS,
   sameLabel,
@@ -136,8 +138,11 @@ function thumbsOf(doc: Doc): Set<ThumbId> {
 
 // The change from base to local, made again on the newer remote doc. Sparks and views made here
 // may have got ids the remote doc gave to others meanwhile: those get new ones, in the order they
-// were made, so Date added stays as it was. All is the same one whatever its id.
-export function rebase(base: Doc, local: Doc, remote: Doc): Doc {
+// were made, so Date added stays as it was. All is the same one whatever its id. A spark or view
+// changed on both sides has both changes (merge.ts). One deleted on one side and changed on the other
+// is as it is here: a deletion made here counts, a change made here brings it back.
+export function rebase(...docs: [base: Doc, local: Doc, remote: Doc]): Doc {
+  const [base, local, remote] = withSameLabels(...docs)
   const doc = structuredClone(remote)
   doc.nextSparkId = Math.max(remote.nextSparkId, local.nextSparkId)
   doc.nextViewId = Math.max(remote.nextViewId, local.nextViewId)
@@ -157,6 +162,11 @@ export function rebase(base: Doc, local: Doc, remote: Doc): Doc {
   const step = diff(from, to, null, null)
   if (!step) return doc
   const side = step.after
+  // The same view made on both sides: changed is what's not as a new one has it.
+  const shared = new Set(same.values())
+  const made = doc.views.filter(({ id }) => shared.has(id)).map(({ id, title }) => makeView(id, 'normal', title))
+  side.sparks = mergeChanges(side.sparks, from.sparks, doc.sparks, mergeSpark)
+  side.views = mergeChanges(side.views, [...from.views, ...made], doc.views, mergeView)
   // Only additions: they go after the remote doc's own, which keeps its order.
   if (keptOrder(idsOf(from.sparks), idsOf(to.sparks))) side.sparkOrder = null
   if (keptOrder(idsOf(from.views), idsOf(to.views))) side.viewOrder = null
@@ -172,6 +182,20 @@ export function rebase(base: Doc, local: Doc, remote: Doc): Doc {
     knownLabels(local).filter((label) => isKnown.has(labelKey(label)))
   )
   return doc
+}
+
+// The changes made here, each with what the remote doc changed of the same one.
+function mergeChanges<Item extends { id: number }>(
+  changes: readonly { id: Item['id']; value: Item | null }[],
+  base: readonly Item[],
+  remote: readonly Item[],
+  merge: (base: Item, here: Item, there: Item) => Item
+): { id: Item['id']; value: Item | null }[] {
+  const [old, other] = [base, remote].map((items) => new Map<Item['id'], Item>(items.map((item) => [item.id, item])))
+  return changes.map(({ id, value }) => {
+    const [was, is] = [old?.get(id), other?.get(id)]
+    return { id, value: value && was && is ? merge(was, value, is) : value }
+  })
 }
 
 // The views made here that the remote doc has as well, made there or brought by the bookmarks: the same
@@ -225,18 +249,6 @@ function newIds<Id extends number>(before: readonly { id: Id }[], after: readonl
 
 function idsOf(items: readonly { id: number }[]): number[] {
   return items.map((item) => item.id)
-}
-function isSameList(a: readonly unknown[], b: readonly unknown[]): boolean {
-  return JSON.stringify(a) === JSON.stringify(b)
-}
-
-// Whether what both have is in the same order in both.
-function keptOrder(before: readonly unknown[], after: readonly unknown[]): boolean {
-  const [known, kept] = [new Set(before), new Set(after)]
-  return isSameList(
-    before.filter((item) => kept.has(item)),
-    after.filter((item) => known.has(item))
-  )
 }
 
 function renumber(doc: Doc, sparkIds: ReadonlyMap<SparkId, SparkId>, viewIds: ReadonlyMap<ViewId, ViewId>): Doc {

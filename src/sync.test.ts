@@ -10,20 +10,24 @@ import {
   allocSpark,
   allocView,
   arrangeLabels,
+  chipOrder,
   deleteLabels,
   emptyDoc,
+  joinLabels,
   keepingLabels,
   knownLabels,
   LabelName,
   LIMITS,
   newThumbId,
+  normalViews,
   removeLabels,
   renameLabel,
   SparkId,
   SparkUrl,
+  ThumbId,
   toLabel
 } from './model.ts'
-import type { Doc, Rule } from './model.ts'
+import type { Doc, Rule, Spark, View } from './model.ts'
 import { backupName } from './backup.ts'
 import { docItems, parseDoc, Store, thumbKey } from './store.ts'
 import type { KeyValue, Lock } from './store.ts'
@@ -1793,6 +1797,323 @@ test('rebase: a renamed label is as old as it was, also when the other browser c
   renameLabel(local, 'a', 'x')
   remote.prefs.columns = 4
   assert.deepEqual(rebase(base, local, remote).labels, ['x', 'b'])
+})
+
+// Two browsers with the same doc: each changes it, then both have what comes of it.
+async function bothChange(start: (doc: Doc) => void, here: (doc: Doc) => void, there: (doc: Doc) => void, gone: string[] = []): Promise<Doc> {
+  const drive = new FakeDrive()
+  const a = await browserWith(drive)
+  await commit(a.store, start)
+  await a.sync.start('a')
+  const b = await synced(drive)
+  await edit(b.store, gone, there)
+  await b.sync.run(false)
+  await edit(a.store, gone, here)
+  await a.sync.run(true)
+  await b.sync.run(true)
+  assert.deepEqual(b.store.doc, a.store.doc, 'both have the same')
+  return a.store.doc
+}
+const sparkOf = (doc: Doc, at = 0): Spark => doc.sparks[at] ?? assert.fail('no spark')
+const viewOf = (doc: Doc, at = 0): View => normalViews(doc.views)[at] ?? assert.fail('no view')
+
+test('a spark changed in two browsers has both changes: name, URL, preview and labels each on their own', async () => {
+  const start = (doc: Doc): void => void wear(doc, 'one', 'x', 'y')
+  const url = SparkUrl.parse('https://new.example/')
+  const changes: ((doc: Doc) => void)[] = [
+    (doc) => void (sparkOf(doc).title = toLabel('renamed')),
+    (doc) => void (sparkOf(doc).url = url),
+    (doc) => void (sparkOf(doc).thumb = ThumbId.parse('t')),
+    (doc) => void addLabels(doc.sparks, names('new')),
+    (doc) => void removeLabels(doc.sparks, ['x'])
+  ]
+  for (const here of changes)
+    for (const there of changes) {
+      if (here === there) continue
+      const wanted = emptyDoc()
+      for (const change of [start, here, there]) change(wanted)
+      assert.deepEqual((await bothChange(start, here, there)).sparks, wanted.sparks)
+    }
+})
+
+test('a spark changed the same way in two browsers: the name of the one that syncs last, the labels of both', async () => {
+  const doc = await bothChange(
+    (each) => void wear(each, 'one', 'x', 'y', 'z'),
+    (each) => {
+      sparkOf(each).title = toLabel('here')
+      sparkOf(each).labels = names('y', 'Z', 'mine', 'Shared')
+    },
+    (each) => {
+      sparkOf(each).title = toLabel('there')
+      sparkOf(each).labels = names('x', 'z', 'theirs', 'shared')
+    }
+  )
+  assert.deepEqual([sparkOf(doc).title, sparkOf(doc).labels], ['here', ['Z', 'theirs', 'Shared', 'mine']])
+})
+
+test('a spark deleted in one browser and changed in the other is as the one that syncs last has it', async () => {
+  const start = (doc: Doc): void => void ['one', 'two'].map((title) => wear(doc, title))
+  const rename = (doc: Doc): void => void (sparkOf(doc, 1).title = toLabel('renamed'))
+  const remove = (doc: Doc): void => void doc.sparks.pop()
+  const left = (doc: Doc): string[] => doc.sparks.map((spark) => spark.title)
+  assert.deepEqual(left(await bothChange(start, rename, remove)), ['one', 'renamed'])
+  assert.deepEqual(left(await bothChange(start, remove, rename)), ['one'])
+})
+
+const ruled = (doc: Doc, title: string, rule: Partial<Rule>): View => {
+  const view = allocView(doc, title)
+  view.rule = { ...view.rule, ...rule }
+  return view
+}
+
+test('a view changed in two browsers has both changes: name, sort, match and each chip on their own', async () => {
+  const start = (doc: Doc): void => {
+    for (const title of ['one', 'two', 'three']) wear(doc, title, 'a', 'b')
+    ruled(doc, 'Mix', { all: true, include: names('a', 'b'), exclude: names('c', 'd'), words: ['e', 'o'] })
+  }
+  const changes: ((view: View) => void)[] = [
+    (view) => void (view.title = LabelName.parse('Other')),
+    (view) => void (view.sort = 'date'),
+    ({ rule }) => void (rule.all = false),
+    ({ rule }) => void rule.include.push(...names('new')),
+    ({ rule }) => void rule.include.shift(),
+    ({ rule }) => void rule.exclude.push(...names('out')),
+    ({ rule }) => void rule.exclude.shift(),
+    ({ rule }) => void rule.words.push('more'),
+    ({ rule }) => void rule.words.shift()
+  ]
+  for (const here of changes)
+    for (const there of changes) {
+      if (here === there) continue
+      const wanted = emptyDoc()
+      start(wanted)
+      for (const change of [here, there]) change(viewOf(wanted))
+      const [{ title, sort, rule }, want] = [
+        viewOf(
+          await bothChange(
+            start,
+            (doc) => {
+              here(viewOf(doc))
+            },
+            (doc) => {
+              there(viewOf(doc))
+            }
+          )
+        ),
+        viewOf(wanted)
+      ]
+      assert.deepEqual([title, sort, rule], [want.title, want.sort, want.rule])
+    }
+})
+
+test('a view: a label is never included and left out at once, and one that lost all its chips shows nothing', async () => {
+  const start = (doc: Doc): void => void ruled(doc, 'Mix', { all: true, include: names('a', 'b') })
+  const include = (doc: Doc): void => void viewOf(doc).rule.include.push(...names('x'))
+  const exclude = (doc: Doc): void => void viewOf(doc).rule.exclude.push(...names('X'))
+  const rule = async (here: (doc: Doc) => void, there: (doc: Doc) => void, from = start): Promise<unknown[]> => {
+    const { all, include: isIn, exclude: isOut } = viewOf(await bothChange(from, here, there)).rule
+    return [all, isIn, isOut]
+  }
+  assert.deepEqual(await rule(include, exclude), [true, ['a', 'b', 'x'], []])
+  assert.deepEqual(await rule(exclude, include), [true, ['a', 'b'], ['X']])
+  const left = (doc: Doc): void => void ruled(doc, 'Mix', { all: true, include: names('a', 'b'), exclude: names('x') })
+  const turned = (doc: Doc): void => {
+    exclude(doc)
+    viewOf(doc).rule = { ...viewOf(doc).rule, include: names('a', 'b', 'x'), exclude: [] }
+  }
+  const more = (doc: Doc): void => void viewOf(doc).rule.include.push(...names('c'))
+  assert.deepEqual(await rule(more, turned, left), [true, ['a', 'b', 'x', 'c'], []], 'left out before, included there')
+  const without =
+    (name: string) =>
+    (doc: Doc): void =>
+      void (viewOf(doc).rule.include = viewOf(doc).rule.include.filter((each) => each !== name))
+  assert.deepEqual(await rule(without('a'), without('b')), [false, [], []])
+  const clear = (doc: Doc): void => void (viewOf(doc).rule.include = [])
+  assert.deepEqual(await rule(clear, without('b')), [true, [], []], 'emptied here: every spark')
+  assert.deepEqual(await rule(without('b'), clear), [true, [], []], 'emptied there')
+})
+
+test('a view sorted by hand in one browser keeps that order when the other one only adds a spark; sorted in both, the last to sync counts', async () => {
+  const start = (doc: Doc): void => {
+    for (const title of ['one', 'two', 'three']) wear(doc, title, 'Work')
+    allocView(doc, 'Work').sort = 'manual'
+  }
+  const drag =
+    (...order: number[]) =>
+    (doc: Doc): void =>
+      void (viewOf(doc).order = order.map((id) => SparkId.parse(id)))
+  const more = (doc: Doc): void => void wear(doc, 'four', 'Work')
+  const order = async (here: (doc: Doc) => void, there: (doc: Doc) => void): Promise<number[]> => viewOf(await bothChange(start, here, there)).order
+  assert.deepEqual(await order(more, drag(2, 0, 1)), [2, 0, 1, 3])
+  assert.deepEqual(await order(drag(2, 0, 1), more), [2, 0, 1, 3])
+  assert.deepEqual(await order(drag(2, 0, 1), drag(1, 0, 2)), [2, 0, 1])
+  assert.deepEqual(await order((doc) => void (viewOf(doc).sort = 'date'), drag(2, 0, 1)), [2, 0, 1])
+  assert.deepEqual(
+    await order(
+      (doc) => {
+        more(doc)
+        drag(0, 3, 1, 2)(doc)
+      },
+      (doc) => void (viewOf(doc).sort = 'date')
+    ),
+    [0, 3, 1, 2]
+  )
+  const chips = async (here: string[], there: string[]): Promise<string[]> => {
+    const to =
+      (words: string[]) =>
+      (doc: Doc): void =>
+        void (viewOf(doc).rule = {
+          ...viewOf(doc).rule,
+          words: words.filter((word) => word !== 'Work'),
+          order: words.map((word) => (word === 'Work' ? 'label work' : `text ${word}`))
+        })
+    return chipOrder(
+      viewOf(
+        await bothChange(
+          (doc) => {
+            allocView(doc, 'Work')
+            to(['Work', 'a'])(doc)
+          },
+          to(here),
+          to(there)
+        )
+      ).rule
+    )
+  }
+  assert.deepEqual(await chips(['Work', 'a', 'b'], ['a', 'Work']), ['text a', 'label work', 'text b'])
+  assert.deepEqual(await chips(['a', 'Work'], ['Work', 'a', 'b']), ['text a', 'label work', 'text b'])
+})
+
+test('the same view made in two browsers has the sort either gave it', async () => {
+  const make = (doc: Doc): void => void allocView(doc, 'Work')
+  const sorted = (doc: Doc): void => void (allocView(doc, 'Work').sort = 'date')
+  for (const [here, there] of [
+    [make, sorted],
+    [sorted, make]
+  ] as const)
+    assert.deepEqual(
+      normalViews((await bothChange(() => undefined, here, there)).views).map((view) => view.sort),
+      ['date']
+    )
+})
+
+test('a label renamed, merged or deleted in one browser is so where the other one gave it to a spark or a view meanwhile', async () => {
+  const start = (doc: Doc): void => {
+    wear(doc, 'one', 'x', 'y')
+    wear(doc, 'two', 'x')
+    wear(doc, 'three')
+    wear(doc, 'four', 'z')
+    ruled(doc, 'Mix', { include: names('y') })
+  }
+  const use = (doc: Doc): void => {
+    addLabels(doc.sparks.slice(2), names('x'))
+    viewOf(doc).rule.include.push(...names('x'))
+  }
+  const labels = (doc: Doc): string[][] => [...doc.sparks.map((spark) => spark.labels), viewOf(doc).rule.include]
+  const cases: [(doc: Doc) => void, string[][]][] = [
+    [(doc) => void renameLabel(doc, 'x', 'press'), [['press', 'y'], ['press'], ['press'], ['z', 'press'], ['y', 'press']]],
+    [
+      (doc) => {
+        joinLabels(doc, ['x'], LabelName.parse('y'))
+      },
+      [['y'], ['y'], ['y'], ['z', 'y'], ['y']]
+    ],
+    [
+      (doc) => {
+        deleteLabels(doc, ['x'])
+      },
+      [['y'], [], [], ['z'], ['y']]
+    ]
+  ]
+  for (const [change, wanted] of cases) {
+    for (const [here, there] of [
+      [change, use],
+      [use, change]
+    ] as const) {
+      const doc = await bothChange(start, here, there, ['x'])
+      assert.deepEqual(labels(doc), wanted)
+      assert.ok(!knownLabels(doc).includes(LabelName.parse('x')))
+    }
+  }
+})
+
+test('a label only a view asks for, renamed in one browser, is so on the spark the other one gave it to', async () => {
+  const doc = await bothChange(
+    (each) => {
+      wear(each, 'one')
+      ruled(each, 'Mix', { include: names('x') })
+    },
+    (each) => void renameLabel(each, 'x', 'press'),
+    (each) => void addLabels(each.sparks, names('x')),
+    ['x']
+  )
+  assert.deepEqual([sparkOf(doc).labels, viewOf(doc).rule.include], [['press'], ['press']])
+})
+
+test('a label renamed in both browsers gets the name of the one that syncs last; merged into different ones, sparks have both', async () => {
+  const start = (doc: Doc): void => {
+    wear(doc, 'one', 'x', 'own')
+    wear(doc, 'two', 'y')
+    wear(doc, 'three', 'z')
+  }
+  const to =
+    (name: string) =>
+    (doc: Doc): void =>
+      void renameLabel(doc, 'x', name)
+  const labels = async (here: string, there: string): Promise<string[][]> =>
+    (await bothChange(start, to(here), to(there), ['x'])).sparks.map((spark) => spark.labels)
+  assert.deepEqual(await labels('mine', 'theirs'), [['mine', 'own'], ['y'], ['z']])
+  assert.deepEqual(await labels('y', 'theirs'), [['y', 'own'], ['y'], ['z']])
+  assert.deepEqual(await labels('y', 'z'), [['z', 'own', 'y'], ['y'], ['z']])
+})
+
+test('a label merged into one that is gone in the other browser goes along', async () => {
+  const start = (doc: Doc): void => {
+    wear(doc, 'one', 'x')
+    wear(doc, 'two', 'y')
+  }
+  const join =
+    (from: string, to: string) =>
+    (doc: Doc): void => {
+      joinLabels(doc, [from], LabelName.parse(to))
+    }
+  const rename = (doc: Doc): void => void renameLabel(doc, 'y', 'new')
+  for (const [here, there] of [
+    [join('x', 'y'), rename],
+    [rename, join('x', 'y')]
+  ] as const)
+    assert.deepEqual(
+      (await bothChange(start, here, there, ['x', 'y'])).sparks.map((spark) => spark.labels),
+      [['new'], ['new']]
+    )
+  assert.deepEqual(
+    (await bothChange(start, join('x', 'y'), join('y', 'x'), ['x', 'y'])).sparks.map((spark) => spark.labels),
+    [['y'], ['y']]
+  )
+})
+
+test('undo and redo go through a sync that brought a change of the same spark', async () => {
+  const drive = new FakeDrive()
+  const a = await browserWith(drive)
+  await commit(a.store, (doc) => void wear(doc, 'one'))
+  await a.sync.start('a')
+  const b = await synced(drive)
+  await edit(b.store, [], (doc) => void addLabels(doc.sparks, names('new')))
+  await b.sync.run(false)
+  await edit(a.store, [], (doc) => void (sparkOf(doc).title = toLabel('renamed')))
+  await a.sync.run(true)
+  const is = (): unknown[] => [sparkOf(a.store.doc).title, sparkOf(a.store.doc).labels]
+  assert.deepEqual(is(), ['renamed', ['new']])
+  await a.store.undo()
+  assert.deepEqual(is(), ['renamed', []], 'what came in goes first')
+  await a.store.undo()
+  assert.deepEqual(is(), ['one', []])
+  await a.store.redo()
+  await a.store.redo()
+  assert.deepEqual(is(), ['renamed', ['new']])
+  await a.sync.run(true)
+  await b.sync.run(true)
+  assert.deepEqual(b.store.doc, a.store.doc)
 })
 
 // What Drive has once a FireDial that knows no name with a comma took it and changed something.
