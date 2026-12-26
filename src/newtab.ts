@@ -57,6 +57,7 @@ import {
   MIN_COLUMNS,
   MIN_COLUMN_WIDTH,
   moveInView,
+  moveLabels,
   moveViews,
   newThumbId,
   normalViews,
@@ -831,7 +832,7 @@ function tell(words: string): void {
   else notify(words)
 }
 
-// Labels have no order of their own; one sort for all of them.
+// The sparks of a label have no order of their own; one sort for all labels.
 const LABEL_SORT_CHOICES: Choice<LabelSort>[] = [
   { value: 'date', label: 'Date added' },
   { value: 'name', label: 'Name' },
@@ -841,7 +842,8 @@ const SORT_CHOICES: Choice<Sort>[] = [{ value: 'manual', label: 'Custom' }, ...L
 const sparksOf = (view: View): Spark[] =>
   isLabelId(view.id) ? arrange(store.doc, { ...view, sort: store.doc.prefs.labelSort }) : lists.sparks(store.doc, view, offline.urls)
 
-const VIEW_SORT_CHOICES: Choice<ViewSort>[] = [
+// Of the views in the sidebar, and of the labels.
+const LIST_SORT_CHOICES: Choice<ViewSort>[] = [
   { value: 'manual', label: 'Custom' },
   { value: 'date', label: 'Date added' },
   { value: 'name', label: 'Name' }
@@ -899,7 +901,10 @@ function renderViews(): void {
   const sparksPart = isLabelId(active)
     ? part('Sparks', LABEL_SORT_CHOICES, store.doc.prefs.labelSort, setLabelSort)
     : part('Sparks', SORT_CHOICES, isListedId(active) ? 'name' : (activeView()?.sort ?? 'manual'), setSort)
-  sortPick.setParts(side === 'labels' ? [sparksPart] : [sparksPart, part('Views', VIEW_SORT_CHOICES, store.doc.prefs.viewSort, setViewSort)])
+  const { labelListSort, viewSort } = store.doc.prefs
+  const listPart =
+    side === 'labels' ? part('Labels', LIST_SORT_CHOICES, labelListSort, setLabelListSort) : part('Views', LIST_SORT_CHOICES, viewSort, setViewSort)
+  sortPick.setParts([sparksPart, listPart])
   sortPick.disabled = isListedId(active) && !isLabelId(active) // always by name
   renderGoing()
   viewReveal.redraw()
@@ -1325,7 +1330,10 @@ const emptyOnes = (): View[] => lists.empty(store.doc, shownDoc().views)
 function tiledViews(): View[] {
   if (!searching()) return isOnEntry('empty') ? emptyOnes() : []
   const { own, labels } = listing(store.doc.views)
-  return namedLike(meant(search, knownLabels(store.doc)), [...own.sort((a, b) => byLabel(a.title, b.title)), ...labels])
+  return namedLike(
+    meant(search, knownLabels(store.doc)),
+    [own, labels].flatMap((views) => views.toSorted((a, b) => byLabel(a.title, b.title)))
+  )
 }
 const viewTiles = (): HTMLElement[] => $$('#sparks .ViewTile', HTMLElement)
 
@@ -2067,6 +2075,13 @@ async function nameLabel(text: string, sparks: readonly SparkId[]): Promise<void
   revealViews([lists.idOf(named)])
 }
 
+async function reorderLabels(names: readonly LabelName[], target: LabelName, after: boolean): Promise<void> {
+  await change((doc) => {
+    moveLabels(doc, names, target, after)
+    return undefined
+  })
+}
+
 async function reorderViews(ids: readonly ViewId[], targetId: ViewId, after: boolean): Promise<void> {
   await change((doc) => {
     moveViews(doc, ids, targetId, after)
@@ -2086,6 +2101,12 @@ function setSort(sort: Sort): void {
 function setLabelSort(sort: LabelSort): void {
   void changePrefs((prefs) => {
     prefs.labelSort = sort
+  })
+}
+
+function setLabelListSort(sort: ViewSort): void {
+  void changePrefs((prefs) => {
+    prefs.labelListSort = sort
   })
 }
 
@@ -2471,7 +2492,7 @@ function renderSuggest(): void {
     )
   const offerItems = offers.flatMap((offer) => {
     if ('word' in offer) return offerItem(`FireDial: ${offer.word}`, search, 'search', { 'data-word': offer.word })
-    if ('names' in offer) return []
+    if ('made' in offer) return []
     const { label, excluded } = offer
     return offerItem(excluded ? `Exclude ${label}` : label, withChip({ ...search, text: '' }, label, excluded), 'tag', {
       'data-label': label,
@@ -3613,8 +3634,8 @@ groupsNav.addEventListener('dragstart', (event) => {
   })
 })
 
-// Views are put in order; sparks go into views and labels; a label becomes one with another, or a
-// view shows it too.
+// Views are put in order, and so are labels; sparks go into views and labels; a view shows a label
+// dropped on it too.
 function takesHeld(target: View, { type, held }: Drag): boolean {
   if (target.kind !== 'normal') return false
   if (type === 'view') return !isLabelId(target.id) && !held.views.includes(target.id)
@@ -3622,6 +3643,8 @@ function takesHeld(target: View, { type, held }: Drag): boolean {
   if (held.labels.some((name) => sameLabel(name, target.title))) return false
   return isLabelId(target.id) || newIn(target, held.labels).length > 0
 }
+
+const putsInOrder = ({ type }: Drag, target: ViewId): boolean => type === 'view' || (type === 'label' && isLabelId(target))
 
 // Which of these labels a drop on the view would change: with Match all one more would show less, so
 // there it only takes back what it excludes.
@@ -3639,7 +3662,7 @@ groupsNav.addEventListener('dragover', (event) => {
   }
   event.preventDefault()
   clearDropMarks()
-  if (drag.type !== 'view') over.classList.add('Group--drop')
+  if (!putsInOrder(drag, overId)) over.classList.add('Group--drop')
   else over.classList.add(afterHalf(over, event, true) ? 'Group--dropAfter' : 'Group--dropBefore')
 })
 
@@ -3658,7 +3681,7 @@ groupsNav.addEventListener('drop', (event) => {
   endDrag()
   if (!onto || !takesHeld(onto, current)) return
   if (current.type === 'label') {
-    if (isLabelId(target)) void merge(nothingElse({ labels: [onto.title, ...current.held.labels] }))
+    if (isLabelId(target)) void reorderLabels(current.held.labels, onto.title, after)
     else void includeIn(target, current.held.labels)
     return
   }
@@ -5050,7 +5073,7 @@ async function deleteEverything(): Promise<void> {
     showImport('Saving a backup')
     const backedUp = await autoBackup('deleted')
     showImport('Deleting')
-    await replaceData({ views: [], sparks: [], labels: [], prefs: store.doc.prefs })
+    await replaceData({ views: [], sparks: [], labels: [], arranged: [], prefs: store.doc.prefs })
     return backedUp
   })
   if (saved === null) return
@@ -5076,7 +5099,7 @@ async function startOver(): Promise<void> {
     showImport('Saving a backup')
     const backedUp = await autoBackup('replaced')
     showImport('Starting over')
-    await replaceData({ views: [], sparks: [], labels: [], prefs: defaultPrefs() })
+    await replaceData({ views: [], sparks: [], labels: [], arranged: [], prefs: defaultPrefs() })
     return backedUp
   })
   if (saved === null) return

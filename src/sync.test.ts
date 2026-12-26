@@ -453,7 +453,7 @@ test('re-importing the same images moves no previews, an image on several sparks
     src: spark.thumb ? (images.get(spark.thumb) ?? '') : '',
     labels: []
   }))
-  await a.store.replaceAll({ views: [], sparks, labels: [], prefs: a.store.doc.prefs })
+  await a.store.replaceAll({ views: [], sparks, labels: [], arranged: [], prefs: a.store.doc.prefs })
   drive.creates = []
   await a.sync.run(false)
   assert.equal(drive.creates.filter((name) => name.startsWith('thumb-')).length, 0, 'nothing uploaded')
@@ -1250,10 +1250,10 @@ test('labels kept without a spark reach the other browser, and the last one gone
   assert.deepEqual(a.store.doc.labels, [])
 })
 
-// A doc as an older FireDial writes it: the views gone are there, no labels without a spark, and no
-// setting for Duplicates.
+// A doc as an older FireDial writes it: the views gone are there, no list of labels, and no setting for
+// Duplicates.
 function older(doc: unknown): Record<string, unknown> {
-  const { labels: _, views, prefs, ...rest } = z.looseObject({ views: z.array(z.unknown()), prefs: z.looseObject({}) }).parse(doc)
+  const { labels: _, arranged: _arranged, views, prefs, ...rest } = z.looseObject({ views: z.array(z.unknown()), prefs: z.looseObject({}) }).parse(doc)
   const gone = ['unlabeled', 'offline'].map((kind, index) => ({ id: 50 + index, kind, title: kind, sort: 'name', order: [], rule: {} }))
   const { showDuplicates: _shown, ...known } = prefs
   return { ...rest, prefs: known, views: [...gone, ...views], nextIds: { view: 60, spark: 60 } }
@@ -1315,6 +1315,29 @@ test('whether Duplicates is shown stays when an older FireDial says nothing abou
     assert.equal(a.store.doc.prefs.columns, 4, 'the rest comes')
     assert.equal((await prefsThere(drive, a, { showDuplicates: !isShown })).showDuplicates, !isShown)
   }
+})
+
+test('the own order of the labels comes along, the last one moved counts, and an older FireDial says nothing about it', async () => {
+  const drive = new FakeDrive()
+  const a = await synced(drive, 'a')
+  const b = await synced(drive)
+  const arrange = (store: Store, ...labels: string[]): Promise<boolean> =>
+    commit(store, (doc) => void (doc.arranged = labels.map((text) => LabelName.parse(text))))
+  await arrange(a.store, 'two', 'one')
+  await a.sync.run(false)
+  await commit(b.store, (doc) => void (doc.prefs.columns = 4))
+  await b.sync.run(true)
+  assert.deepEqual(b.store.doc.arranged, ['two', 'one'])
+  await arrange(b.store, 'one', 'two')
+  await b.sync.run(false)
+  await a.sync.run(true)
+  assert.deepEqual(a.store.doc.arranged, ['one', 'two'])
+  const state = stateOn(drive)
+  const { version, doc, ...rest } = z.looseObject({ version: z.number(), doc: z.looseObject({}) }).parse(JSON.parse(state.content))
+  state.content = JSON.stringify({ ...rest, version: version + 1, doc: older(doc) })
+  state.props = { ...state.props, version: String(version + 1) }
+  await a.sync.run(true)
+  assert.deepEqual(a.store.doc.arranged, ['one', 'two'])
 })
 
 test('the sort in labels stays when an older FireDial says nothing about it; a newer one decides', async () => {

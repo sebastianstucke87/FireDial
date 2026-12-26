@@ -52,12 +52,18 @@ export function exportParts(
   icons: ReadonlyMap<string, string> = new Map(),
   checks: ReadonlyMap<string, Check> = new Map()
 ): string[] {
-  const { format, prefs, views, labels } = { format: 'firedial', prefs: doc.prefs, views: doc.views, labels: doc.labels }
+  const { format, prefs, views, labels, arranged } = {
+    format: 'firedial',
+    prefs: doc.prefs,
+    views: doc.views,
+    labels: doc.labels,
+    arranged: doc.arranged
+  }
   const sparks = doc.sparks.map((spark, index) => {
     const { thumb, ...fields } = spark
     return `${index ? ',' : ''}${JSON.stringify({ ...fields, thumb: thumb ? (images.get(thumb) ?? '') : '' })}`
   })
-  const head = `{"format":${JSON.stringify(format)},"prefs":${JSON.stringify(prefs)},"views":${JSON.stringify(views)},"labels":${JSON.stringify(labels)},"icons":${JSON.stringify(Object.fromEntries(icons))},"checks":${JSON.stringify(Object.fromEntries(checks))},"sparks":[`
+  const head = `{"format":${JSON.stringify(format)},"prefs":${JSON.stringify(prefs)},"views":${JSON.stringify(views)},"labels":${JSON.stringify(labels)},"arranged":${JSON.stringify(arranged)},"icons":${JSON.stringify(Object.fromEntries(icons))},"checks":${JSON.stringify(Object.fromEntries(checks))},"sparks":[`
   return [head, ...sparks, ']}']
 }
 
@@ -72,7 +78,8 @@ function backupFileSchema() {
     sparks: listOf(
       z.object({ id: Key, title: labelTextSchema(), url: textSchema(), thumb: z.catch(z.string(), ''), labels: z.catch(z.array(z.unknown()), []) })
     ),
-    labels: z.catch(labelListSchema(), []), // kept without a spark: none in a file from before
+    labels: z.catch(labelListSchema(), []), // none in a file from before
+    arranged: z.catch(labelListSchema(), []),
     prefs: z.catch(z.record(z.string(), z.unknown()), {}), // none: as in a file from before each setting came
     icons: z.optional(z.unknown()),
     checks: z.optional(z.unknown())
@@ -113,8 +120,7 @@ export function parseBackup(data: unknown, merge?: boolean): Parsed {
   }
   if (views.length > LIMITS.views) throw new LimitError(`The file has ${views.length} views, FireDial holds at most ${LIMITS.views}`)
   if (sparks.length > LIMITS.sparks) throw new LimitError(`The file has ${sparks.length} sparks, FireDial holds at most ${LIMITS.sparks}`)
-  if (raw.labels.length > LIMITS.labels)
-    throw new LimitError(`The file has ${raw.labels.length} labels without a spark, FireDial keeps at most ${LIMITS.labels}`)
+  if (raw.labels.length > LIMITS.labels) throw new LimitError(`The file has ${raw.labels.length} labels, FireDial holds at most ${LIMITS.labels}`)
   // Views, labels or settings alone are a backup too. With nothing to read, it would only delete what's there.
   const isEmpty = !views.some((view) => view.kind === 'normal') && !raw.labels.length && !Object.keys(raw.prefs).length
   if (!sparks.length && (raw.sparks.length || isEmpty)) throw new Error('The file has no sparks that can be read, so nothing was imported')
@@ -122,5 +128,5 @@ export function parseBackup(data: unknown, merge?: boolean): Parsed {
   const checks = checksFrom(raw.checks, new Set(sparks.map((spark) => spark.url)))
   const prefs = normalizePrefs(raw.prefs)
   if (merge !== undefined && !('mergeDuplicates' in raw.prefs)) prefs.mergeDuplicates = merge
-  return { views, sparks, labels: raw.labels, prefs, skipped: raw.sparks.length - sparks.length, icons, checks }
+  return { views, sparks, labels: raw.labels, arranged: raw.arranged, prefs, skipped: raw.sparks.length - sparks.length, icons, checks }
 }

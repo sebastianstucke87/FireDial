@@ -4,7 +4,7 @@
 
 import { contentsOf } from './contents.ts'
 import type { Contents } from './contents.ts'
-import { labelKey, LabelName, labelOrder, makeView, membersOf, sameLabel, ViewId } from './model.ts'
+import { arrangeLabels, labelKey, LabelName, labelOrder, makeView, membersOf, sameLabel, ViewId } from './model.ts'
 import type { Doc, Prefs, Spark, View } from './model.ts'
 
 // The two lists the sidebar switches between.
@@ -42,7 +42,7 @@ function shownEntries({ showDuplicates, showEmpty, showOffline, showUnlabeled }:
 // What's worked out once for each doc: every click draws from it.
 interface Listed extends Contents {
   entries: View[]
-  labels: View[] // A to Z
+  labels: View[] // sorted as the sidebar lists them
 }
 
 export class Lists {
@@ -56,7 +56,7 @@ export class Lists {
     const listed = {
       ...contents,
       entries: shownEntries(doc.prefs).map((entry) => makeView(ViewId.parse(FIRST_ENTRY + ENTRIES.indexOf(entry)), 'all', nameOfEntry(entry))),
-      labels: contents.names.map((name) => makeView(this.idOf(name), 'normal', name))
+      labels: arrangeLabels(doc, doc.prefs.labelListSort, contents.names).map((name) => makeView(this.idOf(name), 'normal', name))
     }
     this.last = { doc, listed }
     return listed
@@ -83,7 +83,8 @@ export class Lists {
     const { byLabel, labels } = this.of(doc)
     const order = labelOrder()
     const own = views.filter((view) => view.kind === 'normal' && !membersOf(doc, view).length)
-    return [...own.sort((a, b) => order(a.title, b.title)), ...labels.filter((view) => !byLabel.has(labelKey(view.title)))]
+    const unused = labels.filter((view) => !byLabel.has(labelKey(view.title)))
+    return [own, unused].flatMap((views) => views.sort((a, b) => order(a.title, b.title)))
   }
 
   // By name; duplicates group by group. Empty has none.

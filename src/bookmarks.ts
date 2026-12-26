@@ -103,9 +103,11 @@ function viewData(): string {
   return `${dataUrl()}views/`
 }
 const DATA_CHUNK = 60_000 // characters of JSON in one address
-// Where the label data has the labels kept without a spark: no bookmark has this id, so a FireDial
-// from before them passes over it. It drops them when it writes, so data without them says nothing.
-const KEPT = ''
+// Where the label data has the list of all labels, and their own order: no bookmark has these ids, so a
+// FireDial from before them passes over them. It drops them when it writes, so data without them says nothing.
+const LISTED = ''
+const ARRANGED = '#'
+const isBookmark = (id: string): boolean => id !== LISTED && id !== ARRANGED
 
 const urlOf = (node: TreeNode): string => node.url ?? ''
 const childrenOf = (node: TreeNode | undefined): TreeNode[] => node?.children ?? []
@@ -156,11 +158,11 @@ export function labelDataUrls(labels: Readonly<Record<string, readonly LabelName
   return dataUrls(labelData(), labels)
 }
 
-// The labels by bookmark id, and those without a spark; null without label bookmarks, or with
+// The labels by bookmark id, and the lists of them; null without label bookmarks, or with
 // broken ones, for then they say nothing about which labels a spark has.
 export function readLabelData(nodes: readonly TreeNode[]): Map<string, LabelName[]> | null {
   const data = z.record(z.string(), z.catch(z.array(z.unknown()), [])).safeParse(readData(labelData(), nodes))
-  return data.success ? new Map(Object.entries(data.data).map(([id, labels]) => [id, id === KEPT ? validLabels(labels) : toLabelNames(labels)])) : null
+  return data.success ? new Map(Object.entries(data.data).map(([id, labels]) => [id, isBookmark(id) ? toLabelNames(labels) : validLabels(labels)])) : null
 }
 
 // A view as synced: its order by bookmark id. Ids differ from browser to browser, so what Date
@@ -343,9 +345,10 @@ function applyTree(doc: Doc, root: TreeNode, map: BookmarkMap, tree: BookmarkTre
     doc.sparks.filter((spark) => seen.has(spark.id) || !mapped.has(spark.id)),
     position
   )
-  doc.labels = labels?.get(KEPT) ?? doc.labels
+  doc.labels = labels?.get(LISTED) ?? doc.labels
+  doc.arranged = labels?.get(ARRANGED) ?? doc.arranged
   // A bookmark deleted in the browser takes its spark along, not the spark's labels.
-  if (labels) keepLabels(doc, onceEach([...labels].flatMap(([id, names]) => (id === KEPT ? [] : names))))
+  if (labels) keepLabels(doc, onceEach([...labels].flatMap(([id, names]) => (isBookmark(id) ? names : []))))
   if (views) applyViews(doc, views, map, readData(viewData(), dataOf(tree, root, viewData())))
 }
 
@@ -487,8 +490,13 @@ class Pusher {
     for (const [id, theirs] of synced) {
       if (present.has(id) && !own.has(id) && theirs.length) labels[id] = theirs
     }
-    const kept = synced.get(KEPT)
-    if (kept || doc.labels.length) labels[KEPT] = fresh ? validLabels([...(kept ?? []), ...doc.labels]) : doc.labels
+    for (const [id, own] of [
+      [LISTED, doc.labels],
+      [ARRANGED, doc.arranged]
+    ] as const) {
+      const there = synced.get(id)
+      if (there || own.length) labels[id] = fresh ? validLabels([...(there ?? []), ...own]) : own
+    }
     for (const spark of doc.sparks) {
       const id = this.map.sparks.get(spark.id)
       if (id !== undefined && spark.labels.length) labels[id] = spark.labels

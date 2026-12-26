@@ -401,7 +401,7 @@ test('label picker: a label picked already is not taken again, nor another one f
   await press(Key.ARROW_UP)
   assert.deepEqual(await pickerRows(), ['a web page', '>*web'])
   await press(Key.ESCAPE, 'web, new', Key.ENTER)
-  assert.deepEqual(await pickerChips(), ['plus web', 'plus new'], 'only what is not there yet')
+  assert.deepEqual(await pickerChips(), ['plus web', 'plus web, new'], 'one label, comma and all')
 })
 
 test('label picker: one only some have is taken for all', async () => {
@@ -428,7 +428,7 @@ test('label picker: with texts it goes by the rules of the search', async () => 
   await click('#itList [data-label="a web page"] > span')
   assert.deepEqual(await pickerChips(), ['search web', 'minus web', 'minus a web page'], 'a click does what Enter would')
   await press('+a,b', Key.ENTER)
-  assert.equal(await pickerText(), '+a,b', 'no label can be called so: left to correct')
+  assert.deepEqual((await pickerChips()).at(-1), 'plus a,b')
 })
 
 test('label picker: Save takes what is still typed, and reports it', async () => {

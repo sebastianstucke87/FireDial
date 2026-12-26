@@ -62,7 +62,7 @@ test('a backup keeps the valid labels, each once, and drops the others', () => {
   )
   assert.deepEqual(
     parsed.sparks.map((spark) => spark.labels),
-    [['Docs', 'two words'], [], []]
+    [['Docs', 'two words', 'a,b'], [], []]
   )
 })
 
@@ -268,6 +268,7 @@ const SAVED: Prefs = {
   showOffline: false,
   showUnlabeled: false,
   viewSort: 'name',
+  labelListSort: 'date',
   labelSort: 'date',
   labelColor: 'solid',
   mergeDuplicates: true
@@ -277,6 +278,7 @@ const FILE = {
   prefs: SAVED,
   views: [VIEW, { ...VIEW, id: 3, title: 'Home' }],
   labels: ['kept', 'Trip to Rome'],
+  arranged: ['Trip to Rome', 'kept'],
   icons: { 'https://a.example': ICON },
   checks: { 'https://a.example/': { at: 5, offline: true } },
   sparks: [SPARK, { ...SPARK, id: 2, title: 'b', url: 'https://b.example/' }]
@@ -308,6 +310,7 @@ test('a backup whose settings lack one, or have it broken: that one takes its de
     showOffline: { broken: 1, becomes: true },
     showUnlabeled: { broken: null, becomes: true },
     viewSort: { broken: 'address', becomes: 'manual' },
+    labelListSort: { broken: 'address', becomes: 'name' },
     labelSort: { broken: 'manual', becomes: 'name' },
     labelColor: { broken: 'x', becomes: 'monochrome' },
     mergeDuplicates: { broken: 'x', becomes: false }
@@ -381,13 +384,14 @@ test('a backup whose spark lacks a field, or has it broken: a default, and witho
   }
 })
 
-test('a backup that lacks a part, or has it broken: kept labels, settings, icons and checks can miss, the rest is no backup', () => {
+test('a backup that lacks a part, or has it broken: the lists of labels, settings, icons and checks can miss, the rest is no backup', () => {
   const { prefs } = parseBackup({ ...FILE, prefs: {} })
   const parts: Without<typeof FILE, Partial<typeof whole> | null> = {
     format: { broken: 'other', becomes: null },
     prefs: { broken: 'x', becomes: { prefs } },
     views: { broken: {}, becomes: null },
     labels: { broken: 'kept', becomes: { labels: [] } },
+    arranged: { broken: 5, becomes: { arranged: [] } },
     icons: { broken: 'x', becomes: { icons: new Map() } },
     checks: { broken: [5], becomes: { checks: new Map() } },
     sparks: { broken: {}, becomes: null }
@@ -412,13 +416,10 @@ test('labels kept without a spark go into a backup and come back, each valid one
   const doc = sampleDoc()
   doc.labels = Array.from({ length: LIMITS.labelsPerSpark + 5 }, (_, index) => LabelName.parse(`l${index}`))
   assert.deepEqual(parseBackup(JSON.parse(exportParts(doc, new Map()).join(''))).labels, doc.labels)
-  assert.deepEqual(parseBackup({ ...FILE, labels: ['a', 'A', '', 'x,y', 5, 'b'] }).labels, ['a', 'b'])
+  for (const list of ['labels', 'arranged'] as const) assert.deepEqual(parseBackup({ ...FILE, [list]: ['a', 'A', '', 'x,y', 5, 'b'] })[list], ['a', 'x,y', 'b'])
   const many = (count: number): unknown => ({ ...FILE, labels: Array.from({ length: count }, (_, index) => `l${index}`) })
   assert.equal(parseBackup(many(LIMITS.labels)).labels.length, LIMITS.labels)
-  assert.throws(
-    () => parseBackup(many(LIMITS.labels + 1)),
-    new LimitError(`The file has ${LIMITS.labels + 1} labels without a spark, FireDial keeps at most ${LIMITS.labels}`)
-  )
+  assert.throws(() => parseBackup(many(LIMITS.labels + 1)), new LimitError(`The file has ${LIMITS.labels + 1} labels, FireDial holds at most ${LIMITS.labels}`))
 })
 
 test('a file from an older FireDial: the views gone are left out, their settings count', () => {

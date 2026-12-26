@@ -115,7 +115,7 @@ test('chips of labels that are gone go, the others are written as the label is',
 const offers = (typed: Search, labels: string[], max = 9): string[] => offersFor(typed, names(...labels), max).offers.map(shown)
 function shown(offer: Offer): string {
   if ('word' in offer) return `text ${offer.word}`
-  return 'names' in offer ? `new ${offer.names.join()}` : `${offer.excluded ? 'not ' : ''}${offer.label}`
+  return 'made' in offer ? `new ${offer.made}` : `${offer.excluded ? 'not ' : ''}${offer.label}`
 }
 // What Enter takes of them.
 const taken = ({ offers: all, first }: Offers): string => {
@@ -139,12 +139,15 @@ test('after + or - the rest is matched too, to include or exclude, and then take
   assert.deepEqual(offers(search('+e'), ['news', 'web'], 1), ['news', 'e'], 'the label as typed is beyond the most')
 })
 
+const LONG = `+${'x'.repeat(LIMITS.label + 1)}`
+
 test('a + or - is for a label, there already or not; any other text never is', () => {
   for (const text of ['+', '-', '+foo', '-foo']) assert.equal(isForLabel(text), true, text)
   for (const text of ['', 'foo', 'a+b', ' +']) assert.equal(isForLabel(text), false, text)
   assert.equal(newLabel('+foo', [web]), 'foo')
   assert.equal(newLabel('- by  bus ', []), 'by bus')
-  for (const text of ['foo', '+WEB', '-web', '+', '-', '+a,b']) assert.equal(newLabel(text, [web]), null, text)
+  assert.equal(newLabel('+a, b', [web]), 'a, b')
+  for (const text of ['foo', '+WEB', '-web', '+', '-', LONG]) assert.equal(newLabel(text, [web]), null, text)
   assert.deepEqual(offers(search('+zzz'), ['web']), ['zzz'])
   assert.deepEqual(offers(search('-zzz'), ['web']), ['not zzz'])
   assert.deepEqual(offers(search('+zzz', ['ZZZ']), ['web']), [], 'not again')
@@ -217,7 +220,7 @@ test('with what is typed a chip already, Enter takes nothing, not the next one',
   assert.equal(enter(search('+we', ['web']), labels), 'a web page')
   assert.equal(enter(search('+', ['a web page']), labels), 'web')
   assert.equal(enter(search('web', ['web']), labels), 'text web')
-  assert.equal(offersFor(search('+a,b'), [], 9).first, 0, 'nothing can be made of it, but it is not there either')
+  assert.equal(offersFor(search(LONG), [], 9).first, 0, 'nothing can be made of it, but it is not there either')
 })
 
 const picks = (text: string, labels: string[], picked: string[] = []): string[] => {
@@ -229,29 +232,35 @@ test('a dialog that only adds labels offers the new ones first, then those with 
   assert.deepEqual(picks('we', ['a web page', 'web', 'news']), ['web', 'new we', 'a web page', 'web'])
   assert.deepEqual(picks('eb', ['web', 'news']), ['new eb', 'new eb', 'web'])
   assert.deepEqual(picks('WEB', ['a web page', 'web']), ['web', 'a web page', 'web'])
-  assert.deepEqual(picks('foo, web', ['web']), ['new foo,web', 'new foo,web'])
+  assert.deepEqual(picks('foo, web', ['web']), ['new foo, web', 'new foo, web'], 'one label, comma and all')
   assert.deepEqual(picks('we', ['web', 'west'], ['web']), ['west', 'new we', 'web', 'west'])
   assert.deepEqual(picks('zzz', ['web']), ['new zzz', 'new zzz'])
-  assert.deepEqual(picks(',', ['web']), ['nothing'])
-  assert.equal(labelsFor(',', [], []).first, 0, 'not picked: nothing can be made of it')
+  assert.deepEqual(picks(LONG, ['web']), ['nothing'])
+  assert.equal(labelsFor(LONG, [], []).first, 0, 'not picked: nothing can be made of it')
 })
 
-test('there a sign in front is passed over, but for a label called so', () => {
-  assert.deepEqual(picks('+web', ['web', 'webs']), ['web', 'new +web', 'web', 'webs'])
-  assert.deepEqual(picks('-web', ['web']), ['web', 'new -web', 'web'])
-  assert.deepEqual(picks('+web', ['+web', 'web']), ['+web', '+web', 'web'])
-  assert.deepEqual(picks('+', ['web', 'news']), ['new +', 'new +', 'web', 'news'])
-  assert.deepEqual(picks('a-b', ['ab', 'a-b c']), ['a-b c', 'new a-b', 'a-b c'], 'only in front')
+test('there Enter takes the label called so before one that only starts so', () => {
+  assert.deepEqual(picks('web', ['web page', 'web']), ['web', 'web page', 'web'])
+})
+
+test('there nothing typed takes the first label, whatever is picked', () => {
+  assert.deepEqual(picks('', ['web', 'news'], ['news']), ['web', 'web', 'news'])
+})
+
+test('there a sign in front is a character like any other', () => {
+  assert.deepEqual(picks('+web', ['web', 'webs']), ['new +web', 'new +web'])
+  assert.deepEqual(picks('-web', ['web']), ['new -web', 'new -web'])
+  assert.deepEqual(picks('+web', ['+web', 'web']), ['+web', '+web'])
+  assert.deepEqual(picks('+', ['web', 'c++']), ['new +', 'new +', 'c++'])
+  assert.deepEqual(picks('a-b', ['ab', 'a-b c']), ['a-b c', 'new a-b', 'a-b c'])
 })
 
 test('there too, with what is typed picked already, Enter takes nothing', () => {
   const labels = ['a web page', 'news', 'web']
   assert.deepEqual(picks('web', labels, ['web']), ['nothing', 'a web page', 'web'])
   assert.deepEqual(picks('Web', ['web', 'web page'], ['web']), ['nothing', 'web', 'web page'])
-  assert.deepEqual(picks('+web', labels, ['web']), ['nothing', 'new +web', 'a web page', 'web'])
-  assert.equal(labelsFor('news, web', names(...labels), names('web', 'news')).first, -1, 'all of several')
-  assert.equal(labelsFor('news, web', names(...labels), names('web')).first, 0, 'one of them is not picked')
-  assert.equal(picks('news, web, foo', labels, ['web', 'news'])[0], 'new news,web,foo')
+  assert.equal(labelsFor('new', names(...labels), names('New')).first, -1, 'one made just now')
+  assert.equal(picks('news, web', labels, ['web', 'news'])[0], 'new news, web')
 })
 
 test('the text typed becomes a chip of its own, once, and can go again', () => {
@@ -282,7 +291,7 @@ test('after + or - the search means what Enter would do', () => {
   assert.deepEqual(meant(search('+'), labels), search(''))
   assert.deepEqual(meant(search('-zzz'), labels), search('', [], ['zzz']))
   assert.deepEqual(meant(search('+zzz', ['news']), labels), search('', ['news', 'zzz']))
-  assert.deepEqual(meant(search('+a,b', ['news']), labels), search('', ['news']), 'no label can be called so')
+  assert.deepEqual(meant(search(LONG, ['news']), labels), search('', ['news']), 'no label can be called so')
   assert.deepEqual(meant(search('tra'), labels), search('tra'))
   assert.deepEqual(meant(search('x-tra'), labels), search('x-tra'))
   assert.deepEqual(meant(search('+travel', ['travel']), names('travel', 'travel far')), search('', ['travel']), 'a chip already: nothing more')
@@ -326,9 +335,11 @@ test('a view made from a search is called what it asks for, then what it leaves 
   assert.equal(nameOf(search('', ['Food'], [], ['Cooking'])), 'Food Cooking')
   assert.equal(nameOf(search('box', [], ['Travel'])), 'box without Travel')
   assert.equal(nameOf(search('', [], ['Travel', 'Work'])), 'Without Travel Work')
-  assert.equal(nameOf(search('Rome,by  bus,')), 'Rome by bus')
+  assert.equal(nameOf(search('Rome, by  bus')), 'Rome, by bus')
   assert.equal(nameOf(noSearch()), '')
-  assert.equal(nameOf(search(' , ')), '')
+  assert.equal(nameOf(search('  ')), '')
+  assert.equal(nameOf(search('  ', [], ['Travel'])), 'Without Travel', 'spaces typed ask for nothing')
+  assert.equal(nameOf(search('', [], ['x'.repeat(LIMITS.label)])).length, LIMITS.label - 10, 'the room is used in full')
 })
 
 test('a long name is cut so that a number still fits', () => {

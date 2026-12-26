@@ -24,6 +24,7 @@ interface Side {
   sparkOrder: SparkId[] | null
   viewOrder: ViewId[] | null
   labels: LabelName[] | null
+  arranged: LabelName[] | null
   prefs: Prefs | null
   active: ViewId | null // the view to show after going to this side
 }
@@ -60,8 +61,9 @@ export function diff(before: Doc, after: Doc, activeBefore: ViewId | null, activ
   const sparkOrderChanged = !same(ids(before.sparks), ids(after.sparks))
   const viewOrderChanged = !same(ids(before.views), ids(after.views))
   const labelsChanged = !same(before.labels, after.labels)
+  const arrangedChanged = !same(before.arranged, after.arranged)
   const prefsChanged = !same(before.prefs, after.prefs)
-  if (!sparks.length && !views.length && !sparkOrderChanged && !viewOrderChanged && !labelsChanged && !prefsChanged) return null
+  if (!sparks.length && !views.length && !sparkOrderChanged && !viewOrderChanged && !labelsChanged && !arrangedChanged && !prefsChanged) return null
   return {
     before: {
       sparks: sparks.map(({ id, before: value }) => ({ id, value })),
@@ -69,6 +71,7 @@ export function diff(before: Doc, after: Doc, activeBefore: ViewId | null, activ
       sparkOrder: sparkOrderChanged ? before.sparks.map((spark) => spark.id) : null,
       viewOrder: viewOrderChanged ? before.views.map((view) => view.id) : null,
       labels: labelsChanged ? before.labels : null,
+      arranged: arrangedChanged ? before.arranged : null,
       prefs: prefsChanged ? before.prefs : null,
       active: activeBefore
     },
@@ -78,6 +81,7 @@ export function diff(before: Doc, after: Doc, activeBefore: ViewId | null, activ
       sparkOrder: sparkOrderChanged ? after.sparks.map((spark) => spark.id) : null,
       viewOrder: viewOrderChanged ? after.views.map((view) => view.id) : null,
       labels: labelsChanged ? after.labels : null,
+      arranged: arrangedChanged ? after.arranged : null,
       prefs: prefsChanged ? after.prefs : null,
       active: activeAfter
     }
@@ -104,6 +108,7 @@ export function applySide(doc: Doc, side: Side): void {
   doc.sparks = applyChanges(doc.sparks, side.sparks)
   doc.views = applyChanges(doc.views, side.views)
   if (side.labels) doc.labels = side.labels
+  if (side.arranged) doc.arranged = side.arranged
   if (side.prefs) doc.prefs = side.prefs
   if (side.viewOrder) sortBy(doc.views, side.viewOrder)
   if (side.sparkOrder) sortBy(doc.sparks, side.sparkOrder)
@@ -121,6 +126,7 @@ function sideSchema(prefsOf: (raw: unknown) => Prefs) {
     sparkOrder: z.catch(z.nullable(listOf(SparkId)), null),
     viewOrder: z.catch(z.nullable(listOf(ViewId)), null),
     labels: z.catch(z.nullable(labelListSchema()), null), // none in steps from before they were kept
+    arranged: z.catch(z.nullable(labelListSchema()), null),
     prefs: z.pipe(
       z.optional(z.unknown()),
       z.transform((prefs: unknown) => (prefs ? prefsOf(prefs) : null))

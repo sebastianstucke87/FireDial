@@ -107,6 +107,7 @@ const PREFS: Required<Prefs> = {
   showOffline: false,
   showUnlabeled: false,
   viewSort: 'date',
+  labelListSort: 'date',
   labelSort: 'address',
   labelColor: 'colorful',
   mergeDuplicates: false
@@ -154,6 +155,7 @@ function full(merge: boolean): Sample {
   const all = doc.views.find(({ kind }) => kind === 'all') ?? assert.fail()
   all.sort = 'manual'
   doc.labels = names('Kept', '日本', 'a "b"')
+  doc.arranged = names('a "b"', 'Kept')
   doc.prefs = { ...PREFS, mergeDuplicates: merge }
   canonicalize(doc)
   const icons = new Map([['https://a.example', image('ICON')]])
@@ -808,6 +810,7 @@ const CHOICES: Readonly<Record<string, readonly unknown[]>> = {
   layout: every<Prefs['layout']>({ wide: true, tiles: true, square: true, list: true, rows: true }),
   labelColor: every<Prefs['labelColor']>({ monochrome: true, solid: true, colorful: true }),
   viewSort: every<ViewSort>({ manual: true, name: true, date: true }),
+  labelListSort: every<ViewSort>({ manual: true, name: true, date: true }),
   labelSort: every<LabelSort>({ name: true, address: true, date: true })
 }
 const SORTS: readonly Sort[] = ['manual', 'name', 'address', 'date']
@@ -858,6 +861,7 @@ function randomSample(seed: number): Sample {
   doc.sparks.sort((a, b) => ((a.id * 7 + seed) % 5) - ((b.id * 7 + seed) % 5))
   doc.views.sort((a, b) => ((a.id * 3 + seed) % 7) - ((b.id * 3 + seed) % 7))
   doc.labels = names(...dice.some(LABELS, 5))
+  doc.arranged = names(...dice.some(LABELS, 5))
   const prefs = Object.entries(defaultPrefs()).map(([key, value]): [string, unknown] => {
     const choices = CHOICES[key]
     if (choices) return [key, dice.one(choices)]

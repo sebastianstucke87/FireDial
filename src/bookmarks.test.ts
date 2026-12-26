@@ -981,7 +981,7 @@ test('label data longer than one address is split and joined again', () => {
 test('label data keeps only valid labels, each once', () => {
   const [url] = labelDataUrls({ b1: ['docs', 'Docs', 'Two Words', '', 'a,b'].map((text) => LabelName.parse(text)) })
   assert.ok(url)
-  assert.deepEqual(readLabelData([{ id: 'x', title: '', type: 'bookmark', url }]), new Map([['b1', ['docs', 'Two Words']]]))
+  assert.deepEqual(readLabelData([{ id: 'x', title: '', type: 'bookmark', url }]), new Map([['b1', ['docs', 'Two Words', 'a,b']]]))
 })
 
 test('view data reads back, and broken views are left out', () => {
@@ -1202,6 +1202,28 @@ test('labels kept without a spark travel without any on a spark, and without any
   await context.settle()
   assert.deepEqual(context.store.doc.labels, [])
   await settled(context, second)
+})
+
+test('the own order of the labels reaches the other device, and one that starts syncing adds its own behind', async () => {
+  const arrange = async (device: Setup, ...labels: string[]): Promise<void> => {
+    await device.store.commit((doc) => {
+      doc.arranged = labels.map((text) => LabelName.parse(text))
+      return undefined
+    })
+    await device.settle()
+  }
+  const first = await seeded()
+  await arrange(first, 'Linux', 'Home')
+  const second = await setup(first.api)
+  await arrange(second, 'home', 'Mine')
+  assert.deepEqual(second.store.doc.arranged, ['Linux', 'Home', 'Mine'])
+  assert.ok(!second.store.doc.labels.includes(LabelName.parse('Mine')), 'an order makes no labels')
+  await first.settle()
+  assert.deepEqual(first.store.doc.arranged, ['Linux', 'Home', 'Mine'])
+  await arrange(first)
+  await second.settle()
+  assert.deepEqual(second.store.doc.arranged, [])
+  await settled(first, second)
 })
 
 test('a device that starts syncing adds its kept labels to those it finds', async () => {

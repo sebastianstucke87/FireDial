@@ -64,6 +64,7 @@ const PREFS: Required<Prefs> = {
   showOffline: false,
   showUnlabeled: false,
   viewSort: 'date',
+  labelListSort: 'date',
   labelSort: 'address',
   labelColor: 'solid',
   mergeDuplicates: false
@@ -73,6 +74,7 @@ const DOC: Readonly<Record<keyof Doc, unknown>> = {
   views: null,
   sparks: null,
   labels: [LabelName.parse('Kept')],
+  arranged: [LabelName.parse('Kept')],
   prefs: null,
   nextViewId: null,
   nextSparkId: null
@@ -94,6 +96,7 @@ const CARRIED: Readonly<Record<string, readonly Place[]>> = {
   views: ['backup', 'cloud', 'bookmarks'],
   sparks: ['backup', 'cloud', 'bookmarks'],
   labels: ['backup', 'cloud', 'bookmarks'],
+  arranged: ['backup', 'cloud', 'bookmarks'],
   prefs: ['backup', 'cloud'],
   nextIds: ['cloud'],
   'thumb:*': ['backup', 'cloud'],

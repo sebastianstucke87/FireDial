@@ -166,14 +166,14 @@ test('separators, queries and addresses FireDial can not hold are left out', () 
   assert.deepEqual([plan.sparks.length, plan.skipped], [1, 2])
 })
 
-test('folder names keep their case; commas and empty names go, each label once', () => {
+test('folder names are kept as they are; empty names go, each label once', () => {
   const labelsFor = (...path: string[]): string => {
     let inner: BookmarkNode = bookmark('X', `https://x${next++}.example/`)
     for (const name of [...path].reverse()) inner = folder(name, inner)
     const plan = planImport(tree(area('toolbar_____', 'Toolbar', inner)), emptyDoc(), null, firefoxBookmarks())
     return plan.sparks[0]?.labels.join(' | ') ?? ''
   }
-  assert.equal(labelsFor('Read Later', 'C++, Rust'), 'Read Later | C++ Rust')
+  assert.equal(labelsFor('Read Later', 'C++, Rust'), 'Read Later | C++, Rust')
   assert.equal(labelsFor('  ', 'Docs', 'docs'), 'Docs')
 })
 
@@ -234,7 +234,7 @@ test("FireDial's own folder stays out by id at any depth; elsewhere a FireDial f
   assert.deepEqual(planImport(tree(area('toolbar_____', 'Toolbar', top)), emptyDoc(), top.id, firefoxBookmarks()).sparks, [], 'by id at the top too')
 })
 
-test('a comma in a folder name becomes a space; place: only counts at the start', () => {
+test('a folder name may have a comma; place: only counts at the start', () => {
   const plan = planImport(
     tree(
       area(
@@ -250,7 +250,7 @@ test('a comma in a folder name becomes a space; place: only counts at the start'
     firefoxBookmarks()
   )
   assert.deepEqual(shape(plan), [
-    ['Q', 'https://q.example/?find=place:x', 'A B'],
+    ['Q', 'https://q.example/?find=place:x', 'A,B'],
     ['Odd', 'not an address', '']
   ])
   assert.equal(plan.known, 1, 'an address URL can not read is compared as it is')

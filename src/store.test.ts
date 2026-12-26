@@ -279,6 +279,7 @@ test('import replaces everything and clears history', async () => {
     views: [{ key: 7, kind: 'normal', title: LabelName.parse('Imported'), sort: 'manual', rule: TRIP, order: [40] }],
     sparks: [{ key: 40, title: toLabel('new'), url: url('https://new.example/'), src: 'data:new', labels: [LabelName.parse('Imported')] }],
     labels: [LabelName.parse('kept')],
+    arranged: [LabelName.parse('kept')],
     prefs: { ...store.doc.prefs, labelSort: 'address' }
   })
   assert.deepEqual(ruleOf(store), TRIP)
@@ -305,6 +306,7 @@ for (const merge of STATES) {
       views: [view(8, 'C'), view(4, 'A'), view(6, 'B')],
       sparks: [spark(5), spark(1), spark(3)],
       labels: [],
+      arranged: [],
       prefs: { ...store.doc.prefs, viewSort: 'date' }
     })
     assert.deepEqual(titles(store), ['s5', 's1', 's3'])
@@ -668,6 +670,7 @@ for (const merge of STATES) {
         }))
       ],
       labels: [],
+      arranged: [],
       prefs: store.doc.prefs
     })
     const last = `p${many - 1}`
@@ -722,6 +725,7 @@ for (const merge of STATES) {
       views: [{ key: 0, kind: 'all', title: LabelName.parse('All'), sort: 'name', rule, order: [] }],
       sparks: [spark(1, 'data:same'), spark(2, 'data:same'), spark(3, 'data:same'), spark(4, 'data:new')],
       labels: [],
+      arranged: [],
       prefs: store.doc.prefs
     })
     const ids = store.doc.sparks.map((one) => one.thumb)
@@ -749,6 +753,7 @@ for (const merge of STATES) {
       views: [],
       sparks: Array.from({ length: LIMITS.sparks + 1 }, () => spark),
       labels: [],
+      arranged: [],
       prefs: { ...store.doc.prefs, mergeDuplicates: merge }
     })
     if (!merge) {
@@ -796,6 +801,7 @@ test('an import is one revision on, for every tab, and shows All', async () => {
     views: [],
     sparks: [{ key: 1, title: toLabel('x'), url: url('https://x.example/'), src: '', labels: [] }],
     labels: [],
+    arranged: [],
     prefs: a.doc.prefs
   })
   assert.equal(a.revision, before + 1)
@@ -879,7 +885,7 @@ for (const merge of STATES) {
     const [store] = await tabs(1)
     assert.ok(store)
     const spark = (key: number) => ({ key, title: toLabel(`s${key}`), url: url('https://same.example/'), src: '', labels: [LabelName.parse(`l${key}`)] })
-    await store.replaceAll({ views: [], sparks: [spark(1), spark(2)], labels: [], prefs: { ...store.doc.prefs, mergeDuplicates: merge } })
+    await store.replaceAll({ views: [], sparks: [spark(1), spark(2)], labels: [], arranged: [], prefs: { ...store.doc.prefs, mergeDuplicates: merge } })
     assert.deepEqual(
       store.doc.sparks.map((each) => [each.title, each.labels]),
       merge
@@ -1104,6 +1110,7 @@ test('what an older FireDial stored has no order of chips, and labels by name; i
     views: [{ id: 0, kind: 'all', title: 'All', sort: 'name', order: [], rule: { all: true, include: [], exclude: [], words: [] } }, trip('Trip')],
     sparks: [],
     labels: [],
+    arranged: [],
     prefs,
     nextIds: { view: 4, spark: 0 },
     history: { first: 0, cursor: 1, end: 1 },
@@ -1155,6 +1162,7 @@ test('an import writes its images a few at a time, each once', async () => {
     views: [],
     sparks: Array.from({ length: 450 }, (_, key) => ({ key, title: toLabel('s'), url: url(`https://s${key}.example/`), src: `data:${key}`, labels: [] })),
     labels: [],
+    arranged: [],
     prefs: store.doc.prefs
   })
   const images = kv.writes.map((keys) => keys.filter((key) => key.startsWith('thumb:')))
@@ -1169,7 +1177,7 @@ test('imported views leave out the next two ids, which an older FireDial gives t
   const [store] = await tabs(1)
   assert.ok(store)
   const { nextViewId } = store.doc
-  await store.replaceAll({ views: [], sparks: [], labels: [], prefs: defaultPrefs() })
+  await store.replaceAll({ views: [], sparks: [], labels: [], arranged: [], prefs: defaultPrefs() })
   assert.deepEqual(
     store.doc.views.map((view) => view.id),
     [nextViewId + 2]

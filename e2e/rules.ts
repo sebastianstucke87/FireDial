@@ -5,7 +5,7 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { Key } from 'selenium-webdriver'
+import { By, Key } from 'selenium-webdriver'
 import { tallyText } from './checks.ts'
 import * as page from './seeded.ts'
 import { click, driver, is, js, mouse, press, tile, until } from './seeded.ts'
@@ -54,7 +54,22 @@ async function menuOf(element: string, entry: string): Promise<void> {
   assert.ok(has, `no ${entry} in the menu`)
 }
 
+const sortPart = (which: string): string => `#viewSort [aria-label=${which === 'views' ? 'Views' : 'Labels'}]`
+const addToList: Phrase = [
+  `add the (?:view|label) ${NAME}`,
+  async (name = '') => {
+    await click('#newGroup')
+    await press(name, Key.ENTER)
+  }
+]
+const DRAGS: readonly Phrase[] = [
+  [`drag the spark ${NAME} onto (?:the (?:view|label) )?${NAME}`, (name = '', to = '') => page.drag(tile(name), page.row(to))],
+  [`drag the (?:view|label) ${NAME} onto (?:the (?:view|label) )?${NAME}`, (name = '', to = '') => page.drag(page.row(name), page.row(to))]
+]
+
 const GIVEN: readonly Phrase[] = [
+  addToList,
+  ...DRAGS,
   ['Edit is on', () => page.edit()],
   [`${NAME} is open`, (name) => show(name)],
   ['the labels are listed', () => page.switchTo('Labels')]
@@ -81,11 +96,13 @@ const DO: readonly Phrase[] = [
   [`in the menu of (?:the )?(?:view|label|entry) ${NAME} pick ${NAME}`, (name = '', entry = '') => menuOf(page.row(name), entry)],
   [`type ${NAME}`, (text = '') => press(text)],
   ['press (Enter|Esc|Del|Backspace)', (key = '') => press(KEYS[key] ?? '')],
+  addToList,
   [
-    `add the (?:view|label) ${NAME}`,
-    async (name = '') => {
-      await click('#newGroup')
-      await press(name, Key.ENTER)
+    `sort the (views|labels) by ${NAME}`,
+    async (which = '', by = '') => {
+      await driver.findElement(By.css('#viewSort .Dropdown__button')).click()
+      for (const option of await driver.findElements(By.css(`${sortPart(which)} .Dropdown__option`))) if ((await option.getText()) === by) return option.click()
+      assert.fail(`no ${by}`)
     }
   ],
   // Its name is a field in Edit once it's open.
@@ -98,14 +115,18 @@ const DO: readonly Phrase[] = [
       await page.type(to)
     }
   ],
-  [`drag the spark ${NAME} onto (?:the (?:view|label) )?${NAME}`, (name = '', to = '') => page.drag(tile(name), page.row(to))],
-  [`drag the (?:view|label) ${NAME} onto (?:the (?:view|label) )?${NAME}`, (name = '', to = '') => page.drag(page.row(name), page.row(to))],
+  ...DRAGS,
   ['undo', () => page.undo()],
   ['redo', () => page.redo()],
   ['reload', () => page.home()]
 ]
 const THEN: readonly Phrase[] = [
   [`the list is ${NAMES}`, (names = '') => is('the list of the sidebar', page.rows, namesIn(names))],
+  [
+    `the (views|labels) are sorted ${NAME}`,
+    (which = '', by = '') =>
+      is(`how the ${which} are sorted`, () => js('return document.querySelector(arguments[0])?.textContent', `${sortPart(which)} [aria-selected=true]`), by)
+  ],
   [`${NAME} is open`, (name = '') => is('what is open', page.openView, name)],
   // in any order: how they are sorted is a rule of its own
   [`it shows ${NAMES}`, (names = '') => is('the sparks shown', async () => sorted(await page.tiles()), sorted(namesIn(names)))],
@@ -146,7 +167,7 @@ async function settled(): Promise<void> {
       `const done = arguments[0]
       setTimeout(async () => {
         await navigator.locks.request('firedial', () => undefined)
-        const stored = await browser.storage.local.get(['sparks', 'views', 'labels'])
+        const stored = await browser.storage.local.get(['sparks', 'views', 'labels', 'arranged', 'prefs'])
         setTimeout(() => done(JSON.stringify(stored) + document.body.innerHTML), 20)
       }, 20)`
     )

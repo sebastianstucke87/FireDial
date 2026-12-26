@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { By, Key } from 'selenium-webdriver'
 import { inDialog, NAME, NAMES, namesIn, runRules, show } from './rules.ts'
 import type { Phrase } from './rules.ts'
-import { click, driver, is, js, press, row, type as typeName, until } from './seeded.ts'
+import { click, driver, js, press, row, type as typeName, until } from './seeded.ts'
 import * as page from './seeded.ts'
 
 const AT: Readonly<Record<string, number>> = { first: 0, second: 1 }
@@ -68,16 +68,8 @@ const FILTERS: readonly Phrase[] = [
   [`${NAME} matches all`, (name = '') => editView(row(name), () => click('#ruleMatch [data-value="on"]'))]
 ]
 
-const addView: Phrase = [
-  `add the view ${NAME}`,
-  async (name = '') => {
-    await click('#newGroup')
-    await press(name, Key.ENTER)
-  }
-]
-
 runRules('views.md', {
-  given: [...FILTERS, addView, [`drag the spark ${NAME} onto ${NAME}`, (name = '', to = '') => page.drag(page.tile(name), row(to))]],
+  given: FILTERS,
   do: [
     [`open the (first|second) view ${NAME}`, (at = '', name = '') => openAt(name, at)],
     [`in the menu of the (first|second) view ${NAME} pick ${NAME}`, (at = '', name = '', entry = '') => menuEntry(rowAt(name, at), entry)],
@@ -104,15 +96,6 @@ runRules('views.md', {
         await until('Add view', () => js("return document.querySelector('#viewFilter').textContent === 'Add view'"))
         await click('#viewFilter')
       }
-    ],
-    [
-      `sort the views by ${NAME}`,
-      async (by = '') => {
-        await driver.findElement(By.css('#viewSort .Dropdown__button')).click()
-        for (const option of await driver.findElements(By.css('#viewSort [aria-label=Views] .Dropdown__option')))
-          if ((await option.getText()) === by) return option.click()
-        assert.fail(`no ${by}`)
-      }
     ]
   ],
   then: [
@@ -131,11 +114,6 @@ runRules('views.md', {
         await page.switchTo('Views') // the side is kept over the next rule's start
       }
     ],
-    ['a notification comes', () => until('a notification', async () => (await page.toasts()) !== '')],
-    [
-      `the views are sorted ${NAME}`,
-      (by = '') =>
-        is('how the views are sorted', () => js("return document.querySelector('#viewSort [aria-label=Views] [aria-selected=true]').textContent"), by)
-    ]
+    ['a notification comes', () => until('a notification', async () => (await page.toasts()) !== '')]
   ]
 })

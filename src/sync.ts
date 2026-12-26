@@ -26,6 +26,7 @@ import {
   keepLabels,
   knownLabels,
   knowsExtra,
+  labelsLeft,
   labelKey,
   LEFT_OUT,
   LimitError,
@@ -119,7 +120,7 @@ interface Remote {
 }
 
 function content(doc: Doc): string {
-  return JSON.stringify({ views: doc.views, sparks: doc.sparks, labels: doc.labels, prefs: doc.prefs })
+  return JSON.stringify({ views: doc.views, sparks: doc.sparks, labels: doc.labels, arranged: doc.arranged, prefs: doc.prefs })
 }
 function same(a: Doc, b: Doc): boolean {
   return content(a) === content(b)
@@ -195,8 +196,7 @@ function builtInIds(doc: Doc, remote: Doc): Map<ViewId, ViewId> {
   return ids
 }
 
-// The labels kept without a spark: those of the remote doc, less the ones that went here, and the
-// ones that came.
+// The labels: those of the remote doc, less the ones that went here, and the ones that came.
 function rebaseLabels(base: Doc, local: Doc, remote: Doc): LabelName[] {
   const [old, own] = [new Set(base.labels), new Set(local.labels)]
   return [...remote.labels.filter((name) => own.has(name) || !old.has(name)), ...local.labels.filter((name) => !old.has(name))]
@@ -242,6 +242,7 @@ function becomes(target: Doc) {
     doc.views = copy.views
     doc.sparks = copy.sparks
     doc.labels = copy.labels
+    doc.arranged = copy.arranged
     doc.prefs = copy.prefs
     doc.nextViewId = Math.max(doc.nextViewId, copy.nextViewId)
     doc.nextSparkId = Math.max(doc.nextSparkId, copy.nextSparkId)
@@ -426,11 +427,12 @@ export class Sync {
     if (!file) return null
     const data = remoteSchema().parse(JSON.parse(await this.drive.read(file.id)))
     const doc = parseDoc(data.doc)
-    // An older FireDial says nothing about the labels kept without a spark, nor about the settings it
-    // doesn't know: they stay as they are here.
+    // An older FireDial says nothing about the list of labels and their order, nor about the settings it
+    // doesn't know: they stay as they are here, but for a label its sparks and views lost there.
     await this.store.load()
     const own = this.store.doc
-    if (!('labels' in data.doc)) doc.labels = own.labels
+    if (!('labels' in data.doc)) doc.labels = labelsLeft(own, doc)
+    if (!('arranged' in data.doc)) doc.arranged = own.arranged
     const prefs = StoredDoc.safeParse(data.doc['prefs']).data ?? {}
     Object.assign(doc.prefs, Object.fromEntries(Object.entries(own.prefs).filter(([key]) => !(key in prefs))))
     // It came with Rows, which an older one takes for Wide.

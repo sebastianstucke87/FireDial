@@ -2,7 +2,6 @@
 // some can be left out). For a screen reader the field is a combobox with a grid, as its
 // rows hold buttons: the row Enter takes is read out, the focus staying in the field.
 
-import { sameLabel } from '../model.ts'
 import type { LabelName } from '../model.ts'
 import { chipsOf, hasLabel, inOrder, labelsFor, noSearch, offersFor, toggleChip, withChip, withoutChip, withoutItem, withoutWord, withWord } from '../search.ts'
 import type { Chip, Offer, Offers, Search } from '../search.ts'
@@ -23,7 +22,7 @@ interface LabelPickOptions {
   count: (label: LabelName) => string
   // a .SearchChip, a button where a click changes it over. isPartial: only some of the sparks have it
   chip: (chip: Chip, picked: Search, isPartial: boolean) => HTMLElement
-  // Texts can be picked too, by the rules of the search; else what's typed makes new labels.
+  // Texts can be picked too, by the rules of the search; else what's typed makes a new label.
   texts?: { count: (text: string) => string; chip: (text: string) => HTMLElement }
   onChange?: (what: 'chips' | 'text') => void
 }
@@ -263,8 +262,8 @@ export class LabelPick {
 
   private offerRow(offer: Offer): HTMLElement {
     if ('label' in offer) return this.labelRow(offer.label)
-    if ('names' in offer) {
-      const text = offer.names.join(', ')
+    if ('made' in offer) {
+      const text = offer.made
       return this.row({ name: `New label: ${text}`, count: '', icon: icon('tag'), data: { 'data-new': text } }, this.sign('plus', text))
     }
     const { word } = offer
@@ -326,10 +325,8 @@ export class LabelPick {
     if ('word' in offer) {
       this.change(withWord(this.now, offer.word))
       this.focus()
-    } else if ('names' in offer) {
-      const labels = this.options.labels(this.now)
-      this.change(offer.names.reduce((to, each) => withChip(to, labels.find((there) => sameLabel(there, each)) ?? each, false), this.now))
-    } else if (hasLabel(this.partial, offer.label)) this.change(this.now, offer.label)
+    } else if ('made' in offer) this.change(withChip(this.now, offer.made, false))
+    else if (hasLabel(this.partial, offer.label)) this.change(this.now, offer.label)
     else this.change(withChip(this.now, offer.label, offer.excluded))
   }
 

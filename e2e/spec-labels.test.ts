@@ -59,17 +59,6 @@ runRules('labels.md', {
       }
     ],
     [
-      'no label has a comma',
-      async () => {
-        const worn = (await page.stored<{ labels: string[] }[]>('sparks')).flatMap(({ labels }) => labels)
-        const all = [...(await page.rows()), ...worn]
-        assert.deepEqual(
-          all.filter((label) => label.includes(',')),
-          []
-        )
-      }
-    ],
-    [
       'there are (\\d+) views',
       (wanted = '') =>
         is('the number of views', async () => (await page.stored<{ kind: string }[]>('views')).filter(({ kind }) => kind === 'normal').length, Number(wanted))

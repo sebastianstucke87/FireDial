@@ -61,6 +61,7 @@ const PREFS: { readonly [Name in keyof Prefs]: readonly Prefs[Name][] } = {
   showOffline: BOTH,
   showUnlabeled: BOTH,
   viewSort: VIEW_SORTS,
+  labelListSort: VIEW_SORTS,
   labelSort: LABEL_SORTS,
   labelColor: ['monochrome', 'solid', 'colorful'],
   mergeDuplicates: BOTH
@@ -120,6 +121,7 @@ function sample(seed: number, merge: boolean): Sample {
     doc.nextSparkId += random.below(3)
   }
   doc.labels = random.some(LABELS, LABELS.length)
+  doc.arranged = random.some(LABELS, LABELS.length)
   doc.sparks = random.shuffled(doc.sparks)
   doc.views = random.shuffled(doc.views)
   for (const view of doc.views) {
@@ -154,7 +156,8 @@ function seen(doc: Doc, images: ReadonlyMap<ThumbId, string>): Seen {
     ...Object.fromEntries(VIEW_SORTS.map((sort) => [`views by ${sort}`, sidebar(sort)])),
     ...Object.fromEntries(doc.views.flatMap((view) => SORTS.map((sort) => [`${view.title} by ${sort}`, arrange(doc, { ...view, sort }).map(shown)]))),
     labels: knownLabels(doc),
-    'labels without a spark': doc.labels,
+    'labels as added': doc.labels,
+    'labels in the own order': doc.arranged,
     'similar sparks': similarGroups(doc.sparks).map((group) => group.map(shown))
   }
 }

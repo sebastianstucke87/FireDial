@@ -401,6 +401,11 @@ export async function checkSidebar(driver: WebDriver, until: Until, base: string
   await until('the labels', async () => (await rows()).join() === 'wiki,wikis')
 
   await mouse.pull(handle('wikis'), ['#groups .Group', 'wiki'])
+  await until('the labels in the new order', async () => (await rows()).join() === 'wikis,wiki')
+  await driver.executeScript(
+    "for (const name of ['wiki', 'wikis']) [...document.querySelectorAll('#groups .Group')].find((row) => row.querySelector('.Name').textContent === name).querySelector('.Name').dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }))"
+  )
+  await js("document.querySelector('#merge').click()")
   await until('the labels as one', async () => (await rows()).join() === 'wiki')
 
   await mouse.hold(handle('wiki'), '.Side [data-side=views]')

@@ -18,7 +18,7 @@ import {
   normalizeOrders,
   removeFrom,
   renameView,
-  splitLabels,
+  toLabelName,
   ViewId,
   viewsOfLabel
 } from './model.ts'
@@ -278,10 +278,12 @@ test('deleting a view keeps its label, or takes all it shows along from everywhe
   assert.deepEqual(titles(of.sparks), ['Netflix', 'Shop', 'Docs', 'Recipe'])
 })
 
-test('labels are free text, split by commas, each once whatever the case', () => {
-  assert.deepEqual(splitLabels(' Trip to  Rome, work,WORK ,, dev '), ['Trip to Rome', 'work', 'dev'])
+test('a label is any text, whatever the characters, up to a length', () => {
   assert.equal(labelProblem(''), 'A label needs a name')
-  assert.equal(labelProblem('a,b'), 'A label has no comma')
+  for (const text of ['a, b', "'; DROP TABLE sparks; --", '<img src=x>', '__proto__', '+-', ',', '\\', '日本 🔥']) {
+    assert.equal(labelProblem(text), null, text)
+    assert.equal(toLabelName(text), text)
+  }
   assert.equal(labelProblem('x'.repeat(LIMITS.label)), null)
   assert.notEqual(labelProblem('x'.repeat(LIMITS.label + 1)), null)
 })

@@ -7,7 +7,7 @@
 // Also keeps the native bookmarks in sync with the store.
 
 import './start.ts'
-import { allSites, currentBrowser } from './browser/index.ts'
+import { allSites, currentBrowser, menuTitle } from './browser/index.ts'
 
 import * as z from 'zod/mini'
 
@@ -49,7 +49,7 @@ async function buildMenu(): Promise<void> {
   browser.menus.create({ contexts, id: REMOVE, parentId: 'add-root', title: 'Delete from FireDial' })
   browser.menus.create({ contexts, id: 'add-separator', parentId: 'add-root', type: 'separator' })
   for (const view of views) {
-    browser.menus.create({ contexts, id: ADD_PREFIX + view.id, parentId: 'add-root', title: view.title })
+    browser.menus.create({ contexts, id: ADD_PREFIX + view.id, parentId: 'add-root', title: menuTitle(view.title) })
   }
 }
 

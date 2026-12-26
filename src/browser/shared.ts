@@ -6,6 +6,13 @@ export function allSites(): { origins: string[] } {
   return { origins: ['<all_urls>'] }
 }
 
+// A menu item's title that shows the text as it is. In every browser "&" marks the next letter as
+// the access key and "&&" shows one "&". "%s" becomes the selected text and no browser can escape
+// it, so an invisible word joiner keeps the two apart.
+export function menuTitle(text: string): string {
+  return text.replaceAll('&', '&&').replaceAll('%s', '%\u2060s')
+}
+
 interface SearchApi {
   get?: (() => Promise<browser.search.SearchEngine[]>) | undefined
   search(details: { query: string; engine?: string; disposition: 'CURRENT_TAB' }): Promise<unknown>

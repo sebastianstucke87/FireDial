@@ -193,6 +193,7 @@ test('the default settings, and the accent of each color', () => {
     showOffline: true,
     showUnlabeled: true,
     viewSort: 'manual',
+    labelListSort: 'name',
     labelSort: 'name',
     labelColor: 'monochrome',
     mergeDuplicates: true
@@ -584,7 +585,7 @@ test('the limits themselves are allowed, one more is not', () => {
   assert.throws(() => checkLimits(doc), new LimitError(`FireDial holds at most ${LIMITS.sparks} sparks`))
   const labels = (count: number): Doc => ({ ...emptyDoc(), labels: Array.from({ length: count }, (_, index) => name(`l${index}`)) })
   checkLimits(labels(LIMITS.labels))
-  assert.throws(() => checkLimits(labels(LIMITS.labels + 1)), new LimitError(`FireDial keeps at most ${LIMITS.labels} labels without a spark`))
+  assert.throws(() => checkLimits(labels(LIMITS.labels + 1)), new LimitError(`FireDial holds at most ${LIMITS.labels} labels`))
 })
 
 function name(text: string): LabelName {
@@ -605,11 +606,11 @@ test('a label holds its limits exactly', () => {
   assert.match(labelProblem('x'.repeat(LIMITS.label + 1)) ?? '', /at most 400 characters/)
   assert.equal(labelProblem('äöü'), null, 'characters, not bytes')
   for (const text of ['', '   ']) assert.equal(labelProblem(text), 'A label needs a name', text)
-  assert.equal(labelProblem('a,b'), 'A label has no comma')
+  assert.equal(labelProblem('a, b'), null)
 })
 
 test('a spark keeps each valid label once whatever the case, at most 50', () => {
-  assert.deepEqual(sparkWith(0, 'docs', 'Docs', 'two words', '', 7, 'a,b').labels, ['docs', 'two words'])
+  assert.deepEqual(sparkWith(0, 'docs', 'Docs', 'two words', '', 7, 'a,b').labels, ['docs', 'two words', 'a,b'])
   const many = Array.from({ length: LIMITS.labelsPerSpark + 1 }, (_, index) => `label${index}`)
   assert.equal(sparkWith(0, ...many).labels.length, LIMITS.labelsPerSpark)
   assert.deepEqual(sparkSchema().parse({ id: 0, title: 's', url: 'https://a.example/' }).labels, [], 'sparks from before labels')

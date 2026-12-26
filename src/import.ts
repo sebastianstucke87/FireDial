@@ -32,11 +32,6 @@ export interface ImportPlan {
   skipped: number // left out: no address FireDial can hold
 }
 
-// A folder name as a label: commas would split it, so they go.
-function labelOf(title: string): LabelName | null {
-  return toLabelName(title.replace(/,/g, ' '))
-}
-
 // skip: the id of FireDial's own folder; without one, a folder named FireDial in Other Bookmarks.
 // merge: an address that's there already, in FireDial or in this import, adds its labels to that spark.
 export function planImport(root: BookmarkNode, doc: Doc, skip: string | null, tree: BookmarkTree, merge = false): ImportPlan {
@@ -79,7 +74,7 @@ export function planImport(root: BookmarkNode, doc: Doc, skip: string | null, tr
     for (const node of folder.children ?? []) {
       if (tree.isBookmark(node)) add(node, labels, top, folder.id)
       else if (tree.isFolder(node) && node.id !== skip) {
-        const label = labelOf(node.title)
+        const label = toLabelName(node.title)
         walk(node, label && !labels.some((each) => sameLabel(each, label)) ? [...labels, label] : labels, top)
       }
     }
@@ -90,7 +85,7 @@ export function planImport(root: BookmarkNode, doc: Doc, skip: string | null, tr
       const ownFolder = node.id === skip || (skip === null && tree.isOtherBookmarks(area) && node.title === 'FireDial')
       if (tree.isBookmark(node)) add(node, [], null, area.id)
       else if (tree.isFolder(node) && !ownFolder) {
-        const label = labelOf(node.title)
+        const label = toLabelName(node.title)
         walk(node, label ? [label] : [], label)
       }
     }

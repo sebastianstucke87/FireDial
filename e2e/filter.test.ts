@@ -374,15 +374,15 @@ test('the sort button always says Sort, its name says the choices, and the sort 
 
   await switchTo('Labels')
   await show('x')
-  await is('the sparks only', sortName, 'Sort: Sparks Name')
+  await is('the labels by name', sortName, 'Sort: Sparks Name, Labels Name')
   await is('still Sort', sortText, 'Sort')
   await click('#viewSort button')
-  await is('with its heading', () => texts('#viewSort .Dropdown__head'), ['Sparks'])
+  await is('two parts again', () => texts('#viewSort .Dropdown__head'), ['Sparks', 'Labels'])
   await js("[...document.querySelectorAll('#viewSort .Dropdown__option')].find((each) => each.textContent === 'URL').click()")
   await is('sorted by URL', tiles, ['Zed', 'Abe'])
   await home()
   await show('x')
-  await is('kept', sortName, 'Sort: Sparks URL')
+  await is('kept', sortName, 'Sort: Sparks URL, Labels Name')
   await is('and applied', tiles, ['Zed', 'Abe'])
 })
 

@@ -106,7 +106,7 @@ test('a label is renamed in place, its view too, and onto the name of another th
   await is('undone', rows, ['help', 'press', 'web', 'wiki'])
 })
 
-test('labels become one with Merge or by dragging one onto another; the views stay as they are called', async () => {
+test('labels become one with Merge, and the views stay as they are called; dragged, they are put in order', async () => {
   await labelled({ views: ['news', 'web'] })
   await show('news')
   await open('web', Key.CONTROL)
@@ -126,11 +126,13 @@ test('labels become one with Merge or by dragging one onto another; the views st
   await is('the views as before', counted, ['news 2', 'web 2'])
   await switchTo('Labels')
   await drag(row('wiki'), row('help'))
-  await is('dragged: the one dropped on stays', counted, ['help 2', 'news 2', 'web 2'])
-  await drag(row('news'), row('web'))
-  await is('into the other', rows, ['help', 'web'])
+  await is('dragged: before the one dropped on', counted, ['wiki 1', 'help 1', 'news 2', 'web 2'])
+  await open('web', Key.CONTROL)
+  await is('the open one marked too', marked, ['news', 'web'])
+  await drag(row('web'), row('wiki'))
+  await is('those marked go together', rows, ['news', 'web', 'wiki', 'help'])
   await switchTo('Views')
-  await is('no view goes', rows, ['news', 'web'])
+  await is('the views keep their order', rows, ['news', 'web'])
 })
 
 test('a label deleted leaves the view called so and the sparks, without a question, and Undo brings it back', async () => {

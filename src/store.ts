@@ -81,7 +81,7 @@ export function thumbKey(id: ThumbId): string {
 
 const SCHEMA = 4
 function stateKeys(): string[] {
-  return ['schema', 'rev', 'views', 'sparks', 'labels', 'prefs', 'nextIds', 'history']
+  return ['schema', 'rev', 'views', 'sparks', 'labels', 'arranged', 'prefs', 'nextIds', 'history']
 }
 const THUMB_CHUNK = 200 // images per storage write on import
 
@@ -120,7 +120,8 @@ export interface ImportedSpark {
 export interface ImportedData {
   views: ImportedView[]
   sparks: ImportedSpark[]
-  labels: LabelName[] // kept without a spark
+  labels: LabelName[]
+  arranged: LabelName[]
   prefs: Prefs
 }
 
@@ -168,6 +169,7 @@ function stateReader(): (data: Record<string, unknown>) => State {
       views: validItems(view, list.parse(data['views'])),
       sparks: validItems(spark, list.parse(data['sparks'])),
       labels: labels.parse(data['labels']),
+      arranged: labels.parse(data['arranged']),
       prefs: prefsOf(data['prefs']),
       nextViewId: ids.view || fallback.nextViewId,
       nextSparkId: ids.spark || fallback.nextSparkId
@@ -184,6 +186,7 @@ export function docItems(doc: Doc): Record<string, unknown> {
     views: doc.views,
     sparks: doc.sparks,
     labels: doc.labels,
+    arranged: doc.arranged,
     prefs: doc.prefs,
     nextIds: { view: doc.nextViewId, spark: doc.nextSparkId }
   }
@@ -191,11 +194,12 @@ export function docItems(doc: Doc): Record<string, unknown> {
 
 // The parts of the doc a step touched: the others stay out of the write and out of onChanged.
 function changedItems(doc: Doc, { after }: Step, newViews: boolean): Record<string, unknown> {
-  const { views, sparks, labels, prefs, nextIds } = docItems(doc)
+  const { views, sparks, labels, arranged, prefs, nextIds } = docItems(doc)
   return {
     ...(after.views.length || after.viewOrder || newViews ? { views } : {}),
     ...(after.sparks.length || after.sparkOrder ? { sparks } : {}),
     ...(after.labels ? { labels } : {}),
+    ...(after.arranged ? { arranged } : {}),
     ...(after.prefs ? { prefs } : {}),
     nextIds
   }
@@ -368,7 +372,7 @@ export class Store {
       const state = await this.read()
       const { thumbIndex } = await this.kv.get('thumbIndex')
       const { nextViewId, nextSparkId } = state.doc
-      const doc: Doc = { views: [], sparks: [], labels: data.labels, prefs: data.prefs, nextViewId, nextSparkId }
+      const doc: Doc = { views: [], sparks: [], labels: data.labels, arranged: data.arranged, prefs: data.prefs, nextViewId, nextSparkId }
       const oldThumbs = parseThumbIndex(thumbIndex)
       // An image already here keeps its id, so sync doesn't move it again.
       const known = await this.imagesById(oldThumbs)

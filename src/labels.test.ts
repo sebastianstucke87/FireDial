@@ -5,8 +5,12 @@ import { test } from 'vitest'
 
 import {
   addTo,
+  allocSpark,
+  allocView,
   arrange,
+  arrangeLabels,
   deleteLabels,
+  emptyDoc,
   includeLabels,
   isOnePage,
   joinLabels,
@@ -15,21 +19,25 @@ import {
   keepLabels,
   knownLabels,
   LabelName,
+  labelsLeft,
   LimitError,
   LIMITS,
   makeView,
   membersOf,
+  moveLabels,
   newView,
   normalizeOrders,
   removeLabels,
   renameLabel,
   renameView,
   SparkId,
+  SparkUrl,
+  toLabel,
   ViewId,
   viewsOfLabel,
   withOwnLabel
 } from './model.ts'
-import type { Item, Rule, Shelf, View } from './model.ts'
+import type { Doc, Item, Rule, Shelf, Spark, View, ViewSort } from './model.ts'
 
 const name = (text: string): LabelName => LabelName.parse(text)
 
@@ -269,7 +277,7 @@ test('a renamed label is spelled as typed, and as the other one where that name 
   assert.equal(renameLabel(of, 'kept', 'Still kept'), 'Still kept')
   assert.deepEqual(of.labels, ['Still kept'])
   assert.throws(() => renameLabel(of, 'trip', '  '), new LimitError('A label needs a name'))
-  assert.throws(() => renameLabel(of, 'trip', 'a,b'), new LimitError('A label has no comma'))
+  assert.throws(() => renameLabel(of, 'trip', 'x'.repeat(LIMITS.label + 1)), new LimitError(`A label has at most ${LIMITS.label} characters`))
   assert.deepEqual(viewTitles(of), ['Trip'])
 })
 
@@ -472,7 +480,7 @@ test('whatever is done, only the labels meant to go do', () => {
     return 'done'
   })
   assert.equal(result, 'done')
-  assert.deepEqual(of.labels, ['a', 'c', 'ruled', 'Work'])
+  assert.deepEqual(of.labels, ['a', 'c', 'Work', 'ruled'])
 })
 
 test('a view includes more labels, each once, and no longer excludes them', () => {
@@ -573,4 +581,117 @@ test('a spark added to a view gets its label, and the filter asks for it again',
   assert.equal(add({ all: true, include: ['web', 'news'] }), 'all +web +news: 0', 'one more needed would show less')
   assert.equal(add({ all: true, exclude: ['work', 'old'] }), 'all -old: 2')
   assert.equal(add({ all: true, include: ['web', 'news'], strict: false }), 'all +web +news (loose): 1')
+})
+
+const ordered = (labels: string[], arranged: string[] = []): Doc => ({ ...emptyDoc(), labels: labels.map(name), arranged: arranged.map(name) })
+const wear = (doc: Doc, ...labels: string[]): Spark =>
+  allocSpark(doc, { title: toLabel('s'), url: SparkUrl.parse(`https://s${doc.nextSparkId}.example/`), thumb: null, labels: labels.map(name) })
+
+test('labels are listed as views are: by name, the newest first, or in their own order with new ones last', () => {
+  const doc = ordered(['c', 'A', 'b', 'd'], ['b', 'gone', 'C'])
+  assert.deepEqual(arrangeLabels(doc, 'name'), ['A', 'b', 'c', 'd'])
+  assert.deepEqual(arrangeLabels(doc, 'date'), ['d', 'b', 'A', 'c'])
+  assert.deepEqual(arrangeLabels(doc, 'manual'), ['b', 'c', 'A', 'd'])
+  assert.deepEqual(arrangeLabels(ordered(['c', 'A', 'b']), 'manual'), ['c', 'A', 'b'], 'nothing moved yet: as they came')
+})
+
+test('a label not listed yet is as old as the first spark with it, and one only a view asks for the newest', () => {
+  const doc = ordered(['z'])
+  allocView(doc, 'View')
+  const [first, second] = [wear(doc, 'm', 'z'), wear(doc, 'a', 'm')]
+  doc.sparks = [second, first]
+  assert.deepEqual(arrangeLabels(doc, 'manual'), ['z', 'm', 'a', 'View'])
+  assert.deepEqual(arrangeLabels(doc, 'date'), ['View', 'a', 'm', 'z'])
+})
+
+test('labels move together, in their order, before or after another one, and the list is in its own order from then on', () => {
+  const move = (names: string[], target: string, after: boolean, sort: ViewSort = 'name'): string[] => {
+    const doc = ordered(['d', 'c', 'b', 'a'])
+    doc.prefs.labelListSort = sort
+    moveLabels(doc, names.map(name), name(target), after)
+    assert.equal(doc.prefs.labelListSort, 'manual')
+    return arrangeLabels(doc, 'manual')
+  }
+  assert.deepEqual(move(['d', 'B'], 'a', false), ['b', 'd', 'a', 'c'])
+  assert.deepEqual(move(['a'], 'C', true), ['b', 'c', 'a', 'd'])
+  assert.deepEqual(move(['a'], 'd', false, 'manual'), ['a', 'd', 'c', 'b'])
+  assert.deepEqual(move(['a', 'c'], 'c', true), ['a', 'b', 'c', 'd'], 'onto one of them: as shown')
+  assert.deepEqual(move(['a'], 'none', true), ['a', 'b', 'c', 'd'])
+})
+
+test('a label keeps its place when it is renamed, or another becomes one with it; one deleted has none', () => {
+  const doc = ordered(['a', 'b', 'c', 'd'], ['d', 'c', 'b', 'a'])
+  assert.equal(renameLabel(doc, 'c', 'x'), 'x')
+  assert.deepEqual(
+    [doc.labels, doc.arranged],
+    [
+      ['a', 'b', 'x', 'd'],
+      ['d', 'x', 'b', 'a']
+    ]
+  )
+  joinLabels(doc, ['a', 'd'], name('b'))
+  assert.deepEqual(
+    [doc.labels, doc.arranged],
+    [
+      ['b', 'x'],
+      ['x', 'b']
+    ]
+  )
+  assert.equal(renameLabel(doc, 'x', 'X'), 'X')
+  assert.deepEqual(
+    [doc.labels, doc.arranged],
+    [
+      ['b', 'X'],
+      ['X', 'b']
+    ]
+  )
+  deleteLabels(doc, ['x'])
+  assert.deepEqual([doc.labels, doc.arranged], [['b'], ['b']])
+})
+
+test('labels new in a change are listed after the others, and one meant to go stays while a spark has it', () => {
+  const doc = ordered(['z'])
+  wear(doc, 'm')
+  keepingLabels(doc, ['m', 'z'], () => wear(doc, 'a'))
+  assert.deepEqual(doc.labels, ['m', 'a'])
+})
+
+test('a change of nothing leaves the list of labels as it is, also when some are not listed yet', () => {
+  const doc = ordered(['z'])
+  wear(doc, 'm')
+  const before = structuredClone(doc)
+  keepingLabels(doc, [], () => undefined)
+  assert.deepEqual(doc, before)
+  keepingLabels(doc, [], () => {
+    doc.sparks = []
+  })
+  assert.deepEqual(doc.labels, ['z', 'm'], 'the last spark with it gone')
+})
+
+test('a doc that says nothing about the list keeps the labels nobody had, and those it still has', () => {
+  const [own, next] = [ordered(['kept', 'both', 'lost']), emptyDoc()]
+  wear(own, 'both', 'lost')
+  wear(next, 'BOTH', 'new')
+  assert.deepEqual(labelsLeft(own, next), ['kept', 'both'])
+})
+
+test('a label not listed yet is as old as the oldest spark with it, not the last one read', () => {
+  const doc = ordered([])
+  wear(doc, 'm')
+  wear(doc, 'b')
+  wear(doc, 'm')
+  assert.deepEqual(arrangeLabels(doc, 'manual'), ['m', 'b'])
+})
+
+test('a label made in a change comes after those the sparks had before it', () => {
+  const doc = ordered([])
+  wear(doc, 'm')
+  keepingLabels(doc, [], () => doc.labels.push(name('new')))
+  assert.deepEqual(doc.labels, ['m', 'new'])
+})
+
+test('a label renamed in a change keeps its place in the list', () => {
+  const doc = ordered(['a', 'b', 'c'])
+  keepingLabels(doc, ['b'], () => renameLabel(doc, 'b', 'x'))
+  assert.deepEqual(doc.labels, ['a', 'x', 'c'])
 })
