@@ -2779,6 +2779,25 @@ body:has(#trash:is(:hover, :focus-visible, .BarButton--over)) .Doomed {
   min-height: 2lh;
 }
 
+/* the user's own words in a sentence of FireDial's, see ui/usertext.ts. No padding above or below: no
+   line gets higher. A press on a button stays the button's, whose words may be put in anew meanwhile */
+.UserText {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  font: inherit;
+  box-decoration-break: clone;
+}
+
+button .UserText {
+  pointer-events: none;
+}
+
+/* on the accent: away from the text's color, so it reads no worse */
+:is(.BarButton--armed, .BarButton--over, .SuggestItem--active) .UserText {
+  background: color-mix(in srgb, var(--off-accent) 18%, transparent);
+}
+
 .TextLink {
   padding: 0;
   border: 0;

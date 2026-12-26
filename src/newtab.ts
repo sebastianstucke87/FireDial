@@ -136,6 +136,8 @@ import { acrossBrowsers, cloudName, initSync, isSyncing, saveToDrive } from './u
 import { showToast, toastArgs } from './ui/toast.ts'
 import type { Reveal as ToastReveal } from './ui/toast.ts'
 import { urlField as openUrlField } from './ui/urlfield.ts'
+import { partsOf, plainText, userText } from './ui/usertext.ts'
+import type { Sentence } from './ui/usertext.ts'
 
 const thisBrowser = currentBrowser() // picked once
 
@@ -1498,7 +1500,7 @@ function asMarks(all: readonly View[]): Marks {
 // look, Check turns into Cancel while it runs. Which ones there are depends on the page alone.
 function renderBar(): void {
   const label = searching() ? null : pageLabel()
-  setText(bar['remove-from-view'].button, label === null ? 'Remove' : `Remove from ${label}`)
+  setText(bar['remove-from-view'].button, label === null ? 'Remove' : ['Remove from ', userText(label)])
   bar['remove-from-view'].button.hidden = label === null
   const entry = searching() ? undefined : entryOf(active)
   const own: readonly BarPart[] | undefined = entry && ENTRY_BAR[entry]
@@ -1549,8 +1551,9 @@ function entryAction(): (MainAction & { run: () => void }) | null {
 }
 
 // The row shows icons only where it's narrow: the words are the tooltip then.
-function setText(button: HTMLElement, text: string): void {
-  html('span', button).textContent = text
+function setText(button: HTMLElement, sentence: Sentence): void {
+  const text = plainText(sentence)
+  html('span', button).replaceChildren(...partsOf(sentence))
   button.title = text
   button.setAttribute('aria-label', text)
 }
@@ -2478,24 +2481,24 @@ function renderSuggest(): void {
           'div',
           { class: 'SuggestItem', role: 'option', 'data-url': url },
           icon(isBlocked(url) ? 'copy' : 'open'),
-          el('span', {}, `${isBlocked(url) ? 'Copy' : 'Go to'} ${url}`),
+          el('span', {}, isBlocked(url) ? 'Copy ' : 'Go to ', userText(url)),
           el('kbd', {}, 'Enter')
         )
       ]
-  const offerItem = (name: string, wanted: Search, iconName: 'tag' | 'search', data: Record<string, string>): HTMLElement =>
+  const offerItem = (name: Sentence, wanted: Search, iconName: 'tag' | 'search', data: Record<string, string>): HTMLElement =>
     el(
       'div',
       { class: 'SuggestItem', role: 'option', ...data },
       icon(iconName),
-      el('span', {}, name),
+      el('span', {}, ...partsOf(name)),
       el('small', {}, findsHowMany(wanted)),
       el('kbd', {}, 'Enter')
     )
   const offerItems = offers.flatMap((offer) => {
-    if ('word' in offer) return offerItem(`FireDial: ${offer.word}`, search, 'search', { 'data-word': offer.word })
+    if ('word' in offer) return offerItem(['FireDial: ', userText(offer.word)], search, 'search', { 'data-word': offer.word })
     if ('made' in offer) return []
     const { label, excluded } = offer
-    return offerItem(excluded ? `Exclude ${label}` : label, withChip({ ...search, text: '' }, label, excluded), 'tag', {
+    return offerItem(excluded ? ['Exclude ', userText(label)] : label, withChip({ ...search, text: '' }, label, excluded), 'tag', {
       'data-label': label,
       ...(excluded ? { 'data-exclude': '' } : {})
     })
@@ -2504,7 +2507,7 @@ function renderSuggest(): void {
     'div',
     { class: 'SuggestItem', role: 'option' },
     icon('globe'),
-    el('span', {}, parsed.engine?.name ? `${parsed.engine.name}: ${parsed.terms}` : parsed.terms),
+    el('span', {}, ...(parsed.engine?.name ? [`${parsed.engine.name}: `, userText(parsed.terms)] : [parsed.terms])),
     el('kbd', {}, 'Enter')
   )
   // What Enter does comes first: a URL typed opens, all else filters. The web is last, unless its engine is
@@ -2985,7 +2988,7 @@ importInput.addEventListener('change', () => {
 
 interface MenuEntry {
   icon: string
-  label: string
+  label: Sentence
   run: () => void
   disabled?: boolean // there, but nothing to do: menus keep their places
 }
@@ -3041,14 +3044,14 @@ function removeEntry(sparks: readonly Spark[]): MenuEntry[] {
   return [
     {
       icon: 'x',
-      label: `Remove from ${label}`,
+      label: ['Remove from ', userText(label)],
       run: () => void removeFromPage(sparks.map((spark) => spark.id)),
       disabled: !sparks.some((spark) => hasLabel(spark.labels, label))
     }
   ]
 }
 
-function previewEntries(sparks: readonly Spark[]): MenuEntry[] {
+function previewEntries(sparks: readonly Spark[]): (MenuEntry & { label: string })[] {
   const previews = sparks.length === 1 ? 'preview' : 'previews'
   return [
     { icon: 'sync', label: `Refresh ${previews}`, run: () => void refreshPreviews(sparks) },
@@ -3172,7 +3175,12 @@ function openMenu(event: MouseEvent, entries: readonly MenuEntry[]): void {
   event.preventDefault()
   menu.replaceChildren(
     ...entries.map(({ icon: iconName, label, run, disabled = false }) => {
-      const entry = el('button', { type: 'button', class: 'ContextMenu__item', role: 'menuitem', tabindex: -1 }, icon(iconName), el('span', {}, label))
+      const entry = el(
+        'button',
+        { type: 'button', class: 'ContextMenu__item', role: 'menuitem', tabindex: -1 },
+        icon(iconName),
+        el('span', {}, ...partsOf(label))
+      )
       entry.disabled = disabled
       entry.addEventListener('click', () => {
         closeMenu()
@@ -3292,7 +3300,7 @@ function draftHint(): HTMLElement[] {
   if (draftSrc) return []
   const host = draftLink ? hostOf(draftLink) : ''
   if (!host) return [el('div', { class: 'Drop__hint' }, 'Paste or drop a preview')]
-  const load = el('button', { type: 'button', class: 'Button' }, `Load image from ${host}`)
+  const load = el('button', { type: 'button', class: 'Button' }, el('span', {}, 'Load image from ', userText(host)))
   load.addEventListener('click', () => void loadDraftLink())
   return [el('div', { class: 'Drop__hint' }, load)]
 }
@@ -5013,12 +5021,12 @@ deleteViewModal.form.addEventListener('submit', (event) => {
 
 async function askDeleteViews(views: readonly View[], labels: number): Promise<'view' | 'sparks' | null> {
   const isOne = views.length === 1 && !labels
-  const names = isOne ? (views[0]?.title ?? '') : [plural(views.length, 'view'), ...(labels ? [plural(labels, 'label')] : [])].join(' and ')
+  const names = isOne ? userText(views[0]?.title ?? '') : [plural(views.length, 'view'), ...(labels ? [plural(labels, 'label')] : [])].join(' and ')
   const own = store.doc.sparks.filter((spark) => views.some((view) => shows(view, spark))).length
   const what = isOne ? 'Delete view' : labels ? 'Delete' : 'Delete views'
   const whose = isOne ? 'its' : 'their'
   deleteViewModal.title = what
-  html('#deleteViewText').textContent = own ? `Delete ${names} only, or with ${whose} ${own === 1 ? 'spark' : plural(own, 'spark')}?` : `Delete ${names}?`
+  html('#deleteViewText').replaceChildren('Delete ', names, own ? ` only, or with ${whose} ${own === 1 ? 'spark' : plural(own, 'spark')}?` : '?')
   const [alone, along] = [$('#deleteViewModal [value=view]', HTMLButtonElement), $('#deleteViewModal [value=sparks]', HTMLButtonElement)]
   alone.textContent = what
   along.textContent = `${what} and sparks`

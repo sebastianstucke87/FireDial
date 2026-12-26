@@ -8,6 +8,8 @@ import type { Chip, Offer, Offers, Search } from '../search.ts'
 import { $$, closest, el, html, icon } from './dom.ts'
 import { Reveal } from './reveal.ts'
 import { addScrollbar } from './scrollbar.ts'
+import { partsOf, plainText, userText } from './usertext.ts'
+import type { Sentence } from './usertext.ts'
 
 const CHIP_REVEAL_TIME = 1000 // ms, as long as the animation of .Chip--reveal
 
@@ -225,7 +227,7 @@ export class LabelPick {
   }
 
   private row(
-    look: { name: string; count: string; icon: SVGSVGElement; class?: string; data: Record<string, string>; done?: string },
+    look: { name: Sentence; count: string; icon: SVGSVGElement; class?: string; data: Record<string, string>; done?: string },
     ...signs: HTMLElement[]
   ): HTMLElement {
     const { name, count, done } = look
@@ -234,11 +236,11 @@ export class LabelPick {
       {
         class: `RuleRow${look.class ?? ''}${done ? ' RuleRow--on' : ''}`,
         role: 'row',
-        'aria-label': [name, count, done].filter(Boolean).join(', '),
+        'aria-label': [plainText(name), count, done].filter(Boolean).join(', '),
         ...look.data
       },
       look.icon,
-      el('span', { role: 'gridcell' }, name),
+      el('span', { role: 'gridcell' }, ...partsOf(name)),
       el('small', { role: 'gridcell' }, count),
       el('div', { class: `RuleSigns${this.canExclude() && 'data-new' in look.data ? ' RuleSigns--one' : ''}`, role: 'gridcell' }, ...signs)
     )
@@ -264,7 +266,7 @@ export class LabelPick {
     if ('label' in offer) return this.labelRow(offer.label)
     if ('made' in offer) {
       const text = offer.made
-      return this.row({ name: `New label: ${text}`, count: '', icon: icon('tag'), data: { 'data-new': text } }, this.sign('plus', text))
+      return this.row({ name: ['New label: ', userText(text)], count: '', icon: icon('tag'), data: { 'data-new': text } }, this.sign('plus', text))
     }
     const { word } = offer
     return this.row(
