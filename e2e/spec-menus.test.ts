@@ -127,7 +127,8 @@ runRules('menus.md', {
       }
     ],
     ['click Cancel in the question', cancel],
-    [`use the control ${NAME}`, (name = '') => useControl(name)]
+    [`use the control ${NAME}`, (name = '') => useControl(name)],
+    ['right-click the page', () => rightClick("document.querySelector('#main')")]
   ],
   then: [
     [`the menu is ${NAMES}`, (names = '') => is('the menu', entries, namesIn(names))],
@@ -149,6 +150,7 @@ runRules('menus.md', {
         assert.deepEqual(found.toSorted(), wanted.toSorted())
       }
     ],
+    ['Edit is (on|off)', (state) => is('Edit', () => js("return document.body.classList.contains('editing')"), state === 'on')],
     ['no tab opens', async () => assert.equal((await driver.getAllWindowHandles()).length, 1)],
     [`the open view shows ${NAMES}`, (names = '') => is('the sparks shown', async () => (await page.tiles()).toSorted(), namesIn(names).toSorted())],
     [`there is no label ${NAME}`, (name = '') => until(`${name} gone`, async () => !(await page.rows()).includes(name))],

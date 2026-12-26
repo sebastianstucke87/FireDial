@@ -1183,3 +1183,24 @@ test('imported views leave out the next two ids, which an older FireDial gives t
     [nextViewId + 2]
   )
 })
+
+test('a change that joins the step before is one to undo with it, unless the store changed since', async () => {
+  const [store = assert.fail()] = await tabs(1)
+  await add(store, 'a')
+  const add2 = (title: string, joins: number): Promise<boolean> =>
+    store.commit(
+      (doc) => {
+        addSpark(doc, title)
+        return undefined
+      },
+      { joins }
+    )
+  await add2('b', store.revision)
+  assert.equal(store.position, 1)
+  await add2('c', store.revision - 1)
+  assert.equal(store.position, 2)
+  await store.undo()
+  assert.deepEqual(titles(store), ['a', 'b'])
+  await store.undo()
+  assert.deepEqual(titles(store), [])
+})

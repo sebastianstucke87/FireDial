@@ -1772,8 +1772,6 @@ async function deleteItems(held: Marks): Promise<void> {
   } else if (all) tell(`${all} deleted`)
 }
 
-const deleteSpark = (spark: Spark): Promise<void> => deleteItems(nothingElse({ sparks: [spark.id] }))
-
 const ownViews = (): View[] => store.doc.views.filter((view) => view.kind === 'normal')
 
 // Merge takes one kind at a time.
@@ -2034,6 +2032,7 @@ async function renameViewTo(id: ViewId, text: string): Promise<ViewId> {
   if (isLabelId(id)) return renameLabelTo(id, text)
   const from = viewById(id)?.title
   if (from === undefined) return id
+  const joins = naming?.id === id ? naming.revision : undefined
   const before = knownLabels(store.doc)
   const isSaved = await change(
     (doc) => {
@@ -2041,7 +2040,7 @@ async function renameViewTo(id: ViewId, text: string): Promise<ViewId> {
       if (view) renameView(doc, view, text)
       return undefined
     },
-    { gone: [from] }
+    { gone: [from], ...(joins === undefined ? {} : { joins }) }
   )
   if (!isSaved) return id
   revealViews([id])
@@ -2248,7 +2247,14 @@ function nameNow(id: ViewId): void {
   const input = row?.querySelector('.NameInput')
   if (!row || !(input instanceof HTMLInputElement)) return
   row.classList.add('Group--naming')
-  input.addEventListener('blur', () => row.classList.remove('Group--naming'), { once: true })
+  input.addEventListener(
+    'blur',
+    () => {
+      row.classList.remove('Group--naming')
+      naming = undefined
+    },
+    { once: true }
+  )
   row.scrollIntoView({ block: 'nearest' })
   input.focus()
   input.setSelectionRange(0, input.value.length, 'backward') // a long name shows its start
@@ -3034,16 +3040,43 @@ async function openUrls(urls: readonly string[], title = 'Open'): Promise<void> 
   else notify(able.length ? `Opened ${able.length} of ${plural(urls.length, 'tab')}` : 'No tab could be opened')
 }
 
+// The view just added for a spark, while its name is typed: naming it is one to undo with adding it.
+let naming: { id: ViewId; revision: number } | undefined
+
 // A new view with the marked sparks, or this one; named automatically, ready to rename.
 async function newViewFrom(spark: Spark): Promise<void> {
   const ids = selection.has(spark.id) ? [...selection] : [spark.id]
   const id = await nameView(nextViewName(store.doc.views), ids, true)
-  if (id !== undefined) nameNow(id)
+  if (id === undefined) return
+  naming = { id, revision: store.revision }
+  nameNow(id)
+}
+
+const openAllEntry = (sparks: readonly Spark[]): MenuEntry => ({
+  icon: 'open',
+  label: 'Open all',
+  run: () =>
+    void openUrls(
+      sparks.map((spark) => spark.url),
+      'Open all'
+    ),
+  disabled: !sparks.length
+})
+const deleteEntry = (held: Marks): MenuEntry => ({ icon: 'trash', label: 'Delete', run: () => void deleteItems(held) })
+
+const isMixedMarked = (): boolean => selection.size > 0 && markedViews.size + markedLabels.size > 0
+
+// On any of the marked sparks, views and labels: it acts on all of them.
+function mixedMenu(): MenuEntry[] {
+  const { own, labels } = listing(store.doc.views)
+  const open = openAllEntry([...new Set([...markedSparks(), ...[...own, ...labels].filter(isMarkedRow).flatMap(sparksIn)])])
+  return narrow.matches ? [open] : [open, deleteEntry(marks())]
 }
 
 // Like a file manager: a right-click on a marked spark acts on all marked ones; on any other spark,
 // it becomes the only marked one and the menu acts on it alone.
 function sparkMenu(spark: Spark): MenuEntry[] {
+  if (selection.has(spark.id) && isMixedMarked()) return mixedMenu()
   if (selection.size && !selection.has(spark.id)) markAlso({ sparks: [spark.id] })
   const marked = selection.size > 1 ? store.doc.sparks.filter((item) => selection.has(item.id)) : []
   return marked.length > 1 ? markedMenu(marked) : oneSparkMenu(spark)
@@ -3085,27 +3118,27 @@ function oneSparkMenu(spark: Spark): MenuEntry[] {
     icon: 'tag',
     label: 'Edit labels',
     run: () => {
-      if (!selection.has(spark.id)) markAlso({ sparks: [spark.id] })
-      void openLabelModal()
+      // outside Edit nothing gets marked
+      if (editing && !selection.has(spark.id)) markAlso({ sparks: [spark.id] })
+      void openLabelModal([spark.id])
     }
   }
   const fromThis = { icon: 'plus', label: 'Add view', run: () => void newViewFrom(spark) }
-  // In Edit, arranging comes first: Copy URL makes room for Labels and New view.
   return [
     open,
     { icon: 'edit', label: 'Edit spark', run: () => void openSparkModal(spark) },
-    ...(editing ? [labels, fromThis] : []),
+    labels,
+    fromThis,
     ...previewEntries([spark]),
-    ...(editing ? [] : [copy]),
+    copy,
     ...removeEntry([spark]),
-    { icon: 'trash', label: 'Delete', run: () => void deleteSpark(spark) }
+    deleteEntry(nothingElse({ sparks: [spark.id] }))
   ]
 }
 
-// Everything here acts on all marked sparks, and says how many.
+// Everything here acts on all marked sparks.
 function markedMenu(sparks: readonly Spark[]): MenuEntry[] {
-  const count = sparks.length
-  const open = { icon: 'open', label: 'Open in new tabs', run: () => void openUrls(sparks.map((spark) => spark.url)) }
+  const open = openAllEntry(sparks)
   if (narrow.matches) return [open]
   const [first] = sparks
   return [
@@ -3114,16 +3147,17 @@ function markedMenu(sparks: readonly Spark[]): MenuEntry[] {
     ...(first ? [{ icon: 'plus', label: 'Add view', run: () => void newViewFrom(first) }] : []),
     ...previewEntries(sparks),
     ...removeEntry(sparks),
-    { icon: 'trash', label: `Delete ${count}`, run: () => void deleteItems(nothingElse({ sparks: sparks.map((spark) => spark.id) })) }
+    deleteEntry(nothingElse({ sparks: sparks.map((spark) => spark.id) }))
   ]
 }
 
 // On one of several marked ones it acts on all of them, as with sparks.
 function viewMenu(view: View): MenuEntry[] {
+  if (isMarkedRow(view) && isMixedMarked()) return mixedMenu()
   const { own, labels } = listing(store.doc.views)
   const marked = isMarkedRow(view) ? [...own, ...labels].filter(isMarkedRow) : []
   const all = marked.length > 1 ? marked : [view]
-  const open = { icon: 'open', label: 'Open all', run: () => void openAll(...all), disabled: !all.some((each) => sparksIn(each).length) }
+  const open = openAllEntry([...new Set(all.flatMap(sparksIn))])
   if (narrow.matches) return [open]
   return [
     open,
@@ -3140,7 +3174,7 @@ function viewMenu(view: View): MenuEntry[] {
         ]
       : []),
     ...(all.every((each) => isLabelId(each.id)) ? [{ icon: 'plus', label: 'Add view', run: () => void viewFromLabels(all.map((each) => each.title)) }] : []),
-    ...(view.kind === 'normal' ? [{ icon: 'trash', label: all.length > 1 ? `Delete ${all.length}` : 'Delete', run: () => void deleteItems(asMarks(all)) }] : [])
+    ...(view.kind === 'normal' ? [deleteEntry(asMarks(all))] : [])
   ]
 }
 
@@ -4775,12 +4809,12 @@ labelModal.form.addEventListener('submit', (event) => {
   else labelPick.focus()
 })
 
-async function openLabelModal(): Promise<void> {
-  const ids = new Set(selection)
+async function openLabelModal(of: Iterable<SparkId> = selection): Promise<void> {
+  const ids = new Set(of)
   if (!ids.size) return
   html('#labelCount').textContent = plural(ids.size, 'spark')
   const closed = labelModal.open()
-  const batch = batchOf(markedSparks())
+  const batch = batchOf(store.doc.sparks.filter((spark) => ids.has(spark.id)))
   labelBatch = batch
   labelPick.set({ include: [...batch.counts.keys()] }, [], onSome(batch))
   labelPick.focus()

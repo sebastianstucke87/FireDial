@@ -30,24 +30,24 @@
 
 ## Opening several
 
-| Rule | Given                 | Do                                                                                        | Then                                         |
-| ---- | --------------------- | ----------------------------------------------------------------------------------------- | -------------------------------------------- |
-| O10  |                       | in the menu of the view `news` pick `Open all`                                            | new tabs open on `alpha`, `gamma`            |
-| O11  |                       | middle click the view `news`                                                              | new tabs open on `alpha`, `gamma`            |
-| O12  | the labels are listed | middle click the label `web`                                                              | new tabs open on `beta`, `gamma`             |
-| O13  | Edit is on            | mark the views `news`, `extra`; in the menu of the view `news` pick `Open all`            | new tabs open on `alpha`, `epsilon`, `gamma` |
-| O14  | Edit is on            | mark the sparks `Alpha`, `Beta`; in the menu of the spark `Alpha` pick `Open in new tabs` | new tabs open on `alpha`, `beta`             |
+| Rule | Given                 | Do                                                                                | Then                                         |
+| ---- | --------------------- | --------------------------------------------------------------------------------- | -------------------------------------------- |
+| O10  |                       | in the menu of the view `news` pick `Open all`                                    | new tabs open on `alpha`, `gamma`            |
+| O11  |                       | middle click the view `news`                                                      | new tabs open on `alpha`, `gamma`            |
+| O12  | the labels are listed | middle click the label `web`                                                      | new tabs open on `beta`, `gamma`             |
+| O13  | Edit is on            | mark the views `news`, `extra`; in the menu of the view `news` pick `Open all`    | new tabs open on `alpha`, `epsilon`, `gamma` |
+| O14  | Edit is on            | mark the sparks `Alpha`, `Beta`; in the menu of the spark `Alpha` pick `Open all` | new tabs open on `alpha`, `beta`             |
 
 ## Many tabs
 
-| Rule | Given                             | Do                                                                  | Then                                |
-| ---- | --------------------------------- | ------------------------------------------------------------------- | ----------------------------------- |
-| O20  | a view of `14` sparks             | in the menu of the view `many` pick `Open all`                      | `14` new tabs open; no dialog       |
-| O21  | a view of `15` sparks             | in the menu of the view `many` pick `Open all`                      | it asks `Open 15 tabs?`; no new tab |
-| O22  | a view of `15` sparks             | in the menu of the view `many` pick `Open all`; click `Open`        | `15` new tabs open                  |
-| O23  | a view of `15` sparks             | in the menu of the view `many` pick `Open all`; click `Cancel`      | no dialog; no new tab               |
-| O24  | a view of `15` sparks             | middle click the view `many`                                        | it asks `Open 15 tabs?`; no new tab |
-| O25  | a view of `15` sparks; Edit is on | press Ctrl+A; in the menu of the spark `S1` pick `Open in new tabs` | it asks `Open 15 tabs?`; no new tab |
+| Rule | Given                             | Do                                                             | Then                                |
+| ---- | --------------------------------- | -------------------------------------------------------------- | ----------------------------------- |
+| O20  | a view of `14` sparks             | in the menu of the view `many` pick `Open all`                 | `14` new tabs open; no dialog       |
+| O21  | a view of `15` sparks             | in the menu of the view `many` pick `Open all`                 | it asks `Open 15 tabs?`; no new tab |
+| O22  | a view of `15` sparks             | in the menu of the view `many` pick `Open all`; click `Open`   | `15` new tabs open                  |
+| O23  | a view of `15` sparks             | in the menu of the view `many` pick `Open all`; click `Cancel` | no dialog; no new tab               |
+| O24  | a view of `15` sparks             | middle click the view `many`                                   | it asks `Open 15 tabs?`; no new tab |
+| O25  | a view of `15` sparks; Edit is on | press Ctrl+A; in the menu of the spark `S1` pick `Open all`    | it asks `Open 15 tabs?`; no new tab |
 
 ## URLs that FireDial can't open
 

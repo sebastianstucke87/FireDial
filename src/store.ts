@@ -131,6 +131,7 @@ export interface CommitOptions {
   unchecked?: boolean // from outside FireDial: over-limit data is kept rather than refused
   ifRevision?: number // only if the store is still at this revision
   keep?: () => SparkId | undefined // merging duplicates: the spark whose name stays, once the change is made
+  joins?: number // one to undo with the step before, if the store is still at this revision
 }
 
 // A change: edits the doc it gets, and may return the view to show afterwards.
@@ -318,22 +319,34 @@ export class Store {
         this.adopt(state)
         return true
       }
-      const { first, cursor } = state.history
-      const overflow = cursor + 1 - first > LIMITS.undo
-      const history = { first: overflow ? first + 1 : first, cursor: cursor + 1, end: cursor + 1 }
+      const { first, cursor, end } = state.history
+      const joined = options.joins === state.rev && cursor === end && cursor > first ? await this.joined(state.doc, after, cursor - 1, activeAfter) : null
+      const at = joined ? cursor - 1 : cursor
+      const overflow = at + 1 - first > LIMITS.undo
+      const history = { first: overflow ? first + 1 : first, cursor: at + 1, end: at + 1 }
       const thumbs = Object.entries(options.thumbs ?? {})
-      const items: Record<string, unknown> = { ...changedItems(after, step, state.newViews), rev: state.rev + 1, history, [stepKey(cursor)]: step }
+      const items: Record<string, unknown> = { ...changedItems(after, step, state.newViews), rev: state.rev + 1, history, [stepKey(at)]: joined ?? step }
       for (const [id, src] of thumbs) items[`thumb:${id}`] = src
       if (thumbs.length) {
         const { thumbIndex } = await this.kv.get('thumbIndex')
         items['thumbIndex'] = [...parseThumbIndex(thumbIndex), ...thumbs.map(([id]) => id)]
       }
       await this.kv.set(items)
-      const dropped = [...stepKeys(cursor + 1, state.history.end), ...(overflow ? [stepKey(first)] : [])]
+      const dropped = [...stepKeys(at + 1, end), ...(overflow ? [stepKey(first)] : [])]
       await this.kv.remove(dropped)
       this.adopt({ doc: after, rev: state.rev + 1, history })
       return true
     })
+  }
+
+  // One step from before the step at index to after. Null when nothing differs then.
+  private async joined(doc: Doc, after: Doc, index: number, activeAfter: ViewId | null): Promise<Step | null> {
+    const key = stepKey(index)
+    const step = this.steps.parse((await this.kv.get(key))[key])
+    if (!step) return null
+    const from = structuredClone(doc)
+    applySide(from, step.before)
+    return diff(from, after, step.before.active, activeAfter)
   }
 
   // Both return the view to show, if the step knows one.
