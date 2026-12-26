@@ -1382,6 +1382,7 @@ test('text reads on every color, in light and dark, with nothing and something m
       const looked = async (state: string): Promise<void> => {
         for (const line of await js<string[]>(FAINT_TEXT)) faint.push(`${theme} ${color} ${state}: ${line}`)
       }
+      await js("document.querySelector('.Group.Doomed').classList.remove('Doomed')") // the open view, dimmed on purpose
       await looked('hovering Delete')
       // off Delete: under the mouse it dims the marked sparks, on purpose
       await driver
