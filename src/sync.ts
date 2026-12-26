@@ -24,6 +24,8 @@ import {
   isSameRule,
   keepExtra,
   keepLabels,
+  keepSparkCommas,
+  keepViewCommas,
   knownLabels,
   knowsExtra,
   labelsLeft,
@@ -156,9 +158,11 @@ export function rebase(base: Doc, local: Doc, remote: Doc): Doc {
   if (!step) return doc
   const side = step.after
   // Only additions: they go after the remote doc's own, which keeps its order.
-  if (keptOrder(from.sparks, to.sparks)) side.sparkOrder = null
-  if (keptOrder(from.views, to.views)) side.viewOrder = null
+  if (keptOrder(idsOf(from.sparks), idsOf(to.sparks))) side.sparkOrder = null
+  if (keptOrder(idsOf(from.views), idsOf(to.views))) side.viewOrder = null
   side.labels = rebaseLabels(base, local, remote)
+  // Labels only renamed or deleted here: the order the remote doc got meanwhile counts.
+  if (!isSameList(base.arranged, remote.arranged) && keptOrder(base.arranged, local.arranged)) side.arranged = null
   if (side.prefs) side.prefs = rebasePrefs(base, local, remote)
   applySide(doc, side)
   // One that lost its last spark only by what both sides did together is still there.
@@ -197,8 +201,10 @@ function builtInIds(doc: Doc, remote: Doc): Map<ViewId, ViewId> {
 }
 
 // The labels: those of the remote doc, less the ones that went here, and the ones that came.
+// Not every label is listed in a doc: one in use counts as well. A list that only changed here is as it is here.
 function rebaseLabels(base: Doc, local: Doc, remote: Doc): LabelName[] {
-  const [old, own] = [new Set(base.labels), new Set(local.labels)]
+  if (base.labels.length && isSameList(base.labels, remote.labels)) return local.labels
+  const [old, own] = [new Set(knownLabels(base)), new Set(knownLabels(local))]
   return [...remote.labels.filter((name) => own.has(name) || !old.has(name)), ...local.labels.filter((name) => !old.has(name))]
 }
 
@@ -217,12 +223,20 @@ function newIds<Id extends number>(before: readonly { id: Id }[], after: readonl
     .sort((a, b) => a - b)
 }
 
-// Whether the items both have are in the same order in both.
-function keptOrder(before: readonly { id: number }[], after: readonly { id: number }[]): boolean {
-  const kept = new Set(after.map((item) => item.id))
-  const known = new Set(before.map((item) => item.id))
-  const order = (items: readonly { id: number }[], other: Set<number>): string => JSON.stringify(items.flatMap((item) => (other.has(item.id) ? [item.id] : [])))
-  return order(before, kept) === order(after, known)
+function idsOf(items: readonly { id: number }[]): number[] {
+  return items.map((item) => item.id)
+}
+function isSameList(a: readonly unknown[], b: readonly unknown[]): boolean {
+  return JSON.stringify(a) === JSON.stringify(b)
+}
+
+// Whether what both have is in the same order in both.
+function keptOrder(before: readonly unknown[], after: readonly unknown[]): boolean {
+  const [known, kept] = [new Set(before), new Set(after)]
+  return isSameList(
+    before.filter((item) => kept.has(item)),
+    after.filter((item) => known.has(item))
+  )
 }
 
 function renumber(doc: Doc, sparkIds: ReadonlyMap<SparkId, SparkId>, viewIds: ReadonlyMap<ViewId, ViewId>): Doc {
@@ -431,7 +445,7 @@ export class Sync {
     // doesn't know: they stay as they are here, but for a label its sparks and views lost there.
     await this.store.load()
     const own = this.store.doc
-    if (!('labels' in data.doc)) doc.labels = labelsLeft(own, doc)
+    if (!('labels' in data.doc)) doc.labels = labelsLeft(own, doc, true)
     if (!('arranged' in data.doc)) doc.arranged = own.arranged
     const prefs = StoredDoc.safeParse(data.doc['prefs']).data ?? {}
     Object.assign(doc.prefs, Object.fromEntries(Object.entries(own.prefs).filter(([key]) => !(key in prefs))))
@@ -439,9 +453,16 @@ export class Sync {
     if (!('viewSort' in prefs) && own.prefs.layout === 'rows' && doc.prefs.layout === 'wide') doc.prefs.layout = 'rows'
     let written = doc
     const dropped = RULE_EXTRAS.filter((extra) => !knowsExtra(data.doc['views'], extra))
-    if (dropped.length) {
+    // Names with a comma are as old as the order of the labels. They come from what was synced last: a spark
+    // made here since may have an id that the older one gave to another.
+    const base = 'arranged' in data.doc ? null : await this.base()
+    if (dropped.length || base) {
       written = structuredClone(doc)
       for (const extra of dropped) keepExtra(doc, own, extra)
+      if (base) {
+        keepSparkCommas(doc, base)
+        keepViewCommas(doc, base)
+      }
     }
     return { file, version: data.version, stamp: { device: data.device, at: data.savedAt }, doc, written, files }
   }

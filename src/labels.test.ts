@@ -652,7 +652,10 @@ test('a label keeps its place when it is renamed, or another becomes one with it
 test('labels new in a change are listed after the others, and one meant to go stays while a spark has it', () => {
   const doc = ordered(['z'])
   wear(doc, 'm')
-  keepingLabels(doc, ['m', 'z'], () => wear(doc, 'a'))
+  keepingLabels(doc, ['m', 'z'], () => {
+    doc.labels = []
+    wear(doc, 'a')
+  })
   assert.deepEqual(doc.labels, ['m', 'a'])
 })
 
@@ -672,7 +675,7 @@ test('a doc that says nothing about the list keeps the labels nobody had, and th
   const [own, next] = [ordered(['kept', 'both', 'lost']), emptyDoc()]
   wear(own, 'both', 'lost')
   wear(next, 'BOTH', 'new')
-  assert.deepEqual(labelsLeft(own, next), ['kept', 'both'])
+  assert.deepEqual(labelsLeft(own, next, false), ['kept', 'both'])
 })
 
 test('a label not listed yet is as old as the oldest spark with it, not the last one read', () => {
@@ -694,4 +697,44 @@ test('a label renamed in a change keeps its place in the list', () => {
   const doc = ordered(['a', 'b', 'c'])
   keepingLabels(doc, ['b'], () => renameLabel(doc, 'b', 'x'))
   assert.deepEqual(doc.labels, ['a', 'x', 'c'])
+})
+
+test('a label nobody has stays when only its capitals or spaces change', () => {
+  for (const typed of ['kept label', 'Kept  label']) {
+    const doc = ordered(['a', 'Kept label', 'b'])
+    keepingLabels(doc, ['Kept label'], () => renameLabel(doc, 'Kept label', typed))
+    assert.deepEqual(doc.labels, ['a', typed.replace('  ', ' '), 'b'])
+  }
+})
+
+test('a new label is listed at once, and a change of nothing lists none', () => {
+  const doc = ordered([])
+  wear(doc, 'm')
+  keepingLabels(doc, [], () => undefined)
+  assert.deepEqual(doc.labels, [])
+  keepingLabels(doc, [], () => wear(doc, 'new'))
+  assert.deepEqual(doc.labels, ['m', 'new'])
+})
+
+test('a label never moved stays in its place when one that was moved becomes one with it', () => {
+  const doc = ordered(['a', 'b', 'c', 'd'], ['b', 'a'])
+  joinLabels(doc, [name('b')], name('d'))
+  assert.deepEqual(arrangeLabels(doc, 'manual'), ['a', 'c', 'd'])
+})
+
+test('thousands of labels move at once without a wait', () => {
+  const labels = Array.from({ length: 10_000 }, (_, index) => `l${index}`)
+  const doc = ordered(labels)
+  doc.prefs.labelListSort = 'manual'
+  const started = performance.now()
+  moveLabels(doc, labels.slice(0, 5000).map(name), name('l9999'), true)
+  assert.ok(performance.now() - started < 2000)
+  assert.deepEqual([doc.arranged[0], doc.arranged[5000], doc.arranged.at(-1)], ['l5000', 'l0', 'l4999'])
+})
+
+test('only what an older FireDial wrote keeps the labels with a comma it does not have', () => {
+  const [own, next] = [ordered(['x', 'a, b']), emptyDoc()]
+  wear(own, 'a, b', 'c, d')
+  assert.deepEqual(labelsLeft(own, next, true), ['x', 'a, b', 'c, d'])
+  assert.deepEqual(labelsLeft(own, next, false), ['x'])
 })

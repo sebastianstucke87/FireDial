@@ -15,8 +15,13 @@ import {
   allocSpark,
   allocViewId,
   isSameRule,
+  hasCommas,
+  isCalledView,
   keepLabels,
   keepPlaces,
+  keepSparkCommas,
+  keepViewCommas,
+  labelsLeft,
   knowsExtra,
   listOf,
   makeView,
@@ -107,7 +112,9 @@ const DATA_CHUNK = 60_000 // characters of JSON in one address
 // FireDial from before them passes over them. It drops them when it writes, so data without them says nothing.
 const LISTED = ''
 const ARRANGED = '#'
-const isBookmark = (id: string): boolean => id !== LISTED && id !== ARRANGED
+// Says that labels with a comma are in it: a FireDial from before those drops them, and this too.
+const COMMAS = ','
+const isBookmark = (id: string): boolean => ![LISTED, ARRANGED, COMMAS].includes(id)
 
 const urlOf = (node: TreeNode): string => node.url ?? ''
 const childrenOf = (node: TreeNode | undefined): TreeNode[] => node?.children ?? []
@@ -251,7 +258,8 @@ const byId = (a: { id: number }, b: { id: number }): number => a.id - b.id
 // Which view here each of the synced ones is: by the key it has in the bookmarks, else by its name, for
 // one that another browser made or that a FireDial from before the keys wrote. Each view once. One made
 // here that the bookmarks never had is only the same with the same filter.
-function matchViews(views: readonly View[], synced: readonly SyncedView[], keys: ReadonlyMap<ViewId, string> | null): Map<SyncedView, View> {
+// isOlder: the synced ones are from a FireDial that calls views with a comma View, and has only the first.
+function matchViews(views: readonly View[], synced: readonly SyncedView[], keys: ReadonlyMap<ViewId, string> | null, isOlder = false): Map<SyncedView, View> {
   const left = new Set(views)
   const found = new Map<SyncedView, View>()
   const match = (isIt: (item: SyncedView, view: View) => boolean): void => {
@@ -263,6 +271,8 @@ function matchViews(views: readonly View[], synced: readonly SyncedView[], keys:
     }
   }
   match((item, view) => item.key !== undefined && item.key === keys?.get(view.id))
+  const first = isOlder ? views.find((view) => isCalledView(view) && keys?.has(view.id)) : undefined
+  match((item, view) => view === first && item.title === 'View')
   match((item, view) => sameLabel(item.title, view.title) && isSameRule(item.rule, view.rule))
   match((item, view) => sameLabel(item.title, view.title) && (keys === null || keys.has(view.id)))
   match((item) => item.kind !== 'normal')
@@ -286,7 +296,7 @@ function applyViews(doc: Doc, synced: readonly SyncedView[], map: BookmarkMap, s
   const [hasWords, hasOrder] = [knowsExtra(stored, 'words'), knowsExtra(stored, 'order')]
   const sparkIds = reversed(map.sparks)
   const old = map.views
-  const views = matchViews(doc.views, synced, old)
+  const views = matchViews(doc.views, synced, old, !hasWords)
   const own = old === null ? [] : normalViews(doc.views).filter((view) => !old.has(view.id) && ![...views.values()].includes(view))
   for (const item of byAge(synced)) {
     if (!views.has(item)) views.set(item, makeView(allocViewId(doc), item.kind, item.title))
@@ -307,7 +317,9 @@ function applyViews(doc: Doc, synced: readonly SyncedView[], map: BookmarkMap, s
 
 // Pull: the doc takes over the folder. New bookmarks become sparks, what's gone from the folder
 // goes from the doc, and the order of the bookmarks is All's order. Sparks a push couldn't map stay.
-function applyTree(doc: Doc, root: TreeNode, map: BookmarkMap, tree: BookmarkTree): void {
+// Whether the folder lacks what an older FireDial couldn't read.
+function applyTree(doc: Doc, root: TreeNode, map: BookmarkMap, tree: BookmarkTree): boolean {
+  const own = structuredClone(doc)
   const sparkIds = reversed(map.sparks)
   const seen = new Set<SparkId>()
   const position = new Map<number, number>()
@@ -349,11 +361,17 @@ function applyTree(doc: Doc, root: TreeNode, map: BookmarkMap, tree: BookmarkTre
     doc.sparks.filter((spark) => seen.has(spark.id) || !mapped.has(spark.id)),
     position
   )
-  doc.labels = labels?.get(LISTED) ?? doc.labels
+  const stored = readData(viewData(), dataOf(tree, root, viewData()))
+  if (views) applyViews(doc, views, map, stored)
+  // An older one that starts syncing writes the labels only.
+  const [isOldViews, isOldLabels] = [views !== null && !knowsExtra(stored, 'words'), labels !== null && !labels.has(COMMAS)]
+  if (isOldLabels) keepSparkCommas(doc, own)
+  if (isOldViews) keepViewCommas(doc, own)
+  if (labels) doc.labels = labels.get(LISTED) ?? labelsLeft(own, doc, isOldLabels)
   doc.arranged = labels?.get(ARRANGED) ?? doc.arranged
   // A bookmark deleted in the browser takes its spark along, not the spark's labels.
   if (labels) keepLabels(doc, onceEach([...labels].flatMap(([id, names]) => (isBookmark(id) ? names : []))))
-  if (views) applyViews(doc, views, map, readData(viewData(), dataOf(tree, root, viewData())))
+  return (isOldLabels || isOldViews) && hasCommas(own)
 }
 
 // The folder with what's in it; undefined once it's deleted.
@@ -506,6 +524,9 @@ class Pusher {
       if (id !== undefined && spark.labels.length) labels[id] = spark.labels
     }
     if (!nodes.length && !Object.keys(labels).length) return
+    // Those of bookmarks not pulled yet may have lost some to an older FireDial: whoever has them still sees that.
+    const isWhole = synced.has(COMMAS) || ![...present].some((id) => !own.has(id))
+    if (isWhole && (present.size || Object.keys(labels).length)) labels[COMMAS] = []
     const sorted = Object.fromEntries(Object.entries(labels).sort(([a], [b]) => a.localeCompare(b))) // a reorder changes no label
     const urls = Object.keys(sorted).length || present.size ? labelDataUrls(sorted) : [] // no bookmark left to label
     await this.writeData(root, nodes, urls, 'FireDial labels')
@@ -643,9 +664,10 @@ export class BookmarkSync {
       this.wantPush = true
       return
     }
+    const folder = { isBehind: false }
     const applied = await this.store.commit(
       (doc) => {
-        applyTree(doc, root, map, this.tree)
+        folder.isBehind = applyTree(doc, root, map, this.tree)
         return undefined
       },
       { unchecked: true, ifRevision: syncedRev }
@@ -660,7 +682,8 @@ export class BookmarkSync {
     // folder doesn't have yet. Otherwise it finds nothing to do.
     const { sparks, views } = this.store.doc
     const ids = new Set(sparks.map((spark) => spark.id))
-    const isBehind = [...map.sparks.keys()].some((id) => !ids.has(id)) || normalViews(views).some(({ id }) => map.views && !map.views.has(id))
+    const isBehind =
+      folder.isBehind || [...map.sparks.keys()].some((id) => !ids.has(id)) || normalViews(views).some(({ id }) => map.views && !map.views.has(id))
     await this.kv.set({ bookmarkMap: serializeMap(map), syncedRev: isBehind ? 0 : this.store.revision })
     this.wantPush = true
   }

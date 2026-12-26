@@ -14,6 +14,8 @@ import {
   allocView,
   arrange,
   defaultPrefs,
+  deleteLabels,
+  keepingLabels,
   knownLabels,
   LabelName,
   LIMITS,
@@ -1112,7 +1114,13 @@ test('a spark without a bookmark is logged, and puts nothing about itself in the
   assert.equal(warnings.mock.calls[0]?.[0], 'FireDial bookmark sync:')
   const folder = context.api.folder().children ?? []
   const a = context.api.child('a').id
-  assert.deepEqual([...(readLabelData(folder.filter((node) => node.title === 'FireDial labels')) ?? [])], [[a, ['Work']]])
+  assert.deepEqual(
+    [...(readLabelData(folder.filter((node) => node.title === 'FireDial labels')) ?? [])],
+    [
+      [',', []],
+      [a, ['Work']]
+    ]
+  )
   const work = readViewData(folder.filter((node) => node.title === 'FireDial views'))?.find((view) => view.title === 'Work')
   assert.deepEqual(work?.order, [a])
 })
@@ -1281,6 +1289,137 @@ test('view data from an older FireDial: the views gone stay out, and nothing is 
   await settled(first, second)
   const listed = readViewData([first.api.child('FireDial views')])?.map((view) => view.kind)
   assert.deepEqual(listed, ['all', 'normal', 'normal'])
+})
+
+// The data as a FireDial writes it that knows no name with a comma: such a label is gone, of the views
+// called so the first is there, as View. It lists no labels either.
+function withoutCommas(api: FakeBookmarks, change: (view: Record<string, unknown>) => Record<string, unknown>[] = (view) => [view]): void {
+  const known = (labels: unknown): unknown[] =>
+    z
+      .array(z.string())
+      .parse(labels)
+      .filter((label) => !label.includes(','))
+  rewriteLabels(api, ({ '': _listed, '#': _arranged, ',': _commas, ...labels }) =>
+    Object.fromEntries(Object.entries(labels).map(([id, each]) => [id, known(each)]))
+  )
+  let isThere = false
+  olderViews(api, ({ kind, title, sort, order, rule }) => {
+    const { all, include, exclude } = z.object({ all: z.boolean(), include: z.unknown(), exclude: z.unknown() }).parse(rule)
+    const isUnread = String(title).includes(',')
+    if (isUnread && isThere) return []
+    isThere ||= isUnread
+    return change({ kind, title: isUnread ? 'View' : title, sort, order, rule: { all, include: known(include), exclude: known(exclude) } })
+  })
+}
+
+async function withCommas(): Promise<Setup> {
+  const context = await seeded()
+  await context.store.commit((doc) => {
+    keepingLabels(doc, [], () => {
+      for (const title of ['one, two', 'three, four']) allocView(doc, title)
+      spark(doc, 'd', 'three, four')
+      addLabels(doc.sparks.slice(0, 2), [LabelName.parse('red, blue')])
+      viewOf(doc, 'Home').rule.exclude = [LabelName.parse('no, never')]
+    })
+    return undefined
+  })
+  await context.settle()
+  return context
+}
+
+test('an older FireDial costs no label and no view name with a comma, and the bookmarks have them again', async () => {
+  const first = await withCommas()
+  const second = await secondDevice(first.api)
+  const { views } = structuredClone(first.store.doc)
+  const labels = labelsOf(first.store)
+  withoutCommas(first.api)
+  for (const { settle } of [first, second, first]) await settle()
+  await settled(first, second)
+  for (const { store } of [first, second]) {
+    assert.deepEqual(labelsOf(store), labels)
+    assert.deepEqual(
+      store.doc.views.map(({ title, rule }) => [title, rule]),
+      views.map(({ title, rule }) => [title, rule])
+    )
+  }
+  const third = await secondDevice(first.api)
+  assert.deepEqual(labelsOf(third.store), labels)
+  assert.deepEqual(
+    third.store.doc.views.map(({ title }) => title),
+    views.map(({ title }) => title)
+  )
+})
+
+test('an older FireDial that starts syncing writes the labels only, and costs none with a comma', async () => {
+  const first = await withCommas()
+  const labels = labelsOf(first.store)
+  const { views } = structuredClone(first.store.doc)
+  const listed = structuredClone(first.api.child('FireDial views').url)
+  withoutCommas(first.api)
+  first.api.child('FireDial views').url = listed ?? ''
+  // One that starts syncing now has nothing to put back, and doesn't say it has it all.
+  const second = await setup(first.api)
+  await second.store.commit((doc) => void spark(doc, 'mine'))
+  await second.settle()
+  for (const { settle } of [first, second]) await settle()
+  for (const { store } of [first, second])
+    assert.deepEqual(
+      labelsOf(store).filter((each) => each.length),
+      labels
+    )
+  assert.deepEqual(
+    first.store.doc.views.map(({ title, rule }) => [title, rule]),
+    views.map(({ title, rule }) => [title, rule])
+  )
+  await settled(first, second)
+})
+
+test('a view with a comma that an older FireDial renames or deletes is so here, and its others stay', async () => {
+  const change = async (there: (view: Record<string, unknown>) => Record<string, unknown>[]): Promise<string[]> => {
+    const context = await withCommas()
+    withoutCommas(context.api, (view) => (view['title'] === 'View' ? there(view) : [view]))
+    await context.settle()
+    return context.store.doc.views.map(({ title }) => title).toSorted()
+  }
+  assert.deepEqual(await change((view) => [{ ...view, title: 'New' }]), ['All', 'Home', 'Linux', 'New', 'three, four'])
+  assert.deepEqual(await change(() => []), ['All', 'Home', 'Linux', 'three, four'])
+})
+
+test('a label an older FireDial renames or takes away is gone here too, and one no spark had stays', async () => {
+  const first = await seeded()
+  await first.store.commit((doc) => {
+    doc.labels = ['Home', 'kept', 'Linux'].map((text) => LabelName.parse(text))
+    return undefined
+  })
+  await first.settle()
+  const second = await secondDevice(first.api)
+  rewriteLabels(first.api, ({ '': _listed, ...labels }) =>
+    Object.fromEntries(Object.entries(labels).map(([id, each]) => [id, JSON.stringify(each).includes('Linux') ? ['Tux'] : each]))
+  )
+  olderViews(first.api, (view) => [view['title'] === 'Linux' ? { ...view, title: 'Tux', rule: { all: false, include: ['Tux'], exclude: [] } } : view])
+  for (const { settle } of [first, second]) await settle()
+  await settled(first, second)
+  for (const { store } of [first, second]) {
+    assert.deepEqual(store.doc.labels, ['Home', 'kept'])
+    assert.deepEqual(knownLabels(store.doc), ['Home', 'kept', 'Tux'])
+  }
+})
+
+test('the only label, one with a comma, deleted on one device is gone on the other', async () => {
+  const first = await setup()
+  await first.store.commit((doc) => void spark(doc, 'a').labels.push(LabelName.parse('red, blue')))
+  await first.settle()
+  const second = await secondDevice(first.api)
+  await first.store.commit((doc) => {
+    keepingLabels(doc, ['red, blue'], () => {
+      deleteLabels(doc, ['red, blue'])
+    })
+    return undefined
+  })
+  await first.settle()
+  await second.settle()
+  assert.deepEqual(knownLabels(second.store.doc), [])
+  await settled(first, second)
 })
 
 test('All renamed on an older device is called All here', async () => {

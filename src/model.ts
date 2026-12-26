@@ -751,9 +751,10 @@ export function arrangeLabels(shelf: Shelf<Item>, sort: ViewSort, names: readonl
 export function moveLabels(doc: Doc, names: readonly LabelName[], target: LabelName, after: boolean): void {
   const all = arrangeLabels(doc, doc.prefs.labelListSort)
   doc.prefs.labelListSort = 'manual'
+  const moving = new Set(names.map(labelKey))
   doc.arranged = moved(
     all,
-    (name) => isOneOf(names, name),
+    (name) => moving.has(labelKey(name)),
     (name) => sameLabel(name, target),
     after
   )
@@ -822,8 +823,9 @@ export function joinLabels<S extends Item>(shelf: Shelf<S>, from: readonly strin
   const rename = (names: readonly LabelName[]): LabelName[] => onceEach(names.map((name) => (isOneOf(all, name) ? to : name)))
   const [old, renamed] = [new Set(all.map((name) => chipKey('label', name))), chipKey('label', to)]
   const others = from.filter((name) => !sameLabel(name, to))
-  // where it is already, it stays in its place
-  const inPlace = (names: readonly LabelName[]): LabelName[] => rename(isOneOf(names, to) ? without(names, others) : names)
+  // one there already stays in its place, also where it was never put in order
+  const isThere = isOneOf(shelf.labels ?? [], to)
+  const inPlace = (names: readonly LabelName[]): LabelName[] => rename(isThere ? without(names, others) : names)
   relabel(shelf.sparks, rename)
   setLabels(shelf, inPlace(shelf.labels ?? []))
   if (shelf.arranged) shelf.arranged = inPlace(shelf.arranged)
@@ -864,10 +866,12 @@ export function deleteLabels<S extends Item>(shelf: Shelf<S>, names: readonly st
 }
 
 // The labels of one doc once another has its sparks and views, which says nothing about the list: those no
-// spark or view had stay, and so do those still in use.
-export function labelsLeft(own: Doc, next: Doc): LabelName[] {
+// spark or view had stay, and so do those still in use. An older FireDial sees none with a comma: they stay too.
+export function labelsLeft(own: Doc, next: Doc, isOlder: boolean): LabelName[] {
   const [was, is] = [own, next].map((doc) => new Set(knownLabels({ ...doc, labels: [] }).map(labelKey)))
-  return own.labels.filter((name) => !was?.has(labelKey(name)) || is?.has(labelKey(name)))
+  const isUnseen = (name: string): boolean => isOlder && hasComma(name) && !is?.has(labelKey(name))
+  const left = own.labels.filter((name) => isUnseen(name) || !was?.has(labelKey(name)) || is?.has(labelKey(name)))
+  return onceEach([...left, ...labelsByAge(own).filter(isUnseen)])
 }
 
 // Keeps the labels of before that a change left without a spark: they stay until they're deleted.
@@ -889,14 +893,10 @@ export function keepingLabels<Result>(shelf: Shelf<Item>, gone: readonly string[
     if (listed) shelf.labels = listed // refused: nothing has changed
     throw error
   }
-  const used = new Set([...labelsOfViews(shelf), ...shelf.sparks.flatMap((spark) => spark.labels)].map(labelKey))
-  const after = [...(shelf.labels ?? []), ...before, ...labelsByAge(shelf)]
-  setLabels(
-    shelf,
-    after.filter((name) => !isOneOf(gone, name) || used.has(labelKey(name)))
-  )
-  // The list as it was says the same: left alone, or a change of nothing would be one.
-  if (listed && JSON.stringify(labelsByAge({ ...shelf, labels: listed })) === JSON.stringify(shelf.labels)) shelf.labels = listed
+  setLabels(shelf, [...(shelf.labels ?? []), ...without(before, gone), ...labelsByAge(shelf)])
+  // Nothing new, and the list as it was says the same: left alone, or a change of nothing would be one.
+  const now = JSON.stringify(shelf.labels)
+  if (listed && now === JSON.stringify(before) && now === JSON.stringify(labelsByAge({ ...shelf, labels: listed }))) shelf.labels = listed
   return result
 }
 
@@ -1072,6 +1072,44 @@ export function keepExtra(doc: Doc, own: Doc, extra: RuleExtra): void {
     if (extra === 'words' && kept.rule.words.length) view.order = keepPlaces(kept.order, view.order)
   }
 }
+
+// A FireDial from before any text was a name drops labels with a comma, and calls a view called so View.
+const hasComma = (name: string): boolean => name.includes(',')
+const NO_NAME = LabelName.parse('View')
+export const isCalledView = ({ kind, title }: View): boolean => kind === 'normal' && (hasComma(title) || sameLabel(title, NO_NAME))
+
+// Those of own with a comma are back in their places.
+function withCommas(read: readonly LabelName[], own: readonly LabelName[]): LabelName[] {
+  return own.some(hasComma) ? onceEach([...own.filter((name) => hasComma(name) || read.includes(name)), ...read]) : [...read]
+}
+
+// What such a FireDial wrote gets back what it couldn't read, as own has it.
+export function keepSparkCommas(doc: Doc, own: Doc): void {
+  const labels = new Map(own.sparks.map((spark) => [spark.id, spark.labels]))
+  for (const spark of doc.sparks) spark.labels = withCommas(spark.labels, labels.get(spark.id) ?? []).slice(0, LIMITS.labelsPerSpark)
+}
+
+// Of the views it calls View it has only the first: the others can't have been deleted there.
+export function keepViewCommas(doc: Doc, own: Doc): void {
+  const views = new Map(own.views.map((view) => [view.id, view]))
+  for (const view of normalViews(doc.views)) {
+    const kept = views.get(view.id)
+    if (!kept || ![kept.title, ...kept.rule.include, ...kept.rule.exclude].some(hasComma)) continue
+    if (view.title === NO_NAME) view.title = kept.title
+    const [include, exclude] = [withCommas(view.rule.include, kept.rule.include), withCommas(view.rule.exclude, kept.rule.exclude)]
+    view.rule = withOrder({ ...view.rule, include, exclude, order: [...kept.rule.order] })
+    view.order = keepPlaces(kept.order, view.order)
+  }
+  const unseen = new Set(own.views.filter(isCalledView).slice(1))
+  for (const [at, view] of own.views.entries()) {
+    if (!unseen.has(view) || doc.views.some(({ id }) => id === view.id)) continue
+    const before = own.views[at - 1]
+    doc.views.splice(doc.views.findIndex(({ id }) => id === before?.id) + 1, 0, structuredClone(view))
+  }
+}
+
+// Whether there's anything in it that such a FireDial can't read.
+export const hasCommas = (doc: Doc): boolean => [...knownLabels(doc), ...doc.views.map(({ title }) => title)].some(hasComma)
 
 // Duplicates: sparks whose addresses are the same, compared as Firefox stores them and nothing
 // else: # and www count.

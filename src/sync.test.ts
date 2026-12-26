@@ -4,10 +4,28 @@ import * as z from 'zod/mini'
 
 import type { Drive, DriveFile } from './drive.ts'
 import { OfflineError, SignInError } from './drive.ts'
-import { allocSpark, allocView, emptyDoc, LabelName, LIMITS, newThumbId, SparkId, SparkUrl, toLabel } from './model.ts'
+import {
+  addLabels,
+  addTo,
+  allocSpark,
+  allocView,
+  arrangeLabels,
+  deleteLabels,
+  emptyDoc,
+  keepingLabels,
+  knownLabels,
+  LabelName,
+  LIMITS,
+  newThumbId,
+  removeLabels,
+  renameLabel,
+  SparkId,
+  SparkUrl,
+  toLabel
+} from './model.ts'
 import type { Doc, Rule } from './model.ts'
 import { backupName } from './backup.ts'
-import { Store, thumbKey } from './store.ts'
+import { docItems, parseDoc, Store, thumbKey } from './store.ts'
 import type { KeyValue, Lock } from './store.ts'
 import { parseSyncState, rebase, Sync, syncCommandSchema } from './sync.ts'
 import type { Keep } from './sync.ts'
@@ -639,7 +657,7 @@ test('rebase: labels kept without a spark come and go on both sides; without a c
   assert.deepEqual(rebase(base, doc('stays', 'gone there', 'mine'), doc('stays', 'gone here', 'theirs')).labels, ['stays', 'theirs', 'mine'])
   assert.deepEqual(rebase(base, base, doc('theirs')).labels, ['theirs'])
   assert.deepEqual(rebase(base, doc(), base).labels, [])
-  assert.deepEqual(rebase(base, doc('STAYS', 'gone here', 'gone there'), base).labels, ['gone here', 'gone there', 'STAYS'], 'spelled anew')
+  assert.deepEqual(rebase(base, doc('STAYS', 'gone here', 'gone there'), base).labels, ['STAYS', 'gone here', 'gone there'], 'spelled anew')
 })
 
 test('rebase: the same new view on both sides is one; one with another filter, or a second one of its own, is not', () => {
@@ -1704,4 +1722,143 @@ test('a pull with news asks Drive for its files once', async () => {
   }
   await b.sync.run(true)
   assert.equal(lists, 1)
+})
+
+const names = (...labels: string[]): LabelName[] => labels.map((text) => LabelName.parse(text))
+const wear = (doc: Doc, title: string, ...labels: string[]): Doc['sparks'][number] =>
+  allocSpark(doc, { title: toLabel(title), url: SparkUrl.parse(`https://${title}.example/`), thumb: null, labels: names(...labels) })
+const edit = (store: Store, gone: string[], change: (doc: Doc) => void): Promise<boolean> =>
+  commit(store, (doc) => {
+    keepingLabels(doc, gone, () => {
+      change(doc)
+    })
+  })
+
+test('a label deleted or renamed in one browser stays so when the other one changes something else, listed before or not', async () => {
+  const changes: [string, (doc: Doc) => void][] = [
+    [
+      'x',
+      (doc) => {
+        deleteLabels(doc, ['x'])
+      }
+    ],
+    ['press', (doc) => void renameLabel(doc, 'x', 'press')]
+  ]
+  for (const [label, change] of changes) {
+    const drive = new FakeDrive()
+    const a = await browserWith(drive)
+    await commit(a.store, (doc) => {
+      wear(doc, 'one', 'x', 'y')
+      wear(doc, 'two', 'z')
+    })
+    await a.sync.start('a')
+    const b = await synced(drive)
+    await edit(b.store, ['x'], change)
+    await b.sync.run(false)
+    await edit(a.store, [], (doc) => void doc.sparks.pop())
+    await a.sync.run(true)
+    await b.sync.run(true)
+    for (const { store } of [a, b]) assert.deepEqual(knownLabels(store.doc), label === 'x' ? ['y', 'z'] : ['press', 'y', 'z'])
+  }
+})
+
+test('a new label stays when another browser deletes its only spark meanwhile', async () => {
+  const drive = new FakeDrive()
+  const a = await synced(drive, 'one', 'two')
+  const b = await synced(drive)
+  await edit(a.store, [], (doc) => void addLabels(doc.sparks.slice(1), names('new')))
+  await edit(b.store, [], (doc) => void doc.sparks.pop())
+  await a.sync.run(false)
+  await b.sync.run(true)
+  await a.sync.run(true)
+  for (const { store } of [a, b]) assert.deepEqual([titles(store), knownLabels(store.doc)], [['one'], ['new']])
+})
+
+test('rebase: the labels keep the order another browser gave them while some were renamed or deleted here', () => {
+  const base: Doc = { ...emptyDoc(), labels: names('a', 'b', 'c'), arranged: names('a', 'b', 'c') }
+  const remote: Doc = { ...structuredClone(base), arranged: names('c', 'b', 'a') }
+  const local = structuredClone(base)
+  deleteLabels(local, ['b'])
+  assert.deepEqual(arrangeLabels(rebase(base, local, remote), 'manual'), ['c', 'a'])
+  local.arranged = names('c', 'a')
+  remote.arranged = names('b', 'a', 'c')
+  assert.deepEqual(arrangeLabels(rebase(base, local, remote), 'manual'), ['c', 'a'], 'moved here as well: the last one counts')
+  renameLabel(base, 'b', 'x')
+  assert.deepEqual(rebase(remote, { ...base, arranged: names('a', 'x', 'c') }, { ...remote, arranged: remote.arranged }).arranged, ['a', 'x', 'c'], 'only here')
+})
+
+test('rebase: a renamed label is as old as it was, also when the other browser changed something else', () => {
+  const base: Doc = { ...emptyDoc(), labels: names('a', 'b') }
+  const [local, remote] = [structuredClone(base), structuredClone(base)]
+  renameLabel(local, 'a', 'x')
+  remote.prefs.columns = 4
+  assert.deepEqual(rebase(base, local, remote).labels, ['x', 'b'])
+})
+
+// What Drive has once a FireDial that knows no name with a comma took it and changed something.
+function writeWithoutCommas(drive: FakeDrive, change: (doc: Doc) => void): void {
+  const state = stateOn(drive)
+  const { version, doc: raw, ...rest } = z.looseObject({ version: z.number(), doc: z.looseObject({}) }).parse(JSON.parse(state.content))
+  const doc = parseDoc(raw)
+  const known = (labels: readonly LabelName[]): LabelName[] => labels.filter((label) => !label.includes(','))
+  for (const spark of doc.sparks) spark.labels = known(spark.labels)
+  for (const each of doc.views) if (each.title.includes(',')) each.title = LabelName.parse('View')
+  doc.views = doc.views.filter((each, at) => doc.views.findIndex(({ title }) => title === each.title) === at)
+  change(doc)
+  const views = doc.views.map((each) => ({ ...each, rule: { all: each.rule.all, include: known(each.rule.include), exclude: known(each.rule.exclude) } }))
+  state.content = JSON.stringify({ ...rest, version: version + 1, doc: older({ ...docItems(doc), views }) })
+  state.props = { ...state.props, version: String(version + 1) }
+}
+
+test('an older FireDial costs no label and no view name with a comma, and what it does change comes', async () => {
+  const drive = new FakeDrive()
+  const a = await browserWith(drive)
+  await edit(a.store, [], (doc) => {
+    addTo([wear(doc, 'one', 'x', 'old', 'red, blue')], allocView(doc, 'cats, dogs'))
+    wear(doc, 'two', 'red, blue')
+    allocView(doc, 'Plain').rule = { all: true, include: names('red, blue', 'x'), exclude: names('no, never'), words: [], order: [], strict: true }
+    allocView(doc, 'salt, pepper')
+  })
+  await a.sync.start('a')
+  const b = await synced(drive)
+  const views = structuredClone(a.store.doc.views)
+  writeWithoutCommas(drive, (doc) => {
+    addLabels(doc.sparks, names('theirs'))
+    removeLabels(doc.sparks, ['old'])
+  })
+  for (const { sync } of [a, b, a, b]) await sync.run(true)
+  const written = stateOn(drive).content
+  for (const { store, sync } of [a, b]) {
+    await sync.run(true)
+    assert.deepEqual(
+      store.doc.sparks.map((spark) => spark.labels),
+      [
+        ['x', 'red, blue', 'cats, dogs', 'theirs'],
+        ['red, blue', 'theirs']
+      ]
+    )
+    assert.deepEqual(store.doc.views, views)
+  }
+  assert.equal(stateOn(drive).content, written, 'settled')
+  const c = await synced(drive)
+  assert.deepEqual(c.store.doc.views, views, 'it is on Drive again')
+})
+
+test('of the views with a comma an older FireDial has one: renamed or deleted there it is so here, the others stay', async () => {
+  const change = async (there: (doc: Doc) => void): Promise<string[]> => {
+    const drive = new FakeDrive()
+    const a = await browserWith(drive)
+    await edit(a.store, [], (doc) => {
+      for (const title of ['one, two', 'Plain', 'three, four']) allocView(doc, title)
+      wear(doc, 'last', 'gone, there')
+    })
+    await a.sync.start('a')
+    writeWithoutCommas(drive, there)
+    await a.sync.run(true)
+    assert.ok(knownLabels(a.store.doc).includes(LabelName.parse('gone, there')))
+    return a.store.doc.views.map(({ title }) => title)
+  }
+  assert.deepEqual(await change((doc) => void (view(doc, 'View').title = LabelName.parse('New'))), ['All', 'New', 'Plain', 'three, four'])
+  assert.deepEqual(await change((doc) => void (doc.views = doc.views.filter(({ title }) => title !== 'View'))), ['All', 'Plain', 'three, four'])
+  assert.deepEqual(await change((doc) => void (doc.sparks = [])), ['All', 'one, two', 'Plain', 'three, four'])
 })
