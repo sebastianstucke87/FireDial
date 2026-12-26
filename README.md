@@ -8,8 +8,8 @@ Minimal speed dial for your bookmarks in Firefox and Chrome! Completely free and
 
 <p>
   <img width="32%" src="browsers/shared/screenshots/search.png" alt="A search in dark, Violet: the sparks, views and labels it finds"/>
-  <img width="32%" src="browsers/shared/screenshots/labels.png" alt="The label Open Web in light, Ocean, with colorful labels on the sparks"/>
-  <img width="32%" src="browsers/shared/screenshots/edit.png" alt="Edit in dark, Teal: four sparks selected, the settings beside them"/>
+  <img width="32%" src="browsers/shared/screenshots/labels.png" alt="All sparks in light, Ocean, with their colorful labels"/>
+  <img width="32%" src="browsers/shared/screenshots/edit.png" alt="The duplicates in dark, Teal: four sparks selected, the settings beside them"/>
 </p>
 
 ## Install
