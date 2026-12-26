@@ -32,8 +32,12 @@ const MEASURED: Readonly<Record<string, number>> = {
   'spec-built-in.test.ts': 43,
   'spec-edit.test.ts': 47,
   'spec-labels.test.ts': 48,
+  'spec-menus.test.ts': 42,
+  'spec-open.test.ts': 45,
+  'spec-settings.test.ts': 42,
   'spec-views.test.ts': 46,
   'spec.test.ts': 40,
+  'sync.test.ts': 35,
   'views.test.ts': 28,
   'walk.test.ts': 20
 }

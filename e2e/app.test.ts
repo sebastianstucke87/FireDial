@@ -246,7 +246,7 @@ test('the sidebar is called Settings, with an icon and a title per section', asy
     [
       'Look #i-droplet',
       'Views #i-sidebar',
-      'Sparks #i-grid',
+      'Sparks #i-flame',
       'Sync #i-sync',
       'Backup #i-archive',
       'Import #i-download',
@@ -354,7 +354,7 @@ test('the spark modal has sections like the sidebar, and says Add for a new spar
     await js(
       "return [...document.querySelectorAll('#sparkModal .Section__head')].map((head) => `${head.textContent} ${head.querySelector('use').getAttribute('href')}`)"
     ),
-    ['Preview #i-image', 'Spark #i-grid', 'Labels #i-tag']
+    ['Preview #i-image', 'Spark #i-flame', 'Labels #i-tag']
   )
   assert.deepEqual(
     await js(

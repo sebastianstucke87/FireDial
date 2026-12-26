@@ -52,6 +52,17 @@ test('a fresh install starts empty with a welcome, in every new tab while there 
   await checkNoticeAboveWelcome(driver, (what, check) => until(driver, what, check))
   await driver.navigate().refresh()
   await until(driver, 'the welcome after an import that brought nothing', () => js<boolean>("return document.querySelector('#welcomeModal').open"))
+  const warns = (): Promise<boolean> => js("return document.querySelector('#welcomeModal [value=examples] .icon').checkVisibility()")
+  assert.equal(await warns(), false, 'nothing there to replace: it asks nothing')
+  // A label without a spark is something to replace.
+  const reopened = async (labels: string[]): Promise<void> => {
+    await driver.executeAsyncScript('const [labels, done] = arguments; browser.storage.local.set({ labels }).then(done)', labels)
+    await driver.navigate().refresh()
+    await until(driver, 'the welcome', () => js<boolean>("return document.querySelector('#welcomeModal').open"))
+  }
+  await reopened(['kept'])
+  assert.equal(await warns(), true, 'now it asks, and says so with a !')
+  await reopened([])
   await driver.findElement({ css: '#welcomeModal [value=examples]' }).click()
   await until(
     driver,

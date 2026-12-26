@@ -406,6 +406,41 @@ test('a narrow window has no sidebar: its dropdown has the views and the labels,
   })
 })
 
+test('a narrow window only shows: the menu of a view or label deletes nothing there', async () => {
+  await seed({ views: ['Work'], labels: ['idle'] })
+  await open('Empty')
+  await narrow(async () => {
+    for (const at of [0, 1]) {
+      // sent by the page: the narrow window may draw the tiles once more
+      await js(
+        "document.querySelectorAll('#sparks .ViewTile')[arguments[0]].dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))",
+        at
+      )
+      await is('its menu', () => texts('.ContextMenu__item'), ['Open all'])
+      await press(Key.ESCAPE)
+    }
+  })
+})
+
+test('where the settings lie over the page, every pencil is beside them', async () => {
+  await seed()
+  await edit()
+  try {
+    for (const width of [720, 760, 900, 1000]) {
+      await driver.manage().window().setRect({ width, height: 800 })
+      await is(
+        `${width} px`,
+        () =>
+          js<number>(`const from = document.querySelector('#options').getBoundingClientRect().left
+            return [...document.querySelectorAll('#sparks .EditSpark')].filter((each) => each.getBoundingClientRect().right > from).length`),
+        0
+      )
+    }
+  } finally {
+    await driver.manage().window().setRect({ width: 1400, height: 900 })
+  }
+})
+
 test('one setting shows and hides the counts of the entries, views and labels', async () => {
   await seed({ views: ['news'] })
   await edit()

@@ -1,0 +1,194 @@
+// The rules of spec/settings.md.
+
+import assert from 'node:assert/strict'
+import { By, Key, Origin } from 'selenium-webdriver'
+import { NAME, NAMES, namesIn, runRules } from './rules.ts'
+import * as page from './seeded.ts'
+import { driver, is, js, until } from './seeded.ts'
+
+const click = async (xpath: string): Promise<void> => driver.findElement(By.xpath(xpath)).click()
+const group = (name: string): string => `//aside[@id='options']//div[@role='group' and @aria-label='${name}']`
+const sparksGroup = "//aside[@id='options']//section[h3[normalize-space()='Sparks']]//div[@aria-label='Duplicates']"
+const button = (text: string): string => `button[normalize-space()='${text}']`
+const pressed = (xpath: string): Promise<string> => driver.findElement(By.xpath(`${xpath}/button[@aria-pressed='true']`)).getText()
+
+const SLIDERS: Readonly<Record<string, string>> = { Columns: 'columns', Spacing: 'density' }
+const sliderId = (name: string): string => SLIDERS[name] ?? ''
+
+// As it was before the rule changed it.
+let gap = 0
+let width = 0
+let backups = 0
+const gapNow = (): Promise<number> => js("return parseFloat(getComputedStyle(document.querySelector('#sparks .Spark').parentElement).columnGap)")
+const widthNow = (): Promise<number> => js("return Math.round(document.querySelector('.Rail').getBoundingClientRect().width)")
+const downloads = (): Promise<number> =>
+  driver.executeAsyncScript('const done = arguments[0]; browser.downloads.search({}).then((found) => done(found.length))')
+
+async function dragEdge(by: number): Promise<void> {
+  width = await widthNow()
+  const edge = await driver.findElement(By.id('railResize'))
+  await driver.actions().move({ origin: edge }).press().move({ origin: Origin.POINTER, x: by, y: 0 }).release().perform()
+}
+
+async function slide(name: string, to: string): Promise<void> {
+  gap = await gapNow()
+  const slider = await driver.findElement(By.id(sliderId(name)))
+  const least = Number(await slider.getAttribute('min'))
+  await slider.sendKeys(Key.HOME, ...Array.from({ length: Number(to) - least }, () => Key.ARROW_RIGHT))
+}
+
+// The computed background of an element, as the browser says it.
+const background = (selector: string): Promise<string> => js('return getComputedStyle(document.querySelector(arguments[0])).backgroundColor', selector)
+const accent = (): Promise<string> => background('#editToggle')
+const rgb = (hex: string): string => `rgb(${[1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16)).join(', ')})`
+const isDark = (): Promise<boolean> =>
+  js('const [r, g, b] = getComputedStyle(document.body).backgroundColor.match(/[\\d.]+/g).map(Number); return (r + g + b) / 3 < 128')
+
+const spark = '#sparks .Spark[data-id]'
+const shownNames = (): Promise<number> =>
+  js(`return [...document.querySelectorAll('${spark} .Title')].filter((each) => each.checkVisibility() && each.getBoundingClientRect().width > 1).length`)
+const shownPreviews = (): Promise<number> => page.count(`${spark} .Thumb img`)
+
+const offSettings = async (): Promise<string[]> => {
+  const off: Readonly<Record<string, string>> = {
+    Layout: '#layoutPick .Dropdown__button',
+    Columns: '#columns',
+    Names: "[data-setting='titles'] button",
+    Previews: "[data-setting='previews'] button"
+  }
+  const found: string[] = []
+  for (const [name, selector] of Object.entries(off))
+    if (await js<boolean>('return [...document.querySelectorAll(arguments[0])].every((each) => each.disabled)', selector)) found.push(name)
+  return found
+}
+
+const removeAccess = (): Promise<unknown> =>
+  driver.executeAsyncScript("const done = arguments[0]; browser.permissions.remove({ origins: ['<all_urls>'] }).then(done, done)")
+
+const labelsKept = async (): Promise<string[]> => (await page.stored<string[] | undefined>('labels')) ?? []
+
+runRules('settings.md', {
+  seed: { previews: true },
+  given: [
+    ['without site access', removeAccess],
+    [
+      'with site access',
+      async () => {
+        // granted by the button, as the user does it
+        await page.edit()
+        const allow = await driver.findElement(By.id('allowSites'))
+        if (await allow.isEnabled()) await allow.click()
+        await until('site access', async () => !(await allow.isEnabled()))
+        await page.edit()
+      }
+    ]
+  ],
+  do: [
+    [
+      `pick ${NAME} for ${NAME}`,
+      async (value = '', name = '') => {
+        await click(`${group(name)}/${button(value)}`)
+      }
+    ],
+    [
+      `pick ${NAME} for the duplicate sparks`,
+      async (value = '') => {
+        backups = await downloads()
+        await click(`${sparksGroup}/${button(value)}`)
+      }
+    ],
+    [
+      `enter the color ${NAME}`,
+      async (hex = '') => {
+        await driver.findElement(By.id('customColor')).click()
+        await page.retype(hex)
+        await page.press(Key.ENTER)
+      }
+    ],
+    [`set ${NAME} to ${NAME}`, (name = '', to = '') => slide(name, to)],
+    ["drag the sidebar's edge right", () => dragEdge(70)],
+    ["drag the sidebar's edge far left", () => dragEdge(-200)],
+    [
+      `pick the layout ${NAME}`,
+      async (name = '') => {
+        await js("document.querySelector('#layoutPick').scrollIntoView({ block: 'center' })")
+        await driver.executeAsyncScript('const done = arguments[0]; requestAnimationFrame(() => setTimeout(done, 50))') // the scroll closes what's open
+        await click("//div[@id='layoutPick']//button[contains(@class,'Dropdown__button')]")
+        await click(`//div[@id='layoutPick']//button[@role='option' and normalize-space()='${name}']`)
+      }
+    ],
+    [`press ${NAME}`, (name = '') => click(`//aside[@id='options']//${button(name)}`)],
+    [
+      `confirm ${NAME}`,
+      async (name = '') => {
+        await driver.findElement(By.css('dialog[open] .Confirm input, .Confirm[open] input')).click()
+        await click(`//dialog[@open]//${button(name)}`)
+        await until('the question to close', () => js("return document.querySelector('dialog[open].Confirm, dialog[open] .Confirm') === null"))
+      }
+    ],
+    ['click the site access button', () => driver.findElement(By.id('allowSites')).click()]
+  ],
+  then: [
+    [
+      `the question says ${NAME}`,
+      (text = '') => until(`the question ${text}`, () => js("return document.querySelector('dialog[open]').textContent.includes(arguments[0])", text))
+    ],
+    ['the page is (dark|light)', (which) => is('dark', isDark, which === 'dark')],
+    [`${NAME} shows ${NAME}`, (name = '', value = '') => is(name, () => pressed(group(name)), value)],
+    [`the duplicate sparks show ${NAME}`, (value = '') => is('duplicate sparks', () => pressed(sparksGroup), value)],
+    [
+      `the accent is the color of ${NAME}`,
+      async (name = '') => {
+        const dot = await js<string>(
+          "return getComputedStyle(document.querySelector(`.Swatch[data-value='${arguments[0]}'] i`)).backgroundColor",
+          name.toLowerCase()
+        )
+        await is('the accent', accent, dot)
+      }
+    ],
+    [`the accent is ${NAME}`, (hex = '') => is('the accent', accent, rgb(hex))],
+    ['the sidebar is wider', () => until('a wider sidebar', async () => (await widthNow()) === width + 70)],
+    ['the sidebar is 220 wide', () => is('the sidebar', widthNow, 220)],
+    [
+      `there are ${NAME} columns`,
+      (count = '') =>
+        is(
+          'columns',
+          () => js("return getComputedStyle(document.querySelector('#sparks .Spark').parentElement).gridTemplateColumns.split(' ').length"),
+          Number(count)
+        )
+    ],
+    [`${NAME} stands at ${NAME}`, (name = '', value = '') => is(name, () => js('return document.getElementById(arguments[0]).value', sliderId(name)), value)],
+    ['the sparks are further apart', () => until('a wider gap', async () => (await gapNow()) > gap)],
+    ['the sparks are closer together', () => until('a narrower gap', async () => (await gapNow()) < gap)],
+    [
+      'every spark has its own line',
+      () =>
+        until('one a line', () =>
+          js(`const tops = [...document.querySelectorAll('${spark}')].map((each) => each.offsetTop); return new Set(tops).size === tops.length`)
+        )
+    ],
+    [`the layout shows ${NAME}`, (name = '') => is('the layout', () => js("return document.querySelector('#layoutPick button').textContent"), name)],
+    [`off are ${NAMES}`, (names = '') => is('the settings off', offSettings, namesIn(names))],
+    ['no spark shows its name', () => is('names shown', shownNames, 0)],
+    ['no spark shows its preview', () => is('previews shown', shownPreviews, 0)],
+    ['every spark shows its preview', () => until('all previews', async () => (await shownPreviews()) === (await page.count(spark)))],
+    [`the built-in views are ${NAMES}`, (names = '') => is('the built-in views', () => page.texts('.Rail .Group--fixed .Name'), namesIn(names))],
+    [
+      `${NAME} waits for the box`,
+      async (name = '') => {
+        const confirm = await driver.findElement(By.xpath(`//dialog[@open]//${button(name)}`))
+        assert.equal(await confirm.isEnabled(), false)
+        await driver.findElement(By.css('dialog[open] input[type=checkbox]')).click()
+        await until(`${name} on`, () => confirm.isEnabled())
+      }
+    ],
+    ['a backup is saved', () => until('a new download', async () => (await downloads()) === backups + 1)],
+    [
+      `the site access button says ${NAME} and is off`,
+      (text = '') => is('site access', () => js("const b = document.getElementById('allowSites'); return [b.textContent, b.disabled]"), [text, true])
+    ],
+    [`the labels include ${NAME}`, (name = '') => until(`the label ${name}`, async () => (await labelsKept()).includes(name))],
+    [`the labels do not include ${NAME}`, (name = '') => until(`no label ${name}`, async () => !(await labelsKept()).includes(name))]
+  ]
+})

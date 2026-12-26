@@ -1,0 +1,82 @@
+# Settings
+
+The panel beside the sparks while Edit is on. A setting changes what it names at once, shows what is
+picked and is still so after a reload. A button with the warning sign asks with a box to tick, and the
+button of the question has the same name.
+
+| Spark | Labels | URL            |
+| ----- | ------ | -------------- |
+| Alpha | news   |                |
+| Beta  |        |                |
+| Gamma | web    | gamma          |
+| Gamma | wiki   | gamma          |
+| Delta | help   | delta          |
+| Delta | web    | delta          |
+| Docs  |        | docs           |
+| Docs  |        | docs?from=mail |
+
+| View |
+| ---- |
+| news |
+| Mine |
+
+| Label |
+| ----- |
+| Idle  |
+
+## Look
+
+| Rule | Given      | Do                                                                         | Then                                                            |
+| ---- | ---------- | -------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| T1   | Edit is on | pick `Dark` for `Theme`                                                    | the page is dark; `Theme` shows `Dark`                          |
+| T2   | Edit is on | pick `Dark` for `Theme`; reload; turn Edit on                              | the page is dark; `Theme` shows `Dark`                          |
+| T3   | Edit is on | pick `Dark` for `Theme`; pick `Light` for `Theme`                          | the page is light; `Theme` shows `Light`                        |
+| T4   | Edit is on | pick `Ocean` for `Color`; reload; turn Edit on                             | the accent is the color of `Ocean`; `Color` shows `Ocean`       |
+| T5   | Edit is on | pick `Custom` for `Color`; enter the color `#00695c`                       | the accent is `#00695c`; `Color` shows `Custom`                 |
+| T6   | Edit is on | pick `Custom` for `Color`; enter the color `#00695c`; reload; turn Edit on | the accent is `#00695c`; `Color` shows `Custom`                 |
+| T7   | Edit is on | pick `Ocean` for `Color`; undo                                             | the accent is the color of `FireDial`; `Color` shows `FireDial` |
+| T8   | Edit is on | drag the sidebar's edge right; reload                                      | the sidebar is wider                                            |
+| T9   | Edit is on | drag the sidebar's edge far left; reload                                   | the sidebar is 220 wide                                         |
+
+## Sparks
+
+| Rule | Given      | Do                                                           | Then                                                                      |
+| ---- | ---------- | ------------------------------------------------------------ | ------------------------------------------------------------------------- |
+| T10  | Edit is on | set `Columns` to `3`; reload; turn Edit on                   | there are `3` columns; `Columns` stands at `3`                            |
+| T11  | Edit is on | set `Spacing` to `5`; reload; turn Edit on                   | the sparks are further apart; `Spacing` stands at `5`                     |
+| T12  | Edit is on | set `Spacing` to `1`                                         | the sparks are closer together; `Spacing` stands at `1`                   |
+| T13  | Edit is on | pick the layout `Rows`; reload; turn Edit on                 | every spark has its own line; the layout shows `Rows`; off are `Columns`  |
+| T14  | Edit is on | pick `Hide` for `Names`; reload; turn Edit on                | no spark shows its name; `Names` shows `Hide`; the list is `news`, `Mine` |
+| T15  | Edit is on | pick `Icon` for `Previews`; reload; turn Edit on             | no spark shows its preview; `Previews` shows `Icon`                       |
+| T16  | Edit is on | pick `Icon` for `Previews`; pick `Screenshot` for `Previews` | every spark shows its preview; `Previews` shows `Screenshot`              |
+| T17  | Edit is on | open `Duplicates`                                            | off are `Layout`, `Columns`, `Names`, `Previews`                          |
+| T18  | Edit is on | open `Duplicates`; open `All`                                | off are nothing                                                           |
+
+## Built-in views
+
+| Rule | Given      | Do                                                                         | Then                                                                                                |
+| ---- | ---------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| T19  | Edit is on | pick `Hide` for `Empty`; pick `Hide` for `Unlabeled`; reload; turn Edit on | the built-in views are `All`, `Duplicates`, `Offline`; `Empty` shows `Hide`                         |
+| T20  | Edit is on | pick `Hide` for `Offline`; pick `Show` for `Offline`; reload; turn Edit on | the built-in views are `All`, `Duplicates`, `Empty`, `Offline`, `Unlabeled`; `Offline` shows `Show` |
+
+## Merge duplicates
+
+| Rule | Given      | Do                                                                           | Then                                                                                                                                                                                               |
+| ---- | ---------- | ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| T21  | Edit is on | pick `Merge` for the duplicate sparks                                        | the dialog is `Merge duplicates`; the question says `Merge 4 sparks that share a URL into 2, and new ones as they come. A backup is saved to Downloads first.`; `Merge` waits for the box          |
+| T22  | Edit is on | pick `Merge` for the duplicate sparks; click `Cancel`                        | the sparks are `Alpha`, `Beta`, `Gamma`, `Gamma`, `Delta`, `Delta`, `Docs`, `Docs`; the duplicate sparks show `Allow`                                                                              |
+| T23  | Edit is on | pick `Merge` for the duplicate sparks; confirm `Merge`                       | the sparks are `Alpha`, `Beta`, `Gamma`, `Delta`, `Docs`, `Docs`; `Gamma` has the labels `web`, `wiki`; `Delta` has the labels `help`, `web`; the duplicate sparks show `Merge`; a backup is saved |
+| T24  | Edit is on | pick `Merge` for the duplicate sparks; confirm `Merge`                       | beside Undo it says `4 merged into 2`                                                                                                                                                              |
+| T25  | Edit is on | pick `Merge` for the duplicate sparks; confirm `Merge`; reload; turn Edit on | the duplicate sparks show `Merge`                                                                                                                                                                  |
+| T26  | Edit is on | pick `Merge` for the duplicate sparks; confirm `Merge`; undo                 | the sparks are `Alpha`, `Beta`, `Gamma`, `Gamma`, `Delta`, `Delta`, `Docs`, `Docs`; the duplicate sparks show `Allow`                                                                              |
+
+## Site access and starting fresh
+
+| Rule | Given                           | Do                                                                              | Then                                                                                                                                                              |
+| ---- | ------------------------------- | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| T27  | without site access; Edit is on | click the site access button                                                    | the site access button says `Site access allowed` and is off                                                                                                      |
+| T28  | Edit is on                      | pick `Dark` for `Theme`; press `Reset settings`; confirm `Reset settings`       | `Theme` shows `System`; the list is `news`, `Mine`; the sparks are `Alpha`, `Beta`, `Gamma`, `Gamma`, `Delta`, `Delta`, `Docs`, `Docs`; the labels include `Idle` |
+| T29  | with site access; Edit is on    | press `Reset settings`; confirm `Reset settings`                                | the site access button says `Site access allowed` and is off                                                                                                      |
+| T30  | Edit is on                      | press `Delete all`                                                              | `Delete all` waits for the box                                                                                                                                    |
+| T31  | with site access; Edit is on    | press `Delete all`; confirm `Delete all`; turn Edit on                          | the sparks are nothing; the list is nothing; the labels do not include `Idle`; the site access button says `Site access allowed` and is off                       |
+| T32  | with site access; Edit is on    | pick `Dark` for `Theme`; press `Start over`; confirm `Start over`; turn Edit on | the sparks are nothing; the list is nothing; `Theme` shows `System`; the site access button says `Site access allowed` and is off                                 |

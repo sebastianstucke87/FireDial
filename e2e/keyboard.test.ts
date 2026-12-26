@@ -374,3 +374,50 @@ test('each group of settings has a name, and the icon buttons of the bottom bar 
   for (const [id, title, name] of buttons) assert.ok(title && name, `${id}: title "${title}", name "${name}"`)
   assert.equal(buttons.find(([id]) => id === 'removeFromView')?.[2], 'Remove from news')
 })
+
+// What the keyboard is on shows it by more than a slightly different grey: a ring, its own or around it.
+test('everything the keyboard reaches shows that it is there', async () => {
+  // Those without a ring whose looks (borders, shadows, their own and around them) stay the same.
+  const plain = (within: string): Promise<string[]> =>
+    js(
+      `const still = new CSSStyleSheet()
+      still.replaceSync('*, *::before, *::after { transition: none !important }')
+      document.adoptedStyleSheets = [still]
+      const looks = (node) => {
+        const all = []
+        for (let each = node, up = 0; each && up < 4; each = each.parentElement, up++)
+          for (const part of [null, '::before', '::after']) {
+            const { outlineStyle, outlineColor, boxShadow, borderColor, backgroundColor } = getComputedStyle(each, part)
+            all.push(outlineStyle === 'none' ? '' : outlineColor, boxShadow, borderColor, part && backgroundColor) // the line of the sidebar's edge
+          }
+        return all.join()
+      }
+      return [...document.querySelectorAll(arguments[0])]
+        .flatMap((root) => [...root.querySelectorAll('button, input, [tabindex="0"], a[href]')])
+        .filter((node) => node.checkVisibility() && !node.disabled)
+        .filter((node) => {
+          document.activeElement?.blur()
+          const before = looks(node)
+          node.focus({ focusVisible: true, preventScroll: true })
+          return document.activeElement === node && looks(node) === before
+        })
+        .map((node) => node.className + ' ' + (node.ariaLabel || node.textContent || node.id))`,
+      within
+    )
+  await seed({ views: ['news'] })
+  await edit()
+  assert.deepEqual(await plain('.Rail, .Top, #sparks, #barStart, #options'), [])
+  await click('#options [data-value=custom]')
+  await until('the colors', () => visible('.Hex'))
+  assert.deepEqual(await plain('#options, dialog[open]'), [])
+  await click('#viewSort .Dropdown__button')
+  await until('the list', () => visible('#viewSort .Dropdown__option'))
+  assert.deepEqual(await plain('#viewSort .Dropdown__list'), [])
+  await press(Key.ESCAPE)
+  await driver
+    .actions()
+    .contextClick(await js(`return ${tile('Alpha')}`))
+    .perform()
+  await until('the menu', () => visible('.ContextMenu__item'))
+  assert.deepEqual(await plain('.ContextMenu'), [])
+})
