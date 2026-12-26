@@ -188,7 +188,7 @@ test('held over the switch the other list opens; the open one takes only while a
 
 const mixed = (type: Drag['type']): Drag => ({ type, held: nothingElse({ sparks: [spark(1)], labels: [label('idea')] }) })
 
-test('the + takes sparks, several labels, or one without a view; in Labels only sparks', () => {
+test('the + takes sparks, several labels, or one without a view; in Labels only sparks; never both', () => {
   const taken: [Drag, Side, boolean][] = [
     [sparks(1), 'views', true],
     [labels('idea'), 'views', true],
@@ -199,7 +199,10 @@ test('the + takes sparks, several labels, or one without a view; in Labels only 
     [{ type: 'view', held: mixed('view').held }, 'views', false],
     [sparks(1), 'labels', true],
     [labels('idea'), 'labels', false],
-    [mixed('label'), 'labels', true]
+    [mixed('label'), 'labels', false],
+    [mixed('spark'), 'labels', false],
+    [mixed('label'), 'views', false],
+    [mixed('spark'), 'views', false]
   ]
   for (const [drag, side, takes] of taken) {
     assert.equal(newViewTakes(drag, side, [news, mine]), takes, `${JSON.stringify(drag)} in ${side}`)

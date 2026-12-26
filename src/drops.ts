@@ -141,8 +141,9 @@ export function overSwitch(drag: Drag, to: Side, side: Side, lent: Side | null):
 }
 
 // The + makes a view of sparks, of several labels, or of one that has none yet; in Labels it makes a
-// label for sparks.
+// label for sparks. Not of sparks and labels at once: a mix can only be deleted.
 export function newViewTakes({ type, held }: Drag, side: Side, views: readonly View[]): boolean {
+  if (held.sparks.length && held.labels.length) return false
   if (side === 'labels') return held.sparks.length > 0
   return type !== 'view' && (held.sparks.length > 0 || held.labels.length > 1 || held.labels.some((label) => !viewTitled(views, label)))
 }

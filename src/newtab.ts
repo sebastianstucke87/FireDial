@@ -3512,8 +3512,9 @@ function startDrag(next: Drag): void {
   renderBar()
 }
 
-// The + makes a view of sparks, of several labels, or of one that has none yet.
+// The + makes a view of sparks, of several labels, or of one that has none yet. A mix can only be deleted.
 function newViewTakes({ type, held }: Drag): boolean {
+  if (held.sparks.length && held.labels.length) return false
   if (side === 'labels') return held.sparks.length > 0
   return type !== 'view' && (held.sparks.length > 0 || held.labels.length > 1 || held.labels.some((label) => !viewTitled(store.doc.views, label)))
 }
