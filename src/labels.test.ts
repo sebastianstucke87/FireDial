@@ -276,8 +276,8 @@ test('a renamed label is spelled as typed, and as the other one where that name 
   assert.deepEqual(shown(of, 'Trip'), ['bus', 'Car'])
   assert.equal(renameLabel(of, 'kept', 'Still kept'), 'Still kept')
   assert.deepEqual(of.labels, ['Still kept'])
-  assert.throws(() => renameLabel(of, 'trip', '  '), new LimitError('A label needs a name'))
-  assert.throws(() => renameLabel(of, 'trip', 'x'.repeat(LIMITS.label + 1)), new LimitError(`A label has at most ${LIMITS.label} characters`))
+  assert.throws(() => renameLabel(of, 'trip', '  '), new LimitError('Add a name'))
+  assert.throws(() => renameLabel(of, 'trip', 'x'.repeat(LIMITS.label + 1)), new LimitError(`Names can't be over ${LIMITS.label} characters`))
   assert.deepEqual(viewTitles(of), ['Trip'])
 })
 

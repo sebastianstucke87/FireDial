@@ -96,11 +96,11 @@ export function sameLabel(a: string, b: string): boolean {
   return a === b || labelKey(a) === labelKey(b)
 }
 
-// What's wrong with a label as typed, in words for the user; null when it's fine.
+// What's wrong with a name as typed, in words for the user; null when it's fine.
 export function labelProblem(text: string): string | null {
   const name = tidy(text)
-  if (!name) return 'A label needs a name'
-  if (name.length > LIMITS.label) return `A label has at most ${LIMITS.label} characters`
+  if (!name) return 'Add a name'
+  if (name.length > LIMITS.label) return `Names can't be over ${LIMITS.label} characters`
   return null
 }
 
@@ -854,7 +854,7 @@ const asIs = (rule: Rule): Rule => ({ ...rule, strict: true })
 // labels become one, spelled as that one is. The name it has then.
 export function renameLabel<S extends Item>(shelf: Shelf<S>, from: string, text: string): LabelName {
   const typed = toLabelName(text)
-  if (!typed) throw new LimitError(labelProblem(text) ?? 'A label needs a name')
+  if (!typed) throw new LimitError(labelProblem(text) ?? 'Add a name')
   const to = knownLabels(shelf).find((name) => sameLabel(name, typed) && !sameLabel(name, from)) ?? typed
   for (const view of normalViews(shelf.views)) if (sameLabel(view.title, from)) view.title = to
   joinLabels(shelf, [from], to)
@@ -924,7 +924,7 @@ export function includeLabels(view: View, names: readonly LabelName[]): void {
 
 const titleOf = (text: string): LabelName => {
   const title = toLabelName(text)
-  if (!title) throw new LimitError(labelProblem(text) ?? 'A view needs a name')
+  if (!title) throw new LimitError(labelProblem(text) ?? 'Add a name')
   return title
 }
 

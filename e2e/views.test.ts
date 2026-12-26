@@ -253,7 +253,7 @@ test('Edit view renames the view with its filter; no name, no save', async () =>
   assert.deepEqual(await openDialogs(), ['Edit view'], 'still open')
   await js('document.querySelector(arguments[0]).value = arguments[1]', nameField, 'x'.repeat(401))
   await click('#ruleModal .Button--primary')
-  assert.equal(await js("return document.querySelector('#viewNameError').textContent"), 'A label has at most 400 characters')
+  assert.equal(await js("return document.querySelector('#viewNameError').textContent"), "Names can't be over 400 characters")
   assert.deepEqual(await openDialogs(), ['Edit view'], 'not saved')
   assert.ok((await viewNames()).includes('Homeoffice'), 'the name kept')
   await driver.findElement(By.css(nameField)).clear()

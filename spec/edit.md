@@ -150,9 +150,10 @@
 
 ## Names
 
-| Rule | Given      | Do                                                                                             | Then                            |
-| ---- | ---------- | ---------------------------------------------------------------------------------------------- | ------------------------------- |
-| E99  | Edit is on | in the menu of the spark `Alpha` pick `Edit spark`; name the spark `+a, <b> "c"`; click `Save` | a spark is called `+a, <b> "c"` |
+| Rule | Given      | Do                                                                                                        | Then                                                                                                                                                 |
+| ---- | ---------- | --------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| E99  | Edit is on | in the menu of the spark `Alpha` pick `Edit spark`; name the spark `+a, <b> "c"`; click `Save`            | a spark is called `+a, <b> "c"`                                                                                                                      |
+| E102 | Edit is on | in the menu of the spark `Alpha` pick `Edit spark`; give the spark a name of 401 characters; click `Save` | it says `Names can't be over 400 characters`; the dialog is `Edit spark`; it shows `Alpha`, `Beta`, `Gamma`, `Delta`, `Docs`, `Docs`, `Wiki`, `Wiki` |
 
 ## A URL over the limit
 

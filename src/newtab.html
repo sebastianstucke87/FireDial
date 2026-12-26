@@ -266,7 +266,8 @@
         <section class="Section">
           <h3 class="Section__head"><svg class="icon"><use href="#i-flame"/></svg>Spark</h3>
           <div class="Setting">
-            <label class="Field"><span class="Modal__note Field__label">Name</span><span class="Input"><input type="text" name="title" placeholder="Add name" autocomplete="off" maxlength="400"></span></label>
+            <label class="Field"><span class="Modal__note Field__label">Name</span><span class="Input"><input type="text" name="title" placeholder="Add name" autocomplete="off" aria-describedby="sparkNameError"></span></label>
+            <p class="Field__error" id="sparkNameError" hidden><svg class="icon"><use href="#i-alert"/></svg><span></span></p>
             <label class="Field"><span class="Modal__note Field__label">URL</span><span class="Input"><input type="text" name="url" placeholder="Add URL" autocomplete="off" spellcheck="false" aria-describedby="sparkUrlError"></span></label>
             <p class="Field__error" id="sparkUrlError" hidden><svg class="icon"><use href="#i-alert"/></svg><span>Add a URL</span></p>
           </div>

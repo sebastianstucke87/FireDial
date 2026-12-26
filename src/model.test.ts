@@ -660,9 +660,9 @@ test('a label keeps its case and spaces, tidied', () => {
 
 test('a label holds its limits exactly', () => {
   assert.equal(labelProblem('x'.repeat(LIMITS.label)), null)
-  assert.match(labelProblem('x'.repeat(LIMITS.label + 1)) ?? '', /at most 400 characters/)
+  assert.match(labelProblem('x'.repeat(LIMITS.label + 1)) ?? '', /^Names can't be over 400 characters$/)
   assert.equal(labelProblem('äöü'), null, 'characters, not bytes')
-  for (const text of ['', '   ']) assert.equal(labelProblem(text), 'A label needs a name', text)
+  for (const text of ['', '   ']) assert.equal(labelProblem(text), 'Add a name', text)
   assert.equal(labelProblem('a, b'), null)
 })
 

@@ -101,10 +101,11 @@ The second `news` also filters `+web`, to tell the two apart.
 
 ## Any text is a name
 
-| Rule | Given      | Do                                                                                           | Then                                                                            |
-| ---- | ---------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| V41  | Edit is on | add the view `<img src=x>`; add the view `red, blue`; add the view `'; DROP TABLE x`; reload | the list is `news`, `Mine`, `<img src=x>`, `red, blue`, `'; DROP TABLE x`       |
-| V42  | Edit is on | empty the name of the view `Mine`                                                            | the list is `news`, `Mine`                                                      |
-| V43  | Edit is on | in Edit view of `Mine` empty the name; click `Save`                                          | Edit view says `Add a name`; the list is `news`, `Mine`                         |
-| V44  | Edit is on | rename `Mine` to a name of 401 characters                                                    | the notification says `at most 400 characters`; the list is `news`, `Mine`      |
-| V45  | Edit is on | in Edit view of `Mine` type a name of 401 characters; click `Save`                           | Edit view says `A label has at most 400 characters`; the list is `news`, `Mine` |
+| Rule | Given      | Do                                                                                           | Then                                                                                   |
+| ---- | ---------- | -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| V41  | Edit is on | add the view `<img src=x>`; add the view `red, blue`; add the view `'; DROP TABLE x`; reload | the list is `news`, `Mine`, `<img src=x>`, `red, blue`, `'; DROP TABLE x`              |
+| V42  | Edit is on | empty the name of the view `Mine`                                                            | the list is `news`, `Mine`                                                             |
+| V43  | Edit is on | in Edit view of `Mine` empty the name; click `Save`                                          | Edit view says `Add a name`; the list is `news`, `Mine`                                |
+| V44  | Edit is on | rename `Mine` to a name of 401 characters                                                    | the notification says `Names can't be over 400 characters`; the list is `news`, `Mine` |
+| V45  | Edit is on | in Edit view of `Mine` type a name of 401 characters; click `Save`                           | Edit view says `Names can't be over 400 characters`; the list is `news`, `Mine`        |
+| V46  | Edit is on | add a view with a name of 401 characters                                                     | the notification says `Names can't be over 400 characters`; the list is `news`, `Mine` |

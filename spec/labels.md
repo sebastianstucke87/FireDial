@@ -100,16 +100,16 @@ Enter takes exactly what's typed, here and in **Edit spark**. A longer label is 
 
 ## Any text is a name
 
-| Rule | Given                             | Do                                                                           | Then                                                                                      |
-| ---- | --------------------------------- | ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| L42  | Edit is on                        | mark the spark `Delta`; click `Edit labels`; enter `red, blue`               | the chips are `red, blue`                                                                 |
-| L43  | Edit is on                        | mark the spark `Delta`; click `Edit labels`; enter `red, blue`; click `Save` | `Delta` has the labels `red, blue`                                                        |
-| L44  | Edit is on                        | mark the spark `Delta`; click `Edit labels`; enter `+web`; click `Save`      | `Delta` has the labels `+web`                                                             |
-| L45  | `Unlabeled` is open               | click `Label all`; enter `red, blue`; click `Next`; click `Done`             | `Delta` has the labels `red, blue`                                                        |
-| L46  | the labels are listed; Edit is on | rename `news` to `red, blue`; list the views                                 | the list is `red, blue`, `Mine`, `Mine`; `Alpha` has the labels `red, blue`               |
-| L63  | Edit is on                        | mark the spark `Delta`; click `Edit labels`; enter `web, news`               | the chips are `web, news`                                                                 |
-| L64  | the labels are listed; Edit is on | empty the name of the label `news`                                           | the list is `idea`, `Mine`, `news`, `web`                                                 |
-| L65  | the labels are listed; Edit is on | rename `news` to a name of 401 characters                                    | the notification says `at most 400 characters`; the list is `idea`, `Mine`, `news`, `web` |
+| Rule | Given                             | Do                                                                           | Then                                                                                                  |
+| ---- | --------------------------------- | ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| L42  | Edit is on                        | mark the spark `Delta`; click `Edit labels`; enter `red, blue`               | the chips are `red, blue`                                                                             |
+| L43  | Edit is on                        | mark the spark `Delta`; click `Edit labels`; enter `red, blue`; click `Save` | `Delta` has the labels `red, blue`                                                                    |
+| L44  | Edit is on                        | mark the spark `Delta`; click `Edit labels`; enter `+web`; click `Save`      | `Delta` has the labels `+web`                                                                         |
+| L45  | `Unlabeled` is open               | click `Label all`; enter `red, blue`; click `Next`; click `Done`             | `Delta` has the labels `red, blue`                                                                    |
+| L46  | the labels are listed; Edit is on | rename `news` to `red, blue`; list the views                                 | the list is `red, blue`, `Mine`, `Mine`; `Alpha` has the labels `red, blue`                           |
+| L63  | Edit is on                        | mark the spark `Delta`; click `Edit labels`; enter `web, news`               | the chips are `web, news`                                                                             |
+| L64  | the labels are listed; Edit is on | empty the name of the label `news`                                           | the list is `idea`, `Mine`, `news`, `web`                                                             |
+| L65  | the labels are listed; Edit is on | rename `news` to a name of 401 characters                                    | the notification says `Names can't be over 400 characters`; the list is `idea`, `Mine`, `news`, `web` |
 
 ## The order of the labels
 

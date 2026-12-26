@@ -279,7 +279,7 @@ test('deleting a view keeps its label, or takes all it shows along from everywhe
 })
 
 test('a label is any text, whatever the characters, up to a length', () => {
-  assert.equal(labelProblem(''), 'A label needs a name')
+  assert.equal(labelProblem(''), 'Add a name')
   for (const text of ['a, b', "'; DROP TABLE sparks; --", '<img src=x>', '__proto__', '+-', ',', '\\', '日本 🔥']) {
     assert.equal(labelProblem(text), null, text)
     assert.equal(toLabelName(text), text)
@@ -428,7 +428,7 @@ test('All keeps its name; a view renames to its own title in another case', () =
   assert.deepEqual(of.sparks[6]?.labels, ['All'], 'a label called All is just a label')
   renameView(of, job, 'JOB')
   assert.equal(job.title, 'JOB', 'its own title, another case')
-  assert.throws(() => renameView(of, work, ' '), { message: 'A label needs a name' })
+  assert.throws(() => renameView(of, work, ' '), { message: 'Add a name' })
 })
 
 test('removing from All takes nothing and counts every spark as still shown', () => {

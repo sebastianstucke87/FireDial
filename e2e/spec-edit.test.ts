@@ -149,6 +149,13 @@ runRules('edit.md', {
         await page.retype(name)
       }
     ],
+    [
+      'give the spark a name of (\\d+) characters',
+      async (length = '') => {
+        await driver.findElement(By.css('#sparkModal input[name=title]')).click()
+        await page.retype('x'.repeat(Number(length)))
+      }
+    ],
     [`see ${NAME}`, (text = '') => is('beside Undo', () => tallyText(driver), text)],
     [
       `point at ${NAME}`,

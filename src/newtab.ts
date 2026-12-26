@@ -2088,7 +2088,7 @@ async function nameLabel(text: string, sparks: readonly SparkId[]): Promise<void
   let named: LabelName | undefined
   await change((doc) => {
     const typed = toLabelName(text)
-    if (!typed) throw new LimitError(labelProblem(text) ?? 'A label needs a name')
+    if (!typed) throw new LimitError(labelProblem(text) ?? 'Add a name')
     const name = knownLabels(doc).find((label) => sameLabel(label, typed)) ?? typed
     addLabels(
       doc.sparks.filter((spark) => ids.has(spark.id)),
@@ -2297,7 +2297,6 @@ function startNewGroup(sparks: readonly SparkId[] = []): void {
   const input = el('input', {
     class: 'NewGroupInput',
     placeholder: 'Add name',
-    maxlength: LIMITS.label,
     'aria-label': to === 'labels' ? 'Label name' : 'View name'
   })
   newGroup.replaceWith(input)
@@ -3481,6 +3480,7 @@ async function openSparkModal(spark?: Spark): Promise<void> {
   titleField.value = spark?.title ?? ''
   urlField.value = spark?.url ?? ''
   urlBefore = urlField.value
+  markTitle(null)
   markUrl(null)
   if (spark) await loadThumbs([spark])
   const srcBefore = spark ? thumbOf(spark) : ''
@@ -3517,17 +3517,27 @@ async function openSparkModal(spark?: Spark): Promise<void> {
       ?.focus({ preventScroll: true })
 }
 
-// A URL that can't be saved: the field marked, and why in words under it.
-let urlBefore = ''
-const urlError = html('#sparkUrlError')
-function markUrl(problem: string | null): void {
-  fieldOf(urlField).classList.toggle('Field--invalid', problem !== null)
-  urlField.toggleAttribute('aria-invalid', problem !== null)
-  urlError.hidden = problem === null
-  html('span', urlError).textContent = problem ?? ''
+// What can't be saved: the field marked, and why in words under it.
+function markField(field: HTMLInputElement, error: HTMLElement, problem: string | null): void {
+  fieldOf(field).classList.toggle('Field--invalid', problem !== null)
+  field.toggleAttribute('aria-invalid', problem !== null)
+  error.hidden = problem === null
+  html('span', error).textContent = problem ?? ''
 }
 
-// No usable URL, no save: mark the field instead of a browser tooltip. Registered before the modal's listener.
+let urlBefore = ''
+const urlError = html('#sparkUrlError')
+const markUrl = (problem: string | null): void => {
+  markField(urlField, urlError, problem)
+}
+const titleError = html('#sparkNameError')
+const markTitle = (problem: string | null): void => {
+  markField(titleField, titleError, problem)
+}
+// Without a name a spark is fine.
+const titleProblem = (text: string): string | null => (text.trim() ? labelProblem(text) : null)
+
+// No usable name or URL, no save: mark the field instead of a browser tooltip. Registered before the modal's listener.
 sparkForm.addEventListener('submit', (event) => {
   sparkPick.commit()
   if (tooMany()) {
@@ -3536,17 +3546,21 @@ sparkForm.addEventListener('submit', (event) => {
     sparkPick.focus()
     return
   }
-  const problem = urlField.value === urlBefore && urlBefore ? null : urlProblem(urlField.value) // one it had can stay
-  if (problem === null) return
+  const badTitle = titleProblem(titleField.value)
+  const badUrl = urlField.value === urlBefore && urlBefore ? null : urlProblem(urlField.value) // one it had can stay
+  if (badTitle === null && badUrl === null) return
   event.preventDefault()
   event.stopImmediatePropagation()
-  markUrl(problem)
-  urlField.focus()
+  markTitle(badTitle)
+  markUrl(badUrl)
+  if (badTitle === null) urlField.focus()
+  else titleField.focus()
 })
 
 // Only title and URL change the preview: redrawing it for other fields makes the image flash.
 sparkForm.addEventListener('input', (event) => {
   if (event.target === urlField) markUrl(null)
+  if (event.target === titleField) markTitle(null)
   if (event.target === urlField || event.target === titleField) renderPreview()
 })
 
@@ -4993,14 +5007,8 @@ const ruleModal = new Modal($('#ruleModal', HTMLDialogElement), 'Edit view')
 const viewNameField = $('[name=title]', HTMLInputElement, ruleModal.form)
 const refreshViewNameClear = clearable(viewNameField)
 const viewNameError = html('#viewNameError')
-const viewNameProblem = (text: string): string | null => (text.trim() ? labelProblem(text) : 'Add a name')
-
-// A name that can't be saved: the field marked, and why in words under it.
-function markViewName(problem: string | null): void {
-  fieldOf(viewNameField).classList.toggle('Field--invalid', problem !== null)
-  viewNameField.toggleAttribute('aria-invalid', problem !== null)
-  viewNameError.hidden = problem === null
-  html('span', viewNameError).textContent = problem ?? ''
+const markViewName = (problem: string | null): void => {
+  markField(viewNameField, viewNameError, problem)
 }
 let ruleView: ViewId | null = null
 let ruleBefore: Rule | null = null // what the dialog opened with
@@ -5100,7 +5108,7 @@ async function openRuleModal(view: View): Promise<void> {
 
 // No usable name, no save: mark the field instead of a browser tooltip. Registered before the modal's listener.
 ruleModal.form.addEventListener('submit', (event) => {
-  const problem = viewNameProblem(viewNameField.value)
+  const problem = labelProblem(viewNameField.value)
   if (!problem) return
   event.preventDefault()
   event.stopImmediatePropagation()
@@ -5174,9 +5182,15 @@ async function askThen(question: Question, run: () => Promise<void>): Promise<vo
 async function resetSettings(): Promise<void> {
   // Merging is on by default: with duplicates there, it stays as it is, or they'd be merged unasked.
   const kept = duplicateGroups(store.doc.sparks).length ? { mergeDuplicates: store.doc.prefs.mergeDuplicates } : {}
-  await changePrefs((prefs) => {
-    Object.assign(prefs, defaultPrefs(), kept)
+  const saved = await withProgress('Reset settings', async () => {
+    showImport('Saving a backup')
+    const backedUp = await autoBackup('reset')
+    await changePrefs((prefs) => {
+      Object.assign(prefs, defaultPrefs(), kept)
+    })
+    return backedUp
   })
+  if (saved !== null && saved !== 'nowhere') notify(backupSaved(saved))
 }
 
 // The bookmarks in the FireDial folder go too: left there, they would come back as sparks.

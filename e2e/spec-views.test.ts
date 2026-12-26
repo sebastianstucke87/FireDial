@@ -88,6 +88,13 @@ const NAMING: readonly Phrase[] = [
       await inName(name)
       await page.type('x'.repeat(Number(length)))
     }
+  ],
+  [
+    'add a view with a name of (\\d+) characters',
+    async (length = '') => {
+      await page.click('#newGroup')
+      await page.press('x'.repeat(Number(length)), Key.ENTER)
+    }
   ]
 ]
 
