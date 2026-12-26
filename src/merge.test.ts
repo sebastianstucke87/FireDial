@@ -18,6 +18,10 @@ test('a label spelled anew in the other browser stays so, also when this one cha
   assert.deepEqual(merged.rule.include, ['Work', 'x'])
 })
 
+test('labels in a new order here stay so when the other browser changed nothing', () => {
+  assert.deepEqual(mergeView(view(['a', 'b']), view(['b', 'a']), view(['a', 'b'])).rule.include, ['b', 'a'])
+})
+
 test('two filters nobody put in order stay without an order', () => {
   assert.deepEqual(mergeView(view(['a']), view(['a', 'b']), view(['a', 'c'])).rule.order, [])
 })

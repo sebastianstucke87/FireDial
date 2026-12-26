@@ -22,10 +22,13 @@ export interface Chip {
   excluded: boolean
 }
 
-export const noSearch = (): Search => ({ text: '', include: [], exclude: [], words: [] })
+export function noSearch(): Search {
+  return { text: '', include: [], exclude: [], words: [] }
+}
 
-export const isSearching = ({ text, include, exclude, words, among }: Search): boolean =>
-  text !== '' || include.length + exclude.length + words.length > 0 || among !== undefined
+export function isSearching({ text, include, exclude, words, among }: Search): boolean {
+  return text !== '' || include.length + exclude.length + words.length > 0 || among !== undefined
+}
 
 // The text is in the title, the URL or a label; every included label is there, no excluded one.
 export function finds({ text, include, exclude, words, among }: Search, spark: { id?: number; title: string; url: string; labels: LabelName[] }): boolean {
@@ -77,7 +80,9 @@ export function withoutText(search: Search, text: string): Search {
 }
 
 // A + or - in front is for labels, always: to include or to leave out. Any other text is searched for.
-export const isForLabel = (text: string): boolean => /^[-+]/.test(text)
+export function isForLabel(text: string): boolean {
+  return /^[-+]/.test(text)
+}
 
 // The label typed after a + or -, when there's none called so yet: it can be asked for all the same.
 export function newLabel(text: string, labels: readonly LabelName[]): LabelName | null {
@@ -130,14 +135,18 @@ export type Offer = Chip | { text: string } | { made: LabelName }
 
 export interface Offers {
   offers: Offer[]
-  first: number // the one Enter takes: just what's typed; NOTHING when it can't be taken
+  first: number // the one Enter takes: just what's typed; nothingFirst() when it can't be taken
   isPicked: boolean // what's typed is a chip already: Enter only empties the field
   sign: string // the + or - typed, if it is one
   longer?: LabelName | undefined // the best label with more to its name than what's typed
 }
-const NOTHING = -1
+function nothingFirst(): number {
+  return -1
+}
 
-const longerThan = (name: string, labels: readonly LabelName[]): LabelName | undefined => labels.find((label) => !sameLabel(label, name))
+function longerThan(name: string, labels: readonly LabelName[]): LabelName | undefined {
+  return labels.find((label) => !sameLabel(label, name))
+}
 
 // In the search and in Edit view: the text itself, or after a + or - the label as typed, there or not, then
 // those with the rest in their name, best first, at most max. A bare sign offers all labels. What's a chip
@@ -145,7 +154,7 @@ const longerThan = (name: string, labels: readonly LabelName[]): LabelName | und
 export function offersFor({ text, include, exclude, words }: Search, labels: readonly LabelName[], max: number): Offers {
   if (!isForLabel(text)) {
     const isPicked = hasLabel(words, text)
-    return { offers: isPicked ? [] : [{ text }], first: isPicked ? NOTHING : 0, isPicked, sign: '' }
+    return { offers: isPicked ? [] : [{ text }], first: isPicked ? nothingFirst() : 0, isPicked, sign: '' }
   }
   const excluded = text.startsWith('-')
   const chips = excluded ? exclude : include
@@ -161,7 +170,7 @@ export function offersFor({ text, include, exclude, words }: Search, labels: rea
   const offered = [...left.filter(isCalledSo), ...(typed && isLeft(typed) ? [typed] : []), ...left.filter((label) => !isCalledSo(label))]
   return {
     offers: offered.map((label) => ({ label, excluded })),
-    first: called && !isPicked ? 0 : NOTHING,
+    first: called && !isPicked ? 0 : nothingFirst(),
     isPicked,
     sign: text.charAt(0),
     longer: longerThan(name, left)
@@ -176,7 +185,7 @@ export function labelsFor(text: string, labels: readonly LabelName[], picked: re
   const isPicked = name !== null && hasLabel(picked, name)
   return {
     offers: [...(name === null || hasLabel(labels, name) ? [] : [{ made: name }]), ...like.map((label) => ({ label, excluded: false }))],
-    first: isPicked ? NOTHING : 0,
+    first: isPicked ? nothingFirst() : 0,
     isPicked,
     sign: '',
     longer: longerThan(
@@ -201,7 +210,9 @@ export function namedLike<T extends { title: string }>({ text, include, exclude,
   return all.filter(({ title }) => texts.every((each) => labelKey(title).includes(each)))
 }
 
-export const hasLabel = (labels: readonly string[], label: string): boolean => labels.some((each) => sameLabel(each, label))
+export function hasLabel(labels: readonly string[], label: string): boolean {
+  return labels.some((each) => sameLabel(each, label))
+}
 
 // The chips one after the other as they were added, labels and texts mixed. order: their keys.
 export type ChipItem = { key: string; chip: Chip } | { key: string; text: string } | { key: string; among: string }

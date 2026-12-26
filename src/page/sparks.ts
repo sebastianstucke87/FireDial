@@ -1,6 +1,6 @@
 // Changes to sparks, views and labels: deleted, merged, labeled, sorted.
 
-import { changedBy, leftOut, newIn, NO_SPARKS, takesSparks } from '../drops.ts'
+import { changedBy, leftOut, newIn, noSparksText, takesSparks } from '../drops.ts'
 import { removedLabel, toMerge, viewsToDelete } from '../held.ts'
 import { isLabelId, isListedId } from '../lists.ts'
 import type { Marks } from '../marks.ts'
@@ -261,7 +261,7 @@ function viewWith(spark: Spark): ViewId {
 export async function addSparksTo(sparks: readonly SparkId[], viewId: ViewId): Promise<void> {
   const view = viewById(viewId)
   if (!takesSparks(view)) {
-    notify(NO_SPARKS)
+    notify(noSparksText())
     return
   }
   const ids = new Set(sparks)

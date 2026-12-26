@@ -17,7 +17,8 @@ function memory(): KeyValue & { data: Map<string, unknown> } {
       for (const [key, value] of Object.entries(items)) data.set(key, structuredClone(value))
       return Promise.resolve()
     },
-    remove() {
+    remove(keys: string | string[]) {
+      for (const key of [keys].flat()) data.delete(key)
       return Promise.resolve()
     },
     onChanged() {}
@@ -156,6 +157,11 @@ test('a URL is read once, checked or not, until another tab changes it', async (
   checks.forget(['https://a.example/'])
   await checks.load(['https://a.example/', 'https://b.example/'])
   assert.deepEqual(asked.at(-1), ['check:https://a.example/'])
+  assert.equal(checks.get('https://c.example/')?.offline, true)
+  await kv.remove('check:https://c.example/')
+  checks.forget(['https://c.example/'])
+  await checks.load(['https://c.example/'])
+  assert.equal(checks.get('https://c.example/'), undefined, 'what another tab took away is gone here')
 })
 
 test('broken entries read as never checked', async () => {

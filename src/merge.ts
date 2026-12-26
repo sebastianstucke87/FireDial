@@ -24,14 +24,14 @@ function pick<T>(base: T, here: T, there: T): T {
 // What came on either side is in, what went on either side is out.
 function mergeNames<Name extends string>(base: readonly Name[], here: readonly Name[], there: readonly Name[]): Name[] {
   if (isSameList(base, there)) return [...here]
-  if (isSameList(base, here)) return [...there]
-  const [old, own] = [base, here].map((names) => new Map(names.map((name) => [labelKey(name), name])))
+  const spelled = (names: readonly Name[]): Map<string, Name> => new Map(names.map((name) => [labelKey(name), name]))
+  const [old, own] = [spelled(base), spelled(here)]
   const left = there.flatMap((name) => {
-    const [was, is] = [old?.get(labelKey(name)), own?.get(labelKey(name))]
+    const [was, is] = [old.get(labelKey(name)), own.get(labelKey(name))]
     if (is === undefined) return was === undefined ? [name] : []
     return [is === was ? name : is] // spelled anew here
   })
-  return onceEach([...left, ...here.filter((name) => !old?.has(labelKey(name)))])
+  return onceEach([...left, ...here.filter((name) => !old.has(labelKey(name)))])
 }
 
 // One that only got or lost something here goes by the other browser's new order. What the order
@@ -55,8 +55,8 @@ function mergeFilter(base: Filter, here: Filter, there: Filter): Filter {
   const [included, excluded] = [mergeNames(base.include, here.include, there.include), mergeNames(base.exclude, here.exclude, there.exclude)]
   const words = mergeNames(base.words, here.words, there.words)
   // Included on one side and excluded on the other: as it is here.
-  const [isOut, isOutHere] = [excluded, here.exclude].map((names) => new Set(names.map(labelKey)))
-  const include = included.filter((name) => !isOut?.has(labelKey(name)) || !isOutHere?.has(labelKey(name)))
+  const [isOut, isOutHere] = [new Set(excluded.map(labelKey)), new Set(here.exclude.map(labelKey))]
+  const include = included.filter((name) => !isOut.has(labelKey(name)) || !isOutHere.has(labelKey(name)))
   const isIn = new Set(include.map(labelKey))
   // Each side took out what the other left: with Match all it would show everything now.
   const isEmptied = !include.length && !words.length && [here, there].every((rule) => rule.include.length + rule.words.length > 0)
@@ -104,18 +104,16 @@ interface Place {
 function goneIn(doc: Doc, base: Doc): Gone {
   const known = new Set(knownLabels(doc).map(labelKey))
   const gone = knownLabels(base).filter((name) => !known.has(labelKey(name)))
-  if (!gone.length) return new Map()
   const now = placesOf(doc)
-  const places = new Map<string, Place[]>(gone.map((name) => [labelKey(name), []]))
+  const places = new Map<string, { name: LabelName; all: Place[] }>(gone.map((name) => [labelKey(name), { name, all: [] }]))
   for (const [place, old] of placesOf(base)) {
     const names = now.get(place)
     if (!names) continue
     const each = { before: new Set(old.map(labelKey)), names, after: new Set(names.map(labelKey)) }
-    for (const key of each.before) places.get(key)?.push(each)
+    for (const key of each.before) places.get(key)?.all.push(each)
   }
   return new Map(
-    gone.map((name) => {
-      const all = places.get(labelKey(name)) ?? []
+    [...places.values()].map(({ name, all }) => {
       const isIt = (key: string): boolean => all.every(({ after }) => after.has(key)) && all.some(({ before }) => !before.has(key))
       return [name, all[0]?.names.find((other) => isIt(labelKey(other))) ?? null]
     })

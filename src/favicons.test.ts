@@ -380,6 +380,10 @@ test('a manifest is read from http and https only', () => {
   }
 })
 
+test('the first manifest a page names counts, also when its address is broken', () => {
+  assert.equal(manifestUrl('<link rel="manifest" href="http://["><link rel="manifest" href="/m.json">', 'https://a.example/'), null)
+})
+
 // The limit after each answer, answers coming back in the order they started.
 async function limitsFor(results: readonly boolean[], times: readonly number[] = results.map(() => 10)): Promise<number[]> {
   const { now, wait } = clock()

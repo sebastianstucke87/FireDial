@@ -13,19 +13,33 @@
 
 import * as z from 'zod/mini'
 
+import {
+  arrangedKey,
+  childBookmarks,
+  childrenOf,
+  commasKey,
+  dataOf,
+  isBookmark,
+  isSpark,
+  labelData,
+  labelDataUrls,
+  listedKey,
+  readData,
+  readLabelData,
+  readViewData,
+  urlOf,
+  viewData,
+  viewDataUrls
+} from './bookmark-data.ts'
+import type { SyncedView, TreeNode } from './bookmark-data.ts'
 import { diff } from './history.ts'
 import {
   allocSpark,
   allocViewId,
   canonicalize,
   isSameFilter,
-  hasCommas,
-  isCalledView,
   keepLabels,
   keepPlaces,
-  keepSparkCommas,
-  keepViewCommas,
-  labelsLeft,
   knowsExtra,
   listOf,
   makeView,
@@ -35,13 +49,12 @@ import {
   sameLabel,
   SparkId,
   toLabel,
-  toLabelNames,
   toSparkUrl,
   validLabels,
-  ViewId,
-  viewSchema
+  ViewId
 } from './model.ts'
 import type { Doc, LabelName, Spark, View } from './model.ts'
+import { hasCommas, isCalledView, keepSparkCommas, keepViewCommas, labelsLeft } from './older.ts'
 import type { BookmarkTree } from './browser/index.ts'
 import { docItems, parseDoc } from './store.ts'
 import type { KeyValue, Store } from './store.ts'
@@ -53,16 +66,6 @@ function rootTitle(): string {
 
 const SAVE_EVERY = 50 // bookmark writes between saving the map, so a crash can't orphan many
 const PULL_DELAY = 300 // ms: Firefox Sync and bulk edits fire many events in a row
-
-export interface TreeNode {
-  id: string
-  title: string
-  type?: string | undefined
-  folderType?: string | undefined
-  syncing?: boolean | undefined
-  url?: string | null | undefined
-  children?: TreeNode[] | undefined
-}
 
 export interface BookmarkApi {
   getTree(): Promise<TreeNode[]>
@@ -98,113 +101,6 @@ export function parseMap(raw: unknown): BookmarkMap {
 
 function serializeMap(map: BookmarkMap): Record<string, unknown> {
   return { root: map.root, sparks: [...map.sparks], ...(map.views && { views: [...map.views] }) }
-}
-
-// Labels and views travel in bookmarks of their own in the FireDial folder, as JSON in the address
-// of a domain that never exists. Sparks are named by their bookmark id there, which Firefox Sync
-// keeps. Firefox takes addresses up to about 65 000 characters, so the JSON is split over as many
-// as it takes.
-function dataUrl(): string {
-  return 'https://firedial.invalid/'
-}
-function labelData(): string {
-  return `${dataUrl()}labels/`
-}
-function viewData(): string {
-  return `${dataUrl()}views/`
-}
-const DATA_CHUNK = 60_000 // characters of JSON in one address
-// Where the label data has the list of all labels, and their own order: no bookmark has these ids, so a
-// FireDial from before them passes over them. It drops them when it writes, so data without them says nothing.
-const LISTED = ''
-const ARRANGED = '#'
-// Says that labels with a comma are in it: a FireDial from before those drops them, and this too.
-const COMMAS = ','
-const isBookmark = (id: string): boolean => ![LISTED, ARRANGED, COMMAS].includes(id)
-
-const urlOf = (node: TreeNode): string => node.url ?? ''
-const childrenOf = (node: TreeNode | undefined): TreeNode[] => node?.children ?? []
-
-// Only what dataUrls writes: a spark may have any other address, one that starts like the data's too.
-function isDataUrl(url: string): boolean {
-  return [labelData(), viewData()].some((prefix) => url.startsWith(prefix) && /^\d+-\d+#/.test(url.slice(prefix.length)))
-}
-function isData(tree: BookmarkTree, node: TreeNode): boolean {
-  return tree.isBookmark(node) && isDataUrl(urlOf(node))
-}
-function isSpark(tree: BookmarkTree, node: TreeNode): boolean {
-  return tree.isBookmark(node) && !isData(tree, node)
-}
-function childBookmarks(tree: BookmarkTree, node: TreeNode): TreeNode[] {
-  return childrenOf(node).filter((child) => isSpark(tree, child))
-}
-function dataOf(tree: BookmarkTree, root: TreeNode, prefix: string): TreeNode[] {
-  return childrenOf(root).filter((node) => isData(tree, node) && urlOf(node).startsWith(prefix))
-}
-
-// The addresses that hold this value: part/parts#JSON, in order.
-function dataUrls(prefix: string, value: unknown): string[] {
-  const text = encodeURIComponent(JSON.stringify(value))
-  const chunks = Array.from({ length: Math.ceil(text.length / DATA_CHUNK) }, (_, index) => text.slice(index * DATA_CHUNK, (index + 1) * DATA_CHUNK))
-  return chunks.map((chunk, index) => `${prefix}${index + 1}-${chunks.length}#${chunk}`)
-}
-
-// The value; undefined without data bookmarks, or with some of them missing or broken.
-function readData(prefix: string, nodes: readonly TreeNode[]): unknown {
-  const parts = new Map<number, string | undefined>()
-  let total = 0
-  for (const node of nodes) {
-    const match = /^(\d+)-(\d+)#(.*)/s.exec(urlOf(node).slice(prefix.length))
-    if (!match) return undefined
-    const [, index, count, chunk] = match
-    if (total && total !== Number(count)) return undefined
-    total = Number(count)
-    if (Number(index) < 1 || Number(index) > total) return undefined // a part that can't belong
-    parts.set(Number(index), chunk)
-  }
-  if (!total || parts.size !== total) return undefined
-  try {
-    return JSON.parse(decodeURIComponent(Array.from({ length: total }, (_, index) => parts.get(index + 1)).join('')))
-  } catch {
-    // a broken part
-  }
-  return undefined
-}
-
-export function labelDataUrls(labels: Readonly<Record<string, readonly LabelName[]>>): string[] {
-  return dataUrls(labelData(), labels)
-}
-
-// The labels by bookmark id, and the lists of them; null without label bookmarks, or with
-// broken ones, for then they say nothing about which labels a spark has.
-export function readLabelData(nodes: readonly TreeNode[]): Map<string, LabelName[]> | null {
-  const data = z.record(z.string(), z.catch(z.array(z.unknown()), [])).safeParse(readData(labelData(), nodes))
-  return data.success ? new Map(Object.entries(data.data).map(([id, labels]) => [id, isBookmark(id) ? toLabelNames(labels) : validLabels(labels)])) : null
-}
-
-// A view as synced: its order by bookmark id. Ids differ from browser to browser, so what Date
-// added goes by comes along: age, its place among the views, the oldest first, and with All
-// sparksByAge, the sparks' bookmark ids, the oldest first. key tells it from others called the same.
-// Data from before that has none of these.
-function syncedViewSchema() {
-  return z.object({
-    ...viewSchema().shape,
-    id: z.optional(z.unknown()),
-    order: z.catch(listOf(z.string()), []),
-    age: z.catch(z.optional(z.number()), undefined),
-    key: z.catch(z.optional(z.string()), undefined),
-    sparksByAge: z.catch(z.optional(listOf(z.string())), undefined)
-  })
-}
-type SyncedView = z.infer<ReturnType<typeof syncedViewSchema>>
-
-export function viewDataUrls(views: readonly SyncedView[]): string[] {
-  return dataUrls(viewData(), views)
-}
-
-export function readViewData(nodes: readonly TreeNode[]): SyncedView[] | null {
-  const raw = readData(viewData(), nodes)
-  return raw === undefined ? null : listOf(syncedViewSchema()).parse(raw)
 }
 
 // Firefox stores URLs normalized: https://a.example becomes https://a.example/.
@@ -259,7 +155,9 @@ function mergeByAge(known: readonly string[], own: readonly string[]): string[] 
   return [...[...kept].flatMap((key) => [...(before.get(key) ?? []), key]), ...missing]
 }
 
-const byId = (a: { id: number }, b: { id: number }): number => a.id - b.id
+function byId(a: { id: number }, b: { id: number }): number {
+  return a.id - b.id
+}
 
 // Which view here each of the synced ones is: by the key it has in the bookmarks, else by its name, for
 // one that another browser made or that a FireDial from before the keys wrote. Each view once. One made
@@ -370,11 +268,11 @@ function applyTree(doc: Doc, root: TreeNode, map: BookmarkMap, tree: BookmarkTre
   const stored = readData(viewData(), dataOf(tree, root, viewData()))
   if (views) applyViews(doc, views, map, stored)
   // An older one that starts syncing writes the labels only.
-  const [isOldViews, isOldLabels] = [views !== null && !knowsExtra(stored, 'words'), labels !== null && !labels.has(COMMAS)]
+  const [isOldViews, isOldLabels] = [views !== null && !knowsExtra(stored, 'words'), labels !== null && !labels.has(commasKey())]
   if (isOldLabels) keepSparkCommas(doc, own)
   if (isOldViews) keepViewCommas(doc, own)
-  if (labels) doc.labels = labels.get(LISTED) ?? labelsLeft(own, doc, isOldLabels)
-  doc.arranged = labels?.get(ARRANGED) ?? doc.arranged
+  if (labels) doc.labels = labels.get(listedKey()) ?? labelsLeft(own, doc, isOldLabels)
+  doc.arranged = labels?.get(arrangedKey()) ?? doc.arranged
   // A bookmark deleted in the browser takes its spark along, not the spark's labels.
   if (labels) keepLabels(doc, onceEach([...labels].flatMap(([id, names]) => (isBookmark(id) ? names : []))))
   return (isOldLabels || isOldViews) && hasCommas(own)
@@ -554,8 +452,8 @@ class Pusher {
       if (present.has(id) && !own.has(id) && theirs.length) labels[id] = theirs
     }
     for (const [id, own] of [
-      [LISTED, doc.labels],
-      [ARRANGED, doc.arranged]
+      [listedKey(), doc.labels],
+      [arrangedKey(), doc.arranged]
     ] as const) {
       const there = synced.get(id)
       if (there || own.length) labels[id] = fresh ? validLabels([...(there ?? []), ...own]) : own
@@ -566,8 +464,8 @@ class Pusher {
     }
     if (!nodes.length && !Object.keys(labels).length) return
     // Those of bookmarks not pulled yet may have lost some to an older FireDial: whoever has them still sees that.
-    const isWhole = synced.has(COMMAS) || ![...present].some((id) => !own.has(id))
-    if (isWhole && (present.size || Object.keys(labels).length)) labels[COMMAS] = []
+    const isWhole = synced.has(commasKey()) || ![...present].some((id) => !own.has(id))
+    if (isWhole && (present.size || Object.keys(labels).length)) labels[commasKey()] = []
     const sorted = Object.fromEntries(Object.entries(labels).sort(([a], [b]) => a.localeCompare(b))) // a reorder changes no label
     const urls = Object.keys(sorted).length || present.size ? labelDataUrls(sorted) : [] // no bookmark left to label
     await this.writeData(root, nodes, urls, 'FireDial labels')

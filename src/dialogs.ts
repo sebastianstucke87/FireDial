@@ -3,12 +3,18 @@
 import { chipOrder, labelKey, onceEach, sameLabel } from './model.ts'
 import type { Item, LabelName, Filter } from './model.ts'
 
-const isIn = (labels: readonly LabelName[], label: string): boolean => labels.some((each) => sameLabel(each, label))
+function isIn(labels: readonly LabelName[], label: string): boolean {
+  return labels.some((each) => sameLabel(each, label))
+}
 
 // What Edit view shows of a filter: every chip in its order.
-export const openedFilter = (rule: Filter): Filter => ({ ...rule, order: chipOrder(rule) })
+export function openedFilter(rule: Filter): Filter {
+  return { ...rule, order: chipOrder(rule) }
+}
 
-const chipsAs = ({ all, exclude, order }: Filter): string => JSON.stringify([all, order, exclude.map(labelKey).sort()])
+function chipsAs({ all, exclude, order }: Filter): string {
+  return JSON.stringify([all, order, exclude.map(labelKey).sort()])
+}
 
 // The filter Edit view saves: the chips are all there is, the grid is what the filter says. Unchanged it
 // stays what it was.
@@ -27,9 +33,13 @@ export function batchOf(sparks: readonly Pick<Item, 'labels'>[]): LabelBatch {
   return { size: sparks.length, counts: new Map(labels.map((label) => [label, sparks.filter((spark) => isIn(spark.labels, label)).length])) }
 }
 
-const countOf = ({ counts }: LabelBatch, label: LabelName): number => [...counts].find(([each]) => sameLabel(each, label))?.[1] ?? 0
+function countOf({ counts }: LabelBatch, label: LabelName): number {
+  return [...counts].find(([each]) => sameLabel(each, label))?.[1] ?? 0
+}
 
-export const onHowMany = (batch: LabelBatch, label: LabelName): string => `${countOf(batch, label)} of ${batch.size}`
+export function onHowMany(batch: LabelBatch, label: LabelName): string {
+  return `${countOf(batch, label)} of ${batch.size}`
+}
 
 export function onSome(batch: LabelBatch): LabelName[] {
   return [...batch.counts.keys()].filter((label) => countOf(batch, label) < batch.size)

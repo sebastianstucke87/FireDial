@@ -19,9 +19,13 @@ const CHECK_TIMEOUT = 10_000 // ms for an answer: no answer by then tells nothin
 // unknown: too slow, or stopped, to tell.
 export type Result = 'online' | 'missing' | 'unreachable' | 'unknown'
 
-const isFailure = (result: Result): boolean => result === 'missing' || result === 'unreachable'
+function isFailure(result: Result): boolean {
+  return result === 'missing' || result === 'unreachable'
+}
 // Some site answered: this browser's connection works.
-export const answered = (result: Result): boolean => result === 'online' || result === 'missing'
+export function answered(result: Result): boolean {
+  return result === 'online' || result === 'missing'
+}
 
 // One look at an URL: its headers only, the page itself isn't loaded.
 export async function checkUrl(url: string, options: { fetcher?: typeof fetch; signal?: AbortSignal } = {}): Promise<Result> {

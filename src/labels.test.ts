@@ -19,7 +19,6 @@ import {
   keepLabels,
   knownLabels,
   LabelName,
-  labelsLeft,
   LimitError,
   LIMITS,
   makeView,
@@ -38,6 +37,7 @@ import {
   withOwnLabel
 } from './model.ts'
 import type { Doc, Item, Filter, Shelf, Spark, View, ViewSort } from './model.ts'
+import { labelsLeft } from './older.ts'
 
 const name = (text: string): LabelName => LabelName.parse(text)
 

@@ -25,14 +25,14 @@ export interface IconLink {
   rank: number
 }
 
-const attribute = (tag: string, name: string): string | null => {
+// '' without it.
+function attribute(tag: string, name: string): string {
   const match = new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i').exec(tag)
-  return match ? (match[1] ?? match[2] ?? match[3] ?? '') : null
+  return match?.slice(1).find((value: string | undefined) => value !== undefined) ?? ''
 }
 
 // The largest size named, any being the largest of all.
-function sizeOf(sizes: string | null): number {
-  if (!sizes) return 0
+function sizeOf(sizes: string): number {
   if (/\bany\b/i.test(sizes)) return 1000
   return Math.max(0, ...[...sizes.matchAll(/(\d+)x/gi)].map((match) => Number(match[1])))
 }
@@ -41,7 +41,7 @@ function sizeOf(sizes: string | null): number {
 function baseOf(html: string, pageUrl: string): string {
   const base = attribute(/<base\b[^>]*>/i.exec(html)?.[0] ?? '', 'href')
   try {
-    return new URL(base ?? '', pageUrl).href
+    return new URL(base, pageUrl).href
   } catch {
     return pageUrl // a broken <base>: the page's own address
   }
@@ -50,7 +50,7 @@ function baseOf(html: string, pageUrl: string): string {
 // The web app manifest a page names, if any.
 export function manifestUrl(html: string, pageUrl: string): string | null {
   for (const [tag] of html.matchAll(/<link\b[^>]*>/gi)) {
-    const rel = (attribute(tag, 'rel') ?? '').toLowerCase().split(/\s/)
+    const rel = attribute(tag, 'rel').toLowerCase().split(/\s/)
     const href = attribute(tag, 'href')
     if (!rel.includes('manifest') || !href) continue
     try {
@@ -80,7 +80,7 @@ export function manifestIcons(text: string, url: string): IconLink[] {
     if (!src) continue
     try {
       const maskableOnly = !!purpose && !/\bany\b/i.test(purpose) && /\bmaskable\b/i.test(purpose)
-      links.push({ url: new URL(src, url).href, rank: (maskableOnly ? TOUCH / 2 : TOUCH) + sizeOf(sizes ?? null) })
+      links.push({ url: new URL(src, url).href, rank: (maskableOnly ? TOUCH / 2 : TOUCH) + sizeOf(sizes ?? '') })
     } catch {
       // the next one
     }
@@ -93,7 +93,7 @@ export function iconUrls(html: string, pageUrl: string, more: readonly IconLink[
   const links: IconLink[] = [...more]
   const baseUrl = baseOf(html, pageUrl)
   for (const [tag] of html.matchAll(/<link\b[^>]*>/gi)) {
-    const rel = (attribute(tag, 'rel') ?? '').toLowerCase().split(/\s/)
+    const rel = attribute(tag, 'rel').toLowerCase().split(/\s/)
     const href = attribute(tag, 'href')
     if (!href) continue
     let url: string

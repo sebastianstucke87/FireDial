@@ -60,16 +60,14 @@ import {
   viewSchema,
   ViewId,
   cut,
-  isCalledView,
   keepPlaces,
-  keepSparkCommas,
-  keepViewCommas,
   moveInView,
   normalizeOrders,
   withOwnLabel,
   addTo
 } from './model.ts'
 import type { Doc, Spark, View } from './model.ts'
+import { isCalledView, keepSparkCommas, keepViewCommas } from './older.ts'
 
 // Small limits: the limit tests then build 1,000 sparks, not 100,000, which matters for mutation testing.
 Object.assign(LIMITS, { views: 20, sparks: 1000, labels: 100 })

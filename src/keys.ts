@@ -47,9 +47,13 @@ export interface KeyAnswer {
   prevent: boolean // the browser's own use of the key
 }
 
-const ARROW_STEPS: Readonly<Record<string, Way>> = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 'down', ArrowUp: 'up' }
+function arrowSteps(): Readonly<Record<string, Way>> {
+  return { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 'down', ArrowUp: 'up' }
+}
 
-const withMod = ({ ctrlKey, metaKey }: KeyPress): boolean => ctrlKey || metaKey
+function withMod({ ctrlKey, metaKey }: KeyPress): boolean {
+  return ctrlKey || metaKey
+}
 
 // Esc takes back one thing at a time.
 function escape({ menu, marked, searching, editing }: KeyState): KeyAction {
@@ -94,7 +98,7 @@ function onFocus(press: KeyPress, state: KeyState): KeyAction | undefined {
   if (clicksTile(press, state)) return { do: 'clickTile' }
   const plain = !withMod(press) && !press.altKey && !press.shiftKey
   if ('spark' in focus && press.key === 'F2' && plain && !narrow) return focus.spark && { do: 'editSpark', spark: focus.spark }
-  const to = ARROW_STEPS[press.key]
+  const to = arrowSteps()[press.key]
   if ('itself' in focus && to !== undefined) return { do: 'move', to }
   return press.key === '/' && !withMod(press) ? { do: 'focusSearch' } : undefined
 }

@@ -25,10 +25,16 @@ function idOfKey(key: string): ViewId {
   return ViewId.parse(FIRST_LABEL + Number(hash))
 }
 
-export const isLabelId = (id: ViewId): boolean => id >= FIRST_LABEL
+export function isLabelId(id: ViewId): boolean {
+  return id >= FIRST_LABEL
+}
 // Not stored: an entry or a label.
-export const isListedId = (id: ViewId): boolean => id >= FIRST_ENTRY
-export const entryOf = (id: ViewId): EntryKind | undefined => ENTRIES[id - FIRST_ENTRY]
+export function isListedId(id: ViewId): boolean {
+  return id >= FIRST_ENTRY
+}
+export function entryOf(id: ViewId): EntryKind | undefined {
+  return ENTRIES[id - FIRST_ENTRY]
+}
 
 function nameOfEntry(entry: EntryKind): LabelName {
   return LabelName.parse(entry.slice(0, 1).toUpperCase() + entry.slice(1))

@@ -39,7 +39,7 @@ export function shortUrl(url: string, whole = false): string {
   const parsed = URL.parse(url)
   if (!parsed) return url
   const { protocol, host, pathname } = parsed
-  return decoded(`${/^https?:$/.test(protocol) ? host : protocol}${pathname}`.replace(/^www\./, '').replace(/\/$/, ''))
+  return decoded(`${['http:', 'https:'].includes(protocol) ? host : protocol}${pathname}`.replace(/^www\./, '').replace(/\/$/, ''))
 }
 
 function decoded(text: string): string {

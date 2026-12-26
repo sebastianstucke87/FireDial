@@ -15,7 +15,9 @@ export function menuTitle(text: string): string {
 
 // Where a web search opens: here, or in a tab made for it. NEW_TAB would bring that one to the front.
 type SearchPlace = { disposition: 'CURRENT_TAB' } | { tabId: number }
-export const searchPlace = (tab: number | undefined): SearchPlace => (tab === undefined ? { disposition: 'CURRENT_TAB' } : { tabId: tab })
+export function searchPlace(tab: number | undefined): SearchPlace {
+  return tab === undefined ? { disposition: 'CURRENT_TAB' } : { tabId: tab }
+}
 
 interface SearchApi {
   get?: (() => Promise<browser.search.SearchEngine[]>) | undefined

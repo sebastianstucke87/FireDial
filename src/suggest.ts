@@ -23,8 +23,9 @@ export interface WebQuery {
   explicit: boolean
 }
 
-const engineKeywords = ({ alias, name }: Engine): string[] =>
-  [alias, `@${name.replace(/\s.*/s, '')}`].filter((keyword) => keyword !== undefined).map((keyword) => keyword.toLowerCase())
+function engineKeywords({ alias, name }: Engine): string[] {
+  return [alias, `@${name.replace(/\s.*/s, '')}`].filter((keyword) => keyword !== undefined).map((keyword) => keyword.toLowerCase())
+}
 
 // "@keyword " or an engine's alias in front picks the search engine.
 export function parseQuery(text: string, engines: readonly Engine[]): WebQuery {
@@ -159,7 +160,9 @@ function isForPage({ key, ctrlKey, metaKey }: Pressed, { value, isOpen, search }
   return key === 'Escape' ? !isSearching(search) : key === 'Delete' || ctrlKey || metaKey
 }
 
-const offered = ({ search, labels }: Field): Offers => offersFor(search, labels, MAX_LABELS)
+function offered({ search, labels }: Field): Offers {
+  return offersFor(search, labels, MAX_LABELS)
+}
 
 function completion(field: Field): string | null {
   // the labels are asked for only when needed: every key typed comes by here

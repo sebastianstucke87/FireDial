@@ -98,7 +98,9 @@ function takesHeld(target: View, { type, held }: Drag): boolean {
   return isLabelId(target.id) || newIn(target, held.labels).length > 0
 }
 
-const putsInOrder = ({ type }: Drag, target: ViewId): boolean => type === 'view' || (type === 'label' && isLabelId(target))
+function putsInOrder({ type }: Drag, target: ViewId): boolean {
+  return type === 'view' || (type === 'label' && isLabelId(target))
+}
 
 // Where the mark goes on the row under the pointer.
 export type RowMark = 'before' | 'after' | 'into'
@@ -125,7 +127,9 @@ export function rowDrop(drag: Drag, target: View | undefined, after: boolean): R
 }
 
 // Views and Labels in the switch take what's held over them, never a view.
-export const switchTakes = ({ type }: Drag): boolean => type !== 'view'
+export function switchTakes({ type }: Drag): boolean {
+  return type !== 'view'
+}
 
 // Held over one of the two: 'open' marks it and shows that list after a rest, 'over' only marks it.
 // The open list takes nothing, unless one is lent. lent: the side to go back to.
@@ -155,8 +159,12 @@ export function newViewDrop(drag: Drag, side: Side, lent: Side | null, views: re
 }
 
 // A drop on a view adds the sparks to it: they stay where they are too. Built-in views take none.
-export const takesSparks = (view: View | undefined): view is View => view?.kind === 'normal'
-export const NO_SPARKS = 'Built-in views take no sparks: drop them on a view of your own'
+export function takesSparks(view: View | undefined): view is View {
+  return view?.kind === 'normal'
+}
+export function noSparksText(): string {
+  return 'Built-in views take no sparks: drop them on a view of your own'
+}
 
 // How many of the sparks dropped on a view change by it: they get its label, or show there now.
 export function changedBy(sparks: readonly Item[], view: View): number {

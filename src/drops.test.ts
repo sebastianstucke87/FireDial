@@ -9,7 +9,7 @@ import {
   newIn,
   newViewDrop,
   newViewTakes,
-  NO_SPARKS,
+  noSparksText,
   overSwitch,
   rowDrop,
   rowMark,
@@ -225,7 +225,7 @@ test('only views of your own take sparks', () => {
   assert.equal(takesSparks(web), true)
   assert.equal(takesSparks(all), false)
   assert.equal(takesSparks(undefined), false)
-  assert.equal(NO_SPARKS, 'Built-in views take no sparks: drop them on a view of your own')
+  assert.equal(noSparksText(), 'Built-in views take no sparks: drop them on a view of your own')
 })
 
 test('a spark changes by a drop if it lacks the label or does not show in the view', () => {

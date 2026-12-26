@@ -31,7 +31,9 @@ export function deleteQuestion(views: readonly View[], labels: number, marked: r
 }
 
 // "1 view, 2 labels and 3 sparks"
-const listed = (counts: readonly string[]): string => counts.join(', ').replace(/, ([^,]*)$/, ' and $1')
+function listed(counts: readonly string[]): string {
+  return counts.join(', ').replace(/, ([^,]*)$/, ' and $1')
+}
 
 // Undo takes merging back. Sparks of the same name can be different pages though: that's said first.
 // null: nothing to ask.
@@ -55,7 +57,10 @@ export function deletedText({ views, labels, sparks }: Readonly<Record<'views' |
 }
 
 // dropped: the excluded labels the view that's left can't have.
-export const viewsMergedText = (count: number, dropped: number): string =>
-  dropped ? `${count} merged, ${plural(dropped, 'excluded label')} dropped` : mergedText(count)
+export function viewsMergedText(count: number, dropped: number): string {
+  return dropped ? `${count} merged, ${plural(dropped, 'excluded label')} dropped` : mergedText(count)
+}
 
-export const mergedText = (count: number, into = 1): string => (into === 1 ? `${count} merged` : `${count} merged into ${into}`)
+export function mergedText(count: number, into = 1): string {
+  return into === 1 ? `${count} merged` : `${count} merged into ${into}`
+}

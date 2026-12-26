@@ -25,11 +25,8 @@ import {
   isSameFilter,
   keepExtra,
   keepLabels,
-  keepSparkCommas,
-  keepViewCommas,
   knownLabels,
   knowsExtra,
-  labelsLeft,
   labelKey,
   LEFT_OUT,
   LimitError,
@@ -40,7 +37,8 @@ import {
   sameLabel,
   SparkId
 } from './model.ts'
-import type { Doc, LabelName, Prefs, ThumbId, ViewId } from './model.ts'
+import type { Doc, LabelName, Prefs, ThumbId, ViewId, View } from './model.ts'
+import { keepSparkCommas, keepViewCommas, labelsLeft } from './older.ts'
 import { docItems, parseDoc } from './store.ts'
 import type { KeyValue, Store } from './store.ts'
 
@@ -163,8 +161,7 @@ export function rebase(...docs: [base: Doc, local: Doc, remote: Doc]): Doc {
   if (!step) return doc
   const side = step.after
   // The same view made on both sides: changed is what's not as a new one has it.
-  const shared = new Set(same.values())
-  const made = doc.views.filter(({ id }) => shared.has(id)).map(({ id, title }) => makeView(id, 'normal', title))
+  const made = doc.views.filter(({ id }) => [...same.values()].includes(id)).map(({ id, title }) => makeView(id, 'normal', title))
   side.sparks = mergeChanges(side.sparks, from.sparks, doc.sparks, mergeSpark)
   side.views = mergeChanges(side.views, [...from.views, ...made], doc.views, mergeView)
   // Only additions: they go after the remote doc's own, which keeps its order.
@@ -191,9 +188,10 @@ function mergeChanges<Item extends { id: number }>(
   remote: readonly Item[],
   merge: (base: Item, here: Item, there: Item) => Item
 ): { id: Item['id']; value: Item | null }[] {
-  const [old, other] = [base, remote].map((items) => new Map<Item['id'], Item>(items.map((item) => [item.id, item])))
+  const byId = (items: readonly Item[]): Map<Item['id'], Item> => new Map(items.map((item) => [item.id, item]))
+  const [old, other] = [byId(base), byId(remote)]
   return changes.map(({ id, value }) => {
-    const [was, is] = [old?.get(id), other?.get(id)]
+    const [was, is] = [old.get(id), other.get(id)]
     return { id, value: value && was && is ? merge(was, value, is) : value }
   })
 }
@@ -202,10 +200,10 @@ function mergeChanges<Item extends { id: number }>(
 // name and the same filter. Theirs by the id it has here.
 function sameNewViews(base: Doc, local: Doc, remote: Doc): Map<ViewId, ViewId> {
   const isOld = new Set(base.views.map((view) => view.id))
-  const [here, there] = [local, remote].map(({ views }) => normalViews(views).filter((view) => !isOld.has(view.id)))
-  const left = new Set(there)
+  const newIn = ({ views }: Doc): View[] => normalViews(views).filter((view) => !isOld.has(view.id))
+  const left = new Set(newIn(remote))
   const same = new Map<ViewId, ViewId>()
-  for (const view of here ?? []) {
+  for (const view of newIn(local)) {
     const other = [...left].find((each) => sameLabel(each.title, view.title) && isSameFilter(each.rule, view.rule))
     if (!other) continue
     same.set(view.id, other.id)

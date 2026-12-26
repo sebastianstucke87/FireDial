@@ -56,7 +56,9 @@ function toFile(item: Item): DriveFile {
 // Not there: for the list, no Sync folder yet.
 class MissingError extends Error {}
 
-const item = (id: string): string => `${graph()}/me/drive/items/${encodeURIComponent(id)}`
+function item(id: string): string {
+  return `${graph()}/me/drive/items/${encodeURIComponent(id)}`
+}
 
 export class OneDrive implements Drive {
   private readonly auth: Auth

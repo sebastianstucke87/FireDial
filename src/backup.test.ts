@@ -201,6 +201,10 @@ test('offline checks go into a backup and come back, for the sparks’ URLs only
   assert.equal(parseBackup({ format: 'firedial', views: [], sparks: [{ id: 0, title: 'a', url: 'https://a.example/' }], checks: 'x' }).checks.size, 0)
 })
 
+test('views that are none are left out', () => {
+  assert.deepEqual(parseBackup({ format: 'firedial', views: [null, 'x', 5], sparks: [{ title: 'a', url: 'https://a.example/' }] }).views, [])
+})
+
 const withIcons = (icons: unknown): unknown => ({ format: 'firedial', views: [], sparks: [{ id: 0, title: 'a', url: 'https://a.example/' }], icons })
 
 test('icons go into a backup and come back: images only, small ones, of the sparks’ sites', () => {

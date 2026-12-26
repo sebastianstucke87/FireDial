@@ -28,7 +28,9 @@ function openOwn({ searching, open }: Page): View | undefined {
   return !searching && open?.kind === 'normal' ? open : undefined
 }
 
-const isNothing = ({ sparks, views, labels }: Marks): boolean => [sparks, views, labels].every((each) => !each.length)
+function isNothing({ sparks, views, labels }: Marks): boolean {
+  return [sparks, views, labels].every((each) => !each.length)
+}
 
 // What Delete takes: what's marked, else the open view or label.
 export function deleteHeld(page: Page): Marks {
@@ -41,7 +43,9 @@ export function viewsToDelete({ doc }: Pick<Page, 'doc'>, held: Marks): View[] {
   return normalViews(doc.views).filter((view) => held.views.includes(view.id))
 }
 
-const deletable = (page: Page, held: Marks): Marks => ({ ...held, views: viewsToDelete(page, held).map((view) => view.id) })
+function deletable(page: Page, held: Marks): Marks {
+  return { ...held, views: viewsToDelete(page, held).map((view) => view.id) }
+}
 
 // ---- Merge
 
@@ -91,10 +95,14 @@ export interface BarButton {
 }
 
 // The label the sparks are removed from: the open view's own one.
-export const removedLabel = (page: Page): LabelName | null => openOwn(page)?.title ?? null
+export function removedLabel(page: Page): LabelName | null {
+  return openOwn(page)?.title ?? null
+}
 
 // Marked with views or labels, sparks can only be deleted.
-const sparksAlone = ({ marks }: Page): boolean => marks.sparks.length > 0 && !isMixed(marks)
+function sparksAlone({ marks }: Page): boolean {
+  return marks.sparks.length > 0 && !isMixed(marks)
+}
 
 // Which ones there are depends on the page alone: marks and drags only change their look.
 export function barButtons(page: Page): Record<BarAction, BarButton> {
@@ -169,12 +177,18 @@ export function labelsHeld({ marks, open }: Page): LabelName[] {
   return open && isLabelId(open.id) && !marks.sparks.length ? [open.title] : []
 }
 
-const addsView = ({ searching, side }: Pick<Page, 'searching' | 'side'>): boolean => searching || side === 'labels'
+function addsView({ searching, side }: Pick<Page, 'searching' | 'side'>): boolean {
+  return searching || side === 'labels'
+}
 // A view is made of either sparks or labels: a mix can only be deleted.
-const makesView = (sparks: readonly SparkId[], labels: readonly LabelName[]): boolean => sparks.length > 0 !== labels.length > 0
+function makesView(sparks: readonly SparkId[], labels: readonly LabelName[]): boolean {
+  return sparks.length > 0 !== labels.length > 0
+}
 
 // Whether it takes what's dragged: it makes a view of it.
-export const addViewTakes = (page: Pick<Page, 'searching' | 'side'>, { sparks, labels }: Marks): boolean => addsView(page) && makesView(sparks, labels)
+export function addViewTakes(page: Pick<Page, 'searching' | 'side'>, { sparks, labels }: Marks): boolean {
+  return addsView(page) && makesView(sparks, labels)
+}
 
 type MainLook = Omit<MainButton, 'isHidden' | 'takes'>
 

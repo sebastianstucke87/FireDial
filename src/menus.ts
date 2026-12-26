@@ -49,9 +49,13 @@ export interface MenuState {
   readonly sparksIn: (view: View) => readonly Spark[]
 }
 
-const markedRows = ({ marks, rows }: MenuState): View[] => rows.filter((view) => isMarked(marks, view))
+function markedRows({ marks, rows }: MenuState): View[] {
+  return rows.filter((view) => isMarked(marks, view))
+}
 
-const markedSparks = ({ marks, sparks }: MenuState): Spark[] => sparks.filter((spark) => marks.sparks.includes(spark.id))
+function markedSparks({ marks, sparks }: MenuState): Spark[] {
+  return sparks.filter((spark) => marks.sparks.includes(spark.id))
+}
 
 // What a right-click on a spark marks before its menu opens, null to leave the marks: in Edit, one
 // that isn't marked becomes the only marked one.
@@ -64,19 +68,31 @@ export function marksOnView({ marks, editing }: MenuState, view: View): Marks | 
   return editing && view.kind === 'normal' && !isMarked(marks, view) ? asMarks([view]) : null
 }
 
-const openAllEntry = (sparks: readonly Spark[]): MenuEntry => ({
-  icon: 'open',
-  label: 'Open all',
-  does: { do: 'open all', urls: sparks.map((spark) => spark.url) },
-  off: !sparks.length
-})
-const deleteEntry = (held: Marks): MenuEntry => ({ icon: 'trash', label: 'Delete', does: { do: 'delete', held } })
-const addViewEntry = (does: MenuAction): MenuEntry => ({ icon: 'plus', label: 'Add view', does })
-const editViewEntry = (view: View): MenuEntry => ({ icon: 'funnel', label: 'Edit view', does: { do: 'edit view', view } })
-const editLabelsEntry = (sparks: SparkId[]): MenuEntry => ({ icon: 'tag', label: 'Edit labels', does: { do: 'edit labels', sparks } })
+function openAllEntry(sparks: readonly Spark[]): MenuEntry {
+  return {
+    icon: 'open',
+    label: 'Open all',
+    does: { do: 'open all', urls: sparks.map((spark) => spark.url) },
+    off: !sparks.length
+  }
+}
+function deleteEntry(held: Marks): MenuEntry {
+  return { icon: 'trash', label: 'Delete', does: { do: 'delete', held } }
+}
+function addViewEntry(does: MenuAction): MenuEntry {
+  return { icon: 'plus', label: 'Add view', does }
+}
+function editViewEntry(view: View): MenuEntry {
+  return { icon: 'funnel', label: 'Edit view', does: { do: 'edit view', view } }
+}
+function editLabelsEntry(sparks: SparkId[]): MenuEntry {
+  return { icon: 'tag', label: 'Edit labels', does: { do: 'edit labels', sparks } }
+}
 
 // Views and labels alone have the menu of several rows.
-const isMixedWithSparks = (marks: Marks): boolean => marks.sparks.length > 0 && isMixed(marks)
+function isMixedWithSparks(marks: Marks): boolean {
+  return marks.sparks.length > 0 && isMixed(marks)
+}
 
 // On any of the marked sparks, views and labels: it acts on all of them.
 function mixedMenu(state: MenuState): MenuEntry[] {
@@ -115,7 +131,9 @@ export function previewEntries(sparks: readonly Spark[]): (MenuEntry & { label: 
 }
 
 // A new view takes all marked sparks with a marked one, else this one alone.
-const sparksForView = ({ marks }: MenuState, spark: Spark): SparkId[] => (marks.sparks.includes(spark.id) ? marks.sparks : [spark.id])
+function sparksForView({ marks }: MenuState, spark: Spark): SparkId[] {
+  return marks.sparks.includes(spark.id) ? marks.sparks : [spark.id]
+}
 
 function oneSparkMenu(state: MenuState, spark: Spark): MenuEntry[] {
   const open: MenuEntry = { icon: 'open', label: 'Open in new tab', does: { do: 'open in new tab', url: spark.url } }
