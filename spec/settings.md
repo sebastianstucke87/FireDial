@@ -96,9 +96,9 @@ button of the question has the same name.
 
 | Rule | Given      | Do                                                                | Then                                                                  |
 | ---- | ---------- | ----------------------------------------------------------------- | --------------------------------------------------------------------- |
-| T34  | Edit is on | in the menu of the spark `Alpha` pick `Edit spark`; click `Save`  | no dialog; there is no step to undo; beside Undo it says nothing      |
+| T34  | Edit is on | in the menu of the spark `Alpha` pick `Edit spark`; click `Save`  | no dialog; there is no step to undo; beside Undo it says `1 selected` |
 | T35  | Edit is on | in the menu of the spark `Alpha` pick `Edit labels`; click `Save` | no dialog; there is no step to undo; beside Undo it says `1 selected` |
-| T36  | Edit is on | in the menu of the view `news` pick `Edit view`; click `Save`     | no dialog; there is no step to undo; beside Undo it says nothing      |
+| T36  | Edit is on | in the menu of the view `news` pick `Edit view`; click `Save`     | no dialog; there is no step to undo; beside Undo it says `1 selected` |
 
 ## Export and Restore
 
