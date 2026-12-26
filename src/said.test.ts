@@ -60,6 +60,9 @@ test('merging asks only when URLs would be lost', () => {
     [[news, docs, wiki], 'Merge 6 sparks into 3? In 2 groups the URLs differ: only the newest one is kept.']
   ]
   for (const [groups, text] of cases) assert.equal(mergeQuestion(groups, doc.sparks), text)
+  // a spark that's gone meanwhile has no URL to lose
+  const gone = doc.sparks.filter((each) => each.id !== docs[0])
+  assert.equal(mergeQuestion([docs], gone), null)
 })
 
 test('what was deleted is one number, or each its own when sparks went along with views', () => {

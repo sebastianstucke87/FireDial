@@ -52,7 +52,6 @@ import {
   MAX_COLUMNS,
   MAX_COLUMN_WIDTH,
   membersOf,
-  isOnePage,
   mergeSparks,
   MIN_COLUMNS,
   MIN_COLUMN_WIDTH,
@@ -91,8 +90,11 @@ import { marksOnSpark, marksOnView, pageMenu, previewEntries, sparkMenu, viewMen
 import type { MenuAction, MenuEntry, MenuState } from './menus.ts'
 import { keyAnswer, tileAt } from './keys.ts'
 import type { KeyFocus, KeyState, Way } from './keys.ts'
-import { asMarks, isMixed, nothingElse } from './marks.ts'
+import { asMarks, nothingElse } from './marks.ts'
 import type { Marks } from './marks.ts'
+import { addViewTakes, barButtons, deleteHeld, going, labelsHeld, mainButton, mergeGroups, removedLabel, toMerge, viewsToDelete } from './held.ts'
+import type { BarAction, MainButton, Page } from './held.ts'
+import { deletedText, deleteQuestion, mergedText, mergeQuestion, viewsMergedText } from './said.ts'
 import { shortUrl } from './contents.ts'
 import {
   chipsOf,
@@ -1488,69 +1490,52 @@ function renderSelection(): void {
 const marks = (): Marks => ({ sparks: [...selection], views: [...markedViews], labels: [...markedLabels] })
 const markCount = (): number => selection.size + markedViews.size + markedLabels.size
 
-// The open view of the user's own or the open label. A search shows none as open.
-function openOwn(): View | undefined {
-  const view = searching() ? undefined : activeView()
-  return view && (isOwn(view) || isLabelId(view.id)) ? view : undefined
+// What held.ts decides from: what Delete, Merge and the other buttons act on.
+function heldPage(): Page {
+  return {
+    doc: store.doc,
+    similar: lists.of(store.doc).similar,
+    marks: marks(),
+    dragged: drag?.held ?? null,
+    editing,
+    searching: searching(),
+    side,
+    open: activeView(),
+    entry: searching() ? undefined : entryOf(active)
+  }
 }
-// What Delete takes: what's marked, else the open view or label.
-function deleteHeld(): Marks {
-  const open = openOwn()
-  return markCount() || !open ? marks() : asMarks([open])
+
+// The button beside the search, as it is now.
+function besideButton(page: Page): MainButton {
+  const shown = isOnEntry('empty') ? emptyOnes().length : isOnEntry('unlabeled') ? visibleSparks().length : 0
+  return mainButton(page, { shown, checking: checking !== null })
 }
 
 // The row at the bottom. Its buttons have fixed places and widths: marks and drags only change their
 // look, Check turns into Cancel while it runs. Which ones there are depends on the page alone.
 function renderBar(): void {
-  const label = searching() ? null : pageLabel()
-  setText(bar['remove-from-view'].button, label === null ? 'Remove' : ['Remove from ', userText(label)])
-  bar['remove-from-view'].button.hidden = label === null
-  const entry = searching() ? undefined : entryOf(active)
-  const own: readonly BarPart[] | undefined = entry && ENTRY_BAR[entry]
-  for (const part of [bar.merge, bar['label-bulk'], bar['preview-bulk']]) part.button.hidden = own ? !own.includes(part) : false
-  for (const { button, isArmed, takes } of Object.values<BarPart>(bar)) {
-    const armed = editing && !button.hidden && isArmed()
-    button.classList.toggle('BarButton--armed', armed)
-    button.setAttribute('aria-disabled', String(!armed)) // not disabled: a click says what to do first
-    button.classList.toggle('BarButton--takes', drag !== null && takes !== undefined && takes(drag.held))
+  const page = heldPage()
+  const label = removedLabel(page)
+  setText(bar['remove-from-view'], label === null ? 'Remove' : ['Remove from ', userText(label)])
+  const looks = barButtons(page)
+  for (const action of barActions) {
+    const button = bar[action]
+    const { isHidden, isArmed, takes } = looks[action]
+    button.hidden = isHidden
+    button.classList.toggle('BarButton--armed', isArmed)
+    button.setAttribute('aria-disabled', String(!isArmed)) // not disabled: a click says what to do first
+    button.classList.toggle('BarButton--takes', takes)
   }
-  // the same place in every view while editing: off where a view has no rule to edit. A search
-  // becomes a view with it. Built-in entries have what they're there for, editing or not.
   const viewButton = $('#viewFilter', HTMLButtonElement)
-  const isTarget = drag !== null && addViewTakes(drag.held)
-  const does = isTarget ? null : entryAction()
-  viewButton.hidden = !editing && !searching() && !does
-  viewButton.classList.toggle('BarButton--takes', isTarget)
-  const { text, symbol, isOff } = does ?? viewAction()
-  viewButton.disabled = !isTarget && isOff // off, it gets no drag events
+  const { text, symbol, isOff, isHidden, takes } = besideButton(page)
+  viewButton.hidden = isHidden
+  viewButton.classList.toggle('BarButton--takes', takes)
+  viewButton.disabled = isOff // off, it gets no drag events
   html('span', viewButton).textContent = text
   viewButton.title = text // where it's narrow the icon stands alone
   viewButton.setAttribute('aria-label', text)
   viewButton.querySelector('use')?.setAttribute('href', symbol)
   renderGoing()
-}
-
-interface MainAction {
-  text: string
-  symbol: string
-  isOff: boolean
-}
-
-const viewAction = (): MainAction =>
-  addsView() ? { text: 'Add view', symbol: '#i-plus', isOff: !canAddView() } : { text: 'Edit view', symbol: '#i-funnel', isOff: !isOwn(activeView()) }
-
-// What a built-in entry is there for: for all their sparks at once, nothing marked.
-function entryAction(): (MainAction & { run: () => void }) | null {
-  if (isOnEntry('duplicates')) return { text: 'Merge duplicates', symbol: '#i-merge', isOff: !lists.of(store.doc).similar.length, run: () => void mergeAll() }
-  if (isOnEntry('empty')) return { text: 'Delete empty', symbol: '#i-trash', isOff: !emptyOnes().length, run: () => void deleteItems(asMarks(emptyOnes())) }
-  if (isOnEntry('unlabeled')) return { text: 'Label all', symbol: '#i-tag', isOff: !visibleSparks().length, run: () => void labelEach() }
-  if (!isOnEntry('offline')) return null
-  return {
-    text: checking ? 'Cancel' : 'Check all',
-    symbol: checking ? '#i-x' : '#i-globe-off',
-    isOff: !checking && !store.doc.sparks.length,
-    run: () => void checkOffline()
-  }
 }
 
 // The row shows icons only where it's narrow: the words are the tooltip then.
@@ -1563,15 +1548,14 @@ function setText(button: HTMLElement, sentence: Sentence): void {
 
 // What Delete and Merge would take away: dimmed while one of them is pointed at or dragged over.
 function renderGoing(): void {
-  const held = editing ? (drag?.held ?? deleteHeld()) : nothingElse({})
-  const sparks = new Set(held.sparks)
-  const joined = viewsToMerge(held)
-  const doomed = ownViews().filter((view) => held.views.includes(view.id))
+  const { deleted, merged } = going(heldPage())
+  const sparks = new Set(deleted.sparks)
   for (const row of [...viewRows(), ...viewTiles()]) {
     const view = viewById(viewIdOf(row))
-    const at = view && isLabelId(view.id) ? held.labels.findIndex((name) => sameLabel(name, view.title)) : -1
-    row.classList.toggle('Goes', (view !== undefined && joined.indexOf(view) > 0) || (at > 0 && labelsToMerge(held).length > 0))
-    row.classList.toggle('Doomed', at >= 0 || (view !== undefined && doomed.includes(view)))
+    const isAmong = ({ views, labels }: Marks): boolean =>
+      view !== undefined && (isLabelId(view.id) ? labels.some((name) => sameLabel(name, view.title)) : views.includes(view.id))
+    row.classList.toggle('Goes', isAmong(merged))
+    row.classList.toggle('Doomed', isAmong(deleted))
   }
   for (const tile of tiles()) {
     const id = sparkIdOf(tile)
@@ -1733,7 +1717,7 @@ function setEditing(on: boolean): void {
 // All deleting ends here: what's marked, or the one item from a menu or the trash. Views ask
 // whether their sparks go too; the built-in ones stay. Neither takes the other along.
 async function deleteItems(held: Marks): Promise<void> {
-  const doomed = ownViews().filter((view) => held.views.includes(view.id))
+  const doomed = viewsToDelete(store, held)
   let withSparks = false
   if (doomed.length) {
     const answer = await askDeleteViews(doomed, held.labels.length, held.sparks)
@@ -1756,38 +1740,28 @@ async function deleteItems(held: Marks): Promise<void> {
     { gone: held.labels }
   )
   if (!isSaved) return
-  const all = count.sparks + count.views + held.labels.length
-  // views and the sparks that went along: each by its own number
-  if (count.views && count.sparks) {
-    const labels = held.labels.length ? [plural(held.labels.length, 'label')] : []
-    tell(`${[plural(count.views, 'view'), ...labels, plural(count.sparks, 'spark')].join(', ')} deleted`)
-  } else if (all) tell(`${all} deleted`)
+  const text = deletedText({ ...count, labels: held.labels.length })
+  if (text !== null) tell(text)
 }
-
-const ownViews = (): View[] => store.doc.views.filter((view) => view.kind === 'normal')
-
-// Merge takes one kind at a time.
-function viewsToMerge(held: Marks): View[] {
-  const views = isMixed(held) ? [] : held.views.flatMap((id) => ownViews().find((view) => view.id === id) ?? [])
-  return views.length > 1 ? views : []
-}
-const labelsToMerge = (held: Marks): LabelName[] => (isMixed(held) || held.labels.length < 2 ? [] : held.labels)
-const mergeGroups = (held: Marks): SparkId[][] =>
-  isOnEntry('duplicates') && !isMixed(held)
-    ? lists
-        .of(store.doc)
-        .similar.map((group) => held.sparks.filter((id) => group.some((spark) => spark.id === id)))
-        .filter((group) => group.length > 1)
-    : []
-const canMerge = (held: Marks): boolean => [viewsToMerge(held), labelsToMerge(held), mergeGroups(held)].some((each) => each.length > 0)
 
 // Of views and labels the first of what's held stays, of sparks the newest, with what the others have;
 // it lights up. Undo brings them back. Views that become one leave the labels alone, labels that become
 // one the views.
 async function merge(held: Marks): Promise<void> {
-  if (viewsToMerge(held).length) await mergeViews(viewsToMerge(held))
-  else if (labelsToMerge(held).length) await mergeLabels(labelsToMerge(held))
-  else await mergeHeldSparks(mergeGroups(held), 'Merge')
+  const what = toMerge(heldPage(), held)
+  switch (what?.kind) {
+    case 'views':
+      await mergeViews(what.views)
+      return
+    case 'labels':
+      await mergeLabels(what.labels)
+      return
+    case 'sparks':
+      await mergeHeldSparks(what.groups, 'Merge')
+      return
+    default:
+      what satisfies null
+  }
 }
 
 async function mergeViews(views: readonly View[]): Promise<void> {
@@ -1805,8 +1779,9 @@ async function mergeViews(views: readonly View[]): Promise<void> {
   if (!isSaved) return
   clearMarks()
   revealViews([first.id])
-  if (dropped) notify(`${views.length} merged, ${plural(dropped, 'excluded label')} dropped`)
-  else tell(`${views.length} merged`)
+  const text = viewsMergedText(views.length, dropped)
+  if (dropped) notify(text)
+  else tell(text)
 }
 
 async function mergeLabels(labels: readonly LabelName[]): Promise<void> {
@@ -1823,29 +1798,13 @@ async function mergeLabels(labels: readonly LabelName[]): Promise<void> {
   if (!isSaved) return
   clearMarks()
   revealViews([lists.idOf(first)])
-  tell(`${labels.length} merged`)
-}
-
-const mergeAll = (): Promise<void> =>
-  mergeHeldSparks(
-    lists.of(store.doc).similar.map((group) => group.map((spark) => spark.id)),
-    'Merge duplicates'
-  )
-
-// Undo takes it back. Sparks of the same name can be different pages though: that's said first.
-function askToMerge(groups: readonly SparkId[][], title: string): Promise<boolean> {
-  const lost = groups.filter((group) => !isOnePage(group.flatMap((id) => sparkById(id) ?? []))).length
-  if (!lost) return Promise.resolve(true)
-  const count = groups.flat().length
-  const text =
-    groups.length > 1
-      ? `Merge ${count} sparks into ${groups.length}? In ${plural(lost, 'group')} the URLs differ: only the newest one is kept.`
-      : `Merge ${count} sparks into 1? The URLs differ: only the newest one is kept.`
-  return confirm.ask({ title, text, button: 'Merge', plain: true })
+  tell(mergedText(labels.length))
 }
 
 async function mergeHeldSparks(held: readonly SparkId[][], title: string): Promise<void> {
-  if (!held.length || !(await askToMerge(held, title))) return
+  if (!held.length) return
+  const text = mergeQuestion(held, store.doc.sparks)
+  if (text !== null && !(await confirm.ask({ title, text, button: 'Merge', plain: true }))) return
   // the newest stays, as when duplicates are merged by themselves
   const groups = held.map((group) => group.toSorted((a, b) => b - a))
   const isSaved = await change((doc) => {
@@ -1861,10 +1820,10 @@ async function mergeHeldSparks(held: readonly SparkId[][], title: string): Promi
   // one that's still like another stays where it is; else it's gone from here: a click leads to it
   if (!first || kept.every((spark) => lists.of(store.doc).similar.some((group) => group.includes(spark)))) {
     revealSparks(ids)
-    tell(`${count} merged`)
+    tell(mergedText(count))
     return
   }
-  showResult('Merged', kept, kept.length === 1 ? `${count} merged` : `${count} merged into ${kept.length}`)
+  showResult('Merged', kept, mergedText(count, kept.length))
 }
 
 // Sparks that are gone from the page by what was done to them. Several stay right here, as a search
@@ -1959,7 +1918,7 @@ async function includeIn(viewId: ViewId, labels: readonly LabelName[]): Promise<
 
 // Takes the label the page stands for off the sparks.
 async function removeFromPage(sparks: readonly SparkId[]): Promise<void> {
-  const label = pageLabel()
+  const label = removedLabel(heldPage())
   if (label === null) return
   const [ids, viewId] = [new Set(sparks), active]
   let [changed, stillShown] = [0, 0]
@@ -2212,16 +2171,6 @@ async function viewFromSearch(): Promise<void> {
   if (id !== undefined && !isLabelOnly) nameNow(id, true)
 }
 
-function labelsHeld(): LabelName[] {
-  if (markedLabels.size) return [...markedLabels]
-  const label = pageLabel()
-  return isLabelId(active) && label !== null && !selection.size ? [label] : []
-}
-// Either sparks or labels: a mix can only be deleted.
-const canAddView = (): boolean => searching() || (markedLabels.size > 0 ? !selection.size : labelsHeld().length > 0 || selection.size > 0)
-const addsView = (): boolean => searching() || side === 'labels'
-const addViewTakes = ({ sparks, labels }: Marks): boolean => addsView() && sparks.length > 0 !== labels.length > 0
-
 // One view with all of these. A single label's is its own view; when there's one already, it opens.
 async function viewFromLabels(labels: readonly LabelName[], sparks: readonly SparkId[] = []): Promise<void> {
   const [only] = labels
@@ -2245,7 +2194,7 @@ async function viewFromLabels(labels: readonly LabelName[], sparks: readonly Spa
 
 function addView(): void {
   if (searching()) void viewFromSearch()
-  else void viewFromLabels(labelsHeld(), [...selection])
+  else void viewFromLabels(labelsHeld(heldPage()), [...selection])
 }
 
 // The view just added, while its name is typed: naming it is one to undo with adding it.
@@ -2704,7 +2653,7 @@ async function startMerging(): Promise<void> {
     prefs.mergeDuplicates = true
   })
   const count = groups.flat().length
-  if (count) tell(groups.length === 1 ? `${count} merged` : `${count} merged into ${groups.length}`)
+  if (count) tell(mergedText(count, groups.length))
 }
 
 // A list row of only its preview says nothing: in the list, titles and labels can't both be hidden.
@@ -3050,8 +2999,6 @@ async function openUrls(urls: readonly string[], title = 'Open'): Promise<void> 
   if (able.length === urls.length) notify(`Opened ${plural(able.length, 'tab')}`)
   else notify(able.length ? `Opened ${able.length} of ${plural(urls.length, 'tab')}` : 'No tab could be opened')
 }
-
-const isMixedMarked = (): boolean => selection.size > 0 && markedViews.size + markedLabels.size > 0
 
 // Context menu on sparks, groups and empty space. Text fields keep Firefox's menu, and
 // Shift+right-click always opens Firefox's menu.
@@ -3595,7 +3542,7 @@ grid.addEventListener('dragover', (event) => {
   if (overId !== null && drag.held.sparks.includes(overId)) return
   if (isListedId(active)) {
     // labels have no order of their own; a duplicate dropped on its twin becomes one with it
-    if (overId === null || !mergeGroups(nothingElse({ sparks: [overId, ...drag.held.sparks] })).some((group) => group[0] === overId)) return
+    if (overId === null || !mergeGroups(heldPage(), [overId, ...drag.held.sparks]).some((group) => group[0] === overId)) return
     event.preventDefault()
     clearDropMarks()
     over.classList.add('Spark--twin')
@@ -3616,7 +3563,7 @@ grid.addEventListener('drop', (event) => {
   const after = targetId !== null && afterHalf(over, event, isRows())
   endDrag()
   if (isListedId(active)) {
-    if (targetId !== null) void mergeHeldSparks(mergeGroups(nothingElse({ sparks: [targetId, ...sparks] })), 'Merge')
+    if (targetId !== null) void mergeHeldSparks(mergeGroups(heldPage(), [targetId, ...sparks]), 'Merge')
     return
   }
   void reorderSparks(sparks, targetId, after)
@@ -3757,78 +3704,21 @@ newGroup.addEventListener('drop', (event) => {
   if (isLabels) void viewFromLabels(labels)
 })
 
-// A button of the row at the bottom: armed when a click would do something, else the click says what
-// to do first.
-interface BarPart {
-  button: HTMLButtonElement
-  isArmed: () => boolean
-  run: (held: Marks) => Promise<void> // with what's marked, or dropped on it
-  hint: () => string
-  takes?: (held: Marks) => boolean // whether it takes what's dragged
-  held?: () => Marks // what a click acts on, if not just what's marked
+// The buttons of the row at the bottom, by data-action. What they're on for, held.ts says.
+const bar: Readonly<Record<BarAction, HTMLButtonElement>> = {
+  trash: $('#trash', HTMLButtonElement),
+  merge: $('#merge', HTMLButtonElement),
+  'label-bulk': $('#labelBulk', HTMLButtonElement),
+  'preview-bulk': $('#previewBulk', HTMLButtonElement),
+  'remove-from-view': $('#removeFromView', HTMLButtonElement)
 }
+
+const barActions = Object.keys(bar).filter((name): name is BarAction => name in bar)
 
 const barStart = html('#barStart')
 const markedSparks = (): Spark[] => store.doc.sparks.filter((spark) => selection.has(spark.id))
-const anySpark = (): boolean => selection.size > 0
-// Marked with views or labels, sparks can only be deleted.
-const sparksAlone = (): boolean => anySpark() && !isMixedMarked()
 
-const bar = {
-  trash: {
-    button: $('#trash', HTMLButtonElement),
-    isArmed: () => markCount() > 0 || openOwn() !== undefined,
-    held: deleteHeld,
-    run: deleteItems,
-    hint: () =>
-      isOnEntry('empty')
-        ? 'Select views or labels to delete them'
-        : side === 'labels'
-          ? 'Select sparks or labels to delete them'
-          : 'Select sparks or views to delete them',
-    takes: ({ sparks, views, labels }) => sparks.length > 0 || labels.length > 0 || ownViews().some((view) => views.includes(view.id))
-  },
-  merge: {
-    button: $('#merge', HTMLButtonElement),
-    isArmed: () => canMerge(marks()),
-    run: merge,
-    hint: () =>
-      isOnEntry('duplicates')
-        ? 'Select multiple sparks in a group to merge them'
-        : selection.size && !markedViews.size && !markedLabels.size
-          ? 'Merge sparks in Duplicates'
-          : side === 'labels'
-            ? 'Select multiple labels to merge them'
-            : 'Select multiple views to merge them',
-    takes: canMerge
-  },
-  'label-bulk': {
-    button: $('#labelBulk', HTMLButtonElement),
-    isArmed: sparksAlone,
-    run: () => openLabelModal(),
-    hint: () => 'Select sparks to edit their labels'
-  },
-  'preview-bulk': {
-    button: $('#previewBulk', HTMLButtonElement),
-    isArmed: sparksAlone,
-    run: () => {
-      previewMenu.toggle()
-      return Promise.resolve()
-    },
-    hint: () => 'Select sparks to refresh or clear their previews'
-  },
-  'remove-from-view': {
-    button: $('#removeFromView', HTMLButtonElement),
-    isArmed: () => {
-      const label = pageLabel()
-      return label !== null && !isMixedMarked() && markedSparks().some((spark) => spark.labels.some((each) => sameLabel(each, label)))
-    },
-    run: ({ sparks }) => removeFromPage(sparks),
-    hint: () => (sparksAlone() ? 'The filter shows the selected sparks' : 'Select sparks to remove them')
-  }
-} satisfies Record<string, BarPart> // by data-action
-
-const previewMenu = new ButtonMenu(html('#previewMenu'), bar['preview-bulk'].button, () =>
+const previewMenu = new ButtonMenu(html('#previewMenu'), bar['preview-bulk'], () =>
   previewEntries(markedSparks()).map(({ icon: iconName, label, does, off = false }) => ({
     icon: iconName,
     name: label,
@@ -3840,22 +3730,40 @@ const previewMenu = new ButtonMenu(html('#previewMenu'), bar['preview-bulk'].but
   }))
 )
 
-// What a built-in entry has for marked sparks, besides Delete. Every other page has all of it.
-const ENTRY_BAR: Readonly<Record<EntryKind, readonly BarPart[]>> = {
-  duplicates: [bar.merge],
-  empty: [],
-  offline: [],
-  unlabeled: [bar['label-bulk']]
-}
-
 // Beside a wide sidebar the icons take two lines: the page keeps clear of both.
 new ResizeObserver(() => {
   document.documentElement.style.setProperty('--bars', `${Math.max(barStart.offsetHeight, 40) + 20}px`)
 }).observe(barStart)
 
-function press({ isArmed, run, hint, held = marks }: BarPart): void {
-  if (isArmed()) {
-    void run(held())
+// What a button of the row does, with what's marked or dropped on it.
+function runBar(action: BarAction, held: Marks): void {
+  switch (action) {
+    case 'trash':
+      void deleteItems(held)
+      return
+    case 'merge':
+      void merge(held)
+      return
+    case 'label-bulk':
+      void openLabelModal()
+      return
+    case 'preview-bulk':
+      previewMenu.toggle()
+      return
+    case 'remove-from-view':
+      void removeFromPage(held.sparks)
+      return
+    default:
+      action satisfies never
+  }
+}
+
+// Armed, a click does something, else it says what to do first.
+function press(action: BarAction): void {
+  const page = heldPage()
+  const { isArmed, hint } = barButtons(page)[action]
+  if (isArmed) {
+    runBar(action, action === 'trash' ? deleteHeld(page) : page.marks)
     return
   }
   const text = hint()
@@ -3865,7 +3773,7 @@ function press({ isArmed, run, hint, held = marks }: BarPart): void {
 }
 
 // Delete, Merge and Add view take what's dragged there; Merge only what it can make one.
-function takesDrops({ button, run, takes }: Required<Pick<BarPart, 'button' | 'run' | 'takes'>>): void {
+function takesDrops(button: HTMLButtonElement, takes: (held: Marks) => boolean, run: (held: Marks) => void): void {
   button.addEventListener('dragover', (event) => {
     if (!drag || !takes(drag.held)) return
     event.preventDefault()
@@ -3880,23 +3788,34 @@ function takesDrops({ button, run, takes }: Required<Pick<BarPart, 'button' | 'r
     const { held } = drag
     endDrag()
     button.classList.add('BarButton--gulp')
-    void run(held)
+    run(held)
   })
   button.addEventListener('animationend', () => {
     button.classList.remove('BarButton--gulp')
   })
 }
 
-takesDrops(bar.trash)
-takesDrops({
-  button: $('#viewFilter', HTMLButtonElement),
-  takes: addViewTakes,
-  run: ({ sparks, labels }) => {
+// The same for a button of the row: takes() asks about what's dragged right now.
+function barTakesDrops(action: 'trash' | 'merge'): void {
+  takesDrops(
+    bar[action],
+    () => barButtons(heldPage())[action].takes,
+    (held) => {
+      runBar(action, held)
+    }
+  )
+}
+
+barTakesDrops('trash')
+takesDrops(
+  $('#viewFilter', HTMLButtonElement),
+  (held) => addViewTakes(heldPage(), held),
+  ({ sparks, labels }) => {
     if (searching()) clearSearch(false)
-    return viewFromLabels(labels, sparks)
+    void viewFromLabels(labels, sparks)
   }
-})
-takesDrops(bar.merge)
+)
+barTakesDrops('merge')
 
 // Edit mode: drag a box to select sparks and views of the user's own (Shift adds to it). It starts on empty space,
 // or on a view: there it waits for the mouse to move, because a click shows the view.
@@ -3951,12 +3870,44 @@ html('.Rail').addEventListener('pointerdown', (event) => {
 
 // Clicks and keyboard
 
+// What the button beside the search does.
+function pressBeside(): void {
+  const { does } = besideButton(heldPage())
+  switch (does) {
+    case 'merge duplicates':
+      void mergeHeldSparks(
+        lists.of(store.doc).similar.map((group) => group.map((spark) => spark.id)),
+        'Merge duplicates'
+      )
+      return
+    case 'delete empty':
+      void deleteItems(asMarks(emptyOnes()))
+      return
+    case 'label all':
+      void labelEach()
+      return
+    case 'check offline':
+      void checkOffline()
+      return
+    case 'add view':
+      addView()
+      return
+    case 'edit view': {
+      const view = activeView()
+      if (view) void openRuleModal(view)
+      return
+    }
+    default:
+      does satisfies never
+  }
+}
+
 const actions: Readonly<Record<string, (event: Event) => void>> = {
   ...Object.fromEntries(
-    Object.entries<BarPart>(bar).map(([action, part]) => [
+    barActions.map((action) => [
       action,
       () => {
-        press(part)
+        press(action)
       }
     ])
   ),
@@ -3993,11 +3944,7 @@ const actions: Readonly<Record<string, (event: Event) => void>> = {
   'ask-start-over': () => void askThen(acrossBrowsers(START_OVER), startOver),
   'load-examples': () => void loadExamples(false),
   'filter-view': () => {
-    const view = activeView()
-    const does = entryAction()
-    if (does) does.run()
-    else if (addsView()) addView()
-    else if (view) void openRuleModal(view)
+    pressBeside()
   },
   reload: () => {
     location.reload()
@@ -4187,7 +4134,7 @@ document.addEventListener('keydown', (event) => {
     case 'markAll':
       return markAll()
     case 'delete':
-      return press(bar.trash)
+      return press('trash')
     case 'focusSearch':
       return searchInput.focus()
     case 'openAddTile':
@@ -5023,19 +4970,13 @@ deleteViewModal.form.addEventListener('submit', (event) => {
 
 // marked: the sparks that go either way. The views' own are those on top.
 async function askDeleteViews(views: readonly View[], labels: number, marked: readonly SparkId[]): Promise<'view' | 'sparks' | null> {
-  const isOne = views.length === 1 && !labels && !marked.length
-  const counts = [plural(views.length, 'view'), ...(labels ? [plural(labels, 'label')] : []), ...(marked.length ? [plural(marked.length, 'spark')] : [])]
-  const last = counts.pop() ?? ''
-  const names = isOne ? userText(views[0]?.title ?? '') : counts.length ? `${counts.join(', ')} and ${last}` : last
-  const own = store.doc.sparks.filter((spark) => !marked.includes(spark.id) && views.some((view) => shows(view, spark))).length
-  const what = isOne ? 'Delete view' : labels || marked.length ? 'Delete' : 'Delete views'
-  const whose = views.length === 1 ? 'its' : 'their'
-  deleteViewModal.title = what
-  html('#deleteViewText').replaceChildren('Delete ', names, own ? ` only, or with ${whose} ${own === 1 ? 'spark' : plural(own, 'spark')}?` : '?')
+  const question = deleteQuestion(views, labels, marked, store.doc.sparks)
+  deleteViewModal.title = question.title
+  html('#deleteViewText').replaceChildren(...partsOf(question.text))
   const [alone, along] = [$('#deleteViewModal [value=view]', HTMLButtonElement), $('#deleteViewModal [value=sparks]', HTMLButtonElement)]
-  alone.textContent = what
-  along.textContent = `${what} and sparks`
-  along.hidden = !own
+  alone.textContent = question.alone
+  along.textContent = question.along
+  along.hidden = question.along === null
   deleteChoice = ''
   const closed = deleteViewModal.open()
   alone.focus() // as in every question that's easy to take back

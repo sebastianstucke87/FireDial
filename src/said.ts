@@ -36,7 +36,8 @@ const listed = (counts: readonly string[]): string => counts.join(', ').replace(
 // Undo takes merging back. Sparks of the same name can be different pages though: that's said first.
 // null: nothing to ask.
 export function mergeQuestion(groups: readonly (readonly SparkId[])[], sparks: readonly Spark[]): string | null {
-  const lost = groups.filter((group) => !isOnePage(sparks.filter((spark) => group.includes(spark.id)))).length
+  const byId = new Map(sparks.map((spark) => [spark.id, spark]))
+  const lost = groups.filter((group) => !isOnePage(group.flatMap((id) => byId.get(id) ?? []))).length
   if (!lost) return null
   const count = groups.flat().length
   return groups.length > 1

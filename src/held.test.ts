@@ -58,7 +58,7 @@ const taking = (page: Page): string[] =>
   Object.entries(barButtons(page))
     .filter(([, button]) => button.takes)
     .map(([action]) => action)
-const hint = (page: Page, action: BarAction): string => barButtons(page)[action].hint
+const hint = (page: Page, action: BarAction): string => barButtons(page)[action].hint()
 
 test('Delete takes what is marked, else the open view or label', () => {
   const { alpha, news, web, all, newsAsLabel, page, on } = sample()

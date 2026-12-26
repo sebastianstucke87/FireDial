@@ -87,7 +87,7 @@ export interface BarButton {
   isHidden: boolean
   isArmed: boolean
   takes: boolean // what's dragged
-  hint: string
+  hint: () => string
 }
 
 // The label the sparks are removed from: the open view's own one.
@@ -103,23 +103,39 @@ export function barButtons(page: Page): Record<BarAction, BarButton> {
   const isMissing = (own?: EntryKind): boolean => entry !== undefined && entry !== own
   const label = removedLabel(page)
   const marked = new Set(marks.sparks)
-  const button = (isHidden: boolean, isArmed: boolean, takes: boolean, hint: string): BarButton => ({
-    isHidden,
-    isArmed: page.editing && !isHidden && isArmed,
-    takes,
-    hint
-  })
+  // hint: is what check-words.ts looks for
+  const button = (part: BarButton): BarButton => ({ ...part, isArmed: page.editing && !part.isHidden && part.isArmed })
   return {
-    trash: button(false, !isNothing(deleteHeld(page)), dragged !== null && !isNothing(deletable(page, dragged)), deleteHint(page)),
-    merge: button(isMissing('duplicates'), toMerge(page, marks) !== null, dragged !== null && toMerge(page, dragged) !== null, mergeHint(page)),
-    'label-bulk': button(isMissing('unlabeled'), sparksAlone(page), false, 'Select sparks to edit their labels'),
-    'preview-bulk': button(isMissing(), sparksAlone(page), false, 'Select sparks to refresh or clear their previews'),
-    'remove-from-view': button(
-      label === null,
-      label !== null && sparksAlone(page) && doc.sparks.some((spark) => marked.has(spark.id) && hasLabel(spark.labels, label)),
-      false,
-      sparksAlone(page) ? 'The filter shows the selected sparks' : 'Select sparks to remove them'
-    )
+    trash: button({
+      isHidden: false,
+      isArmed: !isNothing(deleteHeld(page)),
+      takes: dragged !== null && !isNothing(deletable(page, dragged)),
+      hint: () => deleteHint(page)
+    }),
+    merge: button({
+      isHidden: isMissing('duplicates'),
+      isArmed: toMerge(page, marks) !== null,
+      takes: dragged !== null && toMerge(page, dragged) !== null,
+      hint: () => mergeHint(page)
+    }),
+    'label-bulk': button({
+      isHidden: isMissing('unlabeled'),
+      isArmed: sparksAlone(page),
+      takes: false,
+      hint: () => 'Select sparks to edit their labels'
+    }),
+    'preview-bulk': button({
+      isHidden: isMissing(),
+      isArmed: sparksAlone(page),
+      takes: false,
+      hint: () => 'Select sparks to refresh or clear their previews'
+    }),
+    'remove-from-view': button({
+      isHidden: label === null,
+      isArmed: label !== null && sparksAlone(page) && doc.sparks.some((spark) => marked.has(spark.id) && hasLabel(spark.labels, label)),
+      takes: false,
+      hint: () => (sparksAlone(page) ? 'The filter shows the selected sparks' : 'Select sparks to remove them')
+    })
   }
 }
 
@@ -153,9 +169,12 @@ export function labelsHeld({ marks, open }: Page): LabelName[] {
   return open && isLabelId(open.id) && !marks.sparks.length ? [open.title] : []
 }
 
-const addsView = ({ searching, side }: Page): boolean => searching || side === 'labels'
+const addsView = ({ searching, side }: Pick<Page, 'searching' | 'side'>): boolean => searching || side === 'labels'
 // A view is made of either sparks or labels: a mix can only be deleted.
 const makesView = (sparks: readonly SparkId[], labels: readonly LabelName[]): boolean => sparks.length > 0 !== labels.length > 0
+
+// Whether it takes what's dragged: it makes a view of it.
+export const addViewTakes = (page: Pick<Page, 'searching' | 'side'>, { sparks, labels }: Marks): boolean => addsView(page) && makesView(sparks, labels)
 
 type MainLook = Omit<MainButton, 'isHidden' | 'takes'>
 
@@ -183,7 +202,7 @@ function entryAction({ doc, similar, entry }: Page, shown: number, checking: boo
 // dragged make it Add view, on for as long.
 // shown: how many views and labels Empty shows, or sparks Unlabeled. checking: the offline check runs.
 export function mainButton(page: Page, { shown, checking }: { shown: number; checking: boolean }): MainButton {
-  const takes = page.dragged !== null && addsView(page) && makesView(page.dragged.sparks, page.dragged.labels)
+  const takes = page.dragged !== null && addViewTakes(page, page.dragged)
   const own = takes ? null : entryAction(page, shown, checking)
   const look = own ?? viewAction(page)
   return { ...look, isOff: !takes && look.isOff, isHidden: !page.editing && !page.searching && !own, takes }
