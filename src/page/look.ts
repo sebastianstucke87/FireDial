@@ -39,7 +39,8 @@ function applyAccent(accent: string): void {
   const onAccent = textOn(accent)
   root.style.setProperty('--on-accent', onAccent)
   root.style.setProperty('--off-accent', textOn(onAccent))
-  root.style.setProperty('--accent-mark', markOn(accent, [page.getPropertyValue('--surface'), page.getPropertyValue('--bg')], 'var(--text)'))
+  const backgrounds = ['--surface', '--surface-2', '--bg'].map((name) => page.getPropertyValue(name))
+  root.style.setProperty('--accent-mark', markOn(accent, backgrounds, 'var(--text)'))
   root.style.setProperty('--accent-text', readableOn(accent, page.getPropertyValue('--surface-2')))
 }
 

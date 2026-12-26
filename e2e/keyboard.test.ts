@@ -387,8 +387,9 @@ test('everything the keyboard reaches shows that it is there', async () => {
         const all = []
         for (let each = node, up = 0; each && up < 4; each = each.parentElement, up++)
           for (const part of [null, '::before', '::after']) {
-            const { outlineStyle, outlineColor, boxShadow, borderColor, backgroundColor } = getComputedStyle(each, part)
-            all.push(outlineStyle === 'none' ? '' : outlineColor, boxShadow, borderColor, part && backgroundColor) // the line of the sidebar's edge
+            const { outlineStyle, outlineColor, outlineOffset, boxShadow, borderColor, backgroundColor } = getComputedStyle(each, part)
+            const isCovering = outlineOffset === '-2px' && boxShadow === outlineColor + ' 0px 0px 0px 2px inset' // a line in the same color
+            all.push(outlineStyle === 'none' || isCovering ? '' : outlineColor, boxShadow, borderColor, part && backgroundColor) // the line of the sidebar's edge
           }
         return all.join()
       }

@@ -1316,8 +1316,8 @@ test("in Edit the spark's pen is a button on the preview's corner in Rectangle a
   await edit()
 })
 
-// Everything with text on it that's too faint, with opacity counted in. Disabled controls don't need to pass.
-const FAINT_TEXT = `
+// The WCAG contrast of two colors as the page paints them.
+const CONTRAST = `
   const canvas = document.createElement('canvas')
   canvas.width = canvas.height = 1
   const paint = canvas.getContext('2d', { willReadFrequently: true })
@@ -1330,6 +1330,22 @@ const FAINT_TEXT = `
   const channel = (value) => (value / 255 <= 0.04045 ? value / 255 / 12.92 : ((value / 255 + 0.055) / 1.055) ** 2.4)
   const luminance = ([red, green, blue]) => 0.2126 * channel(red) + 0.7152 * channel(green) + 0.0722 * channel(blue)
   const contrast = (a, b) => (Math.max(luminance(a), luminance(b)) + 0.05) / (Math.min(luminance(a), luminance(b)) + 0.05)
+`
+
+// Every switch whose picked part has a line that's lost beside the part next to it: below what a line needs at least (MARK_CONTRAST in color.ts).
+const FAINT_SWITCHES = `${CONTRAST}
+  const faint = []
+  for (const group of document.querySelectorAll('.Segmented:has([aria-pressed=true])')) {
+    const line = getComputedStyle(group.querySelector('[aria-pressed=true]')).boxShadow
+    const color = line.match(/^(.+?\\)) 0px 0px 0px 2px inset$/)?.[1]
+    const track = [getComputedStyle(group), getComputedStyle(group, '::after')].map((style) => style.backgroundColor).find((each) => each !== 'rgba(0, 0, 0, 0)')
+    const ratio = color && track ? contrast(paintOver(color), paintOver(track)) : 0
+    if (ratio < 1.9) faint.push((group.ariaLabel || group.id) + ' ' + ratio.toFixed(2))
+  }
+  return faint`
+
+// Everything with text on it that's too faint, with opacity counted in. Disabled controls don't need to pass.
+const FAINT_TEXT = `${CONTRAST}
   const chain = (node) => (node.parentElement ? [...chain(node.parentElement), node] : [node])
   const hasText = (node) => [...node.childNodes].some((child) => child.nodeType === Node.TEXT_NODE && child.textContent.trim()) || (node.matches('input:not([type=range], [type=checkbox], [type=file])') && node.value)
   const faint = []
@@ -1362,7 +1378,24 @@ test('text reads on every color, in light and dark, with nothing and something m
     )
   await js("document.querySelector('#tally').style.transition = 'none'") // or it's looked at while it fades in
   const trash = driver.findElement(By.id('trash'))
-  const colors = ['firedial', 'rose', 'berry', 'violet', 'ocean', 'teal', 'forest', '#ffffff', '#000000', '#ffff00', '#777777', '#3f3f46', '#00ffff', '#ff0000']
+  const colors = [
+    'firedial',
+    'rose',
+    'berry',
+    'violet',
+    'ocean',
+    'teal',
+    'forest',
+    '#ffffff',
+    '#000000',
+    '#ffff00',
+    '#777777',
+    '#3f3f46',
+    '#00ffff',
+    '#ff0000',
+    '#7c2d12',
+    '#bcbcbc'
+  ]
   const faint: string[] = []
   for (const theme of ['light', 'dark']) {
     await click(`[data-setting="theme"] [data-value="${theme}"]`)
@@ -1382,6 +1415,7 @@ test('text reads on every color, in light and dark, with nothing and something m
       const looked = async (state: string): Promise<void> => {
         for (const line of await js<string[]>(FAINT_TEXT)) faint.push(`${theme} ${color} ${state}: ${line}`)
       }
+      for (const line of await js<string[]>(FAINT_SWITCHES)) faint.push(`${theme} ${color} switch: ${line}`)
       await js("document.querySelector('.Row.Doomed').classList.remove('Doomed')") // the open view, dimmed on purpose
       await looked('hovering Delete')
       // off Delete: under the mouse it dims the marked sparks, on purpose

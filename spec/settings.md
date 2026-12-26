@@ -139,3 +139,4 @@ theme `Dark` and no sparks.
 | T64  | Edit is on | pick the shape `Line`; pick `Hide` for `Names`                                | `Hide` of `Labels` is off                                                                |
 | T65  | Edit is on | pick the shape `Line`; pick `Hide` for `Labels`                               | `Hide` of `Names` is off                                                                 |
 | T66  | Edit is on | pick `Dark` for `Theme`; pick `Hide` for `Counts`; pick `Icon` for `Previews` | no notification                                                                          |
+| T67  | Edit is on | mark the spark `Alpha`                                                        | the picked part of every switch looks like the spark `Alpha`                             |

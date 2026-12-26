@@ -53,7 +53,6 @@
   --firedial-toast-font: var(--font);
   --thumb-bg: #fff; /* behind previews that don't fill the tile */
   --accent-soft: color-mix(in srgb, var(--accent-mark) 13%, var(--surface));
-  --raised: var(--surface); /* the chosen part of a segmented control */
   --columns: 5;
   --gap: 18px;
   --first-row: 140px;
@@ -80,7 +79,6 @@
   --border: #36363d;
   --danger: #f87171;
   --thumb-bg: var(--surface-2);
-  --raised: #3f3f46;
   --shadow: 0 1px 2px rgb(0 0 0 / 30%), 0 6px 18px rgb(0 0 0 / 25%);
   --edge-shade: rgb(0 0 0 / 55%);
   --focus: color-mix(in srgb, var(--accent-mark) 65%, var(--text));
@@ -2338,9 +2336,16 @@ body:has(#trash:is(:hover, :focus-visible, .BarButton--over)) .Doomed {
   cursor: default;
 }
 
+/* the chosen part: the same look as a selected spark */
 .Segmented button[aria-pressed='true'] {
-  background: var(--raised);
+  background: color-mix(in srgb, var(--accent-mark) 14%, var(--surface));
+  box-shadow: inset 0 0 0 2px var(--accent-mark);
   color: var(--text);
+}
+
+/* around its line, not on it */
+.Segmented button[aria-pressed='true']:focus-visible {
+  outline-offset: 2px;
 }
 
 .Segmented .icon {
@@ -2413,6 +2418,11 @@ body:has(#trash:is(:hover, :focus-visible, .BarButton--over)) .Doomed {
   box-shadow: inset 0 0 0 1px var(--accent-mark);
   background: var(--accent-soft);
   color: var(--text);
+}
+
+/* the open list doesn't take it: only its line stays */
+.Side--takes button[aria-pressed='true'] {
+  background: var(--surface);
 }
 
 /* how much each grows under it */

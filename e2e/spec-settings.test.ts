@@ -229,6 +229,21 @@ runRules('settings.md', {
     ],
     ['the labels on the sparks have the accent color', async () => is('label colors', async () => [...new Set(await chipColors())], [await accent()])],
     ['the labels on the sparks differ in color', () => until('several colors', async () => new Set(await chipColors()).size > 1)],
+    [
+      `the picked part of every switch looks like the spark ${NAME}`,
+      async (name = '') => {
+        // its fill, and the color and width of its line
+        const look = (node: string): string =>
+          `(({ backgroundColor, boxShadow }) => [backgroundColor, boxShadow.match(/^(.+?\\)) 0px 0px 0px (\\d+px)/)?.slice(1)].join())(getComputedStyle(${node}))`
+        const spark = await js<string>(`return ${look(page.tile(name))}`)
+        assert.match(spark, /2px$/)
+        const switches = await js<string[][]>(
+          `return [...document.querySelectorAll('.Segmented:has([aria-pressed])')].map((each) => [...each.querySelectorAll('[aria-pressed=true]')].map((part) => ${look('part')}))`
+        )
+        assert.ok(switches.length > 5)
+        for (const picked of switches) assert.deepEqual(picked, [spark])
+      }
+    ],
     ['the page is (dark|light)', (which) => is('dark', isDark, which === 'dark')],
     [`${NAME} shows ${NAME}`, (name = '', value = '') => is(name, () => pressed(group(name)), value)],
     [`the duplicate sparks show ${NAME}`, (value = '') => is('duplicate sparks', () => pressed(sparksGroup), value)],
