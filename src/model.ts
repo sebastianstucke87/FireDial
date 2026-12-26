@@ -1132,11 +1132,15 @@ function pageParts(url: string): { page: string; extras: Set<string> } {
   return { page: `${site}${pathname.replace(/\/$/, '')}`, extras: new Set(hash ? [...params, hash] : params) }
 }
 
-// Whether these are all the same page, one URL having all the parameters of the others, so merging
-// them loses none.
+// The first of these whose URL has all the parameters of the others, all being the same page.
+function fullestOf<S extends Item>(sparks: readonly S[]): S | undefined {
+  const parts = sparks.map((spark) => ({ spark, ...pageParts(spark.url) }))
+  return parts.find((most) => parts.every(({ page, extras }) => page === most.page && extras.isSubsetOf(most.extras)))?.spark
+}
+
+// Whether merging these loses no URL.
 export function isOnePage(sparks: readonly Item[]): boolean {
-  const parts = sparks.map((spark) => pageParts(spark.url))
-  return !parts.length || parts.some((most) => parts.every(({ page, extras }) => page === most.page && extras.isSubsetOf(most.extras)))
+  return !sparks.length || fullestOf(sparks) !== undefined
 }
 
 // Sparks that look like duplicates, for the user to decide: the same title, or the same page, one
@@ -1183,8 +1187,9 @@ export function similarGroups<S extends Item>(sparks: readonly S[]): S[][] {
     .sort(([a], [b]) => (a && b ? byName(a, b) : 0))
 }
 
-// These sparks become one, the first of them: its name, URL and preview stay, the labels of all are
-// on it. In each view, All too, it takes the place of the first of them there.
+// These sparks become one, the first of them: its name and preview stay, the labels of all are on it.
+// Of one page it takes the URL that has all their parameters, else its own stays. In each view, All
+// too, it takes the place of the first of them there.
 export function mergeSparks(doc: Doc, ids: readonly SparkId[]): void {
   const [kept, ...rest] = [...new Set(ids)].flatMap((id) => doc.sparks.find((spark) => spark.id === id) ?? [])
   if (!kept || !rest.length) return
@@ -1193,6 +1198,7 @@ export function mergeSparks(doc: Doc, ids: readonly SparkId[]): void {
     rest.flatMap((spark) => spark.labels)
   )
   kept.thumb ??= rest.find((spark) => spark.thumb)?.thumb ?? null
+  kept.url = fullestOf([kept, ...rest])?.url ?? kept.url
   const gone = new Set(rest.map((spark) => spark.id))
   doc.sparks = [...new Set(doc.sparks.map((spark) => (gone.has(spark.id) ? kept : spark)))]
   for (const view of doc.views) view.order = [...new Set(view.order.map((id) => (gone.has(id) ? kept.id : id)))]

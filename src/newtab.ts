@@ -1537,7 +1537,7 @@ const viewAction = (): MainAction =>
 // What a built-in entry is there for: for all their sparks at once, nothing marked.
 function entryAction(): (MainAction & { run: () => void }) | null {
   if (isOnEntry('duplicates')) return { text: 'Merge all', symbol: '#i-merge', isOff: !lists.of(store.doc).similar.length, run: () => void mergeAll() }
-  if (isOnEntry('empty')) return { text: 'Delete all', symbol: '#i-trash', isOff: !emptyOnes().length, run: () => void deleteItems(asMarks(emptyOnes())) }
+  if (isOnEntry('empty')) return { text: 'Delete empty', symbol: '#i-trash', isOff: !emptyOnes().length, run: () => void deleteItems(asMarks(emptyOnes())) }
   if (isOnEntry('unlabeled')) return { text: 'Label all', symbol: '#i-tag', isOff: !visibleSparks().length, run: () => void labelEach() }
   if (!isOnEntry('offline')) return null
   return {
@@ -1825,9 +1825,10 @@ async function mergeLabels(labels: readonly LabelName[]): Promise<void> {
 async function mergeAll(): Promise<void> {
   const groups = (): Spark[][] => lists.of(store.doc).similar
   const lost = groups().filter((group) => !isOnePage(group)).length
-  const text = `Merge ${groups().flat().length} sparks into ${groups().length}? In ${plural(lost, 'group')} the URLs differ: only the first one is kept.`
+  const text = `Merge ${groups().flat().length} sparks into ${groups().length}? In ${plural(lost, 'group')} the URLs differ: only the newest one is kept.`
   if (lost && !(await confirm.ask({ title: 'Merge all', text, button: 'Merge', plain: true }))) return
-  await mergeHeldSparks(groups().map((group) => group.map((spark) => spark.id)))
+  // the newest stays, as when duplicates are merged by themselves
+  await mergeHeldSparks(groups().map((group) => group.map((spark) => spark.id).toSorted((a, b) => b - a)))
 }
 
 async function mergeHeldSparks(groups: readonly SparkId[][]): Promise<void> {

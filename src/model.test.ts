@@ -460,6 +460,27 @@ test('similar: groups and their sparks go by name, by the address without one, t
   )
 })
 
+test('sparks of one page become one with the URL that has all the parameters, others keep their own', () => {
+  for (const [urls, left] of [
+    [['docs', 'docs?from=mail'], 'docs?from=mail'],
+    [['docs?a=1', 'docs', 'docs?a=1&b=2#top'], 'docs?a=1&b=2#top'],
+    [['docs/', 'docs'], 'docs/'],
+    [['docs', 'manual?from=mail'], 'docs'],
+    [['docs', 'docs?id=1', 'docs?id=2'], 'docs']
+  ] as const) {
+    const doc = emptyDoc()
+    for (const path of urls) allocSpark(doc, { title: toLabel('s'), url: at(`https://a.example/${path}`), thumb: null })
+    mergeSparks(
+      doc,
+      doc.sparks.map((spark) => spark.id)
+    )
+    assert.deepEqual(
+      doc.sparks.map((spark) => spark.url),
+      [`https://a.example/${left}`]
+    )
+  }
+})
+
 test('sparks that become one: the first of them stays, with the labels of all, in the first place one of them had', () => {
   const doc = emptyDoc()
   const work = allocView(doc, 'Work')

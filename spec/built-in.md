@@ -44,7 +44,7 @@ The page of `gone` is gone, all others are there.
 | ---- | ---------- | ----------------- | ------------------------------------------------------------------------------------------------------- |
 | B10  |            | open `All`        | it shows `Alpha`, `Beta`, `Gamma`, `Delta`, `Docs`, `Docs`; nothing is beside the search                |
 | B11  |            | open `Duplicates` | it shows `Docs`, `Docs`; `Duplicates` counts `1`; beside the search is `Merge all`                      |
-| B12  |            | open `Empty`      | the tiles are `Mine`, `Mine`, `Idle`, `Mine`; `Empty` counts `4`; beside the search is `Delete all`     |
+| B12  |            | open `Empty`      | the tiles are `Mine`, `Mine`, `Idle`, `Mine`; `Empty` counts `4`; beside the search is `Delete empty`   |
 | B13  |            | open `Offline`    | it shows nothing; `Offline` has no count; the page says `Not checked yet`; beside the search is `Check` |
 | B14  |            | open `Unlabeled`  | it shows `Beta`, `Delta`; `Unlabeled` counts `2`; beside the search is `Label all`                      |
 | B15  | Edit is on | open `All`        | the bottom bar has `Delete`, `Merge`, `Edit labels`, `Previews`                                         |
@@ -55,18 +55,22 @@ The page of `gone` is gone, all others are there.
 
 ## Duplicates
 
-| Rule | Given                                                                                      | Do                                        | Then                                                                                                     |
-| ---- | ------------------------------------------------------------------------------------------ | ----------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| B20  | also the spark `News` at `news`; also the spark `News` at `news-old`                       | open `Duplicates`                         | it shows `Docs`, `Docs`, `News`, `News`; `Duplicates` counts `2`                                         |
-| B21  | also the spark `Start` at `delta/`                                                         | open `Duplicates`                         | it shows `Delta`, `Start`, `Docs`, `Docs`                                                                |
-| B22  | also the spark `One` at `item?id=1`; also the spark `Two` at `item?id=2`                   | open `Duplicates`                         | it shows `Docs`, `Docs`                                                                                  |
-| B23  | `Duplicates` is open                                                                       | click `Merge all`                         | no dialog; the notification says `2 merged`; `Docs` has the labels `help`, `wiki`; `Duplicates` is open  |
-| B24  | `Duplicates` is open                                                                       | click `Merge all`; click the notification | `All` is open; `Docs` is lit                                                                             |
-| B25  | also the spark `Beta` at `beta?from=mail`; `Duplicates` is open                            | click `Merge all`                         | no dialog; `Duplicates` is open; the search has the chip `Merged`; beside Undo it says `4 merged into 2` |
-| B26  | also the spark `News` at `news`; also the spark `News` at `news-old`; `Duplicates` is open | click `Merge all`                         | the dialog is `Merge all`                                                                                |
-| B27  | also the spark `News` at `news`; also the spark `News` at `news-old`; `Duplicates` is open | click `Merge all`; click `Cancel`         | it shows `Docs`, `Docs`, `News`, `News`                                                                  |
-| B28  | also the spark `News` at `news`; also the spark `News` at `news-old`; `Duplicates` is open | click `Merge all`; click `Merge`          | `Duplicates` is open; the search has the chip `Merged`; it shows `Docs`, `News`                          |
-| B29  | also the spark `News` at `news`; also the spark `News` at `news-old`; `Duplicates` is open | click `Merge all`; click `Merge`; undo    | the search has no chip; it shows `Docs`, `Docs`, `News`, `News`                                          |
+| Rule | Given                                                                                                        | Do                                            | Then                                                                                                     |
+| ---- | ------------------------------------------------------------------------------------------------------------ | --------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| B20  | also the spark `News` at `news`; also the spark `News` at `news-old`                                         | open `Duplicates`                             | it shows `Docs`, `Docs`, `News`, `News`; `Duplicates` counts `2`                                         |
+| B21  | also the spark `Start` at `delta/`                                                                           | open `Duplicates`                             | it shows `Delta`, `Start`, `Docs`, `Docs`                                                                |
+| B22  | also the spark `One` at `item?id=1`; also the spark `Two` at `item?id=2`                                     | open `Duplicates`                             | it shows `Docs`, `Docs`                                                                                  |
+| B23  | `Duplicates` is open                                                                                         | click `Merge all`                             | no dialog; the notification says `2 merged`; `Docs` has the labels `help`, `wiki`; `Duplicates` is open  |
+| B24  | `Duplicates` is open                                                                                         | click `Merge all`; click the notification     | `All` is open; `Docs` is lit                                                                             |
+| B25  | also the spark `Beta` at `beta?from=mail`; `Duplicates` is open                                              | click `Merge all`                             | no dialog; `Duplicates` is open; the search has the chip `Merged`; beside Undo it says `4 merged into 2` |
+| B26  | also the spark `News` at `news`; also the spark `News` at `news-old`; `Duplicates` is open                   | click `Merge all`                             | the dialog is `Merge all`; the question ends `only the newest one is kept.`                              |
+| B27  | also the spark `News` at `news`; also the spark `News` at `news-old`; `Duplicates` is open                   | click `Merge all`; click `Cancel`             | it shows `Docs`, `Docs`, `News`, `News`                                                                  |
+| B28  | also the spark `News` at `news`; also the spark `News` at `news-old`; `Duplicates` is open                   | click `Merge all`; click `Merge`              | `Duplicates` is open; the search has the chip `Merged`; it shows `Docs`, `News`                          |
+| B29  | also the spark `News` at `news`; also the spark `News` at `news-old`; `Duplicates` is open                   | click `Merge all`; click `Merge`; undo        | the search has no chip; it shows `Docs`, `Docs`, `News`, `News`                                          |
+| B44  | also the spark `Start` at `delta/`; `Duplicates` is open                                                     | click `Merge all`                             | the sparks are `Alpha`, `Beta`, `Gamma`, `Start`, `Docs`; `Start` is at `delta/`                         |
+| B45  | also the spark `Docs` at `docs`; `Duplicates` is open                                                        | click `Merge all`                             | `Docs` is at `docs?from=mail`                                                                            |
+| B46  | also the spark `News` at `news?from=mail`; also the spark `Post` at `news`; Edit is on; `Duplicates` is open | mark the sparks `Post`, `News`; click `Merge` | `Post` is at `news?from=mail`                                                                            |
+| B47  | also the spark `News` at `news`; also the spark `News` at `news-old`; `Duplicates` is open                   | click `Merge all`; click `Merge`              | `News` is at `news-old`; `Docs` is at `docs?from=mail`                                                   |
 
 ## Unlabeled
 
@@ -79,13 +83,13 @@ The page of `gone` is gone, all others are there.
 
 ## Empty and Offline
 
-| Rule | Given             | Do                                       | Then                                                                              |
-| ---- | ----------------- | ---------------------------------------- | --------------------------------------------------------------------------------- |
-| B34  | `Empty` is open   | click `Delete all`                       | it asks `Delete 2 views and 2 labels?`                                            |
-| B35  | `Empty` is open   | click `Delete all`; click `Delete`       | the page says `No empty views or labels`; `Delete all` is off; the list is `news` |
-| B36  | `Empty` is open   | click `Delete all`; click `Delete`; undo | the tiles are `Mine`, `Mine`, `Idle`, `Mine`                                      |
-| B37  |                   | visit the spark `Gamma`; open `Offline`  | `Offline` has no count; the page says `Not checked yet`                           |
-| B38  | `Offline` is open | check the sparks                         | it shows `Gamma`; `Offline` counts `1`                                            |
+| Rule | Given             | Do                                         | Then                                                                                |
+| ---- | ----------------- | ------------------------------------------ | ----------------------------------------------------------------------------------- |
+| B34  | `Empty` is open   | click `Delete empty`                       | it asks `Delete 2 views and 2 labels?`                                              |
+| B35  | `Empty` is open   | click `Delete empty`; click `Delete`       | the page says `No empty views or labels`; `Delete empty` is off; the list is `news` |
+| B36  | `Empty` is open   | click `Delete empty`; click `Delete`; undo | the tiles are `Mine`, `Mine`, `Idle`, `Mine`                                        |
+| B37  |                   | visit the spark `Gamma`; open `Offline`    | `Offline` has no count; the page says `Not checked yet`                             |
+| B38  | `Offline` is open | check the sparks                           | it shows `Gamma`; `Offline` counts `1`                                              |
 
 ## Pages without sparks
 

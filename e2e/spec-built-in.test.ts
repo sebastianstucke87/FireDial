@@ -78,6 +78,20 @@ runRules('built-in.md', {
     ]
   ],
   then: [
+    [
+      `the question ends ${NAME}`,
+      (end = '') =>
+        until(`a question ending ${end}`, () =>
+          js("return document.querySelector('dialog[open] .Modal__text')?.textContent.endsWith(arguments[0]) === true", end)
+        )
+    ],
+    [
+      `${NAME} is at ${NAME}`,
+      (name = '', path = '') =>
+        is(`the URL of ${name}`, async () => (await page.stored<Stored[]>('sparks')).filter(({ title }) => title === name).map(({ url }) => url), [
+          `${page.base}/${path}`
+        ])
+    ],
     [`the built-in views are ${NAMES}`, (names = '') => is('the built-in views', () => page.texts('#entries .Name'), namesIn(names))],
     ["its name can't be edited", () => is('a name field', () => page.count('.Rail .Group--active .NameInput'), 0)],
     [`the tiles are ${NAMES}`, (names = '') => is('the tiles', () => page.texts('#sparks .ViewTile .Title'), namesIn(names))],

@@ -175,6 +175,8 @@ test('twins become one with Merge or by dropping one on the other, with the labe
   await mouse.click('#merge')
   await is('merged', tiles, ['Mail', 'Mail'])
   await is('the labels of both', docs, ['Docs: help,wiki'])
+  const urls = (await stored<{ title: string; url: string }[]>('sparks')).filter(({ title }) => title === 'Docs').map(({ url }) => url)
+  assert.ok(urls.length === 1 && urls[0]?.endsWith('/docs?from=mail'), urls.join())
   assert.equal(await countOf('Duplicates'), '1')
   await undo()
   await is('two again', tiles, two)
@@ -354,9 +356,9 @@ test('in Edit the tiles of Empty are marked, deleted with one question and undon
   await is('a range', empties, ['Views', 'Boats, view', 'Labels', 'Boats, label*', 'Kites, label*', 'Old job, label*'])
 })
 
-test('Delete all empties Empty: what has sparks stays', async () => {
+test('Delete empty empties Empty: what has sparks stays', async () => {
   await seedEmpty()
-  assert.equal(await js("return document.querySelector('#viewFilter').textContent.trim()"), 'Delete all')
+  assert.equal(await js("return document.querySelector('#viewFilter').textContent.trim()"), 'Delete empty')
   await click('#viewFilter')
   await is('one question', dialog, 'Delete 1 view and 3 labels?')
   await click('#deleteViewModal [value=view]')
