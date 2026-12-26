@@ -43,7 +43,7 @@ for (const name of [NAME, TICKS])
     await noMarkup('the menu')
     await press(Key.ESCAPE)
 
-    await js(`${tile('Alpha')}.click()`)
+    // the right-click marked it
     await click('#labelBulk')
     await until('Edit labels', () => visible('#labelModal'))
     await mouse.click('#labelPick input')
