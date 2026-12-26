@@ -424,7 +424,8 @@ export function searchUrl(text: string): string | null {
   const trimmed = text.trim()
   if (!trimmed || /\s/.test(trimmed)) return null
   if (/^(https?|ftp|file|about):/i.test(trimmed)) return trimmed
-  if (!/^(localhost|[a-z0-9-]+(\.[a-z0-9-]+)+|\[[0-9a-f:]+\])(:\d+)?([/?#]\S*)?$/i.test(trimmed)) return null
+  // No host starts with a hyphen: -node.js is meant for a label.
+  if (!/^(localhost|[a-z0-9][a-z0-9-]*(\.[a-z0-9-]+)+|\[[0-9a-f:]+\])(:\d+)?([/?#]\S*)?$/i.test(trimmed)) return null
   return withScheme(trimmed)
 }
 

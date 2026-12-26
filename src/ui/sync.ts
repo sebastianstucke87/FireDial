@@ -30,7 +30,7 @@ export const stopSync = (cloud: string): Question => ({
 
 export const deleteFromCloud = (cloud: string): Question => ({
   title: `Delete from ${cloud}`,
-  text: `Delete from ${cloud}. This will delete all FireDial sparks, views and previews from your ${cloud} and stop sync. This browser keeps them, as do the backups in the FireDial folder in ${cloud}.`,
+  text: `Delete from ${cloud}. This will delete all FireDial sparks, views, labels and previews from your ${cloud} and stop sync. This browser keeps them, as do the backups in the FireDial folder in ${cloud}.`,
   button: `Delete from ${cloud}`
 })
 
@@ -154,8 +154,8 @@ export function initSync(
     const { choice } = state
     if (!choice) return
     html('#syncOutcome').textContent = $('input[value=local]', HTMLInputElement, modal.form).checked
-      ? `Replaces the ${plural(choice.sparks, 'spark')} on ${cloudName()} and in your other browsers.`
-      : `Replaces the ${plural(choice.local, 'spark')} in this browser.`
+      ? `Replaces the views, labels, settings and ${plural(choice.sparks, 'spark')} on ${cloudName()} and in your other browsers.`
+      : `Replaces the views, labels, settings and ${plural(choice.local, 'spark')} in this browser.`
   }
   modal.form.addEventListener('change', showOutcome)
 

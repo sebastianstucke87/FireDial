@@ -2442,8 +2442,8 @@ searchChips.addEventListener('keydown', (event) => {
   if (!chip || event.ctrlKey || event.metaKey || event.altKey) return
   if (event.key === 'Delete' || event.key === 'Backspace') searchFor(searchWithout(chip))
   else if (event.key === 'Escape') {
-    clearSearch()
-    searchInput.focus()
+    escapeSearch()
+    if (!searching()) searchInput.focus() // the chips are gone
   } else {
     // typed on: it goes into the field
     if (event.key.length === 1 && event.key !== ' ') searchInput.focus()
@@ -2568,6 +2568,14 @@ function clearSearch(rerender = true): void {
   if (was && rerender) void render()
 }
 
+// Each Esc does one step: the list (the sparks it filters show), the marks, the search.
+function escapeSearch(): void {
+  if (!suggestBox.hidden) suggestBox.hidden = true
+  else if (markCount()) changeMarks({})
+  else if (searchInput.value || searching()) clearSearch()
+  else searchInput.blur()
+}
+
 const focusFirstSpark = (): void => {
   $$('#sparks .Spark', HTMLElement)[0]?.focus()
 }
@@ -2611,11 +2619,7 @@ searchInput.addEventListener('keydown', (event) => {
     }
   } else if (event.key === 'Escape') {
     event.preventDefault()
-    if (open)
-      suggestBox.hidden = true // first the list, so the sparks it filters show
-    else if (markCount()) changeMarks({})
-    else if (searchInput.value || searching()) clearSearch()
-    else searchInput.blur()
+    escapeSearch()
   }
 })
 
@@ -5041,22 +5045,22 @@ async function askDeleteViews(views: readonly View[], labels: number): Promise<'
 // "FireDial's bookmark folder": the bookmarks FireDial keeps in step with the sparks.
 const IMPORT: Question = {
   title: 'Restore backup',
-  text: "This will replace all sparks and views, and FireDial's bookmark folder.",
+  text: "This will replace all sparks, views and labels, and FireDial's bookmark folder.",
   button: 'Restore'
 }
 const DELETE_EVERYTHING: Question = {
   title: 'Delete all',
-  text: "This will delete all sparks and views, and FireDial's bookmark folder.",
+  text: "This will delete all sparks, views and labels, and FireDial's bookmark folder.",
   button: 'Delete all'
 }
 const START_OVER: Question = {
   title: 'Start over',
-  text: "This will delete all sparks and views, and FireDial's bookmark folder, and reset the settings.",
+  text: "This will delete all sparks, views and labels, and FireDial's bookmark folder, and reset the settings.",
   button: 'Start over'
 }
 const LOAD_EXAMPLES: Question = {
   title: 'Load examples',
-  text: "This will replace all sparks and views, and FireDial's bookmark folder.",
+  text: "This will replace all sparks, views and labels, and FireDial's bookmark folder.",
   button: 'Load examples'
 }
 const RESET_SETTINGS: Question = {

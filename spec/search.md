@@ -7,7 +7,7 @@ The search and the filter in **Edit view** follow the same rules. Each row of a 
 | text   | Looked for in a spark's name, URL and labels, in any case                                        |
 | label  | A label of a spark, by its whole name, in any case                                               |
 | chip   | A text or label taken over. Its icon says what it does: 🔍 text, + with this label, − without it |
-| offers | The list below the field. The first one is what Enter takes                                      |
+| offers | The list below the field. The first one is what Enter takes; see What is offered                 |
 
 ## Examples
 
@@ -38,6 +38,7 @@ A label without a spark: `a web page`
 | S11  | `-web`     | − web       | Alpha, Delta, Web tips              |
 | S12  | `-ne`      | − news      | Beta, Delta, Web tips               |
 | S13  | `-baz`     | − baz       | Alpha, Beta, Delta, Gamma, Web tips |
+| S14  | `-node.js` | − node.js   | Alpha, Beta, Delta, Gamma, Web tips |
 
 ## Several chips
 
@@ -70,7 +71,7 @@ A spark is found when it fits all of them (in Edit view: **Match all**). What's 
 
 ## What is offered
 
-The search offers the web after these, always last.
+The search offers the web after these, last. The exceptions: a typed URL, and an engine called by its keyword (`@wikipedia foo`), come first and Enter takes them (rules O42 to O44 in [open.md](open.md)).
 
 | Rule | Steps      | Typed  | Offers                    | Enter takes  |
 | ---- | ---------- | ------ | ------------------------- | ------------ |

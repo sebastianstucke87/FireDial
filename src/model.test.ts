@@ -75,7 +75,19 @@ test('the search box opens what looks like an address', () => {
 })
 
 test('and searches for everything else', () => {
-  for (const text of ['', 'firefox', 'how to tie a tie', 'a.example with words', 'word:word', '@engine cats']) assert.equal(searchUrl(text), null, text)
+  for (const text of [
+    '',
+    'firefox',
+    'how to tie a tie',
+    'a.example with words',
+    'word:word',
+    '@engine cats',
+    '-node.js',
+    '-example.com',
+    '+example.com',
+    '-https://-node.js'
+  ])
+    assert.equal(searchUrl(text), null, text)
 })
 
 test('hex colors can be typed in several ways', () => {

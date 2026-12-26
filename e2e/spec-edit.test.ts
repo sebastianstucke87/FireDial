@@ -118,7 +118,8 @@ runRules('edit.md', {
       }
     ],
     [`see ${NAME}`, (text = '') => is('beside Undo', () => tallyText(driver), text)],
-    ['leave the search field', () => js("document.querySelector('#search').blur()")]
+    ['leave the search field', () => js("document.querySelector('#search').blur()")],
+    [`focus the chip ${NAME}`, (name = '') => js(`document.querySelector('#searchChips .SearchChip[data-word="${name}"]').focus()`)]
   ],
   then: [
     ['Edit is (on|off)', (state = '') => is('Edit', isEditing, state === 'on')],
@@ -132,6 +133,11 @@ runRules('edit.md', {
     ['the list is closed', () => is('the list below the search', () => page.visible('#suggest'), false)],
     ['FireDial stays', () => is('the tab of FireDial', () => driver.getCurrentUrl(), NEWTAB)],
     [`new tabs open on ${NAME}`, async (path = '') => assert.equal(await newTab(), `${page.base}/${path}`)],
+    [
+      `the chips are ${NAMES}`,
+      (names = '') =>
+        is('the chips', () => js("return [...document.querySelectorAll('#searchChips .SearchChip')].map((chip) => chip.dataset.word)"), namesIn(names))
+    ],
     [`the search is ${NAME}`, (text = '') => is('the search', search, text)],
     ['the search is empty', () => is('the search', search, '')]
   ]

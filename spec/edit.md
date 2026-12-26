@@ -94,14 +94,16 @@
 
 ## Esc: the list, the search, the marks, Edit
 
-| Rule | Given      | Do                                                                              | Then                                                                   |
-| ---- | ---------- | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| E43  | Edit is on | search `al`; press Esc                                                          | the list is closed; the search is `al`; Edit is on                     |
-| E44  | Edit is on | search `al`; press Esc; press Esc                                               | the search is empty; Edit is on                                        |
-| E45  | Edit is on | search `al`; leave the search field; press Esc                                  | the search is empty; Edit is on                                        |
-| E46  | Edit is on | mark the spark `Alpha`; press Esc                                               | marked are nothing; Edit is on                                         |
-| E47  | Edit is on | mark the spark `Alpha`; press Esc; press Esc                                    | Edit is off                                                            |
-| E53  | Edit is on | mark the spark `Alpha`; search `al`; press Esc                                  | the list is closed; marked are `Alpha`; the search is `al`; Edit is on |
-| E54  | Edit is on | mark the spark `Alpha`; search `al`; press Esc; press Esc                       | marked are nothing; the search is `al`; Edit is on                     |
-| E55  | Edit is on | mark the spark `Alpha`; search `al`; press Esc; press Esc; press Esc            | marked are nothing; the search is empty; Edit is on                    |
-| E56  | Edit is on | mark the spark `Alpha`; search `al`; press Esc; press Esc; press Esc; press Esc | Edit is off                                                            |
+| Rule | Given      | Do                                                                                          | Then                                                                   |
+| ---- | ---------- | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| E43  | Edit is on | search `al`; press Esc                                                                      | the list is closed; the search is `al`; Edit is on                     |
+| E44  | Edit is on | search `al`; press Esc; press Esc                                                           | the search is empty; Edit is on                                        |
+| E45  | Edit is on | search `al`; leave the search field; press Esc                                              | the search is empty; Edit is on                                        |
+| E46  | Edit is on | mark the spark `Alpha`; press Esc                                                           | marked are nothing; Edit is on                                         |
+| E47  | Edit is on | mark the spark `Alpha`; press Esc; press Esc                                                | Edit is off                                                            |
+| E53  | Edit is on | mark the spark `Alpha`; search `al`; press Esc                                              | the list is closed; marked are `Alpha`; the search is `al`; Edit is on |
+| E54  | Edit is on | mark the spark `Alpha`; search `al`; press Esc; press Esc                                   | marked are nothing; the search is `al`; Edit is on                     |
+| E55  | Edit is on | mark the spark `Alpha`; search `al`; press Esc; press Esc; press Esc                        | marked are nothing; the search is empty; Edit is on                    |
+| E56  | Edit is on | mark the spark `Alpha`; search `al`; press Esc; press Esc; press Esc; press Esc             | Edit is off                                                            |
+| E57  | Edit is on | search `al`; press Enter; mark the spark `Alpha`; focus the chip `al`; press Esc            | marked are nothing; the chips are `al`; Edit is on                     |
+| E58  | Edit is on | search `al`; press Enter; mark the spark `Alpha`; focus the chip `al`; press Esc; press Esc | the chips are nothing; Edit is on                                      |
