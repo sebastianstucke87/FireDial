@@ -37,8 +37,8 @@ export function firefox(): Browser {
       await browser.permissions.remove({ data_collection: syncData() }).catch(() => false)
     },
     searchEngines: async (search) => (await search.get?.()) ?? [],
-    searchWeb: async (search, query, engine) => {
-      await search.search({ query, ...(engine === undefined ? {} : { engine }), disposition: 'CURRENT_TAB' })
+    searchWeb: async (search, query, engine, newTab) => {
+      await search.search({ query, ...(engine === undefined ? {} : { engine }), disposition: newTab ? 'NEW_TAB' : 'CURRENT_TAB' })
     },
     pageApi: 'browser'
   }

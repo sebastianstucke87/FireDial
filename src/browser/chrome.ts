@@ -57,7 +57,7 @@ export function chromeFor(product: string): Browser {
     dropSyncAccess: () => Promise.resolve(),
     // Chrome can't list the search engines: there's only its default one.
     searchEngines: () => Promise.resolve([]),
-    searchWeb: (search, query) => search.query({ text: query, disposition: 'CURRENT_TAB' }),
+    searchWeb: (search, query, _engine, newTab) => search.query({ text: query, disposition: newTab ? 'NEW_TAB' : 'CURRENT_TAB' }),
     // In web pages, older Chrome has no browser.*, only chrome.*.
     pageApi: 'chrome'
   }

@@ -75,10 +75,21 @@ async function pasted(): Promise<string> {
   return js("return document.querySelector('#search').value")
 }
 
-async function searched(engine: string, terms: string): Promise<void> {
-  const url = new URL(went)
-  assert.ok(url.hostname.includes(engine), `${engine} in ${went}`)
-  assert.ok([...url.searchParams.values()].includes(terms), `${terms} in ${went}`)
+async function searchedInNewTab(engine: string, terms: string): Promise<void> {
+  const current = await driver.getWindowHandle()
+  await until('a new tab', async () => (await handles()).length === 2)
+  await driver.switchTo().window((await handles()).find((each) => each !== current) ?? '')
+  await until('the page', async () => (await driver.getCurrentUrl()).startsWith('http'))
+  const url = await driver.getCurrentUrl()
+  await driver.close()
+  await driver.switchTo().window(current)
+  await searched(engine, terms, url)
+}
+
+async function searched(engine: string, terms: string, at = went): Promise<void> {
+  const url = new URL(at)
+  assert.ok(url.hostname.includes(engine), `${engine} in ${at}`)
+  assert.ok([...url.searchParams.values()].includes(terms), `${terms} in ${at}`)
 }
 
 const defaultEngine = async (): Promise<string> => {
@@ -123,9 +134,9 @@ runRules('open.md', {
       }
     ],
     [
-      `${NAME} has the URL ${NAME}`,
+      `(\`[^\`]*\`(?: and \`[^\`]*\`)*) (?:has|have) the URL ${NAME}`,
       // by a backup: seed() knows https and paths of the local server only
-      async (name = '', url = '') => {
+      async (names = '', url = '') => {
         const of: Readonly<Record<string, string[]>> = { Alpha: ['news'], Beta: ['web'], Gamma: ['news', 'web'], Delta: [], Epsilon: ['extra'] }
         await restore(driver, until, {
           prefs: { mergeDuplicates: false },
@@ -133,12 +144,22 @@ runRules('open.md', {
           sparks: Object.entries(of).map(([title, labels], id) => ({
             id,
             title,
-            url: title === name ? url : `${page.base}/${title.toLowerCase()}`,
+            url: namesIn(names).includes(title) ? url : `${page.base}/${title.toLowerCase()}`,
             labels
           }))
         })
         await page.open('All')
         await is('the sparks', async () => (await page.tiles()).length, Object.keys(of).length)
+      }
+    ],
+    // copied by hand: a page's script may not write the clipboard unasked
+    [
+      `the clipboard holds ${NAME}`,
+      async (text = '') => {
+        await (await driver.findElement(By.id('search'))).click()
+        await press(text)
+        await driver.actions().keyDown(Key.CONTROL).sendKeys('a').sendKeys('c').keyUp(Key.CONTROL).perform()
+        await press(Key.BACK_SPACE)
       }
     ]
   ],
@@ -169,6 +190,16 @@ runRules('open.md', {
       }
     ],
     ['click the web suggestion', () => act(() => clickOn('.SuggestItem:last-child'))],
+    [
+      'Ctrl\\+click the web suggestion',
+      () =>
+        act(async () => {
+          await driver.actions().keyDown(Key.CONTROL).perform()
+          await clickOn('.SuggestItem:last-child')
+          await driver.actions().keyUp(Key.CONTROL).perform()
+        })
+    ],
+    ['take it with Ctrl\\+Enter', () => act(() => driver.actions().keyDown(Key.CONTROL).sendKeys(Key.ENTER).keyUp(Key.CONTROL).perform())],
     ['click Go to', () => act(() => clickOn('.SuggestItem[data-url]'))],
     [
       'press (Down|Up|Left|Right)',
@@ -176,7 +207,14 @@ runRules('open.md', {
         await press(KEYS[key] ?? '')
       }
     ],
-    [`press ${NAME}`, (key = '') => press(key)],
+    // / jumps to the search from elsewhere, and the search has the focus from the start
+    [
+      `press ${NAME}`,
+      async (key = '') => {
+        if (key === '/') await js("if (document.activeElement.id === 'search') document.activeElement.blur()")
+        await press(key)
+      }
+    ],
     // Enter in the search: the tab may leave.
     [
       'take it with Enter',
@@ -207,7 +245,16 @@ runRules('open.md', {
         await is('what a paste gives', pasted, url)
       }
     ],
+    [
+      `the clipboard still holds ${NAME}`,
+      async (text = '') => {
+        await is('what a paste gives', pasted, text)
+      }
+    ],
     ['the default engine searches for `([^`]*)`', (terms = '') => searched(standard, terms)],
+    ['in a new tab the default engine searches for `([^`]*)`', (terms = '') => searchedInNewTab(standard, terms)],
+    [`the search says ${NAME}`, (text = '') => is('the search', () => js("return document.querySelector('#search').value"), text)],
+    ['the search is empty', () => is('the search', () => js("return document.querySelector('#search').value"), '')],
     [`${NAME} searches for ${NAME}`, searched],
     [`the focus is on the spark ${NAME}`, (name = '') => is('the focus', () => js("return document.activeElement.querySelector('.Title')?.textContent"), name)],
     ['the focus is on the search', () => is('the focus', () => js('return document.activeElement.id'), 'search')]

@@ -77,9 +77,15 @@ async function expectTabs(selector: string, count: number): Promise<void> {
   await driver.switchTo().window(current)
 }
 
+// / jumps to the search from elsewhere; in the search, where the focus is at first, it's typed.
+async function toSearch(): Promise<void> {
+  await js('document.activeElement.blur()')
+  await press('/')
+}
+
 const shortcuts: Record<string, () => Promise<void>> = {
   '/': async () => {
-    await press('/')
+    await toSearch()
     assert.equal(await js('return document.activeElement.id'), 'search')
   },
   Enter: async () => {
@@ -87,21 +93,24 @@ const shortcuts: Record<string, () => Promise<void>> = {
     await press(Key.ENTER)
     await until('the spark', async () => (await driver.getCurrentUrl()) === `${base}/1`)
     await home()
-    await press('/', `${base}/2`)
+    await toSearch()
+    await press(`${base}/2`)
     await until('the suggestion', () => js("return document.querySelector('.SuggestItem--active') !== null"))
     await press(Key.ENTER)
     await until('the suggested spark', async () => (await driver.getCurrentUrl()) === `${base}/2`)
   },
   Backspace: async () => {
     const chips = (): Promise<number> => js("return document.querySelectorAll('#searchChips .SearchChip').length")
-    await press('/', '+127', Key.ENTER) // kept as a filter
+    await toSearch()
+    await press('+127', Key.ENTER) // kept as a filter
     await until('the filter', async () => (await chips()) === 1)
     await press(Key.BACK_SPACE)
     await until('the filter gone', async () => (await chips()) === 0)
     await sparksAre(SPARKS)
   },
   Esc: async () => {
-    await press('/', `${base}/2`)
+    await toSearch()
+    await press(`${base}/2`)
     await sparksAre(1)
     await press(Key.ESCAPE)
     await until('the list closed', () => js("return document.querySelector('#suggest').hidden"))
@@ -256,7 +265,8 @@ after(async () => {
 
 test('the search box opens a typed address', async () => {
   await home()
-  await press('/', base.replace('http://', ''), '/5')
+  await toSearch()
+  await press(base.replace('http://', ''), '/5')
   await until('the Go to item', () => js("return document.querySelector('.SuggestItem--active')?.textContent.startsWith('Go to')"))
   await press(Key.ENTER)
   await until('the page', async () => (await driver.getCurrentUrl()) === `${base}/5`)

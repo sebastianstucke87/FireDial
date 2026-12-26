@@ -2327,9 +2327,9 @@ function parseQuery(text: string): ParsedQuery {
   return { engine: engines.find((item) => item.isDefault) ?? engines[0], terms: text, explicit: false }
 }
 
-function webSearch({ engine, terms }: ParsedQuery): void {
+function webSearch({ engine, terms }: ParsedQuery, newTab: boolean): void {
   if (!terms) return
-  void thisBrowser.searchWeb(browser.search, terms, engine?.name)
+  void thisBrowser.searchWeb(browser.search, terms, engine?.name, newTab)
 }
 
 const suggestItems = (): HTMLElement[] => $$('.SuggestItem', HTMLElement, suggestBox)
@@ -2549,7 +2549,7 @@ function runSuggestion(item: HTMLElement | null | undefined, newTab: boolean): v
   } else if (url) {
     openUrl(url, newTab)
   } else {
-    webSearch(parseQuery(search.text))
+    webSearch(parseQuery(search.text), newTab)
   }
 }
 
@@ -2590,8 +2590,7 @@ searchInput.addEventListener('input', () => {
 
 searchInput.addEventListener('keydown', (event) => {
   const open = !suggestBox.hidden
-  // Nothing typed yet (the box has the focus from the start): / stays out, and the page's keys work
-  if (searchInput.value === '' && event.key === '/') event.preventDefault()
+  // Nothing typed yet (the box has the focus from the start): the page's keys work
   const idle = event.key === 'Escape' ? !searching() : event.key === 'Delete' || event.ctrlKey || event.metaKey
   if (searchInput.value === '' && !open && idle) return
   event.stopPropagation()
@@ -3016,9 +3015,6 @@ async function openAll(...views: readonly View[]): Promise<void> {
 }
 
 async function openUrls(urls: readonly string[], title = 'Open'): Promise<void> {
-  const [blocked, ...more] = urls.filter(isBlocked)
-  if (blocked !== undefined && !more.length) void copyBlocked(blocked) // of several, only one could be copied
-  if (blocked !== undefined && urls.length === 1) return
   const able = urls.filter((url) => !isBlocked(url))
   if (able.length >= MANY_TABS && !(await confirm.ask({ title, text: `Open ${able.length} tabs?`, button: 'Open', plain: true }))) return
   able.forEach(openTab)
@@ -4096,8 +4092,9 @@ document.addEventListener('auxclick', (event) => {
   const tile = closest(event, '#sparks .Spark[data-id]')
   if (!tile) return
   const url = sparkById(sparkIdOf(tile))?.url ?? ''
-  if (editing || isBlocked(url)) event.preventDefault()
-  if (!editing && isBlocked(url)) void copyBlocked(url)
+  if (!isBlocked(url)) return // the link opens it, in Edit too
+  event.preventDefault()
+  void copyBlocked(url)
 })
 
 // The nearest in the next row that way: rows end early where a group does.

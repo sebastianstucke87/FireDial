@@ -15,8 +15,8 @@ export function menuTitle(text: string): string {
 
 interface SearchApi {
   get?: (() => Promise<browser.search.SearchEngine[]>) | undefined
-  search(details: { query: string; engine?: string; disposition: 'CURRENT_TAB' }): Promise<unknown>
-  query(details: { text: string; disposition: 'CURRENT_TAB' }): Promise<void>
+  search(details: { query: string; engine?: string; disposition: 'CURRENT_TAB' | 'NEW_TAB' }): Promise<unknown>
+  query(details: { text: string; disposition: 'CURRENT_TAB' | 'NEW_TAB' }): Promise<void>
 }
 
 // The parts of a bookmark node that differ between the browsers.
@@ -62,7 +62,7 @@ export interface Browser {
   // Sync stopped: what only sync needed goes.
   dropSyncAccess(): Promise<void>
   searchEngines(search: SearchApi): Promise<browser.search.SearchEngine[]>
-  searchWeb(search: SearchApi, query: string, engine: string | undefined): Promise<void>
+  searchWeb(search: SearchApi, query: string, engine: string | undefined, newTab: boolean): Promise<void>
   // The name of the extension API in web pages FireDial puts scripts into.
   readonly pageApi: 'browser' | 'chrome'
 }

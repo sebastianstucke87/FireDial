@@ -1281,6 +1281,7 @@ test('Edit stays in one place, open or closed', async () => {
 
 test('the search bar and its list are one shape, like the dropdown', async () => {
   await home()
+  await js('document.activeElement.blur()')
   await press('/', 'one')
   await until('the list', () => js("return !document.querySelector('#suggest').hidden"))
   const box = await js<(number | string)[]>(`
