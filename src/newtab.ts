@@ -87,6 +87,8 @@ import {
 import type { LabelSort, Prefs, Rule, Sort, Spark, SparkId, ThumbId, View, ViewSort } from './model.ts'
 import { entryOf, isLabelId, isListedId, Lists } from './lists.ts'
 import type { EntryKind, Side } from './lists.ts'
+import { marksOnSpark, marksOnView, pageMenu, previewEntries, sparkMenu, viewMenu } from './menus.ts'
+import type { MenuAction, MenuEntry, MenuState } from './menus.ts'
 import { asMarks, isMixed, nothingElse } from './marks.ts'
 import type { Marks } from './marks.ts'
 import { shortUrl } from './contents.ts'
@@ -3021,18 +3023,8 @@ importInput.addEventListener('change', () => {
   if (file) void runImport(file)
 })
 
-// Context menu on sparks, groups and empty space. Text fields keep Firefox's menu, and
-// Shift+right-click always opens Firefox's menu.
-
-interface MenuEntry {
-  icon: string
-  label: Sentence
-  run: () => void
-  disabled?: boolean // there, but nothing to do: menus keep their places
-}
-
-async function copyUrl(spark: Spark): Promise<void> {
-  await navigator.clipboard.writeText(spark.url)
+async function copyUrl(url: string): Promise<void> {
+  await navigator.clipboard.writeText(url)
   notify('URL copied')
 }
 
@@ -3057,189 +3049,125 @@ async function openUrls(urls: readonly string[], title = 'Open'): Promise<void> 
   else notify(able.length ? `Opened ${able.length} of ${plural(urls.length, 'tab')}` : 'No tab could be opened')
 }
 
-// A new view with the marked sparks, or this one; named automatically, ready to rename.
-async function newViewFrom(spark: Spark): Promise<void> {
-  const ids = selection.has(spark.id) ? [...selection] : [spark.id]
-  const id = await nameView(nextViewName(store.doc.views), ids, true)
-  if (id !== undefined) nameNow(id, true)
-}
-
-const openAllEntry = (sparks: readonly Spark[]): MenuEntry => ({
-  icon: 'open',
-  label: 'Open all',
-  run: () =>
-    void openUrls(
-      sparks.map((spark) => spark.url),
-      'Open all'
-    ),
-  disabled: !sparks.length
-})
-const deleteEntry = (held: Marks): MenuEntry => ({ icon: 'trash', label: 'Delete', run: () => void deleteItems(held) })
-
 const isMixedMarked = (): boolean => selection.size > 0 && markedViews.size + markedLabels.size > 0
 
-// On any of the marked sparks, views and labels: it acts on all of them.
-function mixedMenu(): MenuEntry[] {
-  const { own, labels } = listing(store.doc.views)
-  const open = openAllEntry([...new Set([...markedSparks(), ...[...own, ...labels].filter(isMarkedRow).flatMap(sparksIn)])])
-  return narrow.matches ? [open] : [open, deleteEntry(marks())]
-}
-
-// Like a file manager: a right-click on a marked one acts on all marked ones; in Edit, any other one
-// becomes the only marked one and the menu acts on it alone.
-function sparkMenu(spark: Spark): MenuEntry[] {
-  if (selection.has(spark.id) && isMixedMarked()) return mixedMenu()
-  if (editing && !selection.has(spark.id)) changeMarks({ sparks: [spark.id] })
-  const marked = selection.size > 1 ? store.doc.sparks.filter((item) => selection.has(item.id)) : []
-  return marked.length > 1 ? markedMenu(marked) : oneSparkMenu(spark)
-}
-
-// In a view or a label: takes the sparks out of it. Off for those a filter shows.
-function removeEntry(sparks: readonly Spark[]): MenuEntry[] {
-  const label = searching() ? null : pageLabel()
-  if (label === null) return []
-  return [
-    {
-      icon: 'x',
-      label: ['Remove from ', userText(label)],
-      run: () => void removeFromPage(sparks.map((spark) => spark.id)),
-      disabled: !sparks.some((spark) => hasLabel(spark.labels, label))
-    }
-  ]
-}
-
-function previewEntries(sparks: readonly Spark[]): (MenuEntry & { label: string })[] {
-  const previews = sparks.length === 1 ? 'preview' : 'previews'
-  return [
-    { icon: 'sync', label: `Refresh ${previews}`, run: () => void refreshPreviews(sparks) },
-    { icon: 'image-off', label: `Clear ${previews}`, run: () => void clearPreviews(sparks), disabled: !sparks.some((spark) => spark.thumb) }
-  ]
-}
-
-function oneSparkMenu(spark: Spark): MenuEntry[] {
-  const open = {
-    icon: 'open',
-    label: 'Open in new tab',
-    run: () => {
-      openUrl(spark.url, true)
-    }
-  }
-  const copy = { icon: 'copy', label: 'Copy URL', run: () => void copyUrl(spark) }
-  if (narrow.matches) return [open, copy]
-  const labels = {
-    icon: 'tag',
-    label: 'Edit labels',
-    run: () => void openLabelModal([spark.id])
-  }
-  const fromThis = { icon: 'plus', label: 'Add view', run: () => void newViewFrom(spark) }
-  return [
-    open,
-    { icon: 'edit', label: 'Edit spark', run: () => void openSparkModal(spark) },
-    labels,
-    fromThis,
-    ...previewEntries([spark]),
-    copy,
-    ...removeEntry([spark]),
-    deleteEntry(nothingElse({ sparks: [spark.id] }))
-  ]
-}
-
-// Everything here acts on all marked sparks.
-function markedMenu(sparks: readonly Spark[]): MenuEntry[] {
-  const open = openAllEntry(sparks)
-  if (narrow.matches) return [open]
-  const [first] = sparks
-  return [
-    open,
-    { icon: 'tag', label: 'Edit labels', run: () => void openLabelModal() },
-    ...(first ? [{ icon: 'plus', label: 'Add view', run: () => void newViewFrom(first) }] : []),
-    ...previewEntries(sparks),
-    ...removeEntry(sparks),
-    deleteEntry(nothingElse({ sparks: sparks.map((spark) => spark.id) }))
-  ]
-}
-
-// As with sparks. Built-in views can't be marked: their menu leaves the marks alone.
-function viewMenu(view: View): MenuEntry[] {
-  if (isMarkedRow(view) && isMixedMarked()) return mixedMenu()
-  if (editing && view.kind === 'normal' && !isMarkedRow(view)) changeMarks(asMarks([view]))
-  const { own, labels } = listing(store.doc.views)
-  const marked = isMarkedRow(view) ? [...own, ...labels].filter(isMarkedRow) : []
-  const all = marked.length > 1 ? marked : [view]
-  const open = openAllEntry([...new Set(all.flatMap(sparksIn))])
-  if (narrow.matches) return [open]
-  return [
-    open,
-    ...(isOwn(view) && all.length === 1 ? [{ icon: 'funnel', label: 'Edit view', run: () => void openRuleModal(view) }] : []),
-    ...(isLabelId(view.id) && all.length === 1
-      ? [
-          {
-            icon: 'edit',
-            label: 'Edit label',
-            run: () => {
-              editLabel(view.id)
-            }
-          }
-        ]
-      : []),
-    ...(all.every((each) => isLabelId(each.id)) ? [{ icon: 'plus', label: 'Add view', run: () => void viewFromLabels(all.map((each) => each.title)) }] : []),
-    ...(view.kind === 'normal' ? [deleteEntry(asMarks(all))] : [])
-  ]
-}
-
-function pageMenu(): MenuEntry[] {
-  const view = activeView()
-  return [
-    { icon: 'plus', label: 'Add spark', run: () => void openSparkModal() },
-    {
-      icon: 'plus',
-      label: side === 'labels' && !searching() ? 'Add label' : 'Add view',
-      run: () => {
-        if (searching()) void viewFromSearch()
-        else startNewGroup([...selection])
-      }
-    },
-    ...(editing && view && isOwn(view) && !searching() ? [{ icon: 'funnel', label: 'Edit view', run: () => void openRuleModal(view) }] : []),
-    {
-      icon: 'edit',
-      label: editing ? 'Done' : 'Edit',
-      run: () => {
-        setEditing(!editing)
-      }
-    }
-  ]
-}
-
+// Context menu on sparks, groups and empty space. Text fields keep Firefox's menu, and
+// Shift+right-click always opens Firefox's menu.
 const menu = html('.ContextMenu')
 
+// What the menus are made from: what's marked, open and listed right now.
+function menuState(): MenuState {
+  const { own, labels } = listing(store.doc.views)
+  return {
+    marks: marks(),
+    editing,
+    narrow: narrow.matches,
+    searching: searching(),
+    side,
+    pageLabel: pageLabel(),
+    view: activeView(),
+    sparks: store.doc.sparks,
+    rows: [...own, ...labels],
+    sparksIn
+  }
+}
+
+// A right-click: first what it marks, then the menu.
 function menuFor(node: Element): MenuEntry[] | null {
   const tile = node.closest('#sparks .Spark[data-id]')
   if (tile instanceof HTMLElement) {
     const spark = sparkById(sparkIdOf(tile))
-    return spark ? sparkMenu(spark) : null
+    if (!spark) return null
+    const marked = marksOnSpark(menuState(), spark.id)
+    if (marked) changeMarks(marked)
+    return sparkMenu(menuState(), spark)
   }
   const viewEl = node.closest('.Rail .Group, #sparks .ViewTile')
   if (viewEl instanceof HTMLElement) {
     const view = viewById(viewIdOf(viewEl))
-    return view ? viewMenu(view) : null
+    if (!view) return null
+    const marked = marksOnView(menuState(), view)
+    if (marked) changeMarks(marked)
+    return viewMenu(menuState(), view)
   }
-  return narrow.matches ? null : pageMenu()
+  return pageMenu(menuState())
+}
+
+// What an entry does.
+function run(action: MenuAction): void {
+  switch (action.do) {
+    case 'open all':
+      void openUrls(action.urls, 'Open all')
+      return
+    case 'open in new tab':
+      openUrl(action.url, true)
+      return
+    case 'copy URL':
+      void copyUrl(action.url)
+      return
+    case 'delete':
+      void deleteItems(action.held)
+      return
+    case 'add spark':
+      void openSparkModal()
+      return
+    case 'edit spark':
+      void openSparkModal(action.spark)
+      return
+    case 'edit labels':
+      void openLabelModal(action.sparks)
+      return
+    case 'add view of sparks':
+      void nameView(nextViewName(store.doc.views), action.sparks, true).then((id) => {
+        if (id !== undefined) nameNow(id, true)
+      })
+      return
+    case 'add view of labels':
+      void viewFromLabels(action.labels)
+      return
+    case 'add view of search':
+      void viewFromSearch()
+      return
+    case 'add name':
+      startNewGroup(action.sparks)
+      return
+    case 'refresh previews':
+      void refreshPreviews(action.sparks)
+      return
+    case 'clear previews':
+      void clearPreviews(action.sparks)
+      return
+    case 'remove from page':
+      void removeFromPage(action.sparks)
+      return
+    case 'edit view':
+      void openRuleModal(action.view)
+      return
+    case 'edit label':
+      editLabel(action.id)
+      return
+    case 'set edit':
+      setEditing(action.on)
+      return
+    default:
+      action satisfies never
+  }
 }
 
 function openMenu(event: MouseEvent, entries: readonly MenuEntry[]): void {
   event.preventDefault()
   menu.replaceChildren(
-    ...entries.map(({ icon: iconName, label, run, disabled = false }) => {
+    ...entries.map(({ icon: iconName, label, does, off = false }) => {
       const entry = el(
         'button',
         { type: 'button', class: 'ContextMenu__item', role: 'menuitem', tabindex: -1 },
         icon(iconName),
         el('span', {}, ...partsOf(label))
       )
-      entry.disabled = disabled
+      entry.disabled = off
       entry.addEventListener('click', () => {
         closeMenu()
-        run()
+        run(does)
       })
       return entry
     })
@@ -3898,7 +3826,15 @@ const bar = {
 } satisfies Record<string, BarPart> // by data-action
 
 const previewMenu = new ButtonMenu(html('#previewMenu'), bar['preview-bulk'].button, () =>
-  previewEntries(markedSparks()).map((entry) => ({ ...entry, name: entry.label, label: entry.label.split(' ')[0] ?? '', isOff: entry.disabled ?? false }))
+  previewEntries(markedSparks()).map(({ icon: iconName, label, does, off = false }) => ({
+    icon: iconName,
+    name: label,
+    label: label.split(' ')[0] ?? '',
+    isOff: off,
+    run: () => {
+      run(does)
+    }
+  }))
 )
 
 // What a built-in entry has for marked sparks, besides Delete. Every other page has all of it.
