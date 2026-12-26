@@ -429,13 +429,13 @@ test('the search finds sparks by their labels, and a label picked shows exactly 
 })
 
 // Alpha gets labels for the search, one undo takes them back.
-async function labelAlpha(labels: string): Promise<void> {
+async function labelAlpha(...labels: string[]): Promise<void> {
   await js(
     "[...document.querySelectorAll('#sparks .Spark[data-id]')].find((tile) => tile.querySelector('.Title').textContent === 'alpha.example').querySelector('.EditSpark').click()"
   )
   await until('Edit', async () => (await openDialogs()).join() === 'Edit spark')
   await driver.findElement(By.css('#sparkPick input')).click()
-  await press(labels, Key.ENTER)
+  for (const label of labels) await press(label, Key.ENTER)
   await click('#sparkSave')
   await until('the dialog to close', async () => (await openDialogs()).length === 0)
 }
@@ -741,7 +741,7 @@ test('Backspace in the empty search takes the last chip off', async () => {
 })
 
 test('labels called + and - are found, included and excluded in the search', async () => {
-  await labelAlpha('+, -')
+  await labelAlpha('+', '-')
   await typeSearch('+') // the sign alone offers every label, the one called so first
   assert.equal((await offered())[0], '+')
   await press(Key.ENTER)
@@ -760,7 +760,7 @@ test('labels called + and - are found, included and excluded in the search', asy
 })
 
 test('the search field keeps its size with any number of chips, at any width', async () => {
-  await labelAlpha('one, two, three, four, five, six, seven, a label with quite a long name')
+  await labelAlpha('one', 'two', 'three', 'four', 'five', 'six', 'seven', 'a label with quite a long name')
   const boxes = (): Promise<number[]> =>
     js(
       "return ['.Search', '#sparks', '#editToggle'].flatMap((selector) => { const { left, top, width, height } = document.querySelector(selector).getBoundingClientRect(); return [left, top, width, height].slice(0, selector === '#sparks' ? 2 : 4) }).map(Math.round)"

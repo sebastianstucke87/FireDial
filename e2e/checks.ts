@@ -276,21 +276,23 @@ export type Target = string | [selector: string, name: string | null, part?: str
 
 // The mouse, used for real: what's pressed, dragged and dropped is what's at that point.
 export function mouseOf(driver: WebDriver) {
-  // Near its start, or its end: a sidebar row's name is a field in Edit.
-  const spot = (target: Target, end = false): Promise<{ x: number; y: number }> => {
+  // Near its start, or its end: a sidebar row's name is a field in Edit. upper: in its upper half,
+  // where a drop puts what's held before it.
+  const spot = (target: Target, end = false, upper = false): Promise<{ x: number; y: number }> => {
     const [selector, name, part] = typeof target === 'string' ? [target, null] : target
     return driver.executeScript(
-      `const [selector, name, part, end] = arguments
+      `const [selector, name, part, end, upper] = arguments
       let node = [...document.querySelectorAll(selector)].find(
         (each) => name === null || each.querySelector('.Name, .Title')?.textContent === name)
       if (part) node = node.querySelector(part)
       node.scrollIntoView({ block: 'nearest' })
       const box = node.getBoundingClientRect()
-      return { x: Math.round(end ? box.right - 12 : box.left + Math.min(40, box.width / 2)), y: Math.round(box.top + box.height / 2) }`,
+      return { x: Math.round(end ? box.right - 12 : box.left + Math.min(40, box.width / 2)), y: Math.round(box.top + box.height / (upper ? 4 : 2)) }`,
       selector,
       name,
       part ?? null,
-      end
+      end,
+      upper
     )
   }
   const at = (point: { x: number; y: number }) => ({ ...point, duration: 40, origin: Origin.VIEWPORT })
@@ -314,8 +316,8 @@ export function mouseOf(driver: WebDriver) {
   const over = async (to: Target): Promise<void> => onto(driver.actions({ async: true }), await spot(to)).perform()
   // Pressed on a thing (a row: its .Handle) and moved off it, still held: all in one go, or Chrome
   // loses the drag.
-  const hold = async (from: Target, to: Target): Promise<void> => {
-    const end = await spot(to)
+  const hold = async (from: Target, to: Target, upper = false): Promise<void> => {
+    const end = await spot(to, false, upper)
     const start = await spot(from)
     const pressed = driver
       .actions({ async: true })
@@ -326,8 +328,8 @@ export function mouseOf(driver: WebDriver) {
     await onto(pressed, end).perform()
   }
   const release = (): Promise<void> => driver.actions({ async: true }).release().perform()
-  const pull = async (from: Target, to: Target): Promise<void> => {
-    await hold(from, to)
+  const pull = async (from: Target, to: Target, { upper = false } = {}): Promise<void> => {
+    await hold(from, to, upper)
     await release()
   }
   const wheelClick = async (target: Target): Promise<void> => {
@@ -355,9 +357,10 @@ export async function restore(driver: WebDriver, until: Until, backup: object): 
 }
 
 // FireDial is open, with site access. The most important parts of the sidebar's lists, with the
-// mouse: one label is dragged onto another and then, over Views, onto the +; two duplicates become
-// one, Check finds the gone page, Back returns, and an entry without sparks says so. For Chrome and
-// Edge: Selenium can't drop in Firefox. base: a local site whose page /gone is gone.
+// mouse: one label is dragged before another, the two are merged, and the one left is dragged,
+// over Views, onto the +; two duplicates become one, Check finds the gone page, Back returns, and an
+// entry without sparks says so. For Chrome and Edge: Selenium can't drop in Firefox. base: a local
+// site whose page /gone is gone.
 export async function checkSidebar(driver: WebDriver, until: Until, base: string): Promise<void> {
   const js = <T>(code: string, ...args: unknown[]): Promise<T> => driver.executeScript<T>(code, ...args)
   const mouse = mouseOf(driver)
@@ -400,7 +403,7 @@ export async function checkSidebar(driver: WebDriver, until: Until, base: string
   await js("document.querySelector('.Side [data-side=labels]').click()")
   await until('the labels', async () => (await rows()).join() === 'wiki,wikis')
 
-  await mouse.pull(handle('wikis'), ['#groups .Group', 'wiki'])
+  await mouse.pull(handle('wikis'), ['#groups .Group', 'wiki'], { upper: true })
   await until('the labels in the new order', async () => (await rows()).join() === 'wikis,wiki')
   await driver.executeScript(
     "for (const name of ['wiki', 'wikis']) [...document.querySelectorAll('#groups .Group')].find((row) => row.querySelector('.Name').textContent === name).querySelector('.Name').dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }))"
