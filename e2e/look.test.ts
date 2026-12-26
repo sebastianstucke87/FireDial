@@ -354,6 +354,70 @@ test('every screen is walked through', async () => {
   isDone = true
 })
 
+// Set, and on the page: it's stored first.
+async function setting(name: 'labels' | 'titles', value: string, on: string): Promise<void> {
+  await click(`[data-setting=${name}] [data-value=${value}]`)
+  await until(`${name} ${value}`, () => js('return document.documentElement.dataset[arguments[0]] === arguments[1]', name, on))
+}
+
+// The sizes of the sparks and the + tile, by layout, Names, Labels and mode: each one size only.
+async function sizes(mode: string, seen: Map<string, string>): Promise<void> {
+  for (const name of ['Tiles', 'Square', 'List', 'Rows', 'Wide']) {
+    await layout(name)
+    for (const names of ['on', 'off'])
+      for (const labels of ['colorful', 'hide']) {
+        // a list and rows never hide both
+        if (names === 'off' && labels === 'hide' && (name === 'List' || name === 'Rows')) continue
+        await setting('labels', labels, labels === 'hide' ? 'off' : 'on')
+        await setting('titles', names, names)
+        await drawn()
+        const found = await js<string[]>(
+          "return [...new Set([...document.querySelectorAll('#sparks .Spark')].map((each) => each.getBoundingClientRect()).map((box) => `${Math.round(box.width)}x${Math.round(box.height)}`))]"
+        )
+        const state = `${name}, names ${names}, labels ${labels}, ${mode}`
+        assert.equal(found.length, 1, `${state}: ${found.join(' ')}`)
+        const [size = ''] = found
+        assert.equal(size, seen.get(state) ?? size, `${state}: without any label as high as with`)
+        seen.set(state, size)
+        await setting('titles', 'on', 'on')
+      }
+  }
+}
+
+test('all sparks of a page have one size, whatever their names and labels are', async () => {
+  const long = 'A spark with a name far too long for any tile or row it may ever be shown in, and then some'
+  const many = Array.from({ length: 20 }, (_, index) => `topic ${index + 1}`)
+  const seen = new Map<string, string>()
+  for (const labelled of [true, false]) {
+    // four to a row: the second has no label, the + stands in the third
+    const sparks: [string, string, ...string[]][] = [
+      ['', 'none', 'web'],
+      [long, 'long'],
+      ['Many', 'many', ...many],
+      ['One', 'one', 'news'],
+      ['', 'bare'],
+      [long, 'longer'],
+      ['Six', 'six'],
+      ['Seven', 'seven'],
+      ['Eight', 'eight']
+    ]
+    await seed({
+      sparks: sparks.map(([title, path, ...labels]) => [title, path, ...(labelled ? labels : [])]),
+      labels: ['idle'], // Labels can be hidden only where there are some
+      previews: true,
+      prefs: { columns: 4 }
+    })
+    await sizes('outside Edit', seen)
+    await edit()
+    await sizes('Edit', seen)
+    await edit()
+    await driver.manage().window().setRect({ width: 640, height: 900 })
+    await until('the slim page', () => js("return getComputedStyle(document.querySelector('#groupPick')).display !== 'none'"))
+    await sizes('narrow window', seen)
+    await driver.manage().window().setRect({ width: 1400, height: 900 })
+  }
+})
+
 for (const [law, said] of Object.entries(LAWS))
   test(`on every screen ${said}`, () => {
     assert.ok(isDone, `only ${walked.length} screens seen, the last: ${walked.at(-1)}`)

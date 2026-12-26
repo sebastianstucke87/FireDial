@@ -1409,6 +1409,11 @@ body.editing .Sparks .AddSpark,
   min-height: 72.2px;
 }
 
+/* without labels, in Edit: as high as a name over two lines, which a long one takes */
+[data-titles='on'][data-labels='off'][data-layout='wide'] .editing .Sparks .Spark {
+  min-height: calc(2 * 1.32 * 13.5px + 14px);
+}
+
 [data-layout='wide'] .Sparks .AddSpark {
   padding: 5px; /* with its border as high as a spark */
 }
@@ -1472,11 +1477,24 @@ body.editing .Sparks .AddSpark,
   padding: 4px 10px 4px 4px;
 }
 
-/* titles off: the chips stay, if shown; with nothing left, the text box goes too. A view or label
-   keeps its name: without it, it says nothing */
+/* labels shown: a spark without one has the room of their line all the same, so all sparks are as
+   high: under the name, or in a row half above and half below it, which stays in the middle */
+[data-labels='on']:is([data-layout='tiles'], [data-layout='square']) .Sparks .Spark:not(.ViewTile, :has(.Chips)) .Text::after {
+  content: '';
+  display: block;
+  height: 18.5px; /* a chip */
+  margin-top: 4px;
+}
+
+[data-labels='on']:is([data-layout='list'], [data-layout='wide']) .Sparks .Spark:not(.ViewTile, :has(.Chips)) .Text {
+  padding-block: 11.25px; /* half of a chip and its margin */
+}
+
+/* titles off: the chips stay, if shown, or their room; with nothing left, the text box goes too. A
+   view or label keeps its name: without it, it says nothing */
 [data-titles='off'] .Spark:not(.ViewTile) .Title,
 [data-titles='off'] .Sparks .Host,
-[data-titles='off'] .Spark:not(.ViewTile) .Text:not(:has(.Chips)),
+[data-titles='off']:is([data-layout='list'], [data-layout='rows'], [data-layout='wide']) .Spark:not(.ViewTile) .Text:not(:has(.Chips)),
 [data-titles='off'][data-labels='off'] .Spark:not(.ViewTile) .Text {
   display: none;
 }
@@ -1487,7 +1505,6 @@ body.editing .Sparks .AddSpark,
   display: none;
 }
 
-[data-titles='off'][data-layout='wide'] .Sparks .Spark:not(.ViewTile, :has(.Chips)) .Thumb,
 [data-titles='off'][data-labels='off'][data-layout='wide'] .Sparks .Spark:not(.ViewTile) .Thumb {
   width: 100%;
 }
