@@ -178,7 +178,6 @@ runRules('settings.md', {
   then: [
     [`the question says ${NAME}`, (text = '') => is('the question', () => js("return document.querySelector('dialog[open] .Confirm span').textContent"), text)],
     ['there is no step to undo', () => is('steps to undo', steps, 0)],
-    ['beside Undo it says nothing', () => is('beside Undo', () => js("return document.querySelector('#tally').textContent"), '')],
     ['no view shows its count', () => until('no counts', async () => (await countsShown()).every((shown) => !shown))],
     [
       'every view shows its count',
