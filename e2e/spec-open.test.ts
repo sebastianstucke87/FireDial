@@ -30,7 +30,11 @@ async function act(run: () => Promise<unknown>): Promise<void> {
   const url = await driver.getCurrentUrl()
   if (url === NEWTAB) return
   went = url
-  await page.home()
+  // the error page of a site, as there's no net here, may come up only on the way back: then once more
+  await page.home().catch((error: unknown) => {
+    if (error instanceof Error && error.message.startsWith('Reached error page')) return page.home()
+    throw error
+  })
 }
 
 const middle = async (code: string): Promise<void> => {
