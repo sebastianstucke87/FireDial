@@ -1,0 +1,125 @@
+// New views and labels: from a search, from labels, by name.
+
+import { labelsHeld } from '../held.ts'
+import { knownLabels, LabelName, nextViewName, sameLabel, ViewId, viewTitled } from '../model.ts'
+import type { SparkId } from '../model.ts'
+import { inOrder, meant, nameOf, newLabel, noSearch, toRule } from '../search.ts'
+import { el } from '../ui/dom.ts'
+import { editable } from '../ui/editable.ts'
+import { clearMarks, heldPage, viewRows } from './marking.ts'
+import { clearSearch } from './searchbox.ts'
+import { newGroup, renderViews, setSide, visibleSparks } from './sidebar.ts'
+import { nameLabel, nameView, openView, revealViews } from './sparks.ts'
+import { searching, selection, state, store, viewIdOf } from './state.ts'
+
+// A search becomes a view at once: named by itself, opened, lit up, its name ready to type over.
+export async function viewFromSearch(): Promise<void> {
+  // a label typed counts, there or not: Enter would take it
+  const known = knownLabels(store.doc)
+  const typed = newLabel(state.search.text, known)
+  const from = meant(state.search, typed ? [...known, typed] : known, state.arrowed)
+  const wanted = nameOf(from) || nextViewName(store.doc.views)
+  // For one label only, it's that label's own view, called as the label is: nothing to type. Any other
+  // name isn't a label's, or the view would show the sparks of that one too.
+  const [only] = from.include
+  const there = !from.among && only !== undefined && sameLabel(only, wanted) ? viewTitled(store.doc.views, wanted) : undefined
+  if (there) {
+    openView(there.id)
+    revealViews([there.id])
+    return
+  }
+  const isLabelOnly = !from.among && only !== undefined && sameLabel(only, wanted) && !viewTitled(store.doc.views, wanted)
+  const taken = (name: string): boolean =>
+    viewTitled(store.doc.views, name) !== undefined || (!isLabelOnly && knownLabels(store.doc).some((label) => sameLabel(label, name)))
+  let name = wanted
+  for (let count = 2; taken(name); count++) name = `${wanted} ${count}`
+  const { order } = inOrder(from, state.searchOrder)
+  // these sparks have nothing in common a filter could ask for: they become the view's own
+  const own = from.among ? visibleSparks().map((spark) => spark.id) : []
+  state.leaving = { search: state.search, order: state.searchOrder }
+  clearSearch(false)
+  const id = await nameView(name, own, true, from.among ? undefined : { ...toRule(from), order })
+  if (id !== undefined && !isLabelOnly) nameNow(id, true)
+}
+
+// One view with all of these. A single label's is its own view; when there's one already, it opens.
+export async function viewFromLabels(labels: readonly LabelName[], sparks: readonly SparkId[] = []): Promise<void> {
+  const [only] = labels
+  if (only !== undefined && labels.length === 1 && !sparks.length) {
+    const there = viewTitled(store.doc.views, only)
+    if (there) {
+      openView(there.id)
+      revealViews([there.id])
+    } else await nameView(only, [], true)
+    clearMarks()
+    return
+  }
+  const wanted = nameOf({ ...noSearch(), include: [...labels] }) || nextViewName(store.doc.views)
+  const taken = (name: string): boolean => viewTitled(store.doc.views, name) !== undefined || knownLabels(store.doc).some((label) => sameLabel(label, name))
+  let name = wanted
+  for (let count = 2; taken(name); count++) name = `${wanted} ${count}`
+  const id = await nameView(name, sparks, true, { all: false, include: [...labels], exclude: [], words: [], order: [] })
+  clearMarks()
+  if (id !== undefined) nameNow(id, true)
+}
+
+export function addView(): void {
+  if (searching()) void viewFromSearch()
+  else void viewFromLabels(labelsHeld(heldPage()), [...selection])
+}
+
+// The view just added, while its name is typed: naming it is one to undo with adding it.
+export let naming: { id: ViewId; revision: number } | undefined
+
+// Outside Edit too: the row shows its field until it's left.
+export function nameNow(id: ViewId, isNew = false): void {
+  const row = viewRows().find((each) => viewIdOf(each) === id)
+  const input = row?.querySelector('.NameInput')
+  if (!row || !(input instanceof HTMLInputElement)) return
+  row.classList.add('Group--naming')
+  input.addEventListener(
+    'blur',
+    () => {
+      row.classList.remove('Group--naming')
+      naming = undefined
+    },
+    { once: true }
+  )
+  row.scrollIntoView({ block: 'nearest' })
+  input.focus()
+  input.setSelectionRange(0, input.value.length, 'backward') // a long name shows its start
+  if (isNew) naming = { id, revision: store.revision } // after the focus: leaving another field clears it
+}
+
+// All a label has to edit is its name: that's done in its row, also when it's found by a search.
+export function editLabel(id: ViewId): void {
+  setSide('labels')
+  renderViews()
+  nameNow(id)
+}
+
+// The + asks for a name. The sparks dropped on it get the view or the label; the page stays as it is
+// then. Without any, the new one opens.
+export function startNewGroup(sparks: readonly SparkId[] = []): void {
+  if (!newGroup.isConnected) return
+  const to = state.side // as it is now: a drop on the + of the list lent gives it back
+  const input = el('input', {
+    class: 'NewGroupInput',
+    placeholder: to === 'labels' ? 'Add label' : 'Add view', // which list it's for
+    'aria-label': to === 'labels' ? 'Label name' : 'View name'
+  })
+  newGroup.replaceWith(input)
+  input.focus()
+  editable(
+    input,
+    () => {
+      input.replaceWith(newGroup)
+      if (!input.value.trim()) return
+      if (to === 'labels') void nameLabel(input.value, sparks)
+      else void nameView(input.value, sparks, !sparks.length)
+    },
+    () => {
+      input.value = ''
+    }
+  )
+}
