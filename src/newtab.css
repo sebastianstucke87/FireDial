@@ -946,6 +946,30 @@ input::placeholder {
   }
 }
 
+/* in Edit the field has a line of its own, but hardly any room on it: it's the chips' */
+@container top (width < 300px) {
+  .SearchCount {
+    display: none;
+  }
+}
+
+/* narrower still, the search is its icon alone, as Edit view and the sort are */
+@container top (width < 220px) {
+  .Search input::placeholder {
+    color: transparent;
+  }
+
+  /* Clear needs the magnifier's room, too */
+  .Search:has(.Clear:not([hidden])) > .icon {
+    display: none;
+  }
+
+  .Search input {
+    flex-basis: 0;
+    padding: 0;
+  }
+}
+
 .SearchWrap:has(.Suggest:not([hidden])) .Search {
   border-bottom-color: transparent;
   border-radius: var(--round) var(--round) 0 0;
@@ -3311,8 +3335,8 @@ kbd {
 
 /* ---------- narrow windows ---------- */
 
-/* too narrow for the search bar to pass the Edit button */
-@media (width >= 701px) and (width <= 1120px) {
+/* too narrow for the search bar and the button beside it to pass the Edit button */
+@media (width >= 701px) and (width <= 1480px) {
   .App:not(.App--options) .Top {
     padding-right: 120px;
   }
@@ -3919,6 +3943,15 @@ kbd {
 @media (width > 1000px) {
   body:not(.editing) .Empty {
     padding-right: var(--options);
+  }
+}
+
+/* here the settings lie over the page: it stays clear of them, as the sparks do */
+@media (width <= 1000px) {
+  .App--options .Empty {
+    padding-right: calc(var(--options) + var(--scrollbar));
+    padding-left: var(--side);
+    text-align: center;
   }
 }
 

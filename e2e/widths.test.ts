@@ -14,9 +14,9 @@ const LAWS = {
 } as const
 type Law = keyof typeof LAWS
 
-// Both sides of 700, 860, 1000 and 1120 of the media queries, and between them the content's
+// Both sides of 700, 860, 1000 and 1480 of the media queries, and between them the content's
 // 600, 880 and 1000 (the window less the sidebar, and less the settings in Edit), and the ends.
-const WIDTHS = [500, 700, 701, 860, 861, 1000, 1001, 1120, 1121, 1260, 1400, 2000]
+const WIDTHS = [500, 700, 701, 860, 861, 1000, 1001, 1120, 1121, 1400, 1480, 1481, 2000]
 const WIDE = 1400
 const HINT = 'Search or enter URL'
 
@@ -153,8 +153,10 @@ const LOOK = `
     // in a narrow window the hint is the short one; with chips in the field there's none
     const needed = Math.ceil(pen.measureText(input.placeholder || (innerWidth > 700 ? hint : 'Search')).width)
     const room = field.getBoundingClientRect().width
-    if (room < needed) fail('search', 'the field is ' + Math.round(room) + ' px wide, its hint ' + needed)
-    if (input.placeholder && input.clientWidth < needed) fail('search', 'the input is ' + input.clientWidth + ' px wide, its hint ' + needed)
+    // Hardly any room, only in Edit beside the settings: the field is its icon alone, without a hint
+    const isBare = getComputedStyle(input, '::placeholder').color === 'rgba(0, 0, 0, 0)' && document.body.classList.contains('editing') && innerWidth < 861
+    if (!isBare && room < needed) fail('search', 'the field is ' + Math.round(room) + ' px wide, its hint ' + needed)
+    if (!isBare && input.placeholder && input.clientWidth < needed) fail('search', 'the input is ' + input.clientWidth + ' px wide, its hint ' + needed)
 
     // It begins where the sparks' column begins. With room for a middle (880 px of content, or its
     // full 600 px) it may stand in the middle over them, give or take half the room kept for Edit.
