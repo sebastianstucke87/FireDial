@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { By, Key } from 'selenium-webdriver'
-import { click, driver, home, is, js, open, press, seed, until, visible } from './seeded.ts'
+import { click, driver, home, is, js, open, openView, press, seed, switchTo, until, visible } from './seeded.ts'
 import { KEYS, listed, parseStep, rowsOf, stepsIn } from './spec.ts'
 import type { Row } from './spec.ts'
 
@@ -41,6 +41,7 @@ const PLACES: Place[] = [
     lit: '.RuleRow--lit',
     empty: async () => {
       await home()
+      await switchTo('Views') // there's a label called Mine too
       await open('Mine')
       await click('#viewFilter')
       await until('Edit view', () => visible('#ruleModal'))
@@ -57,13 +58,12 @@ const chipsIn = ({ chips }: Place): Promise<string[]> =>
       ({ '#i-search': '🔍', '#i-plus': '+', '#i-minus': '−' })[chip.querySelector('use').getAttribute('href')] + ' ' + (chip.dataset.word ?? chip.dataset.label))`,
     chips
   )
-// A label offered is included or excluded by the sign typed. In the search nothing else may be lit either.
-const offersIn = ({ field }: Place, rows: string): Promise<string[]> =>
+// A label offered says itself whether it's excluded. In the search nothing else may be lit either.
+const offersIn = (rows: string): Promise<string[]> =>
   js(
-    `const sign = document.querySelector(arguments[1]).value.startsWith('-') ? '−' : '+'
-    return [...document.querySelectorAll(arguments[0])].map(({ dataset }) => dataset.word === undefined ? sign + ' ' + dataset.label : '🔍 ' + dataset.word)`,
-    rows,
-    field
+    `return [...document.querySelectorAll(arguments[0])].map(({ dataset }) =>
+      dataset.word === undefined ? (dataset.exclude === undefined ? '+' : '−') + ' ' + dataset.label : '🔍 ' + dataset.word)`,
+    rows
   )
 const found = async (): Promise<string[]> =>
   js("return [...document.querySelectorAll('#sparks .Spark[data-id] .Title')].map((title) => title.textContent).sort()")
@@ -87,21 +87,34 @@ async function run(step: string, { chips, field }: Place): Promise<void> {
 const unquoted = (cell: string | undefined): string => (cell ?? '').replaceAll('`', '')
 const stepsOf = ({ Typed, Steps }: Row): string[] => (Steps === undefined ? [`add ${Typed ?? ''}`] : stepsIn(Steps))
 
+async function openLabel(name: string): Promise<void> {
+  await switchTo('Labels')
+  await open(name)
+  await is('what is open', openView, name)
+  const its = await found()
+  await switchTo('Views') // the list Edit view's rules open theirs in
+  await is('its sparks still shown', found, its)
+}
+
 let isSeeded = false
 
 for (const place of PLACES)
   for (const row of rows.filter(({ Rule, Sparks }) => Rule !== undefined && (Sparks === undefined || place.field === '#search'))) {
-    const { Rule = '', Typed, Steps, Offers, Field, Sparks } = row
+    const { Rule = '', Typed, Steps, Offers, Field, Sparks, Open, Click } = row
+    const also = row['Also a label']
     test(`${Rule} in ${place.name}: ${Typed ?? Steps ?? ''}`, async () => {
-      if (!isSeeded) await seed({ sparks, labels: ['a web page'], views: ['Mine'] })
-      isSeeded = true
+      // a label of its own would be offered in every other rule too
+      if (!isSeeded || also !== undefined) await seed({ sparks, labels: ['a web page', ...(also ? [unquoted(also)] : [])], views: ['Mine'] })
+      isSeeded = also === undefined
       await place.empty()
+      if (Open !== undefined) await openLabel(unquoted(Open))
       for (const step of stepsOf(row)) await run(step, place)
+      if (Click !== undefined) await realClick(`${place.offers.split(' ')[0] ?? ''} [data-label="${unquoted(Click)}"]`)
       if (Offers !== undefined) {
         await realClick(place.field)
         await press(unquoted(Typed))
-        await is('offers', () => offersIn(place, place.offers), listed(Offers))
-        await is('Enter takes', () => offersIn(place, place.lit), listed(row['Enter takes']))
+        await is('offers', () => offersIn(place.offers), listed(Offers))
+        await is('Enter takes', () => offersIn(place.lit), listed(row['Enter takes']))
         return
       }
       if (Field !== undefined) {

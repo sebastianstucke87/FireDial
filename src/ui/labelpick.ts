@@ -270,7 +270,7 @@ export class LabelPick {
     )
   }
 
-  private labelRow(label: LabelName): HTMLElement {
+  private labelRow(label: LabelName, excluded: boolean): HTMLElement {
     const { plus, minus } = this.options
     const [isIn, isOut] = [hasLabel(this.now.include, label) && !hasLabel(this.partial, label), hasLabel(this.now.exclude, label)]
     return this.row(
@@ -278,7 +278,7 @@ export class LabelPick {
         name: label,
         count: this.options.count(label),
         icon: icon('tag'),
-        data: { 'data-label': label },
+        data: { 'data-label': label, ...(excluded ? { 'data-exclude': '' } : {}) },
         done: isIn ? plus[1] : isOut ? minus[1] : ''
       },
       this.sign('plus', label, isIn),
@@ -287,7 +287,7 @@ export class LabelPick {
   }
 
   private offerRow(offer: Offer): HTMLElement {
-    if ('label' in offer) return this.labelRow(offer.label)
+    if ('label' in offer) return this.labelRow(offer.label, offer.excluded)
     if ('made' in offer) {
       const text = offer.made
       return this.row({ name: ['New label: ', userText(text)], count: '', icon: icon('tag'), data: { 'data-new': text } }, this.sign('plus', text))

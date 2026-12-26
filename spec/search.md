@@ -25,22 +25,24 @@ A label without a spark: `a web page`. A view, and a label called the same: `Min
 
 ## What Enter makes of what's typed
 
-| Rule | Typed      | Chip        | Finds                               |
-| ---- | ---------- | ----------- | ----------------------------------- |
-| S1   | `foo`      | 🔍 foo      | nothing                             |
-| S2   | `alp`      | 🔍 alp      | Alpha                               |
-| S3   | `web`      | 🔍 web      | Beta, Gamma, Web tips               |
-| S4   | `web tips` | 🔍 web tips | Web tips                            |
-| S5   | `a,b`      | 🔍 a,b      | nothing                             |
-| S6   | `+web`     | + web       | Beta, Gamma                         |
-| S7   | `+WEB`     | + web       | Beta, Gamma                         |
-| S8   | `+ web`    | + web       | Beta, Gamma                         |
-| S9   | `+ne`      | + ne        | nothing                             |
-| S10  | `+bar`     | + bar       | nothing                             |
-| S11  | `-web`     | − web       | Alpha, Delta, Web tips              |
-| S12  | `-ne`      | − ne        | Alpha, Beta, Delta, Gamma, Web tips |
-| S13  | `-baz`     | − baz       | Alpha, Beta, Delta, Gamma, Web tips |
-| S14  | `-node.js` | − node.js   | Alpha, Beta, Delta, Gamma, Web tips |
+| Rule | Typed       | Chip        | Finds                               |
+| ---- | ----------- | ----------- | ----------------------------------- |
+| S1   | `foo`       | 🔍 foo      | nothing                             |
+| S2   | `alp`       | 🔍 alp      | Alpha                               |
+| S3   | `web`       | 🔍 web      | Beta, Gamma, Web tips               |
+| S4   | `web tips`  | 🔍 web tips | Web tips                            |
+| S5   | `a,b`       | 🔍 a,b      | nothing                             |
+| S6   | `+web`      | + web       | Beta, Gamma                         |
+| S7   | `+WEB`      | + web       | Beta, Gamma                         |
+| S8   | `+ web`     | + web       | Beta, Gamma                         |
+| S9   | `+ne`       | + ne        | nothing                             |
+| S10  | `+bar`      | + bar       | nothing                             |
+| S11  | `-web`      | − web       | Alpha, Delta, Web tips              |
+| S12  | `-ne`       | − ne        | Alpha, Beta, Delta, Gamma, Web tips |
+| S13  | `-baz`      | − baz       | Alpha, Beta, Delta, Gamma, Web tips |
+| S14  | `-node.js`  | − node.js   | Alpha, Beta, Delta, Gamma, Web tips |
+| S80  | `web;news`  | 🔍 web;news | nothing                             |
+| S81  | `+web;news` | + web;news  | nothing                             |
 
 ## Several chips
 
@@ -120,6 +122,19 @@ Tab with nothing to complete moves the focus on. Shift, Ctrl or Alt with it neve
 | S66  | type `-`, press Enter                         | `-`           | stays    |
 | S67  | type `+`, press Tab                           | `+a web page` | stays    |
 
+A longer label is also taken by a click in the list.
+
+| Rule | Steps      | Click  | Chips  | Finds                 |
+| ---- | ---------- | ------ | ------ | --------------------- |
+| S82  | type `+ne` | `news` | + news | Alpha, Gamma          |
+| S83  | type `-ne` | `news` | − news | Beta, Delta, Web tips |
+
+After `-` only excluding is offered, whatever a label is called.
+
+| Rule | Also a label | Steps | Typed | Offers    | Enter takes |
+| ---- | ------------ | ----- | ----- | --------- | ----------- |
+| S84  | `-x`         |       | `-x`  | − -x, − x | − -x        |
+
 ## What the page shows in the search
 
 The sparks found, by name. While a label is typed, the page shows what the chips find; once there's one called so, or one is highlighted with the arrow keys, what Enter would find. Views and labels are found by their name too, and shown as tiles, as long as no label is a chip.
@@ -136,3 +151,9 @@ The sparks found, by name. While a label is typed, the page shows what the chips
 | S77  | add `+web`, type `+news`                     | Gamma                               | nothing                                 |
 | S78  | add `+web`, type `+ne`, press Down           | Gamma                               | nothing                                 |
 | S79  | add `+web`, type `+ne`, press Down, press Up | Beta, Gamma                         | nothing                                 |
+
+The search finds the sparks of all views, whichever is open.
+
+| Rule | Open   | Steps      | Sparks                | Views and labels |
+| ---- | ------ | ---------- | --------------------- | ---------------- |
+| S85  | `news` | type `web` | Beta, Gamma, Web tips | a web page, web  |

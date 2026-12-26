@@ -664,3 +664,31 @@ test('Delete from Google Drive without a connection: the dialog closes, sync sta
   assert.equal(await isOff(), false)
   assert.equal(inCloud(), 'Alpha,Beta,Gamma')
 })
+
+// ---- What the section shows ----
+
+test('the account is nowhere in the Sync section, in text or attribute: on, offline, signed out', async () => {
+  const absent = async (when: string): Promise<void> => {
+    const html = await js<string>("return document.querySelector('#syncSection').outerHTML")
+    assert.ok(!html.toLowerCase().includes(EMAIL), `the account is in the section ${when}`)
+  }
+  await absent('while off')
+  await start()
+  await absent('while on')
+  cloud.isDown = true
+  await real('[data-sync=now]')
+  await is('offline', status, 'Offline · retrying')
+  await absent('while offline')
+  cloud.isDown = false
+  await signOut()
+  await absent('while paused')
+})
+
+test('the status and the buttons are in one group', async () => {
+  await start()
+  const [inGroup, all] = await js<[number, number]>(
+    "return [document.querySelector('#syncStatus').parentElement, document.querySelector('#syncSection #syncOn')].map((each) => each.querySelectorAll('button').length)"
+  )
+  assert.equal(inGroup, 4)
+  assert.equal(all, 4)
+})

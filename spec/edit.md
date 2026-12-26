@@ -128,3 +128,9 @@
 | E56  | Edit is on | mark the spark `Alpha`; search `al`; press Esc; press Esc; press Esc; press Esc             | Edit is off                                                            |
 | E57  | Edit is on | search `al`; press Enter; mark the spark `Alpha`; focus the chip `al`; press Esc            | marked are nothing; the chips are `al`; Edit is on                     |
 | E58  | Edit is on | search `al`; press Enter; mark the spark `Alpha`; focus the chip `al`; press Esc; press Esc | the chips are nothing; Edit is on                                      |
+
+## Names
+
+| Rule | Given      | Do                                                                                             | Then                            |
+| ---- | ---------- | ---------------------------------------------------------------------------------------------- | ------------------------------- |
+| E80  | Edit is on | in the menu of the spark `Alpha` pick `Edit spark`; name the spark `+a, <b> "c"`; click `Save` | a spark is called `+a, <b> "c"` |

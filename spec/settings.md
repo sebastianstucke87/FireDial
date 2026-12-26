@@ -111,3 +111,31 @@ theme `Dark` and no sparks.
 | T38  | Edit is on | restore the file `full`          | the sparks are `New`; the list is `Work`; the labels do not include `Idle`; `Theme` shows `Dark`    |
 | T39  | Edit is on | restore the file `settings only` | the sparks are nothing; the list is nothing; the labels do not include `Idle`; `Theme` shows `Dark` |
 | T40  | Edit is on | press `Export`                   | a backup is saved; the notification says `Backup exported`                                          |
+
+## Loading examples and what a question says
+
+| Rule | Given                                               | Do                                             | Then                                                                                                                       |
+| ---- | --------------------------------------------------- | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| T49  | there is nothing; Edit is on                        | pick `Dark` for `Theme`; press `Load examples` | no dialog; there are sparks; `Theme` shows `Dark`                                                                          |
+| T50  | the welcome shows over the view `Mine` and no spark |                                                | the welcome's `Load examples` has a `!`                                                                                    |
+| T51  | the welcome shows with nothing there                |                                                | the welcome's `Load examples` has no `!`                                                                                   |
+| T52  | Edit is on                                          | press `Delete all`                             | the question says `This will delete all sparks, views and labels, and FireDial's bookmark folder.`                         |
+| T53  | Edit is on                                          | press `Start over`                             | the question says `This will delete all sparks, views and labels, and FireDial's bookmark folder, and reset the settings.` |
+| T54  | Edit is on                                          | press `Restore`                                | the question says `This will replace all sparks, views and labels, and FireDial's bookmark folder.`                        |
+| T55  | Edit is on                                          | press `Load examples`                          | the question says `This will replace all sparks, views and labels, and FireDial's bookmark folder.`                        |
+
+## Hidden views, undo, names and labels
+
+| Rule | Given      | Do                                                                            | Then                                                                                     |
+| ---- | ---------- | ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| T56  | Edit is on | pick `Hide` for `Duplicates`; reload; turn Edit on                            | the built-in views are `All`, `Empty`, `Offline`, `Unlabeled`; `Duplicates` shows `Hide` |
+| T57  | Edit is on | pick `Dark` for `Theme`; undo                                                 | `Theme` shows `System`                                                                   |
+| T58  | Edit is on | pick the shape `Line`; undo                                                   | the shape shows `Panel`                                                                  |
+| T59  | Edit is on | pick `Hide` for `Names`; undo                                                 | every spark shows its name; `Names` shows `Show`                                         |
+| T60  | Edit is on | pick `Hide` for `Labels`; undo                                                | the labels on the sparks have one color, not the accent; `Labels` shows `Mono`           |
+| T61  | Edit is on | pick `Hide` for `Counts`; undo                                                | every view shows its count; `Counts` shows `Show`                                        |
+| T62  | Edit is on | pick the shape `Bar`; pick `Hide` for `Names`                                 | `Hide` of `Labels` is off                                                                |
+| T63  | Edit is on | pick the shape `Bar`; pick `Hide` for `Labels`                                | `Hide` of `Names` is off                                                                 |
+| T64  | Edit is on | pick the shape `Line`; pick `Hide` for `Names`                                | `Hide` of `Labels` is off                                                                |
+| T65  | Edit is on | pick the shape `Line`; pick `Hide` for `Labels`                               | `Hide` of `Names` is off                                                                 |
+| T66  | Edit is on | pick `Dark` for `Theme`; pick `Hide` for `Counts`; pick `Icon` for `Previews` | no notification                                                                          |

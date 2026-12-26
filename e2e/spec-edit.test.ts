@@ -115,6 +115,13 @@ runRules('edit.md', {
         await press(text)
       }
     ],
+    [
+      `name the spark ${NAME}`,
+      async (name = '') => {
+        await driver.findElement(By.css('#sparkModal input[name=title]')).click()
+        await page.retype(name)
+      }
+    ],
     [`see ${NAME}`, (text = '') => is('beside Undo', () => tallyText(driver), text)],
     [
       `point at ${NAME}`,
@@ -137,6 +144,7 @@ runRules('edit.md', {
     [`${NAME} is armed`, (name = '') => until(`${name} armed`, async () => (await armed()).includes(name))],
     [`${NAME} is not armed`, (name = '') => until(`${name} not armed`, async () => !(await armed()).includes(name))],
     [`dimmed are ${NAMES}`, (names = '') => is('the dimmed rows', () => js(DIMMED), namesIn(names))],
+    [`a spark is called ${NAME}`, (name = '') => until(`the spark ${name}`, async () => (await page.tiles()).includes(name))],
     ['the Undo block shows', () => is('the Undo block', undoShows, true)],
     ['the Undo block is hidden', () => is('the Undo block', undoShows, false)],
     ['the list is closed', () => is('the list below the search', () => page.visible('#suggest'), false)],
