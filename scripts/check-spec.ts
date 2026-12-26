@@ -16,6 +16,8 @@ const TABLES = [
   ['Rule', 'Given', 'Do', 'Then']
 ].map((columns) => columns.join(' | '))
 const OLD_WORDS: Readonly<Record<string, string>> = { word: 'text', group: 'view', address: 'URL', thumbnail: 'preview' }
+// Quoted as the app says it: "group" is what Duplicates lists together.
+const NOTIFICATION = '`Select multiple sparks in a group to merge them`'
 const SIGN_READ = /\[(?:\\?-\+|\+\\?-)\]|(?:startsWith|indexOf)\('[-+]'\)|\[0\] === '[-+]'|charAt\(0\) === '[-+]'/
 
 const problems: string[] = []
@@ -47,7 +49,8 @@ for (const file of specFiles()) {
   }
   linesOf(path).forEach((line, at) => {
     for (const [old, now] of Object.entries(OLD_WORDS))
-      if (new RegExp(String.raw`\b${old}(?:s|es)?\b`, 'i').test(line)) problems.push(`${path}:${at + 1}: "${old}" is called "${now}"`)
+      if (new RegExp(String.raw`\b${old}(?:s|es)?\b`, 'i').test(line.replaceAll(NOTIFICATION, '')))
+        problems.push(`${path}:${at + 1}: "${old}" is called "${now}"`)
   })
 }
 

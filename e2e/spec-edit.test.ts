@@ -1,8 +1,10 @@
 // The rules of spec/edit.md.
 
+import assert from 'node:assert/strict'
 import { By, Key } from 'selenium-webdriver'
 import { armedButtons, tallyText } from './checks.ts'
-import { NAME, NAMES, namesIn, runRules } from './rules.ts'
+import { NEWTAB } from './firefox.ts'
+import { inDialog, NAME, NAMES, namesIn, runRules } from './rules.ts'
 import * as page from './seeded.ts'
 import { driver, is, js, mouse, press, tile, until } from './seeded.ts'
 
@@ -31,11 +33,56 @@ async function clickSpark(name: string): Promise<void> {
   await page.home()
 }
 
+// The URL of the one tab that opened; it's closed again.
+async function newTab(): Promise<string> {
+  const current = await driver.getWindowHandle()
+  await until('a new tab', async () => (await driver.getAllWindowHandles()).length === 2)
+  const [other = ''] = (await driver.getAllWindowHandles()).filter((each) => each !== current)
+  await driver.switchTo().window(other)
+  await until('its page', async () => (await driver.getCurrentUrl()).startsWith(page.base))
+  const url = await driver.getCurrentUrl()
+  await driver.close()
+  await driver.switchTo().window(current)
+  return url
+}
+
+// In Edit view, from the menu of the view.
+async function alsoFilters(name: string, text: string): Promise<void> {
+  await driver
+    .actions()
+    .contextClick(await js<never>(`return ${page.row(name)}`))
+    .perform()
+  await until('Edit view in the menu', () =>
+    js(
+      `const item = [...document.querySelectorAll('.ContextMenu__item')].find((each) => each.textContent.trim() === 'Edit view')
+      item?.click()
+      return item !== undefined`
+    )
+  )
+  await until('Edit view', () => js(`return ${inDialog}?.id === 'ruleModal'`))
+  await driver.findElement(By.css('#ruleText')).click()
+  await press(text, Key.ENTER)
+  await page.click('#ruleModal .Button--primary')
+  await until('saved', () => js(`return ${inDialog} === null`))
+}
+
 runRules('edit.md', {
-  // the list shown is kept from the rule before
-  given: [['the views are listed', () => page.switchTo('Views')]],
+  given: [
+    // the list shown is kept from the rule before
+    ['the views are listed', () => page.switchTo('Views')],
+    [`${NAME} also filters ${NAME}`, (name = '', text = '') => alsoFilters(name, text)]
+  ],
   do: [
     [`click the spark ${NAME}`, (name = '') => clickSpark(name)],
+    [
+      `Ctrl-click the spark ${NAME}`,
+      async (name = '') => {
+        await spark(name, Key.CONTROL)
+        await until('a new tab', async () => (await driver.getAllWindowHandles()).length === 2)
+      }
+    ],
+    [`Ctrl-click the label ${NAME}`, (name = '') => page.open(name, Key.CONTROL)],
+    [`click the label ${NAME}`, (name = '') => page.open(name)],
     [`Shift-click the spark ${NAME}`, (name = '') => spark(name, Key.SHIFT)],
     [`click the view ${NAME}`, (name = '') => page.open(name)],
     [`Ctrl-click the view ${NAME}`, (name = '') => page.open(name, Key.CONTROL)],
@@ -80,11 +127,11 @@ runRules('edit.md', {
     [`armed are ${NAMES}`, (names = '') => is('the armed buttons', armed, namesIn(names))],
     [`${NAME} is armed`, (name = '') => until(`${name} armed`, async () => (await armed()).includes(name))],
     [`${NAME} is not armed`, (name = '') => until(`${name} not armed`, async () => !(await armed()).includes(name))],
-    // said here: the table's check takes this text's last noun for an old word
-    ['the notification is the Merge hint of Duplicates', () => page.told('Select multiple sparks in a group to merge them')],
     ['the Undo block shows', () => is('the Undo block', undoShows, true)],
     ['the Undo block is hidden', () => is('the Undo block', undoShows, false)],
     ['the list is closed', () => is('the list below the search', () => page.visible('#suggest'), false)],
+    ['FireDial stays', () => is('the tab of FireDial', () => driver.getCurrentUrl(), NEWTAB)],
+    [`new tabs open on ${NAME}`, async (path = '') => assert.equal(await newTab(), `${page.base}/${path}`)],
     [`the search is ${NAME}`, (text = '') => is('the search', search, text)],
     ['the search is empty', () => is('the search', search, '')]
   ]
