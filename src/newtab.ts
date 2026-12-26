@@ -2327,14 +2327,13 @@ function searchChip({ label, excluded }: Chip): HTMLElement {
   )
 }
 
-// A text taken over: the magnifier tells it from a label.
+// A text taken over: the magnifier, where a label has its +, tells it's searched for. One left out has a -.
 function searchWord({ word, excluded }: WordChip): HTMLElement {
   const action = `${excluded ? 'Include' : 'Exclude'} text ${word}`
   return el(
     'button',
     { type: 'button', class: 'Chip SearchChip SearchChip--word', 'data-word': word, title: action, 'aria-label': action },
-    icon(excluded ? 'minus' : 'plus'),
-    icon('search'),
+    icon(excluded ? 'minus' : 'search'),
     el('span', {}, word)
   )
 }
