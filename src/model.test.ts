@@ -57,7 +57,16 @@ import {
   toSparkUrl,
   validItems,
   viewSchema,
-  ViewId
+  ViewId,
+  cut,
+  isCalledView,
+  keepPlaces,
+  keepSparkCommas,
+  keepViewCommas,
+  moveInView,
+  normalizeOrders,
+  withOwnLabel,
+  addTo
 } from './model.ts'
 import type { Doc, Spark, View } from './model.ts'
 
@@ -951,4 +960,154 @@ test('cutting text at a length limit never leaves half a character', () => {
   assert.equal(toLabel(`${start}\u{1F525}`), start)
   assert.deepEqual(toWords([`${start}\u{1F525}`]), [start])
   assert.equal(toLabel(`${start.slice(1)}\u{1F525}`), `${start.slice(1)}\u{1F525}`)
+})
+
+test('a cut takes only the half of an emoji at its end, never one before it', () => {
+  assert.equal(cut('\u{1f600}abc', 3), '\u{1f600}a')
+})
+
+test('a URL whose scheme only ends like a blocked one is opened', () => {
+  assert.equal(isBlocked('metadata:x'), false)
+})
+
+test('a host with several dots or a one-digit port is an address, not a scheme', () => {
+  assert.equal(normalizeUrl('a.b.example:8080'), 'https://a.b.example:8080')
+  assert.equal(normalizeUrl('localhost:8/x'), 'http://localhost:8/x')
+})
+
+const ids = (...numbers: number[]): SparkId[] => numbers.map((id) => SparkId.parse(id))
+
+function threeSparks(): Doc {
+  const doc = emptyDoc()
+  for (const title of ['a', 'b', 'c']) allocSpark(doc, { title: toLabel(title), url: SparkUrl.parse(`https://${title}.example/`), thumb: null })
+  normalizeOrders(doc)
+  return doc
+}
+
+test('dragged sparks go before or after the target, or to the end; dropped on one of themselves nothing moves', () => {
+  const moved = (which: number[], target: number | null, after: boolean): number[] => {
+    const doc = threeSparks()
+    const [all] = doc.views
+    assert.ok(all)
+    moveInView(doc, all, ids(...which), target === null ? null : SparkId.parse(target), after)
+    assert.deepEqual(
+      doc.sparks.map((spark) => spark.id),
+      all.order
+    )
+    return all.order
+  }
+  assert.deepEqual(moved([2], 0, false), [2, 0, 1])
+  assert.deepEqual(moved([2], 0, true), [0, 2, 1])
+  assert.deepEqual(moved([0], null, false), [1, 2, 0])
+  assert.deepEqual(moved([0, 1], 1, true), [0, 1, 2])
+})
+
+test('sparks that come back to their places keep the new order of the others', () => {
+  assert.deepEqual(keepPlaces(ids(1, 2, 3), ids(4, 3, 1)), ids(3, 2, 1, 4))
+})
+
+// What's stored here, and what a FireDial from before wrote: the same view, its sparks the other way round.
+function written(words: string[]): { own: Doc; read: Doc; kept: View; view: View } {
+  const own = threeSparks()
+  const kept = allocView(own, 'V')
+  kept.rule = { ...kept.rule, words, order: [] }
+  kept.order = ids(0, 1, 2)
+  const read = structuredClone(own)
+  const view = read.views[1]
+  assert.ok(view)
+  view.order = ids(2, 0)
+  return { own, read, kept, view }
+}
+
+test('only a view whose words were lost gets its sparks back in their places', () => {
+  for (const [words, extra, order] of [
+    [['w'], 'words', [2, 1, 0]],
+    [['w'], 'order', [2, 0]],
+    [[], 'words', [2, 0]]
+  ] as const) {
+    const { own, read, view } = written([...words])
+    keepExtra(read, own, extra)
+    assert.deepEqual(view.order, order, `${words.length} ${extra}`)
+  }
+})
+
+test('a label left out in this browser only is not left out again by what an older FireDial wrote', () => {
+  const { own, read, kept, view } = written([])
+  kept.rule = { ...kept.rule, exclude: [LabelName.parse('old')] }
+  keepExtra(read, own, 'words')
+  assert.deepEqual(view.rule.exclude, [])
+})
+
+test('a filter that asks for any stays so after an older FireDial wrote it', () => {
+  const { own, read, kept, view } = written(['w'])
+  kept.rule = { ...kept.rule, all: true }
+  view.rule = { ...view.rule, all: false }
+  keepExtra(read, own, 'words')
+  assert.equal(view.rule.all, false)
+})
+
+test('a view is called View when an older FireDial would call it so: its name has a comma, or is that', () => {
+  const doc = emptyDoc()
+  const called = (title: string): boolean => isCalledView(allocView(doc, title))
+  assert.deepEqual(['Work', 'a, b', 'view'].map(called), [false, true, true])
+})
+
+test('a spark gets its label with a comma back, but no more labels than fit', () => {
+  const own = threeSparks()
+  const read = structuredClone(own)
+  const [kept] = own.sparks
+  const [spark] = read.sparks
+  assert.ok(kept && spark)
+  kept.labels = [LabelName.parse('a, b')]
+  spark.labels = Array.from({ length: LIMITS.labelsPerSpark }, (_, at) => LabelName.parse(`l${at}`))
+  keepSparkCommas(read, own)
+  assert.equal(spark.labels.length, LIMITS.labelsPerSpark)
+  assert.equal(spark.labels[0], 'a, b')
+})
+
+test('a filter with a comma label gets its chips back in the order they had', () => {
+  const own = emptyDoc()
+  const kept = allocView(own, 'V')
+  kept.rule = { ...kept.rule, include: [LabelName.parse('V'), LabelName.parse('a, b')], order: ['label a, b', 'label v'] }
+  const read = structuredClone(own)
+  const view = read.views[1]
+  assert.ok(view)
+  view.rule = { ...view.rule, include: [LabelName.parse('V')], order: [] }
+  keepViewCommas(read, own)
+  assert.deepEqual(view.rule.order, ['label a, b', 'label v'])
+})
+
+test('views an older FireDial calls View and still has are not added again', () => {
+  const own = emptyDoc()
+  allocView(own, 'a, b')
+  allocView(own, 'c, d')
+  const read = structuredClone(own)
+  keepViewCommas(read, own)
+  assert.equal(read.views.length, 3)
+})
+
+test('a filter from before gets the own label as its first chip only when it has an order and lacks it', () => {
+  const doc = emptyDoc()
+  const view = allocView(doc, 'Work')
+  const label = (text: string): LabelName => LabelName.parse(text)
+  const old = { all: false, include: [label('x'), label('Work')], exclude: [], words: ['w'] }
+  view.rule = { ...old, order: ['text w', 'label x', 'label work'] }
+  assert.deepEqual(withOwnLabel(view).order, ['text w', 'label x', 'label work'])
+  view.rule = { ...old, order: [] }
+  assert.deepEqual(withOwnLabel(view).order, [])
+})
+
+test('adding no sparks to a view leaves its filter alone', () => {
+  const view = allocView(emptyDoc(), 'Work')
+  view.rule = { ...view.rule, include: [LabelName.parse('x')] }
+  addTo([], view)
+  assert.deepEqual(view.rule.include, ['x'])
+})
+
+test('adding a spark to a view that asks for its own label already leaves its filter alone', () => {
+  const doc = threeSparks()
+  const view = allocView(doc, 'Work')
+  view.rule = { ...view.rule, all: true }
+  addTo(doc.sparks, view)
+  assert.equal(view.rule.all, true)
 })

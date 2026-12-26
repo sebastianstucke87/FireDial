@@ -750,3 +750,15 @@ test('only what an older FireDial wrote keeps the labels with a comma it does no
   assert.deepEqual(labelsLeft(own, next, true), ['x', 'a, b', 'c, d'])
   assert.deepEqual(labelsLeft(own, next, false), ['x'])
 })
+
+test('one view alone is not joined with anything: its filter stays as it is', () => {
+  const of = shelf({ Work: { include: ['a', 'b'], all: true, strict: false } }, [])
+  assert.equal(merge(of, 'Work'), 0)
+  assert.equal(chips(of, 'Work'), 'all +a +b (loose)')
+})
+
+test('a view of all sparks stays so while words or labels are left of what it asked for', () => {
+  const of = shelf({ V: { include: ['a', 'b'], words: ['x'], all: true } }, [])
+  deleteLabels(of, ['a'])
+  assert.equal(chips(of, 'V'), 'all +b ?x')
+})
