@@ -24,6 +24,7 @@ const DIMMED =
 const spark = (name: string, key?: string): Promise<void> => mouse.click(['#sparks .Spark', name], key ? { key } : {})
 const search = (): Promise<string> => js("return document.querySelector('#search').value")
 const isEditing = (): Promise<boolean> => js("return document.querySelector('#editToggle').getAttribute('aria-pressed') === 'true'")
+const TRASH = "document.querySelector('#trash')"
 const undoShows = (): Promise<boolean> => page.visible('#history')
 
 // Outside Edit a click leaves the page: where to is kept, and FireDial is loaded again.
@@ -117,7 +118,9 @@ runRules('edit.md', {
     [`Shift-click the spark ${NAME}`, (name = '') => spark(name, Key.SHIFT)],
     [`click the view ${NAME}`, (name = '') => page.open(name)],
     [`Ctrl-click the view ${NAME}`, (name = '') => page.open(name, Key.CONTROL)],
-    [`Shift-click the view ${NAME}`, (name = '') => page.open(name, Key.SHIFT)],
+    [`Shift-click the (?:view|label) ${NAME}`, (name = '') => page.open(name, Key.SHIFT)],
+    [`drag the spark ${NAME} onto Delete`, (name = '') => page.drag(tile(name), TRASH)],
+    [`drag the view ${NAME} onto Delete`, (name = '') => page.drag(page.row(name), TRASH)],
     [
       `press Space on the spark ${NAME}`,
       async (name = '') => {
