@@ -330,7 +330,7 @@ for (const { name, button, host } of [
     assert.equal(await driver.findElement(By.css(button)).getText(), `Sync with ${name}`)
     await start(button)
     assert.equal(inCloud(), 'Alpha,Beta,Gamma')
-    assert.deepEqual(await texts('#syncEmail'), [`${name} · ${EMAIL}`])
+    assert.ok(!(await texts('#syncSection')).join().includes(EMAIL), 'the account is not shown')
     assert.deepEqual(await texts('#syncDeleteLabel'), [`Delete from ${name}`])
     assert.equal(await dialog(), '')
     assert.equal(await toasts(), '', 'in sight, so no notification')

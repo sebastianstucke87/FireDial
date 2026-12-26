@@ -2988,15 +2988,14 @@ progress:indeterminate::-moz-progress-bar {
   background: var(--accent-hover);
 }
 
-/* Sync: status and account as the labels of their rows, the dot on Edit when sync waits for a
-   sign-in, the first sync's choice */
-.SyncLabel {
+/* Sync: the status, the dot on Edit when sync waits for a sign-in, the first sync's choice */
+.SyncStatus {
   color: var(--muted);
   font-weight: 500;
   overflow-wrap: anywhere;
 }
 
-.SyncLabel.SyncStatus--alert {
+.SyncStatus--alert {
   color: var(--accent-mark);
   font-weight: 600;
 }

@@ -135,7 +135,6 @@ export function initSync(
     now.hidden = signin
     login.hidden = !signin
     const name = cloudName()
-    html('#syncEmail').textContent = `${name} · ${state.email}`
     html('#syncDeleteLabel').textContent = `Delete from ${name}`
     html('#syncFromCloud').textContent = `From ${name}`
     editToggle.classList.toggle('EditToggle--alert', signin)
