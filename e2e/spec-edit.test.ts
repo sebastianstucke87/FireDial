@@ -70,6 +70,16 @@ async function alsoFilters(name: string, text: string): Promise<void> {
   await until('saved', () => js(`return ${inDialog} === null`))
 }
 
+// Each button of the row in sight: its place and size, its words and its icon.
+const buttonLooks = (): Promise<string[]> =>
+  js(
+    `return [...document.querySelectorAll('#barStart .BarButton')].filter((each) => each.checkVisibility()).map((each) => {
+      const { left, top, width, height } = each.getBoundingClientRect()
+      return [left, top, width, height, each.textContent.trim(), each.querySelector('use')?.getAttribute('href')].join(' ')
+    })`
+  )
+let noted: string[] = []
+
 runRules('edit.md', {
   given: [
     // the list shown is kept from the rule before
@@ -133,6 +143,12 @@ runRules('edit.md', {
     ],
     // a key held down: the events after the first one say so
     ['Del repeats', () => js("document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', repeat: true, bubbles: true }))")],
+    [
+      'note the buttons at the bottom',
+      async () => {
+        noted = await buttonLooks()
+      }
+    ],
     ['leave the search field', () => js("document.querySelector('#search').blur()")],
     [`focus the chip ${NAME}`, (name = '') => js(`document.querySelector('#searchChips .SearchChip[data-word="${name}"]').focus()`)]
   ],
@@ -145,6 +161,12 @@ runRules('edit.md', {
     [`${NAME} is not armed`, (name = '') => until(`${name} not armed`, async () => !(await armed()).includes(name))],
     [`dimmed are ${NAMES}`, (names = '') => is('the dimmed rows', () => js(DIMMED), namesIn(names))],
     [`a spark is called ${NAME}`, (name = '') => until(`the spark ${name}`, async () => (await page.tiles()).includes(name))],
+    ['the buttons at the bottom are as noted', () => is('the buttons at the bottom', buttonLooks, noted)],
+    [
+      `${NAME} has no "!"`,
+      (name = '') =>
+        is(`a "!" on ${name}`, () => js(`return document.getElementById(arguments[0]).querySelector('use[href="#i-alert"]') !== null`, idOf(name)), false)
+    ],
     ['the Undo block shows', () => is('the Undo block', undoShows, true)],
     ['the Undo block is hidden', () => is('the Undo block', undoShows, false)],
     ['the list is closed', () => is('the list below the search', () => page.visible('#suggest'), false)],

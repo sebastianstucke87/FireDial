@@ -3865,6 +3865,8 @@ interface BarPart {
 const barStart = html('#barStart')
 const markedSparks = (): Spark[] => store.doc.sparks.filter((spark) => selection.has(spark.id))
 const anySpark = (): boolean => selection.size > 0
+// Marked with views or labels, sparks can only be deleted.
+const sparksAlone = (): boolean => anySpark() && !isMixedMarked()
 
 const bar = {
   trash: {
@@ -3896,13 +3898,13 @@ const bar = {
   },
   'label-bulk': {
     button: $('#labelBulk', HTMLButtonElement),
-    isArmed: anySpark,
+    isArmed: sparksAlone,
     run: () => openLabelModal(),
     hint: () => 'Select sparks to edit their labels'
   },
   'preview-bulk': {
     button: $('#previewBulk', HTMLButtonElement),
-    isArmed: anySpark,
+    isArmed: sparksAlone,
     run: () => {
       previewMenu.toggle()
       return Promise.resolve()
@@ -3913,10 +3915,10 @@ const bar = {
     button: $('#removeFromView', HTMLButtonElement),
     isArmed: () => {
       const label = pageLabel()
-      return label !== null && markedSparks().some((spark) => spark.labels.some((each) => sameLabel(each, label)))
+      return label !== null && !isMixedMarked() && markedSparks().some((spark) => spark.labels.some((each) => sameLabel(each, label)))
     },
     run: ({ sparks }) => removeFromPage(sparks),
-    hint: () => (anySpark() ? 'The filter shows the selected sparks' : 'Select sparks to remove them')
+    hint: () => (sparksAlone() ? 'The filter shows the selected sparks' : 'Select sparks to remove them')
   }
 } satisfies Record<string, BarPart> // by data-action
 
@@ -4260,9 +4262,9 @@ document.addEventListener('keydown', (event) => {
   }
 
   // Held down, it deletes once: not the next view or label too.
-  if (event.key === 'Delete' && editing && !event.repeat && bar.trash.isArmed()) {
+  if (event.key === 'Delete' && editing && !event.repeat) {
     event.preventDefault()
-    void deleteItems(deleteHeld())
+    press(bar.trash)
     return
   }
 

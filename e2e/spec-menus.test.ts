@@ -20,6 +20,9 @@ async function pick(name: string): Promise<void> {
   assert.fail(`no ${name} in the menu`)
 }
 
+// A view or a label shown as a tile, as in the search.
+const viewTile = (kind: string, name: string): string => `document.querySelector('#sparks .ViewTile[aria-label="${name}, ${kind}"]')`
+
 const entries = (): Promise<string[]> =>
   js("return [...document.querySelectorAll('.ContextMenu__item')].map((item) => item.textContent.trim() + (item.disabled ? ' (off)' : ''))")
 
@@ -89,6 +92,14 @@ runRules('menus.md', {
     ]
   ],
   do: [
+    [
+      `mark the (view|label) tile ${NAME}`,
+      async (kind = '', name = '') => {
+        await until(`the tile ${name}`, () => js(`return ${viewTile(kind, name)} !== null`))
+        await js(`${viewTile(kind, name)}.click()`)
+      }
+    ],
+    [`right-click the (view|label) tile ${NAME}`, (kind = '', name = '') => rightClick(viewTile(kind, name))],
     [`right-click the spark ${NAME}`, (name = '') => rightClick(tile(name))],
     [
       `right-click the (?:view|label) ${NAME}`,

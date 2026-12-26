@@ -22,15 +22,16 @@
 
 ## Edit and Done
 
-| Rule | Given      | Do                                                                | Then                                           |
-| ---- | ---------- | ----------------------------------------------------------------- | ---------------------------------------------- |
-| E1   |            | turn Edit on                                                      | Edit is on; the button reads `Done`            |
-| E2   | Edit is on | turn Edit off                                                     | Edit is off; the button reads `Edit`           |
-| E3   |            | click the spark `Alpha`                                           | the page `alpha` opens                         |
-| E4   |            | Ctrl-click the view `news`                                        | `news` is open; marked are nothing             |
-| E5   | Edit is on | click the pencil of `Alpha`                                       | the dialog is `Edit spark`; marked are nothing |
-| E6   |            | in the menu of the spark `Alpha` pick `Delete`; open `Duplicates` | Edit is off                                    |
-| E48  |            | Ctrl-click the spark `Alpha`                                      | new tabs open on `alpha`; FireDial stays       |
+| Rule | Given                 | Do                                                                | Then                                            |
+| ---- | --------------------- | ----------------------------------------------------------------- | ----------------------------------------------- |
+| E1   |                       | turn Edit on                                                      | Edit is on; the button reads `Done`             |
+| E2   | Edit is on            | turn Edit off                                                     | Edit is off; the button reads `Edit`            |
+| E3   |                       | click the spark `Alpha`                                           | the page `alpha` opens                          |
+| E4   |                       | Ctrl-click the view `news`                                        | `news` is open; marked are nothing              |
+| E5   | Edit is on            | click the pencil of `Alpha`                                       | the dialog is `Edit spark`; marked are nothing  |
+| E6   |                       | in the menu of the spark `Alpha` pick `Delete`; open `Duplicates` | Edit is off                                     |
+| E48  |                       | Ctrl-click the spark `Alpha`                                      | new tabs open on `alpha`; FireDial stays        |
+| E92  | the labels are listed | Ctrl-click the label `news`                                       | `news` is open; marked are nothing; Edit is off |
 
 ## Marking
 
@@ -49,46 +50,61 @@
 
 ## The buttons at the bottom
 
-| Rule | Given                                                  | Do                                                                | Then                                                                                                  |
-| ---- | ------------------------------------------------------ | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| E16  | Edit is on                                             |                                                                   | armed are nothing                                                                                     |
-| E17  | Edit is on                                             | mark the spark `Alpha`                                            | armed are `Delete`, `Edit labels`, `Previews`                                                         |
-| E18  | Edit is on                                             | mark the sparks `Alpha`, `Beta`                                   | armed are `Delete`, `Edit labels`, `Previews`                                                         |
-| E19  | the views are listed; Edit is on                       | mark the views `news`, `web`                                      | armed are `Delete`, `Merge`                                                                           |
-| E20  | the views are listed; Edit is on                       | mark the spark `Alpha`; mark the views `news`, `web`              | `Delete` is armed; `Merge` is not armed                                                               |
-| E50  | the labels are listed; Edit is on                      | mark the spark `Alpha`; mark the label `news`                     | `Delete` is armed; `Merge` is not armed                                                               |
-| E21  | Edit is on                                             | click `Delete`                                                    | the notification says `Select sparks or views to delete them`                                         |
-| E22  | Edit is on; the labels are listed                      | click `Delete`                                                    | the notification says `Select sparks or labels to delete them`                                        |
-| E23  | the views are listed; Edit is on                       | click `Merge`                                                     | the notification says `Select multiple views to merge them`                                           |
-| E24  | Edit is on; the labels are listed                      | click `Merge`                                                     | the notification says `Select multiple labels to merge them`                                          |
-| E25  | Edit is on                                             | mark the spark `Alpha`; click `Merge`                             | the notification says `Merge sparks in Duplicates`                                                    |
-| E26  | Edit is on; `Duplicates` is open                       | click `Merge`                                                     | the notification says `Select multiple sparks in a group to merge them`                               |
-| E27  | Edit is on                                             | click `Edit labels`                                               | the notification says `Select sparks to edit their labels`                                            |
-| E28  | Edit is on                                             | click `Previews`                                                  | the notification says `Select sparks to refresh or clear their previews`                              |
-| E29  | Edit is on; `news` is open                             | click `Remove from news`                                          | the notification says `Select sparks to remove them`                                                  |
-| E51  | Edit is on; `Empty` is open                            | click `Delete`                                                    | the notification says `Select views or labels to delete them`                                         |
-| E52  | `news` also filters `+web`; Edit is on; `news` is open | mark the spark `Beta`; click `Remove from news`                   | the notification says `The filter shows the selected sparks`                                          |
-| E59  | the views are listed; Edit is on; `news` is open       |                                                                   | armed are `Delete`                                                                                    |
-| E60  | Edit is on; the labels are listed; `news` is open      |                                                                   | armed are `Delete`                                                                                    |
-| E61  | the views are listed; Edit is on; `news` is open       | point at `Delete`                                                 | dimmed are `news`                                                                                     |
-| E62  | Edit is on; the labels are listed; `news` is open      | point at `Delete`                                                 | dimmed are `news`                                                                                     |
-| E63  | the views are listed; Edit is on; `news` is open       | click `Delete`                                                    | it asks `Delete news only, or with its 2 sparks?`                                                     |
-| E64  | the views are listed; Edit is on; `news` is open       | click `Delete`; click `Cancel`                                    | no dialog; the list is `news`, `web`, `Mine`, `Mine`; `news` is open                                  |
-| E65  | the views are listed; Edit is on; `news` is open       | click `Delete`; click `Delete view`                               | the list is `web`, `Mine`, `Mine`; `All` is open                                                      |
-| E66  | the views are listed; Edit is on; `news` is open       | in the menu of the view `news` pick `Delete`; click `Delete view` | the list is `web`, `Mine`, `Mine`; `All` is open                                                      |
-| E67  | the views are listed; Edit is on; `news` is open       | click `Delete`; click `Delete view`; undo                         | the list is `news`, `web`, `Mine`, `Mine`                                                             |
-| E68  | Edit is on; the labels are listed; `news` is open      | click `Delete`                                                    | the list is `Mine`, `web`; `All` is open; beside Undo it says `1 deleted`; no dialog; no notification |
-| E69  | Edit is on; the labels are listed; `news` is open      | click `Delete`; undo                                              | the list is `Mine`, `news`, `web`                                                                     |
-| E70  | the views are listed; Edit is on; `news` is open       | mark the spark `Alpha`; click `Delete`                            | no dialog; the list is `news`, `web`, `Mine`, `Mine`; `news` is open; it shows `Gamma`                |
-| E71  | Edit is on; `Duplicates` is open                       |                                                                   | armed are nothing                                                                                     |
-| E72  | Edit is on; `Unlabeled` is open                        | click `Delete`                                                    | the notification says `Select sparks or views to delete them`                                         |
-| E73  | the views are listed; Edit is on; `news` is open       | search `al`                                                       | armed are nothing                                                                                     |
-| E74  | the views are listed; Edit is on; `news` is open       | press Del                                                         | it asks `Delete news only, or with its 2 sparks?`                                                     |
-| E75  | the views are listed; Edit is on; `news` is open       | press Del; click `Delete view`                                    | the list is `web`, `Mine`, `Mine`                                                                     |
-| E76  | Edit is on; the labels are listed; `news` is open      | press Del                                                         | the list is `Mine`, `web`                                                                             |
-| E77  | Edit is on; the labels are listed; `news` is open      | Del repeats                                                       | the list is `Mine`, `news`, `web`                                                                     |
-| E78  | the views are listed; `news` is open                   | press Del                                                         | no dialog; the list is `news`, `web`, `Mine`, `Mine`                                                  |
-| E79  | Edit is on; the labels are listed; `news` is open      | in the menu of the label `news` pick `Delete`                     | the list is `Mine`, `web`; `All` is open                                                              |
+| Rule | Given                                                  | Do                                                                                            | Then                                                                                                  |
+| ---- | ------------------------------------------------------ | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| E16  | Edit is on                                             |                                                                                               | armed are nothing                                                                                     |
+| E17  | Edit is on                                             | mark the spark `Alpha`                                                                        | armed are `Delete`, `Edit labels`, `Previews`                                                         |
+| E18  | Edit is on                                             | mark the sparks `Alpha`, `Beta`                                                               | armed are `Delete`, `Edit labels`, `Previews`                                                         |
+| E19  | the views are listed; Edit is on                       | mark the views `news`, `web`                                                                  | armed are `Delete`, `Merge`                                                                           |
+| E20  | the views are listed; Edit is on                       | mark the spark `Alpha`; mark the views `news`, `web`                                          | armed are `Delete`                                                                                    |
+| E50  | the labels are listed; Edit is on                      | mark the spark `Alpha`; mark the label `news`                                                 | armed are `Delete`                                                                                    |
+| E21  | Edit is on                                             | click `Delete`                                                                                | the notification says `Select sparks or views to delete them`                                         |
+| E22  | Edit is on; the labels are listed                      | click `Delete`                                                                                | the notification says `Select sparks or labels to delete them`                                        |
+| E23  | the views are listed; Edit is on                       | click `Merge`                                                                                 | the notification says `Select multiple views to merge them`                                           |
+| E24  | Edit is on; the labels are listed                      | click `Merge`                                                                                 | the notification says `Select multiple labels to merge them`                                          |
+| E25  | Edit is on                                             | mark the spark `Alpha`; click `Merge`                                                         | the notification says `Merge sparks in Duplicates`                                                    |
+| E26  | Edit is on; `Duplicates` is open                       | click `Merge`                                                                                 | the notification says `Select multiple sparks in a group to merge them`                               |
+| E27  | Edit is on                                             | click `Edit labels`                                                                           | the notification says `Select sparks to edit their labels`                                            |
+| E28  | Edit is on                                             | click `Previews`                                                                              | the notification says `Select sparks to refresh or clear their previews`                              |
+| E29  | Edit is on; `news` is open                             | click `Remove from news`                                                                      | the notification says `Select sparks to remove them`                                                  |
+| E51  | Edit is on; `Empty` is open                            | click `Delete`                                                                                | the notification says `Select views or labels to delete them`                                         |
+| E52  | `news` also filters `+web`; Edit is on; `news` is open | mark the spark `Beta`; click `Remove from news`                                               | the notification says `The filter shows the selected sparks`                                          |
+| E59  | the views are listed; Edit is on; `news` is open       |                                                                                               | armed are `Delete`                                                                                    |
+| E60  | Edit is on; the labels are listed; `news` is open      |                                                                                               | armed are `Delete`                                                                                    |
+| E61  | the views are listed; Edit is on; `news` is open       | point at `Delete`                                                                             | dimmed are `news`                                                                                     |
+| E62  | Edit is on; the labels are listed; `news` is open      | point at `Delete`                                                                             | dimmed are `news`                                                                                     |
+| E63  | the views are listed; Edit is on; `news` is open       | click `Delete`                                                                                | it asks `Delete news only, or with its 2 sparks?`                                                     |
+| E64  | the views are listed; Edit is on; `news` is open       | click `Delete`; click `Cancel`                                                                | no dialog; the list is `news`, `web`, `Mine`, `Mine`; `news` is open                                  |
+| E65  | the views are listed; Edit is on; `news` is open       | click `Delete`; click `Delete view`                                                           | the list is `web`, `Mine`, `Mine`; `All` is open                                                      |
+| E66  | the views are listed; Edit is on; `news` is open       | in the menu of the view `news` pick `Delete`; click `Delete view`                             | the list is `web`, `Mine`, `Mine`; `All` is open                                                      |
+| E67  | the views are listed; Edit is on; `news` is open       | click `Delete`; click `Delete view`; undo                                                     | the list is `news`, `web`, `Mine`, `Mine`                                                             |
+| E68  | Edit is on; the labels are listed; `news` is open      | click `Delete`                                                                                | the list is `Mine`, `web`; `All` is open; beside Undo it says `1 deleted`; no dialog; no notification |
+| E69  | Edit is on; the labels are listed; `news` is open      | click `Delete`; undo                                                                          | the list is `Mine`, `news`, `web`                                                                     |
+| E70  | the views are listed; Edit is on; `news` is open       | mark the spark `Alpha`; click `Delete`                                                        | no dialog; the list is `news`, `web`, `Mine`, `Mine`; `news` is open; it shows `Gamma`                |
+| E71  | Edit is on; `Duplicates` is open                       |                                                                                               | armed are nothing                                                                                     |
+| E72  | Edit is on; `Unlabeled` is open                        | click `Delete`                                                                                | the notification says `Select sparks or views to delete them`                                         |
+| E73  | the views are listed; Edit is on; `news` is open       | search `al`                                                                                   | armed are nothing                                                                                     |
+| E74  | the views are listed; Edit is on; `news` is open       | press Del                                                                                     | it asks `Delete news only, or with its 2 sparks?`                                                     |
+| E75  | the views are listed; Edit is on; `news` is open       | press Del; click `Delete view`                                                                | the list is `web`, `Mine`, `Mine`                                                                     |
+| E76  | Edit is on; the labels are listed; `news` is open      | press Del                                                                                     | the list is `Mine`, `web`                                                                             |
+| E77  | Edit is on; the labels are listed; `news` is open      | Del repeats                                                                                   | the list is `Mine`, `news`, `web`                                                                     |
+| E78  | the views are listed; `news` is open                   | press Del                                                                                     | no dialog; the list is `news`, `web`, `Mine`, `Mine`                                                  |
+| E79  | Edit is on; the labels are listed; `news` is open      | in the menu of the label `news` pick `Delete`                                                 | the list is `Mine`, `web`; `All` is open                                                              |
+| E80  | the views are listed; Edit is on; `news` is open       | mark the spark `Alpha`; mark the view `web`                                                   | armed are `Delete`                                                                                    |
+| E81  | the views are listed; Edit is on                       | mark the spark `Alpha`; mark the view `news`; click `Edit labels`                             | the notification says `Select sparks to edit their labels`; no dialog                                 |
+| E82  | the views are listed; Edit is on                       | mark the spark `Alpha`; mark the view `news`; click `Previews`                                | the notification says `Select sparks to refresh or clear their previews`                              |
+| E83  | the views are listed; Edit is on; `news` is open       | mark the spark `Alpha`; mark the view `web`; click `Remove from news`                         | the notification says `Select sparks to remove them`                                                  |
+| E84  | the views are listed; Edit is on                       |                                                                                               | `Delete` has no "!"                                                                                   |
+| E85  | the views are listed; Edit is on                       | mark the views `news`, `web`                                                                  | `Delete` has no "!"                                                                                   |
+| E86  | Edit is on; `Unlabeled` is open                        | press Del                                                                                     | the notification says `Select sparks or views to delete them`                                         |
+| E87  | Edit is on; `Empty` is open                            | press Del                                                                                     | the notification says `Select views or labels to delete them`                                         |
+| E88  | Edit is on; the labels are listed                      | press Del                                                                                     | the notification says `Select sparks or labels to delete them`                                        |
+| E93  | the views are listed; Edit is on                       | note the buttons at the bottom; mark the spark `Alpha`; press Esc                             | the buttons at the bottom are as noted                                                                |
+| E94  | the views are listed; Edit is on                       | note the buttons at the bottom; mark the spark `Alpha`                                        | the buttons at the bottom are as noted                                                                |
+| E95  | the views are listed; Edit is on                       | note the buttons at the bottom; mark the sparks `Alpha`, `Beta`                               | the buttons at the bottom are as noted                                                                |
+| E96  | the views are listed; Edit is on                       | note the buttons at the bottom; mark the view `news`                                          | the buttons at the bottom are as noted                                                                |
+| E97  | Edit is on; the labels are listed                      | note the buttons at the bottom; mark the label `news`                                         | the buttons at the bottom are as noted                                                                |
+| E98  | the views are listed; Edit is on                       | note the buttons at the bottom; mark the sparks `Alpha`, `Beta`; mark the views `news`, `web` | the buttons at the bottom are as noted                                                                |
 
 ## Where a result is shown
 
@@ -115,19 +131,22 @@
 
 ## Esc: the list, the search, the marks, Edit
 
-| Rule | Given      | Do                                                                                          | Then                                                                   |
-| ---- | ---------- | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| E43  | Edit is on | search `al`; press Esc                                                                      | the list is closed; the search is `al`; Edit is on                     |
-| E44  | Edit is on | search `al`; press Esc; press Esc                                                           | the search is empty; Edit is on                                        |
-| E45  | Edit is on | search `al`; leave the search field; press Esc                                              | the search is empty; Edit is on                                        |
-| E46  | Edit is on | mark the spark `Alpha`; press Esc                                                           | marked are nothing; Edit is on                                         |
-| E47  | Edit is on | mark the spark `Alpha`; press Esc; press Esc                                                | Edit is off                                                            |
-| E53  | Edit is on | mark the spark `Alpha`; search `al`; press Esc                                              | the list is closed; marked are `Alpha`; the search is `al`; Edit is on |
-| E54  | Edit is on | mark the spark `Alpha`; search `al`; press Esc; press Esc                                   | marked are nothing; the search is `al`; Edit is on                     |
-| E55  | Edit is on | mark the spark `Alpha`; search `al`; press Esc; press Esc; press Esc                        | marked are nothing; the search is empty; Edit is on                    |
-| E56  | Edit is on | mark the spark `Alpha`; search `al`; press Esc; press Esc; press Esc; press Esc             | Edit is off                                                            |
-| E57  | Edit is on | search `al`; press Enter; mark the spark `Alpha`; focus the chip `al`; press Esc            | marked are nothing; the chips are `al`; Edit is on                     |
-| E58  | Edit is on | search `al`; press Enter; mark the spark `Alpha`; focus the chip `al`; press Esc; press Esc | the chips are nothing; Edit is on                                      |
+| Rule | Given      | Do                                                                                           | Then                                                                   |
+| ---- | ---------- | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| E43  | Edit is on | search `al`; press Esc                                                                       | the list is closed; the search is `al`; Edit is on                     |
+| E44  | Edit is on | search `al`; press Esc; press Esc                                                            | the search is empty; Edit is on                                        |
+| E45  | Edit is on | search `al`; leave the search field; press Esc                                               | the search is empty; Edit is on                                        |
+| E46  | Edit is on | mark the spark `Alpha`; press Esc                                                            | marked are nothing; Edit is on                                         |
+| E47  | Edit is on | mark the spark `Alpha`; press Esc; press Esc                                                 | Edit is off                                                            |
+| E53  | Edit is on | mark the spark `Alpha`; search `al`; press Esc                                               | the list is closed; marked are `Alpha`; the search is `al`; Edit is on |
+| E54  | Edit is on | mark the spark `Alpha`; search `al`; press Esc; press Esc                                    | marked are nothing; the search is `al`; Edit is on                     |
+| E55  | Edit is on | mark the spark `Alpha`; search `al`; press Esc; press Esc; press Esc                         | marked are nothing; the search is empty; Edit is on                    |
+| E56  | Edit is on | mark the spark `Alpha`; search `al`; press Esc; press Esc; press Esc; press Esc              | Edit is off                                                            |
+| E57  | Edit is on | search `al`; press Enter; mark the spark `Alpha`; focus the chip `al`; press Esc             | marked are nothing; the chips are `al`; Edit is on                     |
+| E58  | Edit is on | search `al`; press Enter; mark the spark `Alpha`; focus the chip `al`; press Esc; press Esc  | the chips are nothing; Edit is on                                      |
+| E89  | Edit is on | mark the spark `Alpha`; search `al`; leave the search field; press Esc                       | marked are nothing; the search is `al`; Edit is on                     |
+| E90  | Edit is on | mark the spark `Alpha`; search `al`; leave the search field; press Esc; press Esc            | the search is empty; Edit is on                                        |
+| E91  | Edit is on | mark the spark `Alpha`; search `al`; leave the search field; press Esc; press Esc; press Esc | Edit is off                                                            |
 
 ## Names
 
