@@ -2308,13 +2308,14 @@ function searchChip({ label, excluded }: Chip): HTMLElement {
 }
 
 // A text taken over: it's searched for, a click changes nothing. The + and - are for labels.
-const searchWord = (word: string): HTMLElement =>
-  el(
+function searchWord(word: string): HTMLElement {
+  return el(
     'button',
     { type: 'button', class: 'Chip SearchChip SearchChip--word', 'data-word': word, title: word, 'aria-label': plainText(['Text ', userText(word)]) },
     icon('search'),
     el('span', {}, word)
   )
+}
 // Only the sparks just merged or labeled.
 const searchAmong = (name: string): HTMLElement =>
   el(
@@ -3179,17 +3180,19 @@ window.addEventListener('blur', closeMenu)
 // Edit dialog
 
 // What the Labels dialog and the spark dialog have in common; those picked are listed too, known or not.
-const labelsToPick = {
-  title: 'Labels',
-  placeholder: 'Search or add labels',
-  plus: ['Add', 'added'],
-  minus: ['Remove', 'removed'],
-  labels: ({ include }: Search): LabelName[] => {
-    const known = knownLabels(store.doc)
-    return [...known, ...include.filter((label) => !hasLabel(known, label))].sort(byLabel)
-  },
-  count: (label: LabelName): string => String(labelCount(label))
-} as const
+function labelsToPick() {
+  return {
+    title: 'Labels',
+    placeholder: 'Search or add labels',
+    plus: ['Add', 'added'],
+    minus: ['Remove', 'removed'],
+    labels: ({ include }: Search): LabelName[] => {
+      const known = knownLabels(store.doc)
+      return [...known, ...include.filter((label) => !hasLabel(known, label))].sort(byLabel)
+    },
+    count: (label: LabelName): string => String(labelCount(label))
+  } as const
+}
 // One that can't be excluded: a click does nothing. views: those it puts the spark into, named in its tooltip.
 function plainChip(label: LabelName, views: readonly View[] = []): HTMLElement {
   const named = userText(views.map((view) => view.title).join(', '))
@@ -3215,7 +3218,7 @@ const refreshThumb = $('[data-action="refresh-thumb"]', HTMLButtonElement, spark
 const sparkLabelError = html('#sparkLabelError')
 const tooMany = (): boolean => sparkPick.picked.include.length > LIMITS.labelsPerSpark
 const sparkPick: LabelPick = new LabelPick(html('#sparkPick'), {
-  ...labelsToPick,
+  ...labelsToPick(),
   name: 'sparkPick',
   chip: ({ label }, { include }) =>
     plainChip(label, viewsOfLabel(listing(store.doc.views).own, { title: titleField.value, url: urlField.value, labels: include }, label)),
@@ -3247,6 +3250,12 @@ function renderPreview(): void {
   refreshThumb.disabled = capturing || !originOf(normalizeUrl(preview.url))
   refreshTitleClear()
   refreshUrlClear()
+}
+
+function clearDraft(): void {
+  draftSrc = ''
+  draftLink = ''
+  renderPreview()
 }
 
 async function setDraftImage(file: File | undefined): Promise<void> {
@@ -3713,7 +3722,8 @@ const bar: Readonly<Record<BarAction, HTMLButtonElement>> = {
   'remove-from-view': $('#removeFromView', HTMLButtonElement)
 }
 
-const barActions = Object.keys(bar).filter((name): name is BarAction => name in bar)
+const isBarAction = (name: string): name is BarAction => name in bar
+const barActions = Object.keys(bar).filter(isBarAction)
 
 const barStart = html('#barStart')
 const markedSparks = (): Spark[] => store.doc.sparks.filter((spark) => selection.has(spark.id))
@@ -3903,14 +3913,6 @@ function pressBeside(): void {
 }
 
 const actions: Readonly<Record<string, (event: Event) => void>> = {
-  ...Object.fromEntries(
-    barActions.map((action) => [
-      action,
-      () => {
-        press(action)
-      }
-    ])
-  ),
   undo: () => void undo(),
   redo: () => void redo(),
   'toggle-edit': () => {
@@ -3931,9 +3933,7 @@ const actions: Readonly<Record<string, (event: Event) => void>> = {
   },
   'refresh-thumb': () => void refreshDraft(),
   'clear-thumb': () => {
-    draftSrc = ''
-    draftLink = ''
-    renderPreview()
+    clearDraft()
   },
   about: () => {
     openAbout()
@@ -3952,8 +3952,12 @@ const actions: Readonly<Record<string, (event: Event) => void>> = {
 }
 
 document.addEventListener('click', (event) => {
-  const action = closest(event, '[data-action]')?.dataset['action']
-  const run = action ? actions[action] : undefined
+  const action = closest(event, '[data-action]')?.dataset['action'] ?? ''
+  if (isBarAction(action)) {
+    press(action)
+    return
+  }
+  const run = actions[action]
   if (run) {
     run(event)
     return
@@ -4695,9 +4699,9 @@ function partialChip(label: LabelName, batch: LabelBatch): HTMLElement {
 }
 const labelSave = $('#labelSave', HTMLButtonElement)
 const labelPick: LabelPick = new LabelPick(html('#labelPick'), {
-  ...labelsToPick,
+  ...labelsToPick(),
   name: 'labelPick',
-  count: (label) => (labelBatch && labelBatch.size > 1 ? onHowMany(labelBatch, label) : labelsToPick.count(label)),
+  count: (label) => (labelBatch && labelBatch.size > 1 ? onHowMany(labelBatch, label) : labelsToPick().count(label)),
   chip: ({ label }, _, isPartial) => (labelBatch && isPartial ? partialChip(label, labelBatch) : plainChip(label))
 })
 
