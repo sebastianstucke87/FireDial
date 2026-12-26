@@ -91,6 +91,7 @@ import type { EntryKind, Side } from './lists.ts'
 import { shortUrl } from './contents.ts'
 import {
   chipsOf,
+  completed,
   finds,
   hasLabel,
   inOrder,
@@ -99,6 +100,7 @@ import {
   meant,
   nameOf,
   namedLike,
+  newLabel,
   noSearch,
   offersFor,
   toRule,
@@ -109,7 +111,7 @@ import {
   withoutWord,
   withWord
 } from './search.ts'
-import type { Chip, ChipItem, Search } from './search.ts'
+import type { Chip, ChipItem, Offers, Search } from './search.ts'
 import { browserKeyValue, Store, webLock } from './store.ts'
 import { FRAME_KEY, THEME_KEY } from './theme-key.ts'
 import type { CommitOptions, ImportedData, Mutate } from './store.ts'
@@ -124,7 +126,7 @@ import { ChipRuler } from './ui/chipruler.ts'
 import { closedByKey, editable } from './ui/editable.ts'
 import { emptyPage } from './ui/empty.ts'
 import { Modal, dropHints, markHint, raiseToasts } from './ui/modal.ts'
-import { LabelPick, withRemove } from './ui/labelpick.ts'
+import { isCompleting, LabelPick, withRemove } from './ui/labelpick.ts'
 import { nameField } from './ui/namefield.ts'
 import { drawBox } from './ui/pointerdrag.ts'
 import { clickDone } from './ui/press.ts'
@@ -195,6 +197,7 @@ interface Drag {
 let active = ViewId.parse(0)
 let draftRule: { view: ViewId; rule: Rule } | null = null // a rule being edited, shown live
 let search: Search = noSearch()
+let arrowed: Chip | null = null // the label offered that an arrow key highlighted
 let editing = false
 let drag: Drag | null = null
 let lastSelected = -1
@@ -1090,7 +1093,7 @@ function visibleSparks(): Spark[] {
     const shown = view ? shelf.views.find((each) => each.id === view.id) : undefined
     return shown ? arrange(shelf, shown) : store.doc.sparks
   }
-  const wanted = meant(search, knownLabels(store.doc))
+  const wanted = meant(search, knownLabels(store.doc), arrowed)
   return lists.of(store.doc).sparks.filter((spark) => finds(wanted, spark)) // by name, as the view made from it
 }
 
@@ -1334,7 +1337,7 @@ function tiledViews(): View[] {
   if (!searching()) return isOnEntry('empty') ? emptyOnes() : []
   const { own, labels } = listing(store.doc.views)
   return namedLike(
-    meant(search, knownLabels(store.doc)),
+    meant(search, knownLabels(store.doc), arrowed),
     [own, labels].flatMap((views) => views.toSorted((a, b) => byLabel(a.title, b.title)))
   )
 }
@@ -2193,7 +2196,10 @@ const newGroup = html('#newGroup')
 
 // A search becomes a view at once: named by itself, opened, lit up, its name ready to type over.
 async function viewFromSearch(): Promise<void> {
-  const from = meant(search, knownLabels(store.doc))
+  // a label typed counts, there or not: Enter would take it
+  const known = knownLabels(store.doc)
+  const typed = newLabel(search.text, known)
+  const from = meant(search, typed ? [...known, typed] : known, arrowed)
   const wanted = nameOf(from) || nextViewName(store.doc.views)
   // For one label only, it's that label's own view, called as the label is: nothing to type. Any other
   // name isn't a label's, or the view would show the sparks of that one too.
@@ -2434,6 +2440,7 @@ function renderChips(): void {
 // Chips changed: what the search finds is shown.
 function searchFor(next: Search): void {
   search = next
+  arrowed = null
   renderChips()
   void render()
   renderSuggest()
@@ -2500,6 +2507,7 @@ searchChips.addEventListener(
 const findsHowMany = (wanted: Search): string => plural(store.doc.sparks.filter((spark) => finds(wanted, spark)).length, 'spark')
 
 function renderSuggest(): void {
+  lightByKey(null)
   const { text } = search // what's typed; the web and a URL take that alone
   if (!text || document.activeElement !== searchInput) {
     suggestBox.hidden = true
@@ -2564,6 +2572,21 @@ function highlight(index: number): void {
   searchInput.setAttribute('aria-activedescendant', items[suggestIndex]?.id ?? '')
 }
 
+// The label an arrow key highlighted: the page shows what it would find.
+function lightByKey(chip: Chip | null): void {
+  if (chip === arrowed) return
+  arrowed = chip
+  renderFound()
+}
+
+// The label a suggestion stands for.
+function labelOf(item: HTMLElement | undefined): Chip | null {
+  const { label, exclude } = item?.dataset ?? {}
+  if (label === undefined) return null
+  const known = knownLabels(store.doc).find((each) => sameLabel(each, label)) ?? toLabelName(label)
+  return known && { label: known, excluded: exclude !== undefined }
+}
+
 // The field says whether its list is open, however the list opens or closes.
 new MutationObserver(() => {
   searchInput.setAttribute('aria-expanded', String(!suggestBox.hidden))
@@ -2572,10 +2595,10 @@ new MutationObserver(() => {
 
 function runSuggestion(item: HTMLElement | null | undefined, newTab: boolean): void {
   if (!item) return
-  const { url, label } = item.dataset
-  const asked = label === undefined ? null : (knownLabels(store.doc).find((each) => sameLabel(each, label)) ?? toLabelName(label))
+  const { url } = item.dataset
+  const asked = labelOf(item)
   if (asked) {
-    addChip(asked, item.dataset['exclude'] !== undefined, search)
+    addChip(asked.label, asked.excluded, search)
   } else if (item.dataset['word'] !== undefined) {
     searchInput.value = ''
     searchFor(withWord(search, item.dataset['word']))
@@ -2596,6 +2619,7 @@ function pickLabel(label: LabelName): void {
 function clearSearch(rerender = true): void {
   const was = searching()
   search = noSearch()
+  arrowed = null
   searchInput.value = ''
   renderChips()
   suggestBox.hidden = true
@@ -2614,13 +2638,24 @@ const focusFirstSpark = (): void => {
   $$('#sparks .Spark', HTMLElement)[0]?.focus()
 }
 
-searchInput.addEventListener('input', () => {
-  search = { ...search, text: searchInput.value.trim() }
+function renderFound(): void {
   renderViews()
   renderBar()
   void renderSparks()
+}
+
+function searchTyped(): void {
+  search = { ...search, text: searchInput.value.trim() }
+  arrowed = null
+  renderFound()
   renderSuggest()
-})
+}
+searchInput.addEventListener('input', searchTyped)
+
+function moveLight(index: number): void {
+  highlight(index)
+  lightByKey(labelOf(suggestItems()[index]))
+}
 
 searchInput.addEventListener('keydown', (event) => {
   const open = !suggestBox.hidden
@@ -2628,7 +2663,13 @@ searchInput.addEventListener('keydown', (event) => {
   const idle = event.key === 'Escape' ? !searching() : event.key === 'Delete' || event.ctrlKey || event.metaKey
   if (searchInput.value === '' && !open && idle) return
   event.stopPropagation()
-  if (event.key === 'Backspace' && searchInput.value === '' && chipButtons().length) {
+  const offered = (): Offers => offersFor(search, knownLabels(store.doc), MAX_LABEL_HITS)
+  const full = open && isCompleting(event, searchInput) ? completed(search.text, offered(), labelOf(suggestItems()[suggestIndex])) : null
+  if (full !== null) {
+    event.preventDefault()
+    searchInput.value = full
+    searchTyped()
+  } else if (event.key === 'Backspace' && searchInput.value === '' && chipButtons().length) {
     event.preventDefault()
     searchFor(withoutItem(search, searchItems().at(-1)))
     searchChips.scrollLeft = searchChips.scrollWidth
@@ -2637,16 +2678,16 @@ searchInput.addEventListener('keydown', (event) => {
     if (!open || suggestIndex === suggestItems().length - 1) {
       suggestBox.hidden = true
       focusFirstSpark()
-    } else highlight(suggestIndex + 1)
+    } else moveLight(suggestIndex + 1)
   } else if (event.key === 'ArrowUp') {
     event.preventDefault()
-    if (open) highlight(suggestIndex > 0 ? suggestIndex - 1 : suggestItems().length - 1)
+    if (open) moveLight(suggestIndex > 0 ? suggestIndex - 1 : suggestItems().length - 1)
   } else if (event.key === 'Enter') {
     event.preventDefault()
     const item = suggestItems()[suggestIndex]
     if (!open) focusFirstSpark()
     else if (item) runSuggestion(item, event.altKey || event.ctrlKey || event.metaKey)
-    else {
+    else if (offered().isPicked) {
       searchInput.value = ''
       searchFor({ ...search, text: '' })
     }

@@ -4,6 +4,7 @@ import { test } from 'vitest'
 import { LabelName, LIMITS, mentions } from './model.ts'
 import {
   chipsOf,
+  completed,
   finds,
   hasLabel,
   inOrder,
@@ -25,7 +26,7 @@ import {
   withoutWord,
   withWord
 } from './search.ts'
-import type { Offer, Offers, Search } from './search.ts'
+import type { Chip, Offer, Offers, Search } from './search.ts'
 
 const names = (...labels: string[]): LabelName[] => labels.map((label) => LabelName.parse(label))
 const [web, news, work] = names('web', 'news', 'work')
@@ -130,13 +131,16 @@ test('a plain text is offered as it is, whatever the labels are called', () => {
   assert.equal(enter(search('web'), ['web']), 'text web')
 })
 
-test('after + or - the rest is matched too, to include or exclude, and then taken as it is', () => {
-  assert.deepEqual(offers(search('+we'), ['news', 'web']), ['web', 'we'])
-  assert.deepEqual(offers(search('+ we'), ['web']), ['web', 'we'])
-  assert.deepEqual(offers(search('-we'), ['news', 'web']), ['not web', 'not we'])
-  assert.deepEqual(offers(search('-e'), ['self-employed', 'web']), ['not self-employed', 'not web', 'not e'], 'a - never includes')
-  assert.deepEqual(offers(search('+e'), ['a+e', 'web']), ['a+e', 'web', 'e'])
-  assert.deepEqual(offers(search('+e'), ['news', 'web'], 1), ['news', 'e'], 'the label as typed is beyond the most')
+test('after + or - the rest is taken as it is, then matched, to include or exclude', () => {
+  assert.deepEqual(offers(search('+we'), ['news', 'web']), ['we', 'web'])
+  assert.deepEqual(offers(search('+ we'), ['web']), ['we', 'web'])
+  assert.deepEqual(offers(search('-we'), ['news', 'web']), ['not we', 'not web'])
+  assert.deepEqual(offers(search('-e'), ['self-employed', 'web']), ['not e', 'not self-employed', 'not web'], 'a - never includes')
+  assert.deepEqual(offers(search('+e'), ['a+e', 'web']), ['e', 'a+e', 'web'])
+  assert.deepEqual(offers(search('+e'), ['news', 'web'], 1), ['e', 'news'], 'the label as typed is beyond the most')
+  for (const typed of ['+we', '-we', '+w', '+e']) assert.equal(offersFor(search(typed), names('web'), 9).first, 0, typed)
+  assert.equal(enter(search('+ne'), ['news']), 'ne', 'never a longer one')
+  assert.equal(enter(search('-NEWS'), ['newspaper', 'news']), 'not news')
 })
 
 const LONG = `+${'x'.repeat(LIMITS.label + 1)}`
@@ -157,6 +161,7 @@ test('a + or - is for a label, there already or not; any other text never is', (
 
 test('labels called + or -, or starting with them, are found, included and excluded', () => {
   const labels = ['a-b', 'c+d', '-', '+', '-old', '+new']
+  assert.deepEqual(offers(search('+new'), ['+new', '+newer']), ['+new', 'new', '+newer'], 'the one called so before the one typed')
   assert.deepEqual(offers(search('--'), labels), ['not -', 'not -old', 'not a-b'])
   assert.deepEqual(offers(search('-+'), labels), ['not +', 'not +new', 'not c+d'])
   assert.deepEqual(offers(search('++'), labels), ['+', '+new', 'c+d'])
@@ -170,12 +175,55 @@ test('a bare + or - offers every label, those that are called or start so first'
   assert.deepEqual(offers(search('-'), labels), ['not -', 'not -old', 'not a-b', 'not c+d', 'not +', 'not +new'])
   assert.deepEqual(offers(search('+'), labels), ['+', '+new', 'a-b', 'c+d', '-', '-old'])
   assert.deepEqual(offers(search('-', [], ['web']), ['web', 'news']), ['not news'])
+  assert.equal(enter(search('+'), labels), '+', 'the one called so')
+  assert.equal(enter(search('-'), labels), 'not -')
+  assert.equal(offersFor(search('+', ['+']), names(...labels), 9).isPicked, true)
+})
+
+test('with only a sign typed, Enter takes nothing and leaves it', () => {
+  for (const typed of [search('+'), search('-'), search('+', ['web'])]) {
+    const { first, isPicked } = offersFor(typed, [web, news], 9)
+    assert.deepEqual([first, isPicked], [-1, false])
+  }
+})
+
+const full = (typed: Search, labels: string[], lit?: string): string | null => {
+  const all = offersFor(typed, names(...labels), 9)
+  return completed(typed.text, all, lit === undefined ? all.offers[all.first] : all.offers.find((offer) => 'label' in offer && offer.label === lit))
+}
+
+test('Tab completes a label to the one lit, or else the best with more to its name, with the sign', () => {
+  const labels = ['a web page', 'News', 'web']
+  assert.equal(full(search('+we'), labels), '+web')
+  assert.equal(full(search('-we'), labels), '-web')
+  assert.equal(full(search('+ ne'), labels), '+News')
+  assert.equal(full(search('+we'), labels, 'a web page'), '+a web page')
+  assert.equal(full(search('+web'), labels), '+a web page', 'the one lit is there in full')
+  assert.equal(full(search('+WEB', ['web']), labels), '+a web page', 'also when it is a chip already')
+  assert.equal(full(search('+we', ['web']), labels), '+a web page')
+  assert.equal(full(search('+'), labels), '+a web page')
+  assert.equal(full(search('+foo'), labels), null)
+  assert.equal(full(search('+news'), labels), null)
+  assert.equal(full(search('we'), labels), null, 'a text is no label')
+})
+
+test('there Tab completes without a sign, and to none picked already', () => {
+  const complete = (text: string, labels: string[], picked: string[] = []): string | null => {
+    const all = labelsFor(text, names(...labels), names(...picked))
+    return completed(text, all, all.offers[all.first])
+  }
+  assert.equal(complete('we', ['a web page', 'web']), 'web')
+  assert.equal(complete('we', ['a web page', 'web'], ['web']), 'a web page')
+  assert.equal(complete('+we', ['web', '+web']), '+web')
+  assert.equal(complete('-we', ['web']), null)
+  assert.equal(complete('web', ['web']), null)
+  assert.equal(completed('we', labelsFor('we', names('web', 'west'), []), { label: LabelName.parse('west'), excluded: false }), 'west', 'the one lit')
 })
 
 test('a label called as typed comes first, then those that start so, then the rest', () => {
   assert.deepEqual(offers(search('-web'), ['a web', 'webs', 'web']), ['not web', 'not webs', 'not a web'])
   assert.deepEqual(offers(search('+web'), ['a web', 'webs', '+webby', '+web', 'web']), ['web', '+web', 'webs', '+webby', 'a web'])
-  assert.deepEqual(offers(search('-web'), ['a web', 'webs']), ['not webs', 'not a web', 'not web'])
+  assert.deepEqual(offers(search('-web'), ['a web', 'webs']), ['not web', 'not webs', 'not a web'])
 })
 
 test('views and labels are found by all the texts in their name, but not beside a label', () => {
@@ -199,10 +247,10 @@ test('a label called as typed comes first, before the list is cut', () => {
 
 test('a label that is a chip already is not offered for the same again', () => {
   assert.deepEqual(offers(search('+we', ['Web']), ['web']), ['we'])
-  assert.deepEqual(offers(search('-we', ['web']), ['web']), ['not web', 'not we'])
+  assert.deepEqual(offers(search('-we', ['web']), ['web']), ['not we', 'not web'])
   assert.deepEqual(offers(search('-we', [], ['web']), ['web']), ['not we'])
-  assert.deepEqual(offers(search('+we', [], ['web']), ['web']), ['web', 'we'])
-  assert.deepEqual(offers(search('-e', [], ['web']), ['web', 'news', 'x-e']), ['not news', 'not x-e', 'not e'])
+  assert.deepEqual(offers(search('+we', [], ['web']), ['web']), ['we', 'web'])
+  assert.deepEqual(offers(search('-e', [], ['web']), ['web', 'news', 'x-e']), ['not e', 'not news', 'not x-e'])
   assert.deepEqual(offers(search('Web', [], [], ['web']), []), [])
 })
 
@@ -216,11 +264,13 @@ test('with what is typed a chip already, Enter takes nothing, not the next one',
   // the other way it changes over
   assert.equal(enter(search('-web', ['web']), labels), 'not web')
   assert.equal(enter(search('+web', [], ['web']), labels), 'web')
-  // a part of it still finds the next one
-  assert.equal(enter(search('+we', ['web']), labels), 'a web page')
-  assert.equal(enter(search('+', ['a web page']), labels), 'web')
+  assert.equal(enter(search('+we', ['web']), labels), 'we', 'a part of it is another label')
+  for (const typed of [search('web', [], [], ['WEB']), search('+web', ['WEB']), search('+bar', ['bar'])])
+    assert.equal(offersFor(typed, names(...labels), 9).isPicked, true, typed.text)
+  assert.equal(offersFor(search('+we', ['web']), names(...labels), 9).isPicked, false)
   assert.equal(enter(search('web', ['web']), labels), 'text web')
-  assert.equal(offersFor(search(LONG), [], 9).first, 0, 'nothing can be made of it, but it is not there either')
+  const { first, isPicked } = offersFor(search(LONG), [], 9)
+  assert.deepEqual([first, isPicked], [-1, false], 'nothing can be made of it, but it is not there either')
 })
 
 const picks = (text: string, labels: string[], picked: string[] = []): string[] => {
@@ -228,19 +278,19 @@ const picks = (text: string, labels: string[], picked: string[] = []): string[] 
   return [taken(all), ...all.offers.map(shown)]
 }
 
-test('a dialog that only adds labels offers the new ones first, then those with the text in their name', () => {
-  assert.deepEqual(picks('we', ['a web page', 'web', 'news']), ['web', 'new we', 'a web page', 'web'])
+test('a dialog that only adds labels offers the one as typed first, then those with the text in their name', () => {
+  assert.deepEqual(picks('we', ['a web page', 'web', 'news']), ['new we', 'new we', 'web', 'a web page'])
   assert.deepEqual(picks('eb', ['web', 'news']), ['new eb', 'new eb', 'web'])
-  assert.deepEqual(picks('WEB', ['a web page', 'web']), ['web', 'a web page', 'web'])
+  assert.deepEqual(picks('WEB', ['a web page', 'web']), ['web', 'web', 'a web page'])
   assert.deepEqual(picks('foo, web', ['web']), ['new foo, web', 'new foo, web'], 'one label, comma and all')
-  assert.deepEqual(picks('we', ['web', 'west'], ['web']), ['west', 'new we', 'web', 'west'])
+  assert.deepEqual(picks('we', ['web', 'west'], ['web']), ['new we', 'new we', 'web', 'west'])
   assert.deepEqual(picks('zzz', ['web']), ['new zzz', 'new zzz'])
   assert.deepEqual(picks(LONG, ['web']), ['nothing'])
   assert.equal(labelsFor(LONG, [], []).first, 0, 'not picked: nothing can be made of it')
 })
 
 test('there Enter takes the label called so before one that only starts so', () => {
-  assert.deepEqual(picks('web', ['web page', 'web']), ['web', 'web page', 'web'])
+  assert.deepEqual(picks('web', ['web page', 'web']), ['web', 'web', 'web page'])
 })
 
 test('there nothing typed takes the first label, whatever is picked', () => {
@@ -252,14 +302,16 @@ test('there a sign in front is a character like any other', () => {
   assert.deepEqual(picks('-web', ['web']), ['new -web', 'new -web'])
   assert.deepEqual(picks('+web', ['+web', 'web']), ['+web', '+web'])
   assert.deepEqual(picks('+', ['web', 'c++']), ['new +', 'new +', 'c++'])
-  assert.deepEqual(picks('a-b', ['ab', 'a-b c']), ['a-b c', 'new a-b', 'a-b c'])
+  assert.deepEqual(picks('a-b', ['ab', 'a-b c']), ['new a-b', 'new a-b', 'a-b c'])
 })
 
 test('there too, with what is typed picked already, Enter takes nothing', () => {
   const labels = ['a web page', 'news', 'web']
-  assert.deepEqual(picks('web', labels, ['web']), ['nothing', 'a web page', 'web'])
+  assert.deepEqual(picks('web', labels, ['web']), ['nothing', 'web', 'a web page'])
   assert.deepEqual(picks('Web', ['web', 'web page'], ['web']), ['nothing', 'web', 'web page'])
   assert.equal(labelsFor('new', names(...labels), names('New')).first, -1, 'one made just now')
+  assert.equal(labelsFor('new', names(...labels), names('New')).isPicked, true)
+  assert.equal(labelsFor('new', names(...labels), names('news')).isPicked, false)
   assert.equal(picks('news, web', labels, ['web', 'news'])[0], 'new news, web')
 })
 
@@ -283,24 +335,28 @@ test('the rule of a view has the words before the text', () => {
   assert.deepEqual(toRule(search('', [], [], ['rome'])).words, ['rome'])
 })
 
-test('after + or - the search means what Enter would do', () => {
+test('after + or - the search means what Enter would do with a label that is there', () => {
   const labels = names('news', 'travel', 'trains')
-  assert.deepEqual(meant(search('-tra', ['news'], [], ['w']), labels), search('', ['news'], ['travel'], ['w']))
-  assert.deepEqual(meant(search('+tra'), labels), search('', ['travel']))
+  assert.deepEqual(meant(search('-TRAVEL', ['news'], [], ['w']), labels), search('', ['news'], ['travel'], ['w']))
+  assert.deepEqual(meant(search('+travel'), labels), search('', ['travel']))
+  assert.deepEqual(meant(search('+tra', ['news']), labels), search('', ['news']), 'a part of a name changes nothing')
+  assert.deepEqual(meant(search('+'), names('+')), search('', ['+']), 'one called so')
   assert.deepEqual(meant(search('-', ['news']), labels), search('', ['news']))
   assert.deepEqual(meant(search('+'), labels), search(''))
-  assert.deepEqual(meant(search('-zzz'), labels), search('', [], ['zzz']))
-  assert.deepEqual(meant(search('+zzz', ['news']), labels), search('', ['news', 'zzz']))
+  assert.deepEqual(meant(search('-zzz'), labels), search(''))
+  assert.deepEqual(meant(search('+zzz', ['news']), labels), search('', ['news']))
   assert.deepEqual(meant(search(LONG, ['news']), labels), search('', ['news']), 'no label can be called so')
   assert.deepEqual(meant(search('tra'), labels), search('tra'))
   assert.deepEqual(meant(search('x-tra'), labels), search('x-tra'))
   assert.deepEqual(meant(search('+travel', ['travel']), names('travel', 'travel far')), search('', ['travel']), 'a chip already: nothing more')
 })
 
-test('the preview after + takes the label offered first, one that starts so', () => {
-  const labels = names('extra', 'travel', 'trains')
-  assert.deepEqual(offersFor(search('+tra'), labels, 9).offers[0], { label: 'travel', excluded: false })
-  assert.deepEqual(meant(search('+tra'), labels), search('', ['travel']))
+test('after + or - the search means the label lit by the arrow keys, if it is there', () => {
+  const labels = names('news', 'travel', 'trains')
+  const lit = (label: string, excluded = false): Chip => ({ label: LabelName.parse(label), excluded })
+  assert.deepEqual(meant(search('+tra', ['news']), labels, lit('trains')), search('', ['news', 'trains']))
+  assert.deepEqual(meant(search('-tra'), labels, lit('trains', true)), search('', [], ['trains']))
+  assert.deepEqual(meant(search('+tra', ['news']), labels, lit('tra')), search('', ['news']))
 })
 
 test('any white space counts as one space, in the text and in what it is looked for in', () => {

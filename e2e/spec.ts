@@ -26,10 +26,19 @@ export const specFiles = (): string[] => readdirSync('spec').filter((file) => fi
 export const listed = (cell: string | undefined): string[] => (cell === 'nothing' || !cell ? [] : cell.split(', '))
 
 // A step of a rule: what to do with which text, label or key, e.g. add `+web`.
-export type Verb = 'add' | 'click' | 'remove' | 'press'
-const isVerb = (verb: string | undefined): verb is Verb => ['add', 'click', 'remove', 'press'].includes(verb ?? '')
-export const KEYS: Readonly<Record<string, string>> = { Backspace: '\uE003', Delete: '\uE017' }
-export const stepsIn = (cell: string | undefined): string[] => (cell ?? '').split(/, (?=add |click |remove |press )/).filter(Boolean)
+export type Verb = 'add' | 'type' | 'click' | 'remove' | 'press'
+const isVerb = (verb: string | undefined): verb is Verb => ['add', 'type', 'click', 'remove', 'press'].includes(verb ?? '')
+export const KEYS: Readonly<Record<string, string>> = {
+  Backspace: '\uE003',
+  Delete: '\uE017',
+  Tab: '\uE004',
+  Enter: '\uE007',
+  Left: '\uE012',
+  Up: '\uE013',
+  Right: '\uE014',
+  Down: '\uE015'
+}
+export const stepsIn = (cell: string | undefined): string[] => (cell ?? '').split(/, (?=add |type |click |remove |press )/).filter(Boolean)
 export function parseStep(step: string): { verb: Verb; name: string } | null {
   const [, verb, name = '', key = ''] = /^(\w+) (?:`([^`]+)`|(\w+))$/.exec(step) ?? []
   if (!isVerb(verb) || (verb === 'press') !== key in KEYS) return null

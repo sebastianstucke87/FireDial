@@ -10,6 +10,8 @@ const TABLES = [
   ['Rule', 'Typed', 'Chip', 'Finds'],
   ['Rule', 'Steps', 'Chips', 'Finds'],
   ['Rule', 'Steps', 'Typed', 'Offers', 'Enter takes'],
+  ['Rule', 'Steps', 'Field', 'Focus'],
+  ['Rule', 'Steps', 'Sparks', 'Views and labels'],
   ['Spark', 'Labels', 'URL'],
   ['View'],
   ['Label'],

@@ -134,21 +134,21 @@ test('typed text has a row of its own, and Enter takes the row lit', async () =>
 
   const lit = async (): Promise<string> => (await filterRows()).find((each) => each.startsWith('>'))?.split(' ')[0] ?? ''
   await press('+w')
-  await is('after a + the label that starts so', lit, '>web')
-  await is('best first, without the one picked', filterRows, ['>web 2', 'wiki 1', 'w 0'])
+  await is('after a + the label as typed', lit, '>w')
+  await is('then best first, without the one picked', filterRows, ['>w 0', 'web 2', 'wiki 1'])
   await press(Key.ARROW_UP)
-  await is('round to the end', lit, '>w')
+  await is('round to the end', lit, '>wiki')
   await press(Key.ARROW_UP)
-  await is('up', lit, '>wiki')
+  await is('up', lit, '>web')
   await press(Key.ARROW_DOWN, Key.ARROW_DOWN)
-  await is('round to the top', lit, '>web')
-  await press(Key.ARROW_DOWN)
+  await is('round to the top', lit, '>w')
+  await press(Key.ARROW_DOWN, Key.ARROW_DOWN)
   await is('down', lit, '>wiki')
   assert.equal(await count('.RuleRow kbd'), 1)
   await press(Key.ENTER)
   await is('that one taken', filterChips, ['+news', '?lph', '+wiki'])
 
-  await press('-he', Key.ENTER)
+  await press('-he', Key.TAB, Key.ENTER)
   await is('excluded by its -', filterChips, ['+news', '?lph', '+wiki', '-help'])
 
   await press('+wik')
@@ -165,7 +165,7 @@ test('typed text has a row of its own, and Enter takes the row lit', async () =>
 
   await press('-new')
   await row('news')
-  await is('a click on the row does what Enter would', filterChips, ['-news', '?lph', '+wiki', '-help'])
+  await is('a click on the row takes that label', filterChips, ['-news', '?lph', '+wiki', '-help'])
   await sign('news', 'plus')
 
   await press('   ', Key.ENTER)
@@ -302,9 +302,9 @@ test('after a + or - it is always a label, also when there is none called so yet
   await press('-baz', Key.ENTER)
   await is('with a -', searchChips, ['+web', '-bar', '-baz'])
   await press('-ne')
-  await is('the one that starts so first, each with what Enter leaves', offers, ['exclude news', 'exclude ne', 'web'])
-  await is('as many as are left', () => texts('#suggest small'), ['1 spark', '2 sparks'])
-  await press(Key.ENTER)
+  await is('the one as typed first, each with what Enter leaves', offers, ['exclude ne', 'exclude news', 'web'])
+  await is('as many as are left', () => texts('#suggest small'), ['2 sparks', '1 spark'])
+  await press(Key.ARROW_DOWN, Key.ENTER)
   await click('#viewFilter')
   await until('a view of it', async () =>
     (await stored<{ rule: { exclude: string[] } }[]>('views')).some((view) => view.rule.exclude.join() === 'bar,baz,news')

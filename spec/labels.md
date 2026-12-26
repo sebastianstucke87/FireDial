@@ -70,10 +70,23 @@
 | L31  | Edit is on | mark the sparks `Alpha`, `Gamma`; click `Edit labels`; click the chip `web`; click `Save` | `Alpha` has the labels `news`, `web`                         |
 | L32  | Edit is on | mark the sparks `Alpha`, `Gamma`; click `Edit labels`; take off `news`; click `Save`      | `Alpha` has the labels nothing; `Gamma` has the labels `web` |
 | L33  | Edit is on | mark the spark `Delta`; click `Edit labels`; enter `WEB`; click `Save`                    | `Delta` has the labels `web`                                 |
-| L34  | Edit is on | mark the spark `Delta`; click `Edit labels`; enter `we`                                   | the chips are `web`                                          |
+| L34  | Edit is on | mark the spark `Delta`; click `Edit labels`; enter `we`                                   | the chips are `we`                                           |
 | L35  | Edit is on | mark the spark `Delta`; click `Edit labels`; enter `zoo`; click `Save`                    | `Delta` has the labels `zoo`                                 |
 | L36  | Edit is on | mark the spark `Alpha`; click `Edit labels`; enter `NEWS`                                 | the chips are `news`                                         |
 | L37  | Edit is on | mark the spark `Delta`; click `Edit labels`; enter `c++`; click `Save`                    | `Delta` has the labels `c++`                                 |
+
+Enter takes exactly what's typed, here and in **Edit spark**. A longer label is taken with the arrow keys or completed with Tab or the Right arrow, as in the search ([search.md](search.md)); a sign is a character like any other.
+
+| Rule | Given      | Do                                                                                            | Then                                     |
+| ---- | ---------- | --------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| L54  | Edit is on | mark the spark `Delta`; click `Edit labels`; type in the field `ne`; press Tab; press Enter   | the chips are `news`                     |
+| L55  | Edit is on | mark the spark `Delta`; click `Edit labels`; type in the field `ne`; press Right; press Enter | the chips are `news`                     |
+| L56  | Edit is on | mark the spark `Delta`; click `Edit labels`; type in the field `ne`; press Down; press Enter  | the chips are `news`                     |
+| L57  | Edit is on | mark the spark `Delta`; click `Edit labels`; type in the field `zoo`; press Tab               | the field says `zoo`; the focus moved on |
+| L58  | Edit is on | mark the spark `Delta`; click `Edit labels`; type in the field `ne`; click `Save`             | `Delta` has the labels `ne`              |
+| L59  | Edit is on | mark the spark `Delta`; click `Edit labels`; type in the field `+ne`; press Tab               | the field says `+ne`; the focus moved on |
+| L60  | Edit is on | click the pencil of `Delta`; enter `ne`                                                       | the chips are `ne`                       |
+| L61  | Edit is on | click the pencil of `Delta`; type in the field `ne`; press Tab; press Enter                   | the chips are `news`                     |
 
 ## Label all
 

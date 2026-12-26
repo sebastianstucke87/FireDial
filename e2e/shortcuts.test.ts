@@ -108,6 +108,22 @@ const shortcuts: Record<string, () => Promise<void>> = {
     await until('the filter gone', async () => (await chips()) === 0)
     await sparksAre(SPARKS)
   },
+  'Tab, →': async () => {
+    await (await driver.findElement(By.css('.Side [data-side=labels]'))).click()
+    await (await driver.findElement(By.id('newGroup'))).click()
+    await press('Later', Key.ENTER)
+    await until('the label', () => js("return document.querySelector('#groups .Group--active .Name')?.textContent === 'Later'"))
+    for (const key of [Key.TAB, Key.ARROW_RIGHT]) {
+      await toSearch()
+      await press('+la', key)
+      assert.equal(await js("return document.querySelector('#search').value"), '+Later')
+      assert.equal(await js('return document.activeElement.id'), 'search')
+      await press(Key.ESCAPE, Key.ESCAPE)
+    }
+    await chord(Key.CONTROL, 'z')
+    await until('the label gone', () => js("return document.querySelector('#groups .Group:not(.Group--fixed)') === null"))
+    await (await driver.findElement(By.css('.Side [data-side=views]'))).click()
+  },
   Esc: async () => {
     await toSearch()
     await press(`${base}/2`)

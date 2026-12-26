@@ -3,7 +3,21 @@
 // rows hold buttons: the row Enter takes is read out, the focus staying in the field.
 
 import type { LabelName } from '../model.ts'
-import { chipsOf, hasLabel, inOrder, labelsFor, noSearch, offersFor, toggleChip, withChip, withoutChip, withoutItem, withoutWord, withWord } from '../search.ts'
+import {
+  chipsOf,
+  completed,
+  hasLabel,
+  inOrder,
+  labelsFor,
+  noSearch,
+  offersFor,
+  toggleChip,
+  withChip,
+  withoutChip,
+  withoutItem,
+  withoutWord,
+  withWord
+} from '../search.ts'
 import type { Chip, Offer, Offers, Search } from '../search.ts'
 import { $$, closest, el, html, icon } from './dom.ts'
 import { Reveal } from './reveal.ts'
@@ -12,6 +26,7 @@ import { partsOf, plainText, userText } from './usertext.ts'
 import type { Sentence } from './usertext.ts'
 
 const CHIP_REVEAL_TIME = 1000 // ms, as long as the animation of .Chip--reveal
+const NO_OFFERS: Offers = { offers: [], first: -1, isPicked: false, sign: '' }
 
 interface LabelPickOptions {
   name: string // the ids start with it: #<name>Box, #<name>Text, #<name>List
@@ -27,6 +42,11 @@ interface LabelPickOptions {
   // Texts can be picked too, by the rules of the search; else what's typed makes a new label.
   texts?: { count: (text: string) => string; chip: (text: string) => HTMLElement }
   onChange?: (what: 'chips' | 'text') => void
+}
+
+// Tab, or the Right arrow at the end of the text, with no other key held.
+export function isCompleting({ key, shiftKey, ctrlKey, altKey, metaKey }: KeyboardEvent, { value, selectionStart }: HTMLInputElement): boolean {
+  return !shiftKey && !ctrlKey && !altKey && !metaKey && (key === 'Tab' || (key === 'ArrowRight' && selectionStart === value.length))
 }
 
 // A chip with a button to remove it.
@@ -48,7 +68,7 @@ export class LabelPick {
   private now: Search = noSearch()
   private keys: string[] = []
   private partial: readonly LabelName[] = []
-  private offers: readonly Offer[] = [] // one for each row
+  private offered: Offers = NO_OFFERS // one for each row
   private lit = -1
 
   constructor(root: HTMLElement, options: LabelPickOptions) {
@@ -75,9 +95,7 @@ export class LabelPick {
     addScrollbar(this.list)
 
     this.text.addEventListener('input', () => {
-      this.render()
-      this.list.scrollTop = 0
-      options.onChange?.('text')
+      this.typed()
     })
     this.text.addEventListener('keydown', (event) => {
       this.onKey(event)
@@ -104,7 +122,7 @@ export class LabelPick {
     this.list.addEventListener('click', (event) => {
       const row = closest(event, '.RuleRow')
       const sign = closest(event, '[data-sign]')?.dataset['sign']
-      const offer = row && this.offers[this.rows().indexOf(row)]
+      const offer = row && this.offered.offers[this.rows().indexOf(row)]
       if (offer) this.take(offer, sign)
     })
   }
@@ -141,12 +159,18 @@ export class LabelPick {
     this.options.onChange?.('chips')
   }
 
-  // What Enter does, and Save with something still typed: the row lit is taken. With none lit it's picked already.
+  // What Enter does, and Save with something still typed: the row lit is taken.
   commit(): void {
     if (!this.hasText) return
-    const offer = this.offers[this.lit]
+    const offer = this.offered.offers[this.lit]
     if (offer) this.add(offer)
-    else if (this.lit < 0) this.clear()
+    else if (this.offered.isPicked) this.clear()
+  }
+
+  private typed(): void {
+    this.render()
+    this.list.scrollTop = 0
+    this.options.onChange?.('text')
   }
 
   private canExclude(): boolean {
@@ -276,9 +300,9 @@ export class LabelPick {
   }
 
   // While nothing is typed, every label.
-  private offered(text: string): Offers {
+  private offersOf(text: string): Offers {
     const labels = this.options.labels(this.now)
-    if (!text) return { offers: labels.map((label) => ({ label, excluded: false })), first: -1 }
+    if (!text) return { ...NO_OFFERS, offers: labels.map((label) => ({ label, excluded: false })) }
     if (this.options.texts) return offersFor({ ...this.now, text }, labels, Infinity)
     return labelsFor(
       text,
@@ -300,9 +324,8 @@ export class LabelPick {
     )
     this.text.placeholder = items.length ? '' : options.placeholder
 
-    const { offers, first } = this.offered(this.text.value.trim())
-    this.offers = offers
-    const rows = offers.map((offer) => this.offerRow(offer))
+    this.offered = this.offersOf(this.text.value.trim())
+    const rows = this.offered.offers.map((offer) => this.offerRow(offer))
     const top = this.list.scrollTop
     const focused = document.activeElement instanceof HTMLElement && this.list.contains(document.activeElement) ? document.activeElement : null
     const label = focused?.closest<HTMLElement>('.RuleRow')?.dataset['label']
@@ -317,7 +340,7 @@ export class LabelPick {
       )
         .find((button) => button.dataset['sign'] === focused.dataset['sign'])
         ?.focus({ preventScroll: true })
-    this.light(first)
+    this.light(this.offered.first)
     this.reveal.redraw()
   }
 
@@ -350,14 +373,19 @@ export class LabelPick {
 
   private onKey(event: KeyboardEvent): void {
     const { key } = event
-    if (key === 'Enter' && this.text.value) {
+    const full = isCompleting(event, this.text) ? completed(this.text.value.trim(), this.offered, this.offered.offers[this.lit]) : null
+    if (full !== null) {
+      event.preventDefault()
+      this.text.value = full
+      this.typed()
+    } else if (key === 'Enter' && this.text.value) {
       event.preventDefault()
       if (this.hasText) this.commit()
       else this.clear() // only spaces
     } else if ((key === 'ArrowDown' || key === 'ArrowUp') && this.hasText) {
       event.preventDefault()
       if (key === 'ArrowDown') this.light(this.lit + 1)
-      else this.light(this.lit > 0 ? this.lit - 1 : this.offers.length - 1)
+      else this.light(this.lit > 0 ? this.lit - 1 : this.offered.offers.length - 1)
     } else if (key === 'Backspace' && !this.text.value) this.change(withoutItem(this.now, inOrder(this.now, this.keys).items.at(-1)))
     else if (key === 'Escape' && this.text.value) {
       event.preventDefault()

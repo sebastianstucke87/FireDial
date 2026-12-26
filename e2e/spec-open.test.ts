@@ -235,6 +235,17 @@ runRules('open.md', {
   ],
   then: [
     [`this tab goes to ${NAME}`, async (path = '') => assert.equal(went, `${page.base}/${path}`)],
+    [`this tab goes to the URL ${NAME}`, async (url = '') => assert.equal(went, url)],
+    [
+      `offered first are ${NAMES}`,
+      (names = '') =>
+        is(
+          'the first suggestions',
+          async () =>
+            (await js<string[]>("return [...document.querySelectorAll('.SuggestItem span')].map((name) => name.textContent)")).slice(0, namesIn(names).length),
+          namesIn(names)
+        )
+    ],
     ['FireDial stays', async () => assert.equal(went, '')],
     ['no new tab', async () => assert.equal((await handles()).length, 1, 'new tabs')],
     [`new tabs open on ${NAMES}`, async (paths = '') => assert.deepEqual(await newTabs(namesIn(paths).length), namesIn(paths))],

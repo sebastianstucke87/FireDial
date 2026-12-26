@@ -413,11 +413,13 @@ test('the search finds sparks by their labels, and a label picked shows exactly 
   await press(Key.BACK_SPACE, Key.BACK_SPACE, Key.BACK_SPACE, Key.BACK_SPACE, 'we')
   await until('every spark with it, by name or label', async () => (await sparkTitles()).length > 0)
   await press(Key.BACK_SPACE, Key.BACK_SPACE, '+we')
-  await until('the label first, then the text', () =>
+  await until('the label as typed, then the one there', () =>
     js(
-      "const [item] = document.querySelectorAll('#suggest .SuggestItem'); return item?.dataset.label === 'web' && item.querySelector('small').textContent === '2 sparks'"
+      "const [typed, item] = document.querySelectorAll('#suggest .SuggestItem'); return typed?.dataset.label === 'we' && item?.dataset.label === 'web' && item.querySelector('small').textContent === '2 sparks'"
     )
   )
+  await press(Key.ARROW_DOWN)
+  await until('shown before it is taken', async () => (await sparkTitles()).join() === 'beta.example,gamma.example')
   await press(Key.ENTER)
   await until('the sparks with web', async () => (await sparkTitles()).join() === 'beta.example,gamma.example')
   await press(Key.ESCAPE)
@@ -611,9 +613,13 @@ test('Enter takes the text over, the web is last; a URL opens', async () => {
   await clearSearch()
 })
 
-test('after a + Enter takes the label that starts so, without one the text', async () => {
+test('after a + Tab completes the label that starts so, and Enter takes it; without a + the text', async () => {
   await typeSearch('+we')
-  assert.deepEqual(await rows(), ['label', 'label', 'web'], 'the one there, the one typed')
+  assert.deepEqual(await rows(), ['label', 'label', 'web'], 'the one typed, the one there')
+  await press(Key.TAB)
+  assert.equal(await searchText(), '+web')
+  await chipsAre('nothing taken yet')
+  assert.equal(await js("return document.getElementById(document.querySelector('#search').getAttribute('aria-activedescendant'))?.dataset.label"), 'web')
   await press(Key.ENTER)
   await chipsAre('the label', 'web')
   await press('amm', Key.ENTER)
@@ -660,7 +666,7 @@ test('the field says how many sparks are found, listed by name', async () => {
   assert.equal(await found(), '3 sparks')
   await clearSearch()
   await typeSearch('example', Key.ENTER)
-  await press('-we')
+  await press('-web')
   await until('one left', async () => (await found()) === '1 spark')
   await clearSearch()
   assert.equal(await found(), '')
@@ -772,7 +778,7 @@ test('the search field keeps its size with any number of chips, at any width', a
     await until('the width', () => js('return Math.abs(innerWidth - arguments[0]) < 40', width))
     if (width < 700) await until('Edit left', async () => !(await editing()))
     const empty = await boxes()
-    for (const [index, label] of ['a label', 'five', 'four', 'one', 'seven', 'six', 'three', 'two'].entries()) {
+    for (const [index, label] of ['a label with quite a long name', 'five', 'four', 'one', 'seven', 'six', 'three', 'two'].entries()) {
       await typeSearch(`+${label}`, Key.ENTER)
       await until('the chip', async () => (await searchChips()).length === index + 1)
       if (index === 0 || index === 7) assert.deepEqual(await boxes(), empty, `${index + 1} chips at ${width}`)

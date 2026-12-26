@@ -1,4 +1,4 @@
-// The rules of spec/search.md, each run in the search and in Edit view's filter.
+// The rules of spec/search.md, each run in the search and in Edit view's filter; what the page shows, in the search alone.
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
@@ -67,15 +67,18 @@ const offersIn = ({ field }: Place, rows: string): Promise<string[]> =>
   )
 const found = async (): Promise<string[]> =>
   js("return [...document.querySelectorAll('#sparks .Spark[data-id] .Title')].map((title) => title.textContent).sort()")
+// As the page has them, one after the other.
+const shown = (selector: string): Promise<string[]> =>
+  js('return [...document.querySelectorAll(arguments[0])].map((title) => title.textContent)', `#sparks ${selector} .Title`)
 
 async function run(step: string, { chips, field }: Place): Promise<void> {
   const known = parseStep(step)
   assert.ok(known, `unknown step: ${step}`)
   const { verb, name } = known
   const chip = `${chips} .SearchChip:is([data-label="${name}"], [data-word="${name}"])`
-  if (verb === 'add') {
+  if (verb === 'add' || verb === 'type') {
     await realClick(field)
-    await press(name, Key.ENTER)
+    await press(name, ...(verb === 'add' ? [Key.ENTER] : []))
   } else if (verb === 'click') await realClick(chip)
   else if (verb === 'remove') await realClick(`${chips} [data-remove="${name}"]`)
   else await press(KEYS[name] ?? '')
@@ -87,8 +90,8 @@ const stepsOf = ({ Typed, Steps }: Row): string[] => (Steps === undefined ? [`ad
 let isSeeded = false
 
 for (const place of PLACES)
-  for (const row of rows.filter(({ Rule }) => Rule !== undefined)) {
-    const { Rule = '', Typed, Steps, Offers } = row
+  for (const row of rows.filter(({ Rule, Sparks }) => Rule !== undefined && (Sparks === undefined || place.field === '#search'))) {
+    const { Rule = '', Typed, Steps, Offers, Field, Sparks } = row
     test(`${Rule} in ${place.name}: ${Typed ?? Steps ?? ''}`, async () => {
       if (!isSeeded) await seed({ sparks, labels: ['a web page'], views: ['Mine'] })
       isSeeded = true
@@ -99,6 +102,16 @@ for (const place of PLACES)
         await press(unquoted(Typed))
         await is('offers', () => offersIn(place, place.offers), listed(Offers))
         await is('Enter takes', () => offersIn(place, place.lit), listed(row['Enter takes']))
+        return
+      }
+      if (Field !== undefined) {
+        await is('the field', () => js('return document.querySelector(arguments[0]).value', place.field), unquoted(Field))
+        await is('the focus', () => js("return document.activeElement.matches(arguments[0]) ? 'stays' : 'moves on'", place.field), row['Focus'])
+        return
+      }
+      if (Sparks !== undefined) {
+        await is('the sparks', () => shown('.Spark[data-id]'), listed(Sparks))
+        await is('the views and labels', () => shown('.ViewTile'), listed(row['Views and labels']))
         return
       }
       await is('chips', () => chipsIn(place), listed(row['Chips'] ?? row['Chip']))

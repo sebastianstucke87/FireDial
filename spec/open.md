@@ -75,6 +75,8 @@
 | O44  |       | type the URL of `alpha`; click Go to                          | this tab goes to `alpha`                                           |
 | O45  |       | type in the search `foo`; Ctrl+click the web suggestion       | in a new tab the default engine searches for `foo`; FireDial stays |
 | O46  |       | type in the search `foo`; press Down; take it with Ctrl+Enter | in a new tab the default engine searches for `foo`; FireDial stays |
+| O58  |       | type in the search `node.js`                                  | offered first are `Go to https://node.js`, `FireDial: node.js`     |
+| O59  |       | type in the search `node.js`; take it with Enter              | this tab goes to the URL `https://node.js/`                        |
 
 ## Arrow keys
 

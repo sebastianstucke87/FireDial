@@ -85,13 +85,14 @@ export function newLabel(text: string, labels: readonly LabelName[]): LabelName 
   return label && !hasLabel(labels, label) ? label : null
 }
 
-// While a label is typed, the page shows what Enter would do, not the text itself.
-export function meant(search: Search, labels: readonly LabelName[]): Search {
+// While a label is typed, the page shows what Enter would do with it, or with the one lit by the arrow keys.
+// One that isn't there changes nothing yet.
+export function meant(search: Search, labels: readonly LabelName[], lit?: Chip | null): Search {
   if (!isForLabel(search.text)) return search
   const others = { ...search, text: '' }
   const { offers, first } = offersFor(search, labels, 1)
-  const offer = offers[first]
-  return offer && 'label' in offer && search.text.length > 1 ? withChip(others, offer.label, offer.excluded) : others
+  const offer = lit ?? offers[first]
+  return offer && 'label' in offer && hasLabel(labels, offer.label) ? withChip(others, offer.label, offer.excluded) : others
 }
 
 const NAME_ROOM = 10 // characters kept free for the number that tells it from another name
@@ -127,44 +128,69 @@ function named(labels: readonly LabelName[], needles: readonly string[]): LabelN
 // What a list offers for the text typed: the text itself, a label to include or leave out, or a new one.
 export type Offer = Chip | { word: string } | { made: LabelName }
 
-// first: the one Enter takes; NOTHING when what's typed is picked already, so Enter only empties the field.
 export interface Offers {
   offers: Offer[]
-  first: number
+  first: number // the one Enter takes: just what's typed; NOTHING when it can't be taken
+  isPicked: boolean // what's typed is a chip already: Enter only empties the field
+  sign: string // the + or - typed, if it is one
+  longer?: LabelName | undefined // the best label with more to its name than what's typed
 }
 const NOTHING = -1
 
-// In the search and in Edit view: the text itself, or after a + or - the labels with the rest in their
-// name, best first, at most max, then the label as typed, if there's none called so. A bare sign offers all
-// labels. What's a chip already isn't offered again.
+const longerThan = (name: string, labels: readonly LabelName[]): LabelName | undefined => labels.find((label) => !sameLabel(label, name))
+
+// In the search and in Edit view: the text itself, or after a + or - the label as typed, there or not, then
+// those with the rest in their name, best first, at most max. A bare sign offers all labels. What's a chip
+// already isn't offered again.
 export function offersFor({ text, include, exclude, words }: Search, labels: readonly LabelName[], max: number): Offers {
-  if (!isForLabel(text)) return hasLabel(words, text) ? { offers: [], first: NOTHING } : { offers: [{ word: text }], first: 0 }
+  if (!isForLabel(text)) {
+    const isPicked = hasLabel(words, text)
+    return { offers: isPicked ? [] : [{ word: text }], first: isPicked ? NOTHING : 0, isPicked, sign: '' }
+  }
   const excluded = text.startsWith('-')
   const chips = excluded ? exclude : include
   const isLeft = (label: LabelName): boolean => !hasLabel(chips, label)
+  const name = text.slice(1)
+  const needles = [name, text].map(labelKey)
+  const isCalledSo = (label: LabelName): boolean => needles.includes(labelKey(label))
   const typed = newLabel(text, labels)
-  const needles = [text.slice(1), text].map(labelKey)
   const like = named(labels, needles)
-  const called = like.find((label) => needles.includes(labelKey(label))) ?? typed
+  const called = like.find(isCalledSo) ?? typed
+  const isPicked = called !== null && !isLeft(called)
+  const left = like.filter(isLeft).slice(0, max)
+  const offered = [...left.filter(isCalledSo), ...(typed && isLeft(typed) ? [typed] : []), ...left.filter((label) => !isCalledSo(label))]
   return {
-    offers: [...like.filter(isLeft).slice(0, max), ...(typed && isLeft(typed) ? [typed] : [])].map((label) => ({ label, excluded })),
-    first: called && !isLeft(called) ? NOTHING : 0
+    offers: offered.map((label) => ({ label, excluded })),
+    first: called && !isPicked ? 0 : NOTHING,
+    isPicked,
+    sign: text.charAt(0),
+    longer: longerThan(name, left)
   }
 }
 
-// In a dialog that only adds labels, where a sign in front is a character like any other: the new label
-// the text makes, then all with it in their name. Enter takes the label called so, else one that starts so and isn't
-// picked yet, else the first row.
+// In a dialog that only adds labels, where a sign in front is a character like any other: the label called
+// so or a new one, then those with the text in their name, best first.
 export function labelsFor(text: string, labels: readonly LabelName[], picked: readonly LabelName[]): Offers {
-  const typed = labelKey(text)
   const name = toLabelName(text)
-  const made = name === null || hasLabel(labels, name) ? [] : [{ made: name }]
-  const like = labels.filter((label) => labelKey(label).includes(typed))
-  const called = labels.find((label) => sameLabel(label, text))
-  const offers: Offer[] = [...made, ...like.map((label) => ({ label, excluded: false }))]
-  if (name !== null && hasLabel(picked, called ?? name)) return { offers, first: NOTHING }
-  const best = called ?? (typed && like.find((label) => labelKey(label).startsWith(typed) && !hasLabel(picked, label)))
-  return { offers, first: best ? like.indexOf(best) + made.length : 0 }
+  const like = named(labels, [labelKey(text)])
+  const isPicked = name !== null && hasLabel(picked, name)
+  return {
+    offers: [...(name === null || hasLabel(labels, name) ? [] : [{ made: name }]), ...like.map((label) => ({ label, excluded: false }))],
+    first: isPicked ? NOTHING : 0,
+    isPicked,
+    sign: '',
+    longer: longerThan(
+      text,
+      like.filter((label) => !hasLabel(picked, label))
+    )
+  }
+}
+
+// What Tab and the Right arrow make of the text: the name of the label lit, or else of the best one with more
+// to its name. null: there's none.
+export function completed(text: string, { sign, longer }: Offers, lit?: Offer | null): string | null {
+  const label = (lit && 'label' in lit && longerThan(text.slice(sign.length), [lit.label])) || longer
+  return label === undefined ? null : sign + label
 }
 
 // The views and labels with all the texts in their name. Neither has labels: a search by label is
