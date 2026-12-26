@@ -8,7 +8,7 @@ Minimal speed dial for your bookmarks in Firefox and Chrome! Completely free and
 
 <p>
   <img width="32%" src="browsers/shared/screenshots/search.png" alt="A search in dark, lime: the sparks, views and labels it finds"/>
-  <img width="32%" src="browsers/shared/screenshots/explain.png" alt="Three steps: label your bookmarks, show Game but hide 3D, keep the view 2D Games in the sidebar"/>
+  <img width="32%" src="browsers/shared/screenshots/explain.png" alt="Three steps: label your bookmarks, show Game but hide 3D, keep the view Online 2D Games in the sidebar"/>
   <img width="32%" src="browsers/shared/screenshots/edit.png" alt="The duplicates in dark, cyan: four sparks selected, the settings with the custom color beside them"/>
 </p>
 
