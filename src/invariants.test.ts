@@ -415,4 +415,4 @@ test('whatever is done in which order: every view shows what its chips say, and 
     }
   }
   assert.deepEqual([...done].sort(), Object.keys(STEP).sort(), 'every step was taken')
-})
+}, 20_000) // 2 to 5 s alone, longer beside other work
