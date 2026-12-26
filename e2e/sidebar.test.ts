@@ -137,6 +137,9 @@ test('Previews refreshes or clears those of the marked sparks; open, its button 
     [0, 0, 1],
     'as wide as the button, joined to it'
   )
+  const color = (selector: string): Promise<string> => js('return getComputedStyle(document.querySelector(arguments[0])).backgroundColor', selector)
+  assert.equal(await color('#previewMenu .Dropdown__list'), await color('#previewBulk'), 'in its color')
+  assert.equal(await color('#previewBulk'), await color('#labelBulk'), 'which is that of every button that does something')
   await mouse.click('#previewBulk')
   await is('a second click closes it', entries, [])
   assert.equal(await expanded(), 'false')

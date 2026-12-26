@@ -1783,8 +1783,8 @@ body.editing .Sparks .AddSpark,
   display: var(--bar-text, block);
 }
 
-/* One with a menu: open, both are one shape, as every dropdown. The menu is as narrow as the button:
-   its icons alone where the button is one */
+/* One with a menu: it only opens filled, and the menu grows out of it in the same color. The menu is as
+   narrow as the button: its icons alone where the button is one */
 .BarStart .Dropdown {
   flex: none;
 }
@@ -1804,10 +1804,8 @@ body.editing .Sparks .AddSpark,
 }
 
 .Dropdown--open .BarButton {
-  border-color: transparent var(--accent-mark) var(--accent-mark);
+  border-top-color: var(--accent);
   border-radius: 0 0 12px 12px;
-  background: var(--surface);
-  color: var(--text);
 }
 
 .BarStart .Dropdown--up .Dropdown__list {
@@ -1815,6 +1813,7 @@ body.editing .Sparks .AddSpark,
   border-width: 1px;
   border-bottom: 0;
   border-radius: 12px 12px 0 0;
+  background: var(--accent);
 }
 
 .BarStart .Dropdown__option {
@@ -1824,8 +1823,14 @@ body.editing .Sparks .AddSpark,
   gap: 6px;
   padding: 0 var(--bar-end, 11px);
   border-radius: 9px;
+  color: var(--on-accent);
   font-size: inherit;
   font-weight: 600;
+}
+
+.BarStart .Dropdown__option:hover,
+.BarStart .Dropdown__option:focus-visible {
+  background: color-mix(in srgb, var(--accent) 80%, var(--on-accent));
 }
 
 .BarStart .Dropdown__option span {
@@ -1834,7 +1839,7 @@ body.editing .Sparks .AddSpark,
 
 .BarStart .Dropdown__option:disabled {
   background: none;
-  color: var(--disabled);
+  color: color-mix(in srgb, var(--on-accent) 55%, var(--accent));
   cursor: default;
 }
 
