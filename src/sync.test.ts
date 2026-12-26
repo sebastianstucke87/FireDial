@@ -1904,7 +1904,7 @@ test('a view changed in two browsers has both changes: name, sort, match and eac
       ]
       assert.deepEqual([title, sort, rule], [want.title, want.sort, want.rule])
     }
-})
+}, 20_000) // 1.5 s alone, longer beside other work
 
 test('a view: a label is never included and left out at once, and one that lost all its chips shows nothing', async () => {
   const start = (doc: Doc): void => void ruled(doc, 'Mix', { all: true, include: names('a', 'b') })
