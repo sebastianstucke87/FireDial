@@ -1745,7 +1745,7 @@ async function deleteItems(held: Marks): Promise<void> {
   const doomed = ownViews().filter((view) => held.views.includes(view.id))
   let withSparks = false
   if (doomed.length) {
-    const answer = await askDeleteViews(doomed, held.labels.length)
+    const answer = await askDeleteViews(doomed, held.labels.length, held.sparks)
     if (!answer) return
     withSparks = answer === 'sparks'
   }
@@ -2204,7 +2204,7 @@ async function viewFromSearch(): Promise<void> {
   leaving = { search, order: searchOrder }
   clearSearch(false)
   const id = await nameView(name, own, true, from.among ? undefined : { ...toRule(from), order })
-  if (id !== undefined && !isLabelOnly) nameNow(id)
+  if (id !== undefined && !isLabelOnly) nameNow(id, true)
 }
 
 function labelsHeld(): LabelName[] {
@@ -2234,7 +2234,7 @@ async function viewFromLabels(labels: readonly LabelName[], sparks: readonly Spa
   for (let count = 2; taken(name); count++) name = `${wanted} ${count}`
   const id = await nameView(name, sparks, true, { all: false, include: [...labels], exclude: [], words: [], order: [] })
   clearMarks()
-  if (id !== undefined) nameNow(id)
+  if (id !== undefined) nameNow(id, true)
 }
 
 function addView(): void {
@@ -2242,8 +2242,11 @@ function addView(): void {
   else void viewFromLabels(labelsHeld(), [...selection])
 }
 
+// The view just added, while its name is typed: naming it is one to undo with adding it.
+let naming: { id: ViewId; revision: number } | undefined
+
 // Outside Edit too: the row shows its field until it's left.
-function nameNow(id: ViewId): void {
+function nameNow(id: ViewId, isNew = false): void {
   const row = viewRows().find((each) => viewIdOf(each) === id)
   const input = row?.querySelector('.NameInput')
   if (!row || !(input instanceof HTMLInputElement)) return
@@ -2259,6 +2262,7 @@ function nameNow(id: ViewId): void {
   row.scrollIntoView({ block: 'nearest' })
   input.focus()
   input.setSelectionRange(0, input.value.length, 'backward') // a long name shows its start
+  if (isNew) naming = { id, revision: store.revision } // after the focus: leaving another field clears it
 }
 
 // All a label has to edit is its name: that's done in its row, also when it's found by a search.
@@ -3041,16 +3045,11 @@ async function openUrls(urls: readonly string[], title = 'Open'): Promise<void> 
   else notify(able.length ? `Opened ${able.length} of ${plural(urls.length, 'tab')}` : 'No tab could be opened')
 }
 
-// The view just added for a spark, while its name is typed: naming it is one to undo with adding it.
-let naming: { id: ViewId; revision: number } | undefined
-
 // A new view with the marked sparks, or this one; named automatically, ready to rename.
 async function newViewFrom(spark: Spark): Promise<void> {
   const ids = selection.has(spark.id) ? [...selection] : [spark.id]
   const id = await nameView(nextViewName(store.doc.views), ids, true)
-  if (id === undefined) return
-  naming = { id, revision: store.revision }
-  nameNow(id)
+  if (id !== undefined) nameNow(id, true)
 }
 
 const openAllEntry = (sparks: readonly Spark[]): MenuEntry => ({
@@ -3074,11 +3073,11 @@ function mixedMenu(): MenuEntry[] {
   return narrow.matches ? [open] : [open, deleteEntry(marks())]
 }
 
-// Like a file manager: a right-click on a marked spark acts on all marked ones; on any other spark,
-// it becomes the only marked one and the menu acts on it alone.
+// Like a file manager: a right-click on a marked one acts on all marked ones; in Edit, any other one
+// becomes the only marked one and the menu acts on it alone.
 function sparkMenu(spark: Spark): MenuEntry[] {
   if (selection.has(spark.id) && isMixedMarked()) return mixedMenu()
-  if (selection.size && !selection.has(spark.id)) markAlso({ sparks: [spark.id] })
+  if (editing && !selection.has(spark.id)) changeMarks({ sparks: [spark.id] })
   const marked = selection.size > 1 ? store.doc.sparks.filter((item) => selection.has(item.id)) : []
   return marked.length > 1 ? markedMenu(marked) : oneSparkMenu(spark)
 }
@@ -3118,11 +3117,7 @@ function oneSparkMenu(spark: Spark): MenuEntry[] {
   const labels = {
     icon: 'tag',
     label: 'Edit labels',
-    run: () => {
-      // outside Edit nothing gets marked
-      if (editing && !selection.has(spark.id)) markAlso({ sparks: [spark.id] })
-      void openLabelModal([spark.id])
-    }
+    run: () => void openLabelModal([spark.id])
   }
   const fromThis = { icon: 'plus', label: 'Add view', run: () => void newViewFrom(spark) }
   return [
@@ -3152,9 +3147,10 @@ function markedMenu(sparks: readonly Spark[]): MenuEntry[] {
   ]
 }
 
-// On one of several marked ones it acts on all of them, as with sparks.
+// As with sparks. Built-in views can't be marked: their menu leaves the marks alone.
 function viewMenu(view: View): MenuEntry[] {
   if (isMarkedRow(view) && isMixedMarked()) return mixedMenu()
+  if (editing && view.kind === 'normal' && !isMarkedRow(view)) changeMarks(asMarks([view]))
   const { own, labels } = listing(store.doc.views)
   const marked = isMarkedRow(view) ? [...own, ...labels].filter(isMarkedRow) : []
   const all = marked.length > 1 ? marked : [view]
@@ -5067,12 +5063,15 @@ deleteViewModal.form.addEventListener('submit', (event) => {
   deleteChoice = event.submitter instanceof HTMLButtonElement ? event.submitter.value : ''
 })
 
-async function askDeleteViews(views: readonly View[], labels: number): Promise<'view' | 'sparks' | null> {
-  const isOne = views.length === 1 && !labels
-  const names = isOne ? userText(views[0]?.title ?? '') : [plural(views.length, 'view'), ...(labels ? [plural(labels, 'label')] : [])].join(' and ')
-  const own = store.doc.sparks.filter((spark) => views.some((view) => shows(view, spark))).length
-  const what = isOne ? 'Delete view' : labels ? 'Delete' : 'Delete views'
-  const whose = isOne ? 'its' : 'their'
+// marked: the sparks that go either way. The views' own are those on top.
+async function askDeleteViews(views: readonly View[], labels: number, marked: readonly SparkId[]): Promise<'view' | 'sparks' | null> {
+  const isOne = views.length === 1 && !labels && !marked.length
+  const counts = [plural(views.length, 'view'), ...(labels ? [plural(labels, 'label')] : []), ...(marked.length ? [plural(marked.length, 'spark')] : [])]
+  const last = counts.pop() ?? ''
+  const names = isOne ? userText(views[0]?.title ?? '') : counts.length ? `${counts.join(', ')} and ${last}` : last
+  const own = store.doc.sparks.filter((spark) => !marked.includes(spark.id) && views.some((view) => shows(view, spark))).length
+  const what = isOne ? 'Delete view' : labels || marked.length ? 'Delete' : 'Delete views'
+  const whose = views.length === 1 ? 'its' : 'their'
   deleteViewModal.title = what
   html('#deleteViewText').replaceChildren('Delete ', names, own ? ` only, or with ${whose} ${own === 1 ? 'spark' : plural(own, 'spark')}?` : '?')
   const [alone, along] = [$('#deleteViewModal [value=view]', HTMLButtonElement), $('#deleteViewModal [value=sparks]', HTMLButtonElement)]

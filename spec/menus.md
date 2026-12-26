@@ -69,22 +69,22 @@ checkbox when the control that asks it has a "!"; else it is plain.
 
 ## Sparks marked together with views or labels
 
-| Rule | Given                             | Do                                                                                                                   | Then                                                                                                                                   |
-| ---- | --------------------------------- | -------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| M43  | Edit is on                        | mark the sparks `Delta`; mark the view `news`; right-click the spark `Delta`                                         | the menu is `Open all`, `Delete`                                                                                                       |
-| M44  | Edit is on                        | mark the sparks `Delta`; mark the view `news`; right-click the view `news`                                           | the menu is `Open all`, `Delete`                                                                                                       |
-| M45  | the labels are listed; Edit is on | mark the sparks `Delta`; mark the label `web`; right-click the spark `Delta`                                         | the menu is `Open all`, `Delete`                                                                                                       |
-| M46  | the labels are listed; Edit is on | mark the sparks `Delta`; mark the label `web`; right-click the label `web`                                           | the menu is `Open all`, `Delete`                                                                                                       |
-| M47  | Edit is on                        | mark the sparks `Alpha`, `Delta`; mark the view `news`; right-click the view `news`; pick `Open all`                 | tabs open of `Alpha`, `Gamma`, `Delta`                                                                                                 |
-| M48  | the labels are listed; Edit is on | mark the sparks `Delta`; mark the label `web`; right-click the spark `Delta`; pick `Open all`                        | tabs open of `Beta`, `Gamma`, `Delta`                                                                                                  |
-| M49  | the labels are listed; Edit is on | mark the sparks `Delta`; mark the label `web`; right-click the label `web`; pick `Delete`                            | no dialog; the sparks are `Alpha`, `Beta`, `Gamma`; there is no label `web`                                                            |
-| M50  | the labels are listed; Edit is on | mark the sparks `Delta`; mark the label `web`; right-click the spark `Delta`; pick `Delete`; undo                    | the sparks are `Alpha`, `Beta`, `Gamma`, `Delta`; `Gamma` has the labels `news`, `web`                                                 |
-| M51  | Edit is on                        | mark the sparks `Delta`; mark the view `news`; right-click the spark `Delta`; pick `Delete`                          | the question is plain, its button reads `Delete view`; the list is `news`, `Mine`; the sparks are `Alpha`, `Beta`, `Gamma`, `Delta`    |
-| M52  | Edit is on                        | mark the sparks `Delta`; mark the view `news`; right-click the view `news`; pick `Delete`; click `Delete view`       | the list is `Mine`; the sparks are `Alpha`, `Beta`, `Gamma`                                                                            |
-| M53  | Edit is on                        | mark the sparks `Delta`; mark the view `news`; right-click the view `news`; pick `Delete`; click `Delete view`; undo | the list is `news`, `Mine`; the sparks are `Alpha`, `Beta`, `Gamma`, `Delta`                                                           |
-| M54  | Edit is on                        | mark the sparks `Delta`; mark the view `news`; right-click the spark `Beta`                                          | the menu is `Open in new tab`, `Edit spark`, `Edit labels`, `Add view`, `Refresh preview`, `Clear preview (off)`, `Copy URL`, `Delete` |
-| M55  | Edit is on                        | mark the sparks `Delta`; mark the view `news`; right-click the view `Mine`                                           | the menu is `Open all (off)`, `Edit view`, `Delete`                                                                                    |
-| M56  | Edit is on                        | mark the sparks `Delta`; mark the view `news`; right-click the spark `Beta`; pick `Delete`                           | no dialog; the sparks are `Alpha`, `Gamma`, `Delta`; the list is `news`, `Mine`                                                        |
+| Rule | Given                             | Do                                                                                                               | Then                                                                                                                                   |
+| ---- | --------------------------------- | ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| M43  | Edit is on                        | mark the sparks `Delta`; mark the view `news`; right-click the spark `Delta`                                     | the menu is `Open all`, `Delete`                                                                                                       |
+| M44  | Edit is on                        | mark the sparks `Delta`; mark the view `news`; right-click the view `news`                                       | the menu is `Open all`, `Delete`                                                                                                       |
+| M45  | the labels are listed; Edit is on | mark the sparks `Delta`; mark the label `web`; right-click the spark `Delta`                                     | the menu is `Open all`, `Delete`                                                                                                       |
+| M46  | the labels are listed; Edit is on | mark the sparks `Delta`; mark the label `web`; right-click the label `web`                                       | the menu is `Open all`, `Delete`                                                                                                       |
+| M47  | Edit is on                        | mark the sparks `Alpha`, `Delta`; mark the view `news`; right-click the view `news`; pick `Open all`             | tabs open of `Alpha`, `Gamma`, `Delta`                                                                                                 |
+| M48  | the labels are listed; Edit is on | mark the sparks `Delta`; mark the label `web`; right-click the spark `Delta`; pick `Open all`                    | tabs open of `Beta`, `Gamma`, `Delta`                                                                                                  |
+| M49  | the labels are listed; Edit is on | mark the sparks `Delta`; mark the label `web`; right-click the label `web`; pick `Delete`                        | no dialog; the sparks are `Alpha`, `Beta`, `Gamma`; there is no label `web`                                                            |
+| M50  | the labels are listed; Edit is on | mark the sparks `Delta`; mark the label `web`; right-click the spark `Delta`; pick `Delete`; undo                | the sparks are `Alpha`, `Beta`, `Gamma`, `Delta`; `Gamma` has the labels `news`, `web`                                                 |
+| M51  | Edit is on                        | mark the sparks `Delta`; mark the view `news`; right-click the spark `Delta`; pick `Delete`                      | the question is plain, its button reads `Delete` ; the list is `news`, `Mine`; the sparks are `Alpha`, `Beta`, `Gamma`, `Delta`        |
+| M52  | Edit is on                        | mark the sparks `Delta`; mark the view `news`; right-click the view `news`; pick `Delete`; click `Delete`        | the list is `Mine`; the sparks are `Alpha`, `Beta`, `Gamma`                                                                            |
+| M53  | Edit is on                        | mark the sparks `Delta`; mark the view `news`; right-click the view `news`; pick `Delete`; click `Delete` ; undo | the list is `news`, `Mine`; the sparks are `Alpha`, `Beta`, `Gamma`, `Delta`                                                           |
+| M54  | Edit is on                        | mark the sparks `Delta`; mark the view `news`; right-click the spark `Beta`                                      | the menu is `Open in new tab`, `Edit spark`, `Edit labels`, `Add view`, `Refresh preview`, `Clear preview (off)`, `Copy URL`, `Delete` |
+| M55  | Edit is on                        | mark the sparks `Delta`; mark the view `news`; right-click the view `Mine`                                       | the menu is `Open all (off)`, `Edit view`, `Delete`                                                                                    |
+| M56  | Edit is on                        | mark the sparks `Delta`; mark the view `news`; right-click the spark `Beta`; pick `Delete`                       | no dialog; the sparks are `Alpha`, `Gamma`, `Delta`; the list is `news`, `Mine`                                                        |
 
 ## Other menus
 
@@ -112,3 +112,41 @@ checkbox when the control that asks it has a "!"; else it is plain.
 | M34  | sync looks on; Edit is on                       | use the control `Delete from Google Drive`   | the question has a "!", its button reads `Delete from Google Drive`; Cancel and Esc change nothing                                        |
 | M35  | 15 sparks have the label `many`; `many` is open | right-click the view `many`; pick `Open all` | the question is plain, its button reads `Open`; Cancel and Esc change nothing; no tab opens                                               |
 | M36  | sync looks on; Edit is on                       | use the control `Stop sync`                  | the question is plain, its button reads `Stop sync`; Cancel and Esc change nothing                                                        |
+
+## Adding a view and naming it is one step
+
+A name given later is a step of its own.
+
+| Rule | Given                             | Do                                                                                            | Then                               |
+| ---- | --------------------------------- | --------------------------------------------------------------------------------------------- | ---------------------------------- |
+| M62  | the labels are listed; Edit is on | mark the labels `news`, `web`; click `Add view`; name it `Work`; undo; list the views         | the list is `news`, `Mine`         |
+| M63  |                                   | search `alp` ; add a view from the search; name it `Work`; undo                               | the list is `news`, `Mine`         |
+| M64  |                                   | add the view `Work`; undo                                                                     | the list is `news`, `Mine`         |
+| M65  | Edit is on                        | right-click the spark `Delta`; pick `Add view`; name it `Work`; rename `Work` to `Play`; undo | the list is `news`, `Mine`, `Work` |
+
+## The question when sparks go too
+
+Marked sparks go with either button. The last number counts the other sparks of the views.
+
+| Rule | Given      | Do                                                                                                                            | Then                                                                                                            |
+| ---- | ---------- | ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| M66  | Edit is on | mark the sparks `Alpha`, `Delta`; mark the view `news`; right-click the view `news`; pick `Delete`                            | it asks `Delete 1 view and 2 sparks only, or with its spark?`; the question is plain, its button reads `Delete` |
+| M67  | Edit is on | mark the sparks `Alpha`, `Delta`; mark the view `news`; right-click the view `news`; pick `Delete`; click `Delete`            | the list is `Mine`; the sparks are `Beta`, `Gamma`                                                              |
+| M68  | Edit is on | mark the sparks `Alpha`, `Delta`; mark the view `news`; right-click the view `news`; pick `Delete`; click `Delete and sparks` | the list is `Mine`; the sparks are `Beta`                                                                       |
+| M69  | Edit is on | mark the sparks `Alpha`, `Gamma`; mark the view `news`; right-click the view `news`; pick `Delete`                            | it asks `Delete 1 view and 2 sparks?`; the question is plain, its button reads `Delete`                         |
+| M70  | Edit is on | mark the sparks `Alpha`, `Gamma`; mark the view `news`; right-click the view `news`; pick `Delete`; click `Delete`            | the list is `Mine`; the sparks are `Beta`, `Delta`                                                              |
+
+## What a right-click marks
+
+In Edit, what was not marked becomes the only marked one. Built-in views leave the marks alone.
+
+| Rule | Given                             | Do                                                                          | Then               |
+| ---- | --------------------------------- | --------------------------------------------------------------------------- | ------------------ |
+| M71  | Edit is on                        | right-click the spark `Alpha`                                               | marked are `Alpha` |
+| M72  | Edit is on                        | right-click the spark `Alpha`; press Esc                                    | marked are `Alpha` |
+| M73  | Edit is on                        | mark the sparks `Delta`; mark the view `news`; right-click the spark `Beta` | marked are `Beta`  |
+| M74  | Edit is on                        | mark the sparks `Delta`; mark the view `news`; right-click the view `Mine`  | marked are `Mine`  |
+| M75  | the labels are listed; Edit is on | mark the sparks `Delta`; right-click the label `web`                        | marked are `web`   |
+| M76  | Edit is on                        | mark the sparks `Delta`; right-click the view `All`                         | marked are `Delta` |
+| M77  |                                   | right-click the spark `Alpha`; press Esc                                    | marked are nothing |
+| M78  |                                   | right-click the view `news`; press Esc                                      | marked are nothing |

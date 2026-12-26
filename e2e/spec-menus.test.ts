@@ -128,7 +128,22 @@ runRules('menus.md', {
     ],
     ['click Cancel in the question', cancel],
     [`use the control ${NAME}`, (name = '') => useControl(name)],
-    ['right-click the page', () => rightClick("document.querySelector('#main')")]
+    ['right-click the page', () => rightClick("document.querySelector('#main')")],
+    [
+      `search ${NAME}`,
+      async (text = '') => {
+        await driver.findElement(By.css('#search')).click()
+        await press(text, Key.ENTER)
+      }
+    ],
+    // the sidebar's + is called Add view too
+    [
+      'add a view from the search',
+      async () => {
+        await until('Add view', () => js("return document.querySelector('#viewFilter').textContent === 'Add view'"))
+        await page.click('#viewFilter')
+      }
+    ]
   ],
   then: [
     [`the menu is ${NAMES}`, (names = '') => is('the menu', entries, namesIn(names))],

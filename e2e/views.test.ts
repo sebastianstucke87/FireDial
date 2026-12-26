@@ -574,7 +574,7 @@ test('Add view takes over the search, labels and text, and Edit view shows both'
   await click('#undo')
   await titlesAre('as before', 'gamma.example')
 
-  for (let step = 0; step < 4; step++) await click('#undo') // each view was made, then renamed
+  for (let step = 0; step < 2; step++) await click('#undo') // each view and its name are one step
   await until('the views as before', async () => (await viewNames()).join() === before.join())
   await showView('All')
 })
