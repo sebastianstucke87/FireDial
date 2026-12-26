@@ -96,10 +96,11 @@ export async function checkViewSort(driver: WebDriver, until: Until): Promise<vo
   const own = await names()
   const builtIn = await entries()
   const sparks = (await menu())[0]?.[2]
-  assert.equal(await button(), `Sort: Sparks ${sparks}, Views Custom`)
+  assert.equal(await button(), `Sort: Sparks ${sparks}, Views Custom, Labels Name`)
   assert.deepEqual(await menu(), [
     ['Sparks', 'Custom,Date added,Name,URL', sparks],
-    ['Views', 'Custom,Date added,Name', 'Custom']
+    ['Views', 'Custom,Date added,Name', 'Custom'],
+    ['Labels', 'Custom,Date added,Name', 'Name']
   ])
 
   await sortViews('Date added')
@@ -107,7 +108,7 @@ export async function checkViewSort(driver: WebDriver, until: Until): Promise<vo
   await sortViews('Name')
   const byName = own.toSorted(new Intl.Collator('en', { numeric: true, sensitivity: 'base' }).compare)
   await shows('by name', byName)
-  assert.equal(await button(), `Sort: Sparks ${sparks}, Views Name`, 'the sparks keep their sort')
+  assert.equal(await button(), `Sort: Sparks ${sparks}, Views Name, Labels Name`, 'the sparks keep their sort')
   assert.deepEqual(await entries(), builtIn, 'the built-in views stay')
   await click('#undo')
   await shows('undone', own.toReversed())

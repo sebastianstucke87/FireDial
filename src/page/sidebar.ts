@@ -90,9 +90,11 @@ export function renderViews(): void {
     ? part('Sparks', LABEL_SORT_CHOICES, store.doc.prefs.labelSort, setLabelSort)
     : part('Sparks', SORT_CHOICES, isListedId(state.active) ? 'name' : (activeView()?.sort ?? 'manual'), setSort)
   const { labelListSort, viewSort } = store.doc.prefs
-  const listPart =
-    state.side === 'labels' ? part('Labels', LIST_SORT_CHOICES, labelListSort, setLabelListSort) : part('Views', LIST_SORT_CHOICES, viewSort, setViewSort)
-  sortPick.setParts([sparksPart, listPart])
+  sortPick.setParts([
+    sparksPart,
+    part('Views', LIST_SORT_CHOICES, viewSort, setViewSort),
+    part('Labels', LIST_SORT_CHOICES, labelListSort, setLabelListSort) // both, whichever is listed
+  ])
   sortPick.disabled = isListedId(state.active) && !isLabelId(state.active) // always by name
   renderGoing()
   viewReveal.redraw()

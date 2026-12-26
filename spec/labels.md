@@ -124,12 +124,13 @@ Enter takes exactly what's typed, here and in **Edit spark**. A longer label is 
 
 ## The order of the labels
 
-| Rule | Given                                                               | Do                                                             | Then                                                                    |
-| ---- | ------------------------------------------------------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| L47  | the labels are listed                                               |                                                                | the labels are sorted `Name`                                            |
-| L48  | the labels are listed; Edit is on; add the label `Abc`              | sort the labels by `Date added`                                | the list is `Abc`, `Mine`, `web`, `news`, `idea`                        |
-| L49  | the labels are listed; Edit is on; add the label `Abc`              | sort the labels by `Custom`                                    | the list is `idea`, `news`, `web`, `Mine`, `Abc`                        |
-| L50  | the labels are listed; Edit is on; drag the label `web` onto `idea` | add the label `Abc`                                            | the list is `web`, `idea`, `Mine`, `news`, `Abc`                        |
-| L51  | the labels are listed; Edit is on; drag the label `web` onto `idea` | sort the labels by `Name`; sort the labels by `Custom`; reload | the list is `web`, `idea`, `Mine`, `news`                               |
-| L52  | the labels are listed; Edit is on                                   | drag the label `web` onto `idea`; undo                         | the list is `idea`, `Mine`, `news`, `web`; the labels are sorted `Name` |
-| L53  | the labels are listed; Edit is on; drag the label `web` onto `idea` | list the views                                                 | the list is `news`, `Mine`, `Mine`; the views are sorted `Custom`       |
+| Rule | Given                                                               | Do                                                             | Then                                                                          |
+| ---- | ------------------------------------------------------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| L47  | the labels are listed                                               |                                                                | the labels are sorted `Name`                                                  |
+| L48  | the labels are listed; Edit is on; add the label `Abc`              | sort the labels by `Date added`                                | the list is `Abc`, `Mine`, `web`, `news`, `idea`                              |
+| L49  | the labels are listed; Edit is on; add the label `Abc`              | sort the labels by `Custom`                                    | the list is `idea`, `news`, `web`, `Mine`, `Abc`                              |
+| L50  | the labels are listed; Edit is on; drag the label `web` onto `idea` | add the label `Abc`                                            | the list is `web`, `idea`, `Mine`, `news`, `Abc`                              |
+| L51  | the labels are listed; Edit is on; drag the label `web` onto `idea` | sort the labels by `Name`; sort the labels by `Custom`; reload | the list is `web`, `idea`, `Mine`, `news`                                     |
+| L52  | the labels are listed; Edit is on                                   | drag the label `web` onto `idea`; undo                         | the list is `idea`, `Mine`, `news`, `web`; the labels are sorted `Name`       |
+| L53  | the labels are listed; Edit is on; drag the label `web` onto `idea` | list the views                                                 | the list is `news`, `Mine`, `Mine`; the views are sorted `Custom`             |
+| L77  | Edit is on                                                          | sort the labels by `Date added`; list the labels               | the list is `Mine`, `web`, `news`, `idea`; the labels are sorted `Date added` |

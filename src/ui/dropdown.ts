@@ -186,7 +186,7 @@ export class Dropdown extends Flyout {
     const choiceOf = (each: Part): string => each.options.find((option) => option.selected)?.label ?? ''
     const choice = parts.map(choiceOf).find(Boolean) ?? ''
     this.text.textContent = this.named ? this.label : choice
-    // The name says the choices too: "Shape: Rectangle", "Sort: Sparks Name, Views Custom".
+    // The name says the choices too: "Shape: Rectangle", "Sort: Sparks Name, Views Custom, Labels Name".
     const said = this.named ? parts.map((each) => `${each.label} ${choiceOf(each)}`).join(', ') : choice
     this.button.setAttribute('aria-label', said ? `${this.label}: ${said}` : this.label)
     const optionsOf = (each: Part): HTMLElement[] =>

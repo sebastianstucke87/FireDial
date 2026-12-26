@@ -83,12 +83,13 @@
 
 ## The order of the views
 
-| Rule | Given                          | Do                                                        | Then                                                             |
-| ---- | ------------------------------ | --------------------------------------------------------- | ---------------------------------------------------------------- |
-| V31  | Edit is on                     | add the view `Abc`                                        | the list is `news`, `Mine`, `Abc`; the views are sorted `Custom` |
-| V32  | Edit is on; add the view `Abc` | sort the views by `Name`                                  | the list is `Abc`, `Mine`, `news`                                |
-| V33  | Edit is on; add the view `Abc` | sort the views by `Name`; sort the views by `Custom`      | the list is `news`, `Mine`, `Abc`                                |
-| V34  | Edit is on; add the view `Abc` | sort the views by `Name`; drag the view `news` onto `Abc` | the list is `news`, `Abc`, `Mine`; the views are sorted `Custom` |
+| Rule | Given                             | Do                                                        | Then                                                             |
+| ---- | --------------------------------- | --------------------------------------------------------- | ---------------------------------------------------------------- |
+| V31  | Edit is on                        | add the view `Abc`                                        | the list is `news`, `Mine`, `Abc`; the views are sorted `Custom` |
+| V32  | Edit is on; add the view `Abc`    | sort the views by `Name`                                  | the list is `Abc`, `Mine`, `news`                                |
+| V33  | Edit is on; add the view `Abc`    | sort the views by `Name`; sort the views by `Custom`      | the list is `news`, `Mine`, `Abc`                                |
+| V34  | Edit is on; add the view `Abc`    | sort the views by `Name`; drag the view `news` onto `Abc` | the list is `news`, `Abc`, `Mine`; the views are sorted `Custom` |
+| V50  | the labels are listed; Edit is on | sort the views by `Name`; list the views                  | the list is `Mine`, `news`; the views are sorted `Name`          |
 
 ## Two views of the same name
 
