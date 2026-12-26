@@ -3,9 +3,8 @@
 
 import { isLabelId, isListedId } from './lists.ts'
 import type { Side } from './lists.ts'
-import { asMarks, isMixed, nothingElse } from './marks.ts'
+import { asMarks, isMarked, isMixed, nothingElse } from './marks.ts'
 import type { Marks } from './marks.ts'
-import { sameLabel } from './model.ts'
 import type { LabelName, Spark, SparkId, SparkUrl, View, ViewId } from './model.ts'
 import { hasLabel } from './search.ts'
 import { userText } from './ui/usertext.ts'
@@ -50,10 +49,7 @@ export interface MenuState {
   readonly sparksIn: (view: View) => readonly Spark[]
 }
 
-const isMarkedRow = ({ views, labels }: Marks, view: View): boolean =>
-  isLabelId(view.id) ? labels.some((name) => sameLabel(name, view.title)) : views.includes(view.id)
-
-const markedRows = ({ marks, rows }: MenuState): View[] => rows.filter((view) => isMarkedRow(marks, view))
+const markedRows = ({ marks, rows }: MenuState): View[] => rows.filter((view) => isMarked(marks, view))
 
 const markedSparks = ({ marks, sparks }: MenuState): Spark[] => sparks.filter((spark) => marks.sparks.includes(spark.id))
 
@@ -65,7 +61,7 @@ export function marksOnSpark({ marks, editing }: MenuState, id: SparkId): Marks 
 
 // As with sparks. Built-in views can't be marked: their menu leaves the marks alone.
 export function marksOnView({ marks, editing }: MenuState, view: View): Marks | null {
-  return editing && view.kind === 'normal' && !isMarkedRow(marks, view) ? asMarks([view]) : null
+  return editing && view.kind === 'normal' && !isMarked(marks, view) ? asMarks([view]) : null
 }
 
 const openAllEntry = (sparks: readonly Spark[]): MenuEntry => ({
@@ -79,7 +75,7 @@ const addViewEntry = (does: MenuAction): MenuEntry => ({ icon: 'plus', label: 'A
 const editViewEntry = (view: View): MenuEntry => ({ icon: 'funnel', label: 'Edit view', does: { do: 'edit view', view } })
 const editLabelsEntry = (sparks: SparkId[]): MenuEntry => ({ icon: 'tag', label: 'Edit labels', does: { do: 'edit labels', sparks } })
 
-// Views and labels without sparks open and go as rows.
+// Views and labels alone have the menu of several rows.
 const isMixedWithSparks = (marks: Marks): boolean => marks.sparks.length > 0 && isMixed(marks)
 
 // On any of the marked sparks, views and labels: it acts on all of them.
@@ -153,10 +149,9 @@ function markedMenu(state: MenuState, sparks: readonly Spark[]): MenuEntry[] {
 
 // Of a view or a label. The state is the one after marksOnView.
 export function viewMenu(state: MenuState, view: View): MenuEntry[] {
-  const isMarked = isMarkedRow(state.marks, view)
-  if (isMarked && isMixedWithSparks(state.marks)) return mixedMenu(state)
-  const marked = isMarked ? markedRows(state) : []
-  const all = marked.length > 1 ? marked : [view]
+  const isOne = !isMarked(state.marks, view)
+  if (!isOne && isMixedWithSparks(state.marks)) return mixedMenu(state)
+  const all = isOne ? [view] : markedRows(state)
   const open = openAllEntry([...new Set(all.flatMap(state.sparksIn))])
   if (state.narrow) return [open]
   const one = all.length === 1

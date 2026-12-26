@@ -5,6 +5,8 @@ import { isBlocked, sameLabel, searchUrl } from './model.ts'
 import type { LabelName } from './model.ts'
 import { completed, isSearching, offersFor, withChip, withoutItem, withWord } from './search.ts'
 import type { Chip, ChipItem, Offers, Search } from './search.ts'
+import { userText } from './ui/usertext.ts'
+import type { Sentence } from './ui/usertext.ts'
 
 const MAX_LABELS = 3
 
@@ -33,12 +35,8 @@ export function parseQuery(text: string, engines: readonly Engine[]): WebQuery {
   return { engine: engines.find((each) => each.isDefault) ?? engines[0], terms: text, explicit: false }
 }
 
-// FireDial's words as they are, the user's own (a name, a URL, a text) told apart.
-export type Said = string | { own: string }
-const own = (text: string): Said => ({ own: text })
-
 // finds: the search it stands for, to count its sparks.
-export type Suggestion = { says: Said[] } & (
+export type Suggestion = { says: Sentence } & (
   | { kind: 'url'; icon: 'copy' | 'open'; url: string }
   | { kind: 'text'; icon: 'search'; text: string; finds: Search }
   | { kind: 'label'; icon: 'tag'; chip: Chip; finds: Search }
@@ -47,17 +45,17 @@ export type Suggestion = { says: Said[] } & (
 
 function urlSuggestion(url: string): Suggestion {
   const blocked = isBlocked(url)
-  return { kind: 'url', icon: blocked ? 'copy' : 'open', says: [blocked ? 'Copy ' : 'Go to ', own(url)], url }
+  return { kind: 'url', icon: blocked ? 'copy' : 'open', says: [blocked ? 'Copy ' : 'Go to ', userText(url)], url }
 }
 
 function labelSuggestion(chip: Chip, search: Search): Suggestion {
   const { label, excluded } = chip
   const finds = withChip({ ...search, text: '' }, label, excluded)
-  return { kind: 'label', icon: 'tag', says: excluded ? ['Exclude ', own(label)] : [label], chip, finds }
+  return { kind: 'label', icon: 'tag', says: excluded ? ['Exclude ', userText(label)] : label, chip, finds }
 }
 
 function webSuggestion({ engine, terms }: WebQuery): Suggestion {
-  return { kind: 'web', icon: 'globe', says: engine?.name ? [own(engine.name), ': ', own(terms)] : [terms] }
+  return { kind: 'web', icon: 'globe', says: engine?.name ? [userText(engine.name), ': ', userText(terms)] : terms }
 }
 
 export interface SuggestionList {
@@ -76,7 +74,7 @@ export function suggestionsFor(search: Search, labels: readonly LabelName[], eng
   const { offers, first } = offersFor(search, labels, MAX_LABELS)
   // Offered is the text or labels, never both.
   const texts = offers.flatMap((offer): Suggestion[] =>
-    'word' in offer ? [{ kind: 'text', icon: 'search', says: ['FireDial: ', own(offer.word)], text: offer.word, finds: search }] : []
+    'word' in offer ? [{ kind: 'text', icon: 'search', says: ['FireDial: ', userText(offer.word)], text: offer.word, finds: search }] : []
   )
   const chips = offers.flatMap((offer) => ('label' in offer ? [labelSuggestion(offer, search)] : []))
   const filters = [...texts, ...chips]
@@ -143,7 +141,7 @@ export function keyAction(pressed: Pressed, field: Field): KeyAction {
     case 'Backspace':
       return backspace(field)
     case 'ArrowDown':
-      return arrowDown(field)
+      return arrowDuserText(field)
     case 'ArrowUp':
       return arrowUp(field)
     case 'Enter':
@@ -172,7 +170,7 @@ function backspace({ value, search, chips }: Field): KeyAction {
   return value === '' && chips.length ? { do: 'removeChip', search: withoutItem(search, chips.at(-1)) } : { do: 'type' }
 }
 
-function arrowDown({ isOpen, suggestions, lit }: Field): KeyAction {
+function arrowDuserText({ isOpen, suggestions, lit }: Field): KeyAction {
   return !isOpen || lit === suggestions.length - 1 ? { do: 'toSparks' } : { do: 'light', index: lit + 1 }
 }
 

@@ -3,7 +3,7 @@
 
 import { isLabelId, isListedId } from './lists.ts'
 import type { Side } from './lists.ts'
-import { nothingElse } from './marks.ts'
+import { isMarked, nothingElse } from './marks.ts'
 import type { Marks } from './marks.ts'
 import { carries, plural, shows, viewTitled } from './model.ts'
 import type { Item, LabelName, SparkId, View, ViewId } from './model.ts'
@@ -23,9 +23,8 @@ export function sparkDrag(id: SparkId, marks: Marks): Drag {
 export function viewDrag(view: View | undefined, marks: Marks): Drag | null {
   if (view?.kind !== 'normal') return null
   const isLabel = isLabelId(view.id)
-  const isMarked = isLabel ? hasLabel(marks.labels, view.title) : marks.views.includes(view.id)
   const one = nothingElse(isLabel ? { labels: [view.title] } : { views: [view.id] })
-  return { type: isLabel ? 'label' : 'view', held: isMarked ? marks : one }
+  return { type: isLabel ? 'label' : 'view', held: isMarked(marks, view) ? marks : one }
 }
 
 interface Box {

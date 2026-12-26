@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
-import { test } from 'vitest'
+import { test, vi } from 'vitest'
 
 import { LabelName } from './model.ts'
 import { inOrder, noSearch } from './search.ts'
 import type { Search } from './search.ts'
 import { escapeStep, keyAction, labelOf, parseQuery, suggestionsFor, taken } from './suggest.ts'
-import type { Engine, Field, KeyAction, Pressed, Said, Suggestion, SuggestionList } from './suggest.ts'
+import type { Engine, Field, KeyAction, Pressed, Suggestion, SuggestionList } from './suggest.ts'
+import type { Sentence } from './ui/usertext.ts'
 
 const names = (...labels: string[]): LabelName[] => labels.map((label) => LabelName.parse(label))
 const labels = names('news', 'web', 'a web page', 'help', 'Mine')
@@ -25,7 +26,11 @@ function listFor(asked: Search, known = engines): SuggestionList {
   assert.ok(list)
   return list
 }
-const plain = (says: readonly Said[]): string => says.map((part) => (typeof part === 'string' ? part : `[${part.own}]`)).join('')
+// There's no page here: the user's words stay plain ones in brackets.
+vi.mock('./ui/usertext.ts', () => ({ userText: (text: string) => `[${text}]` }))
+
+const plain = (says: Sentence): string =>
+  (typeof says === 'string' ? [says] : says).map((part) => (typeof part === 'string' ? part : part.textContent)).join('')
 const said = ({ suggestions }: SuggestionList): string[] => suggestions.map(({ says }) => plain(says))
 const chip = (label: string, excluded = false) => ({ label: LabelName.parse(label), excluded })
 
@@ -95,12 +100,12 @@ test('with nothing typed the list is closed, whatever the chips', () => {
 
 test('each suggestion has its icon and what it stands for', () => {
   const url = listFor(search('node.js')).suggestions[0]
-  assert.deepEqual(url, { kind: 'url', icon: 'open', says: ['Go to ', { own: 'https://node.js' }], url: 'https://node.js' })
+  assert.deepEqual(url, { kind: 'url', icon: 'open', says: ['Go to ', '[https://node.js]'], url: 'https://node.js' })
   assert.equal(listFor(search('about:config')).suggestions[0]?.icon, 'copy')
   const asked = search('foo', { include: ['web'] })
   assert.deepEqual(listFor(asked).suggestions, [
-    { kind: 'text', icon: 'search', says: ['FireDial: ', { own: 'foo' }], text: 'foo', finds: asked },
-    { kind: 'web', icon: 'globe', says: [{ own: 'Google' }, ': ', { own: 'foo' }] }
+    { kind: 'text', icon: 'search', says: ['FireDial: ', '[foo]'], text: 'foo', finds: asked },
+    { kind: 'web', icon: 'globe', says: ['[Google]', ': ', '[foo]'] }
   ])
 })
 
@@ -109,7 +114,7 @@ test('a label stands for the search with it as a chip, in place of the text type
   assert.deepEqual(help, {
     kind: 'label',
     icon: 'tag',
-    says: ['Exclude ', { own: 'help' }],
+    says: ['Exclude ', '[help]'],
     chip: chip('help', true),
     finds: search('', { include: ['web'], exclude: ['help'], words: ['foo'] })
   })

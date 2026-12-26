@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'vitest'
 
 import { Lists } from './lists.ts'
-import { asMarks, isMixed, nothingElse } from './marks.ts'
+import { asMarks, isMarked, isMixed, nothingElse } from './marks.ts'
 import { allocView, emptyDoc, LabelName, SparkId, ViewId } from './model.ts'
 
 const web = LabelName.parse('web')
@@ -18,6 +18,17 @@ test('views and labels from one list are told apart', () => {
   const label = { ...view, id: new Lists().idOf(web), title: web }
   assert.deepEqual(asMarks([label, view]), { sparks: [], views: [view.id], labels: ['web'] })
   assert.deepEqual(asMarks([]), nothingElse({}))
+})
+
+test('a view is marked by its id, a label by its name in any case', () => {
+  const doc = emptyDoc()
+  const view = allocView(doc, 'web')
+  const label = { ...view, id: new Lists().idOf(web), title: web }
+  const marked = nothingElse({ labels: [LabelName.parse('WEB')] })
+  assert.equal(isMarked(marked, label), true)
+  assert.equal(isMarked(marked, view), false)
+  assert.equal(isMarked(nothingElse({ views: [view.id] }), view), true)
+  assert.equal(isMarked(nothingElse({ views: [view.id] }), label), false)
 })
 
 test('a mix has more than one kind, however many of one', () => {
