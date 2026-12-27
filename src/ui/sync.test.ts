@@ -28,5 +28,8 @@ test('the questions name the cloud sync uses', () => {
   const remove = deleteFromCloud('Google Drive')
   assert.equal(remove.title, 'Delete from Google Drive')
   assert.equal(remove.button, 'Delete from Google Drive')
-  assert.match(remove.text, /from your Google Drive and stop sync\. .* backups in the FireDial folder in Google Drive\.$/)
+  assert.match(
+    remove.text,
+    /from your Google Drive and stop sync\. .* backups in the FireDial folder in Google Drive\. Other browsers with sync on put them back: stop sync there first\.$/
+  )
 })
