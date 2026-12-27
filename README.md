@@ -1,6 +1,6 @@
 <h1><img height="96" src="browsers/shared/logo-name.svg" alt="FireDial"/></h1>
 
-Minimal speed dial for your bookmarks in Chrome and Firefox! Completely free and open source: no ads, no account, no tracking, no BS.
+Minimal speed dial for your bookmarks in Chrome, Edge and Firefox! Completely free and open source: no ads, no account, no tracking, no BS.
 
 <img src="browsers/shared/screenshots/views.png" alt="The view Open Web in light, with a screenshot of each page"/>
 
@@ -14,6 +14,7 @@ Minimal speed dial for your bookmarks in Chrome and Firefox! Completely free and
 ## Install
 
 - Chrome: https://chromewebstore.google.com/detail/khflkpkeicdbceieebokdclnedonmphk
+- Edge: https://microsoftedge.microsoft.com/addons/detail/kfabobigmlkcmdjogbplkagckegkfoce
 - Firefox: https://addons.mozilla.org/firefox/addon/firedial
 
 ## Usage
@@ -57,5 +58,5 @@ Firefox:
 FireDial collects no data, takes no money and is not for sale.
 
 - **Privacy:** [what FireDial handles and where it stays](https://firedial.org/privacy.html).
-- **Official:** [firedial.org](https://firedial.org/), [GitHub](https://github.com/sebastianstucke87/FireDial), [Chrome Web Store](https://chromewebstore.google.com/detail/khflkpkeicdbceieebokdclnedonmphk) and [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/firedial). Anything else called FireDial is fake. Anyone asking for money in its name is a scam.
+- **Official:** [firedial.org](https://firedial.org/), [GitHub](https://github.com/sebastianstucke87/FireDial), [Chrome Web Store](https://chromewebstore.google.com/detail/khflkpkeicdbceieebokdclnedonmphk), [Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/kfabobigmlkcmdjogbplkagckegkfoce) and [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/firedial). Anything else called FireDial is fake. Anyone asking for money in its name is a scam.
 - **Contact:** [open an issue](https://github.com/sebastianstucke87/FireDial/issues) or [report a vulnerability](https://github.com/sebastianstucke87/FireDial/security/advisories/new).
