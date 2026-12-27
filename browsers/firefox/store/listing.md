@@ -31,7 +31,7 @@ FireDial makes your new tab a speed dial of your bookmarks, in your colors. Add 
 
 Add labels, pick which to show or hide, keep it as a view. Merge duplicates, delete dead links.
 
-Search, undo, backups. Optional Sync for Firefox, Chrome and Edge through your own Google Drive or OneDrive.
+Search, undo, backups. Optional Sync for Chrome, Edge and Firefox through your own Google Drive or OneDrive.
 
 No ads, no account, no tracking. Your sparks are Firefox bookmarks, so Firefox Sync carries them. Open source: https://github.com/sebastianstucke87/FireDial
 

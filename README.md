@@ -1,6 +1,6 @@
 <h1><img height="96" src="browsers/shared/logo-name.svg" alt="FireDial"/></h1>
 
-Minimal speed dial for your bookmarks in Firefox and Chrome! Completely free and open source: no ads, no account, no tracking, no BS.
+Minimal speed dial for your bookmarks in Chrome and Firefox! Completely free and open source: no ads, no account, no tracking, no BS.
 
 <img src="browsers/shared/screenshots/views.png" alt="The view Open Web in light, with a screenshot of each page"/>
 
