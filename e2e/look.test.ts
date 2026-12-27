@@ -462,6 +462,45 @@ test('beside the search there is room for every button, and its hint is never cu
   await driver.manage().window().setRect({ width: 1400, height: 900 })
 })
 
+test('a button shows that it is pressed, and nothing moves', async () => {
+  await seed({ sparks: SPARKS })
+  await edit()
+  const seen = (selector: string): Promise<[string, string]> =>
+    js(
+      `const button = document.querySelector(arguments[0]), { x, y, width, height } = button.getBoundingClientRect()
+      return [getComputedStyle(button.querySelector('i') ?? button).backgroundImage, [x, y, width, height].join()]`,
+      selector
+    )
+  for (const selector of [
+    '[data-sync="start"]',
+    '[data-action="export"]',
+    '#editToggle',
+    '#trash',
+    '[data-setting="theme"] [aria-pressed="true"]',
+    '[data-setting="theme"] [aria-pressed="false"]',
+    '.Side [aria-pressed="false"]',
+    '.Swatch'
+  ]) {
+    const button = await driver.findElement(By.css(selector))
+    await js('arguments[0].scrollIntoView({ block: "nearest" })', button)
+    await driver.actions().move({ origin: button }).perform()
+    const [before, place] = await seen(selector)
+    await driver.actions().press().perform()
+    const [pressed, placeThen] = await seen(selector)
+    // let go elsewhere: no click
+    await driver
+      .actions()
+      .move({ origin: await driver.findElement(By.css('.Rail .Logo')) })
+      .release()
+      .perform()
+    assert.equal(before, 'none', selector)
+    assert.match(pressed, /gradient/, selector)
+    assert.equal(placeThen, place, `${selector} stays where it is`)
+    assert.equal((await seen(selector))[0], 'none', `${selector}, let go`)
+  }
+  await edit()
+})
+
 for (const [law, said] of Object.entries(LAWS))
   test(`on every screen ${said}`, () => {
     assert.ok(isDone, `only ${walked.length} screens seen, the last: ${walked.at(-1)}`)
