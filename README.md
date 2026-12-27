@@ -1,9 +1,4 @@
-<h1>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="browsers/shared/logo-dark.svg"/>
-    <img height="96" src="browsers/shared/logo-light.svg" alt="FireDial"/>
-  </picture>
-</h1>
+<h1><img height="96" src="browsers/shared/logo-name.svg" alt="FireDial"/></h1>
 
 Minimal speed dial for your bookmarks in Firefox and Chrome! Completely free and open source: no ads, no account, no tracking, no BS.
 
@@ -23,14 +18,13 @@ Minimal speed dial for your bookmarks in Firefox and Chrome! Completely free and
 
 ## Usage
 
-- Right-click a page or link: **Add to FireDial**. If a page blocks it, click FireDial among the extensions: Firefox adds the page, Chrome opens the menu.
-- **Edit**: settings, bookmark import, examples, backups, resets. **About** in Edit: keys and clicks.
-- Views show sparks by label, e.g. _Work or News_, _all but Private_.
-- **Views | Labels** in the sidebar: labels open, rename, merge and delete like views.
-- **Duplicates** and **Unlabeled** find sparks to tidy up, **Empty** views and labels without any, **Offline** those whose page is gone, after **Check all**.
-- Search: the page shows the sparks, views and labels found, **Enter** keeps the text as a filter, the last suggestion searches the web. `+` before a label filters by it, `-` leaves it out. **Add view** keeps the search as a view.
-- **Sync** keeps all browsers the same, through your own Google Drive or OneDrive.
-- Or just your browser's sync: sparks are bookmarks (**Other Bookmarks → FireDial**), previews stay local.
+- **Add a page:** right-click a page or link → `Add to FireDial`, or click the FireDial extension icon.
+- **Bring your bookmarks:** `Edit` → `Import bookmarks`.
+- **Search:** finds sparks, views and labels. Enter keeps the text as a filter, the last suggestion searches the web.
+- **Filter by label:** `+work` shows only that label, `-work` hides it. `Add view` saves the filter for later.
+- **Clean up:** the built-in views show duplicates, pages without a label and pages that are gone.
+- **Sync your browsers:** `Edit` → `Sync with Google Drive` or `Sync with OneDrive`.
+- **Shortcuts:** `Edit` → `About`.
 
 ## Build
 
