@@ -90,7 +90,7 @@ export class Reader {
     if (kept || !file) return kept
     const src = await this.drive.read(file.id)
     if (!isStoredImage(src)) return ''
-    await this.copy.savePreview(id, src)
+    await this.copy.savePreview(id, src).catch(() => undefined) // the phone is full: shown all the same
     return src
   }
 }

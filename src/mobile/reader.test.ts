@@ -169,6 +169,15 @@ test('a preview comes from the cloud once, then from the phone', async () => {
   assert.equal(await reader.preview(id('gone')), '')
 })
 
+test('a preview the phone has no room for is shown all the same', async () => {
+  const { cloud, shelf, reader } = setUp()
+  cloud.synced(['a'], '1', 't')
+  cloud.put('thumb-t', IMAGE)
+  await reader.refresh()
+  shelf.set = () => Promise.reject(new Error('full'))
+  assert.equal(await reader.preview(id('t')), IMAGE)
+})
+
 test('previews no spark uses any more leave the phone, and nothing else does', async () => {
   const { cloud, shelf, reader } = setUp()
   cloud.synced(['a'], '1', 't')

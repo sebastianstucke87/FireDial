@@ -96,7 +96,7 @@ class Page {
   }
 
   async open(): Promise<void> {
-    const kept = await this.reader.kept()
+    const kept = await this.reader.kept().catch(() => null) // no storage, no copy
     if (kept) this.show(kept)
     await this.refresh(true)
   }
@@ -105,7 +105,7 @@ class Page {
     if (this.busy || (!now && Date.now() - this.askedAt < REFRESH_AFTER)) return
     this.busy = true
     this.askedAt = Date.now()
-    this.showStatus('syncing')
+    if (this.status !== 'paused') this.showStatus('syncing') // paused, it tries again without taking the button away
     try {
       this.show(await this.reader.refresh())
       this.grid.retry()
