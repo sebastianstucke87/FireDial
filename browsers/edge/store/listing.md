@@ -69,7 +69,7 @@ The name and the short description come from `browsers/edge/manifest.json`.
 
 ### Screenshots
 
-`browsers/shared/screenshots/` scaled to 1280×800, with the captions in `browsers/firefox/store/listing.md`: the same everywhere.
+`browsers/chrome/store/screenshots/`, 1280×800, with the captions in `browsers/firefox/store/listing.md`: the same everywhere.
 
 ### Search terms
 

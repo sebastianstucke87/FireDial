@@ -36,7 +36,7 @@ English
 
 ### Screenshots
 
-`browsers/shared/screenshots/` scaled to 1280×800, the only size the store takes, with the captions in `browsers/firefox/store/listing.md`: the same everywhere.
+`browsers/chrome/store/screenshots/`: the pictures of `browsers/shared/screenshots/` at 1280×800, the only size the store takes, made with them. Upload in the order of `browsers/firefox/store/listing.md`.
 
 ### Small promo tile
 
@@ -44,7 +44,7 @@ English
 
 ### Marquee promo tile
 
-`browsers/shared/promo-marquee.png` (1400×560), made with the screenshots.
+`browsers/chrome/store/promo-marquee.png` (1400×560), made with the screenshots.
 
 ### Homepage URL
 
