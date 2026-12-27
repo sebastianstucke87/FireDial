@@ -72,13 +72,13 @@ FireDial collects no data. Optional Sync keeps your sparks in your own Google Dr
 
 ## Screenshots
 
-The same as in the README and on the Chrome Web Store: `browsers/shared/screenshots/`, 2560×1600 (1280×800 at 2×), made with `npm run build && node scripts/screenshots.ts`, nothing by hand. In this order: the two explainers, `explain` and `tidy`, never side by side.
+The same as in the README and on the Chrome Web Store: `browsers/shared/screenshots/`, 2560×1600 (1280×800 at 2×), made with `npm run build && node scripts/screenshots.ts`, nothing by hand. In this order, light and dark by turns, and the two explainers, `explain` and `tidy`, apart. In the README the last four are a square: there `tidy` comes before `edit`, so that no two alike are beside or above each other.
 
 | File          | Caption                                  |
 | ------------- | ---------------------------------------- |
 | `views.png`   | Your bookmarks as a speed dial, in views |
-| `explain.png` | Labels, filters and views                |
 | `search.png`  | Search finds sparks, views and labels    |
+| `explain.png` | Labels, filters and views                |
 | `edit.png`    | Edit many sparks at once                 |
 | `tidy.png`    | Duplicates, dead links and unlabeled     |
 

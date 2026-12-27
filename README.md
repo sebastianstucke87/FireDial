@@ -5,10 +5,10 @@ Minimal speed dial for your bookmarks in Chrome and Firefox! Completely free and
 <img src="browsers/shared/screenshots/views.png" alt="The view Open Web in light, with a screenshot of each page"/>
 
 <p>
-  <img width="49%" src="browsers/shared/screenshots/explain.png" alt="Three steps: label your bookmarks, show Game but hide 3D, find the games in one click with the view Online 2D Games"/>
   <img width="49%" src="browsers/shared/screenshots/search.png" alt="A search in dark, lime: the sparks, views and labels it finds"/>
-  <img width="49%" src="browsers/shared/screenshots/edit.png" alt="The duplicates in dark, cyan: four sparks selected, the settings with the custom color beside them"/>
+  <img width="49%" src="browsers/shared/screenshots/explain.png" alt="Three steps: label your bookmarks, show Game but hide 3D, find the games in one click with the view Online 2D Games"/>
   <img width="49%" src="browsers/shared/screenshots/tidy.png" alt="Three built-in views: Duplicates with sparks to merge, Offline with pages that are gone, Unlabeled with sparks to label"/>
+  <img width="49%" src="browsers/shared/screenshots/edit.png" alt="The duplicates in dark, cyan: four sparks selected, the settings with the custom color beside them"/>
 </p>
 
 ## Install
