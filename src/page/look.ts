@@ -72,10 +72,13 @@ export const showsResult = (): boolean => state.search.among !== undefined && is
 const keepsRows = (): boolean => isOnEntry('duplicates') || (showsResult() && entryOf(state.active) === 'duplicates')
 const shownLayout = (): Prefs['layout'] => (keepsRows() ? 'rows' : store.doc.prefs.layout)
 export function applyLayout(): void {
-  document.documentElement.dataset['layout'] = shownLayout()
+  const { prefs } = store.doc
+  const { dataset } = document.documentElement
+  const before = dataset['layout']
+  dataset['layout'] = shownLayout()
+  if (dataset['layout'] !== before) applyColumns(prefs.columns) // how many fit depends on the shape
   columnsInput.disabled = isRows()
   layoutPick.disabled = keepsRows()
-  const { prefs } = store.doc
   document.documentElement.dataset['titles'] = prefs.showTitle || keepsRows() ? 'on' : 'off'
   for (const name of ['titles', 'previews'])
     for (const button of $$(`[data-setting='${name}'] > button`, HTMLButtonElement))
@@ -95,7 +98,6 @@ export function applyPrefs(): void {
   root.dataset['labelColor'] = prefs.labelColor
   applyDensity(prefs.density)
   applyRailWidth(prefs.groupWidth)
-  applyColumns(prefs.columns)
   if (document.activeElement !== customInput) customInput.value = prefs.customColor.toUpperCase()
   for (const cell of $$('.Hex', HTMLElement)) cell.setAttribute('aria-pressed', String(prefs.color === 'custom' && cell.dataset['hex'] === prefs.customColor))
   html('#app').classList.toggle('App--options', state.editing)
@@ -116,6 +118,7 @@ export function applyPrefs(): void {
     button.disabled = isBlank(prefs, name, button.dataset['value'])
   }
   applyLayout()
+  applyColumns(prefs.columns)
 }
 
 // The most columns the current layout and spacing fit, without the options next to the grid.

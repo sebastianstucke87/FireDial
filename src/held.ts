@@ -19,6 +19,7 @@ export interface Page {
   readonly side: Side
   readonly open: View | undefined // also behind a search
   readonly entry: EntryKind | undefined // the built-in one that's open, none in a search
+  readonly spent: boolean // Delete was just used: a second click must not take what's open
 }
 
 // ---- Delete
@@ -32,9 +33,9 @@ function isNothing({ sparks, views, labels }: Marks): boolean {
   return [sparks, views, labels].every((each) => !each.length)
 }
 
-// What Delete takes: what's marked, else the open view or label.
+// What Delete takes: what's marked, else the open view or label, unless it was just used.
 export function deleteHeld(page: Page): Marks {
-  const open = openOwn(page)
+  const open = page.spent ? undefined : openOwn(page)
   return isNothing(page.marks) && open ? asMarks([open]) : page.marks
 }
 

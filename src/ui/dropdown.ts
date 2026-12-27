@@ -28,6 +28,7 @@ interface Option {
 export interface Part {
   label: string // its head, when there are several
   options: Option[]
+  isOff?: boolean // it still says its choice
 }
 
 export function part<T>(label: string, choices: readonly Choice<T>[], value: T, onPick: (value: T) => void): Part {
@@ -190,7 +191,9 @@ export class Dropdown extends Flyout {
     const said = this.named ? parts.map((each) => `${each.label} ${choiceOf(each)}`).join(', ') : choice
     this.button.setAttribute('aria-label', said ? `${this.label}: ${said}` : this.label)
     const optionsOf = (each: Part): HTMLElement[] =>
-      each.options.map(({ label, selected }) => el('button', { type: 'button', class: 'Dropdown__option', role: 'option', 'aria-selected': selected }, label))
+      each.options.map(({ label, selected }) =>
+        el('button', { type: 'button', class: 'Dropdown__option', role: 'option', 'aria-selected': selected, disabled: each.isOff || undefined }, label)
+      )
     this.list.replaceChildren(
       ...(parts.length > 1 || this.named
         ? parts.map((each) =>
@@ -212,7 +215,7 @@ export class Dropdown extends Flyout {
   }
 
   protected pick(at: number): void {
-    const picked = this.parts.flatMap((each) => each.options)[at]
+    const picked = this.parts.flatMap((each) => (each.isOff ? [] : each.options))[at] // counted as options() does
     if (!picked) return
     this.setParts(
       this.parts.map((each) =>

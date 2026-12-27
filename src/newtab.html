@@ -133,49 +133,49 @@
             </div>
           </div>
           <div class="Setting">
-            <label>Counts</label>
+            <span class="Setting__name">Counts</span>
             <div class="Segmented" role="group" aria-label="Counts" data-setting="counts"><button type="button" data-value="on">Show</button><button type="button" data-value="off">Hide</button></div>
           </div>
           <div class="Setting">
-            <label>Labels</label>
+            <span class="Setting__name">Labels</span>
             <div class="Segmented" role="group" aria-label="Labels" data-setting="labels"><button type="button" data-value="hide">Hide</button><button type="button" data-value="monochrome">Mono</button><button type="button" data-value="solid">Solid</button><button type="button" data-value="colorful">Colorful</button></div>
           </div>
         </section>
         <section class="Section">
           <h3 class="Section__head"><svg class="icon"><use href="#i-sidebar"/></svg>Views</h3>
           <div class="Setting">
-            <label class="ViewName"><svg class="icon"><use href="#i-grid"/></svg>All</label>
+            <span class="Setting__name ViewName"><svg class="icon"><use href="#i-grid"/></svg>All</span>
             <div class="Segmented" role="group" aria-label="All" data-setting="all"><button type="button" data-value="on">Show</button><button type="button" data-value="off">Hide</button></div>
           </div>
           <div class="Setting">
-            <label class="ViewName"><svg class="icon"><use href="#i-copy"/></svg>Duplicates</label>
+            <span class="Setting__name ViewName"><svg class="icon"><use href="#i-copy"/></svg>Duplicates</span>
             <div class="Segmented" role="group" aria-label="Duplicates" data-setting="show-duplicates"><button type="button" data-value="on">Show</button><button type="button" data-value="off">Hide</button></div>
           </div>
           <div class="Setting">
-            <label class="ViewName"><svg class="icon"><use href="#i-none"/></svg>Empty</label>
+            <span class="Setting__name ViewName"><svg class="icon"><use href="#i-none"/></svg>Empty</span>
             <div class="Segmented" role="group" aria-label="Empty" data-setting="show-empty"><button type="button" data-value="on">Show</button><button type="button" data-value="off">Hide</button></div>
           </div>
           <div class="Setting">
-            <label class="ViewName"><svg class="icon"><use href="#i-globe-off"/></svg>Offline</label>
+            <span class="Setting__name ViewName"><svg class="icon"><use href="#i-globe-off"/></svg>Offline</span>
             <div class="Segmented" role="group" aria-label="Offline" data-setting="show-offline"><button type="button" data-value="on">Show</button><button type="button" data-value="off">Hide</button></div>
           </div>
           <div class="Setting">
-            <label class="ViewName"><svg class="icon"><use href="#i-tag-off"/></svg>Unlabeled</label>
+            <span class="Setting__name ViewName"><svg class="icon"><use href="#i-tag-off"/></svg>Unlabeled</span>
             <div class="Segmented" role="group" aria-label="Unlabeled" data-setting="show-unlabeled"><button type="button" data-value="on">Show</button><button type="button" data-value="off">Hide</button></div>
           </div>
         </section>
         <section class="Section">
           <h3 class="Section__head"><svg class="icon"><use href="#i-flame"/></svg>Sparks</h3>
           <div class="Setting">
-            <label>Previews</label>
+            <span class="Setting__name">Previews</span>
             <div class="Segmented" role="group" aria-label="Previews" data-setting="previews"><button type="button" data-value="shot">Screenshot</button><button type="button" data-value="icon">Icon</button></div>
           </div>
           <div class="Setting">
-            <label>Names</label>
+            <span class="Setting__name">Names</span>
             <div class="Segmented" role="group" aria-label="Names" data-setting="titles"><button type="button" data-value="on">Show</button><button type="button" data-value="off">Hide</button></div>
           </div>
           <div class="Setting">
-            <label>Shape</label>
+            <span class="Setting__name">Shape</span>
             <div id="layoutPick"></div>
           </div>
           <div class="Setting">
@@ -187,8 +187,8 @@
             <div class="Stepper"><input type="range" min="1" max="5" id="density"><output id="densityOut" for="density"></output></div>
           </div>
           <div class="Setting">
-            <label>Duplicates</label>
-            <div class="Segmented" role="group" aria-label="Duplicates" data-setting="duplicates"><button type="button" data-value="allow">Allow</button><button type="button" data-value="merge"><svg class="icon Segmented__warn"><use href="#i-alert"/></svg>Merge</button></div>
+            <span class="Setting__name">Duplicates</span>
+            <div class="Segmented" role="group" aria-label="Merge duplicates" data-setting="duplicates"><button type="button" data-value="allow">Allow</button><button type="button" data-value="merge"><svg class="icon Segmented__warn"><use href="#i-alert"/></svg>Merge</button></div>
           </div>
         </section>
         <section class="Section" id="syncSection">
@@ -319,7 +319,7 @@
               <dt><kbd>Ctrl</kbd> <kbd>A</kbd></dt><dd>Select all</dd>
               <dt><kbd>Ctrl</kbd> + click, <kbd>Space</kbd></dt><dd>Select sparks, views or labels</dd>
             <dt><kbd>Shift</kbd> + click</dt><dd>Select a range</dd>
-              <dt><kbd>Del</kbd></dt><dd>Delete what's selected</dd>
+              <dt><kbd>Del</kbd></dt><dd>Delete what's selected or open</dd>
             </dl>
           </div>
         </section>

@@ -20,7 +20,7 @@ import {
 } from '../model.ts'
 import type { Filter, SparkId } from '../model.ts'
 import { hasLabel, inOrder, meant, nameOf, newLabel, noSearch, toFilter } from '../search.ts'
-import { el } from '../ui/dom.ts'
+import { el, selectAll } from '../ui/dom.ts'
 import { editable } from '../ui/editable.ts'
 import { change } from './changes.ts'
 import { tell } from './done.ts'
@@ -191,8 +191,7 @@ export function nameNow(id: ViewId, isNew = false): void {
     { once: true }
   )
   row.scrollIntoView({ block: 'nearest' })
-  input.focus()
-  input.setSelectionRange(0, input.value.length, 'backward') // a long name shows its start
+  selectAll(input)
   if (isNew) naming = { id, revision: store.revision } // after the focus: leaving another field clears it
 }
 

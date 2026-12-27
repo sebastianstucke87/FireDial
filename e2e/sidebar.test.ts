@@ -501,3 +501,17 @@ test('the wheel over the Views | Labels switch changes the list, and each list k
   await is('Labels again', list, 'Labels')
   assert.equal(await at(), 100)
 })
+
+test('the switch brings the open entry into sight in the other list', async () => {
+  const names = Array.from({ length: 30 }, (_, at) => `n${10 + at}`)
+  await seed({ views: ['n39'], sparks: names.map((name) => [name, name, name]) })
+  await switchTo('Views')
+  await show('n39')
+  await switchTo('Labels')
+  await is('the label of the same name', openView, 'n39')
+  await until('in sight', () =>
+    js(`
+      const [row, list] = ['#rows .Row--active', '#rows'].map((selector) => document.querySelector(selector).getBoundingClientRect())
+      return row.top >= list.top && row.bottom <= list.bottom + 1`)
+  )
+})

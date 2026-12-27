@@ -82,6 +82,7 @@ export async function openViewModal(view: View): Promise<void> {
   showFilter()
   const closed = viewModal.open()
   viewNameField.focus()
+  viewNameField.scrollLeft = 0 // Chrome shows the end of a long one
   const saved = (await closed) === 'save'
   if (saved) filterPick.commit()
   previewFilter()

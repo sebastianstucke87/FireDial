@@ -39,6 +39,7 @@ function sample() {
     side: 'views',
     open: all,
     entry: undefined,
+    spent: false,
     ...some
   })
   const on = (entry: EntryKind, some: Partial<Page> = {}): Page =>
@@ -159,6 +160,9 @@ test('a button is armed when a click would do something', () => {
     [page({ marks: nothingElse({ labels: [newsLabel, webLabel] }) }), ['trash', 'merge']],
     [page({ open: news }), ['trash']],
     [page({ open: newsAsLabel }), ['trash']],
+    [page({ open: news, spent: true }), []],
+    [page({ open: newsAsLabel, spent: true }), []],
+    [page({ open: news, spent: true, marks: nothingElse({ sparks }) }), ['trash', 'label-bulk', 'preview-bulk', 'remove-from-view']],
     [page({ open: news, searching: true }), []],
     [page({ open: news, marks: nothingElse({ sparks }) }), ['trash', 'label-bulk', 'preview-bulk', 'remove-from-view']],
     [page({ open: news, marks: nothingElse({ sparks: [beta] }) }), ['trash', 'label-bulk', 'preview-bulk']],

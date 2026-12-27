@@ -487,6 +487,16 @@ test('the search takes included labels, excluded ones and text together', async 
   assert.equal(await js("return document.querySelector('#search').placeholder"), 'Search or enter URL')
 })
 
+test('two labels fit beside the search with the settings open, their signs in sight', async () => {
+  await typeSearch('+web', Key.ENTER)
+  await press('-work', Key.ENTER)
+  await chipsAre('both', 'web', 'not Work')
+  const isCut = (): Promise<boolean> =>
+    js("const chips = document.querySelector('#searchChips'); return chips.scrollWidth > chips.clientWidth || chips.scrollLeft > 0")
+  assert.equal(await isCut(), false, 'whole')
+  await clearSearch()
+})
+
 test('a click on a search chip excludes and includes in turn, and Del or Backspace removes it', async () => {
   await typeSearch('+web', Key.ENTER)
   const chip = '#searchChips .SearchChip'
@@ -788,7 +798,11 @@ test('the search field keeps its size with any number of chips, at any width', a
       )
       assert.ok(cut < 1, `${label}: the whole chip, its × too, ${cut}`)
       const [cursor, inside] = await room()
-      assert.ok(cursor >= 100 && inside, `${index + 1} chips at ${width}: ${cursor} ${inside}`)
+      assert.ok(cursor >= 24 && inside, `${index + 1} chips at ${width}: ${cursor} ${inside}`)
+      await press('x')
+      const [typing, stillInside] = await room()
+      assert.ok(typing >= 100 && stillInside, `${index + 1} chips at ${width}, typing: ${typing} ${stillInside}`)
+      await press(Key.BACK_SPACE)
     }
     assert.ok(await js("return new Set([...document.querySelectorAll('#searchChips .SearchChip')].map((chip) => chip.offsetTop)).size === 1"), 'one line')
     await clearSearch()

@@ -24,6 +24,13 @@ export function closest(event: Event, selector: string): HTMLElement | null {
   return node instanceof HTMLElement ? node : null
 }
 
+// All of the text is selected; a long one shows its start, where Chrome would show the end.
+export function selectAll(input: HTMLInputElement): void {
+  input.focus()
+  input.setSelectionRange(0, input.value.length, 'backward')
+  input.scrollLeft = 0
+}
+
 type Attributes = Record<string, string | number | boolean | undefined>
 type Child = Node | string | null | false | undefined
 

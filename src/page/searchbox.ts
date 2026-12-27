@@ -256,6 +256,7 @@ function renderFound(): void {
 }
 
 function searchTyped(): void {
+  searchChips.scrollLeft = searchChips.scrollWidth // the text took some of its room: the last chip stays whole
   state.search = { ...state.search, text: searchInput.value.trim() }
   state.arrowed = null
   renderFound()

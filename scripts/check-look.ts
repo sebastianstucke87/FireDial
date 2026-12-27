@@ -163,7 +163,7 @@ for (const match of toast.matchAll(COLOR))
 // explains. In dialogs, a field's error and the list of keys are what's there to be read.
 const PAGE = 'src/newtab.html'
 const SAYS = /^(label|button|output|svg|select|textarea)$/
-const SAYING_CLASSES = /\b(SyncStatus|Field__error|Keys|Input)\b/
+const SAYING_CLASSES = /\b(SyncStatus|Setting__name|Field__error|Keys|Input)\b/
 const TEXT_TAGS = /^(p|span|small|em|strong|b|i|a|h\d|dl|dt|dd|ul|ol|li)$/
 const stack: { tag: string; says: boolean; setting: boolean }[] = []
 const page = read(PAGE).replace(/<!--[\s\S]*?-->/g, (comment) => comment.replace(/[^\n]/g, ' '))

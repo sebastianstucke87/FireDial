@@ -727,3 +727,22 @@ test('in every list a label has the icon of labels, whether a view is called so 
   await is('its chip there, too', () => icons('#sparkPick .PickChip'), ['#i-plus'])
   await realClick('#sparkModal [data-close]')
 })
+
+test('a new shape has as many columns as fit it', async () => {
+  await seed({})
+  await edit()
+  const shown = (): Promise<number[]> => js("const columns = document.querySelector('#columns'); return [Number(columns.max), Number(columns.value)]")
+  // what a page opened with the shape has
+  const fits: Record<string, number[]> = {}
+  for (const name of ['Rectangle', 'Panel', 'Square', 'Bar']) {
+    await layout(name)
+    await home()
+    await edit()
+    fits[name] = await shown()
+  }
+  assert.notDeepEqual(fits['Rectangle'], fits['Panel'], 'they differ')
+  for (const name of ['Rectangle', 'Panel', 'Rectangle', 'Square', 'Panel', 'Bar', 'Rectangle']) {
+    await layout(name)
+    await is(name, shown, fits[name] ?? [])
+  }
+})

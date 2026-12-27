@@ -11,7 +11,7 @@ import { driver, is, js, until } from './seeded.ts'
 
 const click = async (xpath: string): Promise<void> => driver.findElement(By.xpath(xpath)).click()
 const group = (name: string): string => `//aside[@id='options']//div[@role='group' and @aria-label='${name}']`
-const sparksGroup = "//aside[@id='options']//section[h3[normalize-space()='Sparks']]//div[@aria-label='Duplicates']"
+const sparksGroup = "//aside[@id='options']//section[h3[normalize-space()='Sparks']]//div[@aria-label='Merge duplicates']"
 const button = (text: string): string => `button[normalize-space()='${text}']`
 const pressed = (xpath: string): Promise<string> => driver.findElement(By.xpath(`${xpath}/button[@aria-pressed='true']`)).getText()
 

@@ -73,7 +73,8 @@ export function heldPage(): Page {
     searching: searching(),
     side: state.side,
     open: activeView(),
-    entry: searching() ? undefined : entryOf(state.active)
+    entry: searching() ? undefined : entryOf(state.active),
+    spent: state.spent
   }
 }
 

@@ -5,13 +5,13 @@ import type { BarAction } from '../held.ts'
 import type { Marks } from '../marks.ts'
 import { previewEntries } from '../menus.ts'
 import type { Spark } from '../model.ts'
-import { $, html } from '../ui/dom.ts'
+import { $, html, targetOf } from '../ui/dom.ts'
 import { ButtonMenu } from '../ui/dropdown.ts'
 import { dropHints, markHint } from '../ui/modal.ts'
 import { run } from './contextmenu.ts'
 import { endDrag } from './dragging.ts'
 import { openLabelModal } from './labeldialog.ts'
-import { heldPage } from './marking.ts'
+import { heldPage, renderBar } from './marking.ts'
 import { clearSearch } from './searchbox.ts'
 import { deleteItems, merge, removeFromPage } from './sparks.ts'
 import { notify, searching, selection, state, store } from './state.ts'
@@ -48,6 +48,7 @@ const previewMenu = new ButtonMenu(html('#previewMenu'), bar['preview-bulk'], ()
 function runBar(action: BarAction, held: Marks): void {
   switch (action) {
     case 'trash':
+      state.spent = true
       void deleteItems(held)
       return
     case 'merge':
@@ -115,7 +116,17 @@ function barTakesDrops(action: 'trash' | 'merge'): void {
   )
 }
 
+// Delete just used takes the open view or label only once something else was done: the pointer left
+// the button, something else was clicked or another key pressed.
+function rearm(event: Event): void {
+  if (!state.spent || (event instanceof KeyboardEvent && event.key === 'Delete')) return
+  if (bar.trash.contains(targetOf(event))) return
+  state.spent = false
+  renderBar()
+}
+
 export function setUpBar(): void {
+  for (const type of ['pointermove', 'click', 'keydown']) document.addEventListener(type, rearm, true)
   // Beside a wide sidebar the icons take two lines: the page keeps clear of both.
   new ResizeObserver(() => {
     document.documentElement.style.setProperty('--bars', `${Math.max(barStart.offsetHeight, 40) + 20}px`)

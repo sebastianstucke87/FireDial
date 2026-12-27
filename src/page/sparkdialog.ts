@@ -180,6 +180,7 @@ export async function openSparkModal(spark?: Spark): Promise<void> {
 
   const closed = sparkModal.open()
   ;(spark ? titleField : urlField).focus()
+  titleField.scrollLeft = 0 // Chrome shows the end of a long one
   if ((await closed) !== 'save') return
 
   const url = toSparkUrl(normalizeUrl(urlField.value))

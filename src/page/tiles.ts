@@ -251,7 +251,7 @@ function upscaledOf(src: string, img: HTMLImageElement): Promise<string> {
 export function thumbBox(preview: { title: string; url: string }, src: string, thumb: ThumbId | null): HTMLElement {
   const box = el('div', { class: 'Thumb' })
   const known = thumb ? colors.get(thumb) : undefined
-  const letter = (): HTMLElement => el('span', { class: 'Letter' }, letterOf(preview))
+  const letter = (): HTMLElement => el('span', { class: 'Letter', 'aria-hidden': 'true' }, letterOf(preview))
   // A web address (from older versions or a backup) would be loaded from its site: the letter instead.
   if (!isStoredImage(src)) {
     box.append(letter())

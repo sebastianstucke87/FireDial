@@ -9,6 +9,7 @@ export function clearable(input: HTMLInputElement, more?: { filled: () => boolea
   const button = el('button', { type: 'button', class: 'Strip Clear', 'aria-label': 'Clear', tabindex: -1 }, icon('x'))
   const refresh = (): void => {
     button.hidden = !input.value && !more?.filled()
+    input.toggleAttribute('data-typed', input.value !== '') // for the styles
   }
   button.addEventListener('click', (event) => {
     event.preventDefault() // the button sits inside a label

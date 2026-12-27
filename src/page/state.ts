@@ -24,6 +24,7 @@ import type { Entry, KeptSearch } from './back.ts'
 interface State {
   active: ViewId
   draftFilter: { view: ViewId; rule: Filter } | null // a filter being edited, shown live
+  spent: boolean // Delete was just used, and nothing else since: see setUpBar
   search: Search
   arrowed: Chip | null // the label offered that an arrow key highlighted
   editing: boolean
@@ -48,6 +49,7 @@ interface State {
 export const state: State = {
   active: ViewId.parse(0),
   draftFilter: null,
+  spent: false,
   search: noSearch(),
   arrowed: null,
   editing: false,

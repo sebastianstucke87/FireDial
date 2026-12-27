@@ -7,7 +7,7 @@ import { accentOf, arrange, knownLabels, LabelName, membersOf, sameLabel, ViewId
 import type { LabelSort, Sort, Spark, View, ViewSort } from '../model.ts'
 import { finds, meant } from '../search.ts'
 import { browserKeyValue } from '../store.ts'
-import { $$, el, html, icon } from '../ui/dom.ts'
+import { $$, el, html, icon, selectAll } from '../ui/dom.ts'
 import { Dropdown, part } from '../ui/dropdown.ts'
 import type { Choice } from '../ui/dropdown.ts'
 import { closedByKey } from '../ui/editable.ts'
@@ -86,12 +86,13 @@ export function renderViews(): void {
     part('Views', choices([...builtIn, ...own]), state.active, openView),
     ...(labels.length ? [part('Labels', choices(labels), state.active, openView)] : [])
   ])
+  const isFound = searching() // by name, whatever is open behind the search
   const sparksPart = isLabelId(state.active)
-    ? part('Sparks', LABEL_SORT_CHOICES, store.doc.prefs.labelSort, setLabelSort)
-    : part('Sparks', SORT_CHOICES, isListedId(state.active) ? 'name' : (activeView()?.sort ?? 'manual'), setSort)
+    ? part('Sparks', LABEL_SORT_CHOICES, isFound ? 'name' : store.doc.prefs.labelSort, setLabelSort)
+    : part('Sparks', SORT_CHOICES, isFound || isListedId(state.active) ? 'name' : (activeView()?.sort ?? 'manual'), setSort)
   const { labelListSort, viewSort } = store.doc.prefs
   sortPick.setParts([
-    sparksPart,
+    { ...sparksPart, isOff: isFound },
     part('Views', LIST_SORT_CHOICES, viewSort, setViewSort),
     part('Labels', LIST_SORT_CHOICES, labelListSort, setLabelListSort) // both, whichever is listed
   ])
@@ -202,6 +203,9 @@ function flipTo(next: Side): void {
   const same = label === null ? undefined : next === 'labels' ? lists.label(store.doc, label) : viewTitled(store.doc.views, label)
   if (same) {
     openView(same.id, true)
+    viewRows()
+      .find((row) => viewIdOf(row) === same.id)
+      ?.scrollIntoView({ block: 'nearest' })
     return
   }
   rememberView()
@@ -226,8 +230,7 @@ export function visibleSparks(): Spark[] {
 export function focusViewName(id: ViewId): void {
   const input = document.querySelector(`#rows .Row[data-id="${id}"] .NameInput`)
   if (!(input instanceof HTMLInputElement)) return
-  input.focus()
-  input.select()
+  selectAll(input)
 }
 
 // For the keyboard, which was in the view's field; not when something else has the focus by now.

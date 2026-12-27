@@ -222,7 +222,7 @@ test('all nine modals are built the same', async () => {
 test('the sidebar is called Settings, with an icon and a title per section', async () => {
   await home()
   await edit()
-  const labels = await js<string[]>("return [...document.querySelectorAll('.Options .Setting > label')].map((label) => label.innerText)")
+  const labels = await js<string[]>("return [...document.querySelectorAll('.Options .Setting > :is(label, .Setting__name)')].map((label) => label.innerText)")
   assert.deepEqual(labels, [
     'Counts',
     'Labels',

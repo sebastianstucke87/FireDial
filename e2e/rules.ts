@@ -163,6 +163,10 @@ const THEN: readonly Phrase[] = [
   ],
   [`beside Undo it says ${NAME}`, (text = '') => is('beside Undo', () => tallyText(driver), text)],
   ['beside Undo it says nothing', () => is('beside Undo', () => tallyText(driver), '')],
+  [
+    "the sparks can't be sorted",
+    () => is('the choices for sparks', () => js("return document.querySelectorAll('#viewSort [aria-label=Sparks] .Dropdown__option:not(:disabled)').length"), 0)
+  ],
   // the button beside the search
   [
     `${NAME} is off`,
