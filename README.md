@@ -64,14 +64,8 @@ Words used in the code, enforced by `npm test`:
 
 ## Trust
 
-- FireDial collects no data: [privacy policy](https://firedial.org/privacy.html). Sync is optional and goes to your own Google Drive or OneDrive.
-- FireDial is not for sale.
-- FireDial is published at:
-  - Website: [firedial.org](https://firedial.org/)
-  - GitHub: [github.com/sebastianstucke87/FireDial](https://github.com/sebastianstucke87/FireDial)
-  - Google, Chrome Web Store: [chromewebstore.google.com/detail/khflkpkeicdbceieebokdclnedonmphk](https://chromewebstore.google.com/detail/khflkpkeicdbceieebokdclnedonmphk)
-  - Mozilla, Firefox Add-ons: [addons.mozilla.org/firefox/addon/firedial](https://addons.mozilla.org/firefox/addon/firedial)
+FireDial collects no data, takes no money and is not for sale.
 
-  Anything else claiming to be FireDial is fake; report it to the organization that hosts it. FireDial takes no money: no donations, no payments, no sponsors. Anyone asking for money in FireDial's name is a scam.
-
-- Contact: [Open an issue](https://github.com/sebastianstucke87/FireDial/issues) or [report a vulnerability](https://github.com/sebastianstucke87/FireDial/security/advisories/new).
+- **Privacy:** [what FireDial handles and where it stays](https://firedial.org/privacy.html).
+- **Official:** [firedial.org](https://firedial.org/), [GitHub](https://github.com/sebastianstucke87/FireDial), [Chrome Web Store](https://chromewebstore.google.com/detail/khflkpkeicdbceieebokdclnedonmphk) and [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/firedial). Anything else called FireDial is fake. Anyone asking for money in its name is a scam.
+- **Contact:** [open an issue](https://github.com/sebastianstucke87/FireDial/issues) or [report a vulnerability](https://github.com/sebastianstucke87/FireDial/security/advisories/new).
