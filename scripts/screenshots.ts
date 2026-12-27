@@ -1,11 +1,13 @@
 // Every picture of FireDial in the README and the stores, made anew from the build: nothing is edited by hand.
 // Run after npm run build: node scripts/screenshots.ts [name...], names: views search explain tidy edit promo.
-// - Five screenshots, 2560x1600 (1280x800 at 2x), into browsers/shared/screenshots/, and at 1280x800, all the Chrome
-//   Web Store takes, into browsers/chrome/store/screenshots/. views, search and edit are the page with the
-//   examples, each one feature in a theme, color and shape of its own; explain and tidy are composed of pieces of it.
-// - The promo tiles: browsers/shared/promo-small.png (440x280), browsers/chrome/store/promo-marquee.png (1400x560).
+// - Five screenshots, 2560x1600 (1280x800 at 2x), for the README into browsers/shared/screenshots/. views, search and
+//   edit are the page with the examples, each one feature in a theme, color and shape of its own; explain and tidy are
+//   composed of pieces of it.
+// - What each store takes, all of it, into browsers/<browser>/store/: the screenshots, numbered in the order to upload
+//   them (Chrome and Edge only take 1280x800), and for Chrome and Edge the promo tiles, 440x280 and 1400x560.
 // Each starts in a browser of its own, so none depends on another. The sites' icons are in screenshot-icons.json, as
-// they were when fetched: take one out to fetch it anew. OUT=folder puts everything there instead, to look at it first.
+// they were when fetched: take one out to fetch it anew. OUT=folder puts everything there instead of
+// browsers/, to look at it first.
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { By, Key } from 'selenium-webdriver'
@@ -17,12 +19,10 @@ import { loadIcons } from '../src/favicons.ts'
 
 const only = process.argv.slice(2)
 const wants = (name: string): boolean => !only.length || only.includes(name)
-const test = process.env['OUT']
-const shots = test ?? 'browsers/shared/screenshots'
-const chromeStore = test ? `${test}/chrome` : 'browsers/chrome/store'
-const small = `${chromeStore}/screenshots`
+const out = process.env['OUT'] ?? 'browsers'
+const ORDER = ['views', 'search', 'explain', 'edit', 'tidy'] // of the screenshots in the stores
 const ICONS = 'scripts/screenshot-icons.json'
-for (const folder of [shots, small]) mkdirSync(folder, { recursive: true })
+for (const folder of ['shared', 'chrome/store', 'edge/store', 'firefox/store']) mkdirSync(`${out}/${folder}/screenshots`, { recursive: true })
 
 let driver: Awaited<ReturnType<typeof startChromium>>['driver']
 const js = <T>(code: string, ...args: unknown[]): Promise<T> => driver.executeScript<T>(code, ...args)
@@ -100,18 +100,20 @@ async function extras(value: 'on' | 'off'): Promise<void> {
   await stored('showUnlabeled', value === 'on')
 }
 
-const capture = async (file: string): Promise<void> => {
+const capture = async (...files: string[]): Promise<void> => {
   // The first-visit nudge (a chevron) would sit on what it points at, a notification on the sparks.
   await js(`document.querySelectorAll('.ScrollEdge--fresh').forEach((edge) => edge.classList.remove('ScrollEdge--fresh'))
     document.querySelector('#firedial-toasts')?.remove()`)
   await driver.sleep(1200)
-  writeFileSync(file, await driver.takeScreenshot(), 'base64')
+  const picture = await driver.takeScreenshot()
+  for (const file of files) writeFileSync(`${out}/${file}`, picture, 'base64')
 }
 
 async function save(name: string): Promise<void> {
-  await capture(`${shots}/${name}.png`)
+  const numbered = `store/screenshots/${ORDER.indexOf(name) + 1}-${name}.png`
+  await capture(`shared/screenshots/${name}.png`, `firefox/${numbered}`)
   await viewport(1280, 800, 1)
-  await capture(`${small}/${name}.png`)
+  await capture(`chrome/${numbered}`, `edge/${numbered}`)
   await viewport(1280, 800, 2)
   console.log(name)
 }
@@ -423,12 +425,12 @@ async function promoTile(): Promise<void> {
   )
   const travel = tileOf('Travel', '#7db4fc', '<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0z"/><circle cx="12" cy="10" r="3"/>')
   const [blue, violet] = [tileOf('', '#2563eb'), tileOf('', '#7c3aed')] // cut off at the sides
-  await promoOf(`${test ?? 'browsers/shared'}/promo-small.png`, 440, 1, [blue, ...three, violet], symbol, font)
-  await promoOf(`${chromeStore}/promo-marquee.png`, 700, 2, [blue, games, ...three, travel, violet], symbol, font)
+  await promoOf('small', 440, 1, [blue, ...three, violet], symbol, font)
+  await promoOf('large', 700, 2, [blue, games, ...three, travel, violet], symbol, font)
 }
 
 // width: at a height of 280; scale: how much larger the picture is.
-async function promoOf(file: string, width: number, scale: number, cards: string[], symbol: string, font: string): Promise<void> {
+async function promoOf(size: 'small' | 'large', width: number, scale: number, cards: string[], symbol: string, font: string): Promise<void> {
   await viewport(width, 280, scale)
   await driver.get('about:blank')
   await driver.executeAsyncScript(
@@ -452,8 +454,8 @@ async function promoOf(file: string, width: number, scale: number, cards: string
     <p>Speed dial for your bookmarks</p>
     <section>${cards.join('')}</section>`
   )
-  await capture(file)
-  console.log(file)
+  await capture(`chrome/store/promo-${size}.png`, `edge/store/promo-${size}.png`)
+  console.log(`promo-${size}`)
 }
 
 for (const [name, scene] of Object.entries(scenes)) {

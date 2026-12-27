@@ -13,7 +13,7 @@ import type { Duplex } from 'node:stream'
 import { after, before, beforeEach, test } from 'node:test'
 import { By, Key } from 'selenium-webdriver'
 import firefox from 'selenium-webdriver/firefox.js'
-import { click, driver, edit, is, js, press, seed, stored, texts, tiles, toasts, told, undo, until, visible } from './seeded.ts'
+import { click, driver, edit, is, js, press, ready, seed, stored, texts, tiles, toasts, told, undo, until, visible } from './seeded.ts'
 import type { Seed } from './seeded.ts'
 
 const EMAIL = 'someone@example.com'
@@ -290,6 +290,7 @@ before(async () => {
   })
   const address: string | AddressInfo | null = proxy.address()
   assert.ok(address !== null && typeof address === 'object')
+  await ready
   await driver.setContext(firefox.Context.CHROME)
   await js(
     `const numbers = { 'network.proxy.http_port': arguments[0], 'network.proxy.ssl_port': arguments[0], 'security.cert_pinning.enforcement_level': 0, 'network.proxy.type': 1 }

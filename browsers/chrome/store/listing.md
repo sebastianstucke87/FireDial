@@ -36,15 +36,15 @@ English
 
 ### Screenshots
 
-`browsers/chrome/store/screenshots/`: the pictures of `browsers/shared/screenshots/` at 1280×800, the only size the store takes, made with them. Upload in the order of `browsers/firefox/store/listing.md`.
+`store/screenshots/`, 1280×800, the only size the store takes, in the order of their numbers. Made with `npm run build && node scripts/screenshots.ts`, as the promo tiles are.
 
 ### Small promo tile
 
-`browsers/shared/promo-small.png` (440×280), made with the screenshots.
+`store/promo-small.png` (440×280)
 
 ### Marquee promo tile
 
-`browsers/chrome/store/promo-marquee.png` (1400×560), made with the screenshots.
+`store/promo-large.png` (1400×560)
 
 ### Homepage URL
 

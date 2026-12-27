@@ -174,7 +174,7 @@ export async function closeTabs(what: string, opened: number): Promise<void> {
   await driver.switchTo().window(current)
 }
 
-before(async () => {
+async function setUp(): Promise<void> {
   await new Promise((resolve) => server.once('listening', resolve))
   const address: string | AddressInfo | null = server.address()
   assert.ok(address !== null && typeof address === 'object')
@@ -189,7 +189,10 @@ before(async () => {
   mouse = mouseOf(driver)
   await installFireDial(driver)
   await driver.manage().window().setRect({ width: 1400, height: 900 })
-})
+}
+// Node starts all before hooks at once: one that uses the driver waits for this first.
+export const ready = setUp()
+before(() => ready)
 
 after(async () => {
   await driver.quit()
