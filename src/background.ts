@@ -4,6 +4,7 @@
 // "New view" adds to a new view, named automatically; rename it in FireDial.
 // "Remove from FireDial" deletes sparks with the same link or page. Extensions learn the
 // page only with the click, so it's always enabled and the click finds out.
+// A click on FireDial's button in Firefox adds the page as All does.
 // Also keeps the native bookmarks in sync with the store.
 
 import './start.ts'
@@ -62,6 +63,7 @@ function rebuildMenu(): void {
 
 interface MenuTarget {
   linkUrl?: string | undefined
+  linkText?: string | undefined
   pageUrl?: string | undefined
 }
 
@@ -103,7 +105,7 @@ async function tabIcon(tab: browser.tabs.Tab): Promise<string> {
   return tab.url ? thisBrowser.iconOf(tab.url) : ''
 }
 
-async function addSpark(info: browser.menus.OnClickData, tab: browser.tabs.Tab | undefined, viewId: ViewId | null): Promise<void> {
+async function addSpark(info: MenuTarget, tab: browser.tabs.Tab | undefined, viewId: ViewId | null): Promise<void> {
   const isLink = Boolean(info.linkUrl)
   const url = toSparkUrl(targetUrl(info, tab))
   if (!url || url.startsWith(browser.runtime.getURL(''))) return
@@ -133,7 +135,7 @@ async function addSpark(info: browser.menus.OnClickData, tab: browser.tabs.Tab |
   if (spark) await toast(tab, 'Added to FireDial', spark)
 }
 
-async function removeSpark(info: browser.menus.OnClickData, tab: browser.tabs.Tab | undefined): Promise<void> {
+async function removeSpark(info: MenuTarget, tab: browser.tabs.Tab | undefined): Promise<void> {
   const url = targetUrl(info, tab)
   await store.load()
   if (!inFireDial(url)) {
@@ -153,6 +155,13 @@ browser.menus.onClicked.addListener((info, tab) => {
   else if (id === REMOVE) void removeSpark(info, tab)
   else if (id.startsWith(ADD_PREFIX)) void addSpark(info, tab, ViewId.parse(Number(id.slice(ADD_PREFIX.length))))
 })
+
+async function addPage(tab: browser.tabs.Tab): Promise<void> {
+  await store.load()
+  const all = store.doc.views.find((view) => view.kind === 'all')
+  if (all) await addSpark({}, tab, all.id)
+}
+thisBrowser.onButton((tab) => void addPage(tab))
 
 // Images of undone history pile up slowly: once a day is plenty.
 async function dailyCleanup(): Promise<void> {

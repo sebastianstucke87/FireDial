@@ -28,6 +28,9 @@
   "chrome_settings_overrides": {
     "homepage": "newtab.html"
   },
+  "action": {
+    "default_title": "Add to FireDial"
+  },
   "icons": {
     "48": "icons/icon.svg",
     "96": "icons/icon.svg"

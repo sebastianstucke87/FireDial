@@ -48,6 +48,8 @@ type Tab = Pick<browser.tabs.Tab, 'id' | 'windowId'>
 export interface Browser {
   readonly product: string // the browser as the user knows it, for the Sync section's device name
   readonly menuContexts: browser.menus.ContextType[]
+  // A click on FireDial among the extensions, for pages that block the context menu.
+  onButton(listener: (tab: browser.tabs.Tab) => void): void
   readonly bookmarks: BookmarkTree
   // Sites the browser keeps closed to add-ons, site access or not.
   readonly closedSites: ReadonlySet<string>

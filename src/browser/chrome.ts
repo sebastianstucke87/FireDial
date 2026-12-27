@@ -23,6 +23,8 @@ export function chromeFor(product: string): Browser {
     product,
     // Chrome has no menu on tabs.
     menuContexts: ['all'],
+    // Without a button in the manifest, a click opens the menu itself.
+    onButton: () => undefined,
     bookmarks: chromeBookmarks(),
     closedSites: new Set(['https://chrome.google.com', 'https://chromewebstore.google.com']),
     // Chrome keeps the icons of sites it has been to, which need no site access.

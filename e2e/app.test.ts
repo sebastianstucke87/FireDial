@@ -1496,6 +1496,38 @@ test('About shows the logo as big as the sidebar does, centered, and Undo and Re
   assert.equal(await js("return getComputedStyle(document.querySelector('#history')).columnGap"), '3px')
 })
 
+test("on a page without a context menu, a click on FireDial among Firefox's extensions adds it, without a label; the menu is there too", async () => {
+  await driver.get(`${base}/blocked`)
+  await js("document.addEventListener('contextmenu', (event) => event.preventDefault())")
+  await driver
+    .actions()
+    .contextClick(driver.findElement(By.css('body')))
+    .perform()
+  await driver.setContext(firefox.Context.CHROME)
+  assert.equal(await js("return document.getElementById('contentAreaContextMenu').state"), 'closed')
+  const item = "document.querySelector('#unified-extensions-panel .unified-extensions-item[data-extensionid^=firedial]')"
+  await js("document.getElementById('unified-extensions-button').click()")
+  await until('the extensions', () => js(`return Boolean(${item}?.getBoundingClientRect().height)`))
+  await js(`${item}.querySelector('.unified-extensions-item-menu-button').click()`)
+  const menu = "document.getElementById('unified-extensions-context-menu')"
+  await until('its menu', () => js(`return ${menu}.state === 'open'`))
+  const entries = await js<string[]>(`
+    const root = [...${menu}.children].find((node) => node.label === 'Add to FireDial')
+    return [...root.menupopup.children].map((node) => node.localName === 'menuseparator' ? '---' : node.label)`)
+  assert.deepEqual(entries.slice(0, 3), ['Add view', 'Delete from FireDial', '---'])
+  assert.ok(entries.includes('All'), entries.join())
+  await js(`${menu}.hidePopup()`)
+  await js(`${item}.querySelector('.unified-extensions-item-action-button').click()`)
+  await driver.setContext(firefox.Context.CONTENT)
+  await until('added', async () => (await notification()) === 'Added to FireDial')
+  await home()
+  const added = (await stored<{ url: string; labels: string[]; thumb: string | null }[]>('sparks')).filter((spark) => spark.url === `${base}/blocked`)
+  assert.deepEqual(
+    added.map(({ labels, thumb }) => [labels, thumb !== null]),
+    [[[], true]]
+  )
+})
+
 test('Delete from FireDial in the menu takes the page out and says so there', async () => {
   await driver.get(`${base}/dropped`)
   await pickInMenu('All')

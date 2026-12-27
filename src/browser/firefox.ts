@@ -21,6 +21,10 @@ export function firefox(): Browser {
   return {
     product: 'Firefox',
     menuContexts: ['all', 'tab'],
+    // The menu is on the button's right-click.
+    onButton: (listener) => {
+      browser.action.onClicked.addListener(listener)
+    },
     bookmarks: firefoxBookmarks(),
     closedSites: new Set(),
     // Firefox gives the tab's icon itself, and keeps no copies to ask for.

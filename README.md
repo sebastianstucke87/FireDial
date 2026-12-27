@@ -20,7 +20,7 @@ Minimal speed dial for your bookmarks in Firefox and Chrome! Completely free and
 
 ## Usage
 
-- Right-click a page or link: **Add to FireDial**.
+- Right-click a page or link: **Add to FireDial**. If a page blocks it, click FireDial among the extensions: Firefox adds the page, Chrome opens the menu.
 - **Edit**: settings, bookmark import, examples, backups, resets. **About** in Edit: keys and clicks.
 - Views show sparks by label, e.g. _Work or News_, _all but Private_.
 - **Views | Labels** in the sidebar: labels open, rename, merge and delete like views.
