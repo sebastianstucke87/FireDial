@@ -40,7 +40,11 @@ English
 
 ### Small promo tile
 
-`browsers/shared/promo-small.png` (440×280), made with the screenshots. No marquee tile.
+`browsers/shared/promo-small.png` (440×280), made with the screenshots.
+
+### Marquee promo tile
+
+`browsers/shared/promo-marquee.png` (1400×560), made with the screenshots.
 
 ### Homepage URL
 

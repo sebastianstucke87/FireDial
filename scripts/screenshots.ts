@@ -3,7 +3,7 @@
 // - Five screenshots, 2560x1600 (1280x800 at 2x), into browsers/shared/screenshots/, and copies of 1280x800 for the
 //   Chrome Web Store and Edge Add-ons into screenshots-chrome.local/. views, search and edit are the page with the
 //   examples, each one feature in a theme, color and shape of its own; explain and tidy are composed of pieces of it.
-// - The small promo tile into browsers/shared/promo-small.png.
+// - The promo tiles into browsers/shared/: promo-small.png (440x280), promo-marquee.png (1400x560, Chrome Web Store only).
 // Each starts in a browser of its own, so none depends on another. The sites' icons are in screenshot-icons.json, as
 // they were when fetched: take one out to fetch it anew. OUT=folder puts everything there instead, to look at it first.
 
@@ -20,7 +20,7 @@ const wants = (name: string): boolean => !only.length || only.includes(name)
 const test = process.env['OUT']
 const shots = test ?? 'browsers/shared/screenshots'
 const small = test ? `${test}/small` : 'screenshots-chrome.local'
-const promo = test ? `${test}/promo-small.png` : 'browsers/shared/promo-small.png'
+const promos = test ?? 'browsers/shared'
 const ICONS = 'scripts/screenshot-icons.json'
 for (const folder of [shots, small]) mkdirSync(folder, { recursive: true })
 
@@ -411,14 +411,25 @@ async function promoTile(): Promise<void> {
   const font = readFileSync('src/fonts/onest-latin.woff2').toString('base64')
   const tileOf = (name: string, color: string, drawing = ''): string =>
     `<div><i style="background:${color}"><svg viewBox="0 0 24 24">${drawing}</svg></i>${name}</div>`
-  const cards = [
-    tileOf('', '#2563eb'),
+  const three = [
     tileOf('News', '#22d3ee', '<path d="M4 5h13v14H6a2 2 0 0 1-2-2zM17 9h3v8a2 2 0 0 1-2 2M7.5 9h6M7.5 12.5h6M7.5 16h4"/>'),
     tileOf('Music', '#a3e635', '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>'),
-    tileOf('Recipes', '#facc15', '<path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2M7 2v20M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3zm0 0v7"/>'),
-    tileOf('', '#7c3aed')
+    tileOf('Recipes', '#facc15', '<path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2M7 2v20M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3zm0 0v7"/>')
   ]
-  await viewport(440, 280, 1)
+  const games = tileOf(
+    'Games',
+    '#c4a7fd',
+    '<path d="M6 11h4M8 9v4M15 12h.01M18 10h.01M17.3 5H6.7a4 4 0 0 0-4 3.6C2.6 9.4 2 14.5 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.4-1.4a2 2 0 0 1 1.4-.6h4.4a2 2 0 0 1 1.4.6L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.5-.6-6.6-.7-7.4a4 4 0 0 0-4-3.6z"/>'
+  )
+  const travel = tileOf('Travel', '#7db4fc', '<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0z"/><circle cx="12" cy="10" r="3"/>')
+  const [blue, violet] = [tileOf('', '#2563eb'), tileOf('', '#7c3aed')] // cut off at the sides
+  await promoOf('promo-small', 440, 1, [blue, ...three, violet], symbol, font)
+  await promoOf('promo-marquee', 700, 2, [blue, games, ...three, travel, violet], symbol, font)
+}
+
+// width: at a height of 280; scale: how much larger the picture is.
+async function promoOf(name: string, width: number, scale: number, cards: string[], symbol: string, font: string): Promise<void> {
+  await viewport(width, 280, scale)
   await driver.get('about:blank')
   await driver.executeAsyncScript(
     `const [html, done] = arguments
@@ -432,7 +443,7 @@ async function promoTile(): Promise<void> {
       .Logo__flame { fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }
       p { margin: 16px 0 24px; font-size: 25px; font-weight: 600; letter-spacing: -0.01em; white-space: nowrap }
       section { display: flex; gap: 12px }
-      div { width: 126px; height: 91px; flex: none; border-radius: 12px; padding: 4px; background: #fff; color: #18181b; font: 500 12px/17px Onest; text-align: center }
+      div { width: ${width > 440 ? 120 : 126}px; height: 91px; flex: none; border-radius: 12px; padding: 4px; background: #fff; color: #18181b; font: 500 12px/17px Onest; text-align: center }
       i { display: grid; place-items: center; height: 66px; border-radius: 9px }
       i svg { width: 32px; fill: none; stroke: #18181b; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }
     </style>
@@ -441,8 +452,8 @@ async function promoTile(): Promise<void> {
     <p>Speed dial for your bookmarks</p>
     <section>${cards.join('')}</section>`
   )
-  await capture(promo)
-  console.log('promo')
+  await capture(`${promos}/${name}.png`)
+  console.log(name)
 }
 
 for (const [name, scene] of Object.entries(scenes)) {
