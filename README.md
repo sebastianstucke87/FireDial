@@ -57,11 +57,6 @@ To load it until Firefox restarts:
 2. Click `Load Temporary Add-on...`
 3. Pick `dist/firefox/manifest.json`
 
-Words used in the code, enforced by `npm test`:
-
-- **Browser** (`firefox`, `chrome`, `edge`): where FireDial runs. Names folders, code and `dist`. What differs per browser lives in `src/browser/`.
-- **Store** (Firefox Add-ons, Chrome Web Store, Edge Add-ons): where FireDial is published. Names GitHub environments, secrets and `browsers/<browser>/store/`.
-
 ## Trust
 
 FireDial collects no data, takes no money and is not for sale.
