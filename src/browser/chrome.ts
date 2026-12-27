@@ -1,5 +1,5 @@
 import { blobToDataUrl, faviconPath } from '../images.ts'
-import { allSites } from './shared.ts'
+import { allSites, searchPlace } from './shared.ts'
 import type { Browser, BookmarkTree } from './shared.ts'
 
 // Chrome has no type and no separators: a folder is a node without an address. Other Bookmarks is
@@ -23,6 +23,8 @@ export function chromeFor(product: string): Browser {
     product,
     // Chrome has no menu on tabs.
     menuContexts: ['all'],
+    // Without a button in the manifest, a click opens the menu itself.
+    onButton: () => undefined,
     bookmarks: chromeBookmarks(),
     closedSites: new Set(['https://chrome.google.com', 'https://chromewebstore.google.com']),
     // Chrome keeps the icons of sites it has been to, which need no site access.
@@ -57,7 +59,7 @@ export function chromeFor(product: string): Browser {
     dropSyncAccess: () => Promise.resolve(),
     // Chrome can't list the search engines: there's only its default one.
     searchEngines: () => Promise.resolve([]),
-    searchWeb: (search, query) => search.query({ text: query, disposition: 'CURRENT_TAB' }),
+    searchWeb: (search, query, _engine, tab) => search.query({ text: query, ...searchPlace(tab) }),
     // In web pages, older Chrome has no browser.*, only chrome.*.
     pageApi: 'chrome'
   }

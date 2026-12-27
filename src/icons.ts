@@ -34,7 +34,7 @@ function isIcon(src: unknown): src is string {
 export function originOf(url: string): string | null {
   try {
     const { origin, protocol } = new URL(url)
-    return /^https?:$/.test(protocol) ? origin : null
+    return ['http:', 'https:'].includes(protocol) ? origin : null
   } catch {
     return null
   }

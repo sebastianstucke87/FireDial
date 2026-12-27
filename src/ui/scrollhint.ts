@@ -40,9 +40,12 @@ export function scrollHints(list: HTMLElement, name = ''): void {
     const at = base.getBoundingClientRect()
     const left = `${box.left - at.left - base.clientLeft + base.scrollLeft + list.clientLeft}px`
     const y = box.top - at.top - base.clientTop + base.scrollTop + list.clientTop
+    // Not under our scrollbar: its room is what the right padding has more than the left.
+    const style = list.classList.contains('Scrolls') ? getComputedStyle(list) : null
+    const room = style ? Math.max(0, Number.parseFloat(style.paddingRight) - Number.parseFloat(style.paddingLeft)) : 0
     for (const edge of [top, bottom]) {
       edge.style.left = left
-      edge.style.width = `${list.clientWidth}px`
+      edge.style.width = `${list.clientWidth - room}px`
     }
     top.style.top = `${y}px`
     bottom.style.top = `${y + list.clientHeight}px`

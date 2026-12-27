@@ -89,8 +89,7 @@ jobs:
 
   release:
     runs-on: ubuntu-24.04
-    # A pull request that changes much can mutate almost everything: about 15 min on top of the tests.
-    timeout-minutes: 45
+    timeout-minutes: 15
     env:
       RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') }}
     steps:
@@ -125,55 +124,24 @@ jobs:
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main
           echo "FIREDIAL_VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
 
-      - run: npm test
+      # npm test without the browser tests, which the job e2e runs beside this one.
+      - run: |
+          npm run lint
+          npm run build
+          npx web-ext lint --source-dir dist/firefox
+          npx vitest run
 
-      # Mutation testing: the unit tests must notice changed logic, see stryker.config.json for the bar.
-      # Incremental: results of the last run are reused, only mutants in changed code or under changed tests run again.
-      # A tag runs everything once more before it is released, in the jobs mutation-shard and mutation.
-      - uses: actions/cache/restore@v6.1.0
-        if: env.RELEASE != 'true'
-        with:
-          path: reports/stryker-incremental.json
-          key: stryker2-${{ github.sha }}
-          restore-keys: stryker2-
-      - id: mutate
-        if: env.RELEASE != 'true'
-        run: npm run mutate
-      - uses: actions/cache/save@v6.1.0
-        if: always() && steps.mutate.outcome != 'skipped' && hashFiles('reports/stryker-incremental.json') != ''
-        with:
-          path: reports/stryker-incremental.json
-          key: stryker2-${{ github.sha }}
-      # The report as one self-contained HTML file on the run page, also when the bar is missed.
-      # Named date_commit_mutation.html; a pull request names its own head commit, not the merge commit.
-      # Unarchived, the artifact takes the file's name, so the file is copied to that name.
-      # Stryker's floating logo (bottom right, no option to turn it off) is left out of the copy.
-      - name: Name the mutation report
-        if: always() && steps.mutate.outcome != 'skipped'
-        env:
-          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: |
-          name="$(date -u +%F)_${SHA::7}_mutation.html"
-          mkdir -p reports/upload
-          [ -f reports/mutation.html ] && perl -0pe 's{<svg[^>]*class="stryker-image".*?</svg>}{}s' reports/mutation.html > "reports/upload/$name" || true
-      - uses: actions/upload-artifact@v7.0.2
-        if: always() && steps.mutate.outcome != 'skipped'
-        with:
-          path: reports/upload/*_mutation.html
-          archive: false
-          if-no-files-found: warn
-
-  # A tag mutates everything, split over parallel jobs by scripts/mutation-shards.ts: about 5 min
-  # instead of 15. They start with the release job; the job mutation joins their reports.
-  mutation-shard:
-    name: Mutation shard ${{ matrix.shard }}
-    if: startsWith(github.ref, 'refs/tags/v')
+  # The browser tests, split over parallel jobs by scripts/e2e-shards.ts: Firefox in shards 1 to 6,
+  # Chrome and Edge in 7. They build what the release job builds.
+  e2e:
+    name: Browser tests ${{ matrix.shard }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 15
     strategy:
+      fail-fast: false
       matrix:
-        # One per shard of scripts/mutation-shards.ts.
-        shard: [1, 2, 3, 4]
+        # One per shard of scripts/e2e-shards.ts.
+        shard: [1, 2, 3, 4, 5, 6, 7]
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -183,11 +151,57 @@ jobs:
           node-version: 26
           package-manager-cache: false
       - run: npm ci
-      - run: |
+      - name: Take the version from the tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: echo "FIREDIAL_VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+      - run: npm run build
+      - run: node scripts/e2e-shards.ts run "$SHARD"
+        env:
+          SHARD: ${{ matrix.shard }}
+          JOBS: ${{ strategy.job-total }}
+
+  # Mutation testing: the unit tests must notice changed logic, see stryker.config.json for the bar.
+  # Split over parallel jobs by scripts/mutation-shards.ts; the job mutation joins their reports.
+  # Each shard reuses the results of its last run: only mutants in changed code or under changed tests
+  # run again. A tag runs everything once more before it is released.
+  mutation-shard:
+    name: Mutation shard ${{ matrix.shard }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # One per shard of scripts/mutation-shards.ts.
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - run: npm ci
+      - uses: actions/cache/restore@v6.1.0
+        if: env.RELEASE != 'true'
+        with:
+          path: reports/stryker-incremental.json
+          key: stryker3-${{ matrix.shard }}-${{ github.sha }}
+          restore-keys: stryker3-${{ matrix.shard }}-
+      - id: mutate
+        run: |
           node scripts/mutation-shards.ts config "$SHARD"
           npx stryker run reports/stryker-shard.json
         env:
           SHARD: ${{ matrix.shard }}
+          JOBS: ${{ strategy.job-total }}
+      - uses: actions/cache/save@v6.1.0
+        if: env.RELEASE != 'true'
+        with:
+          path: reports/stryker-incremental.json
+          key: stryker3-${{ matrix.shard }}-${{ github.sha }}
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: mutation-shard-${{ matrix.shard }}
@@ -196,10 +210,11 @@ jobs:
           retention-days: 1
 
   # Joins the shards' reports, fails below the bar of stryker.config.json and puts the report on the
-  # run page as one HTML file, named like the release job's.
+  # run page as one self-contained HTML file, also when the bar is missed. It is named
+  # date_commit_mutation.html; a pull request names its own head commit, not the merge commit.
+  # Unarchived, the artifact takes the file's name, so the file is copied to that name.
   mutation:
-    needs: mutation-shard
-    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [mutation-shard]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -220,9 +235,11 @@ jobs:
         run: node scripts/mutation-shards.ts merge reports/shards/*.json
       - name: Name the mutation report
         if: always() && steps.merge.outcome != 'skipped'
+        env:
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           mkdir -p reports/upload
-          [ -f reports/mutation.html ] && cp reports/mutation.html "reports/upload/$(date -u +%F)_${GITHUB_SHA::7}_mutation.html" || true
+          [ -f reports/mutation.html ] && cp reports/mutation.html "reports/upload/$(date -u +%F)_${SHA::7}_mutation.html" || true
       - uses: actions/upload-artifact@v7.0.2
         if: always() && steps.merge.outcome != 'skipped'
         with:
@@ -231,12 +248,12 @@ jobs:
           if-no-files-found: warn
 
   # The Firefox Add-ons keys live in the environment firefox-add-ons, which only v* tags may use.
-  # Runs once the release and mutation jobs tested the tag, builds it the same way and submits it.
+  # Runs once the release, e2e and mutation jobs tested the tag, builds it the same way and submits it.
   # Listed versions need review, usually automatic; waiting for it could outlast this job, so submit
   # and finish.
   firefox-add-ons:
     name: Firefox Add-ons
-    needs: [release, mutation]
+    needs: [release, e2e, mutation]
     if: startsWith(github.ref, 'refs/tags/v') && vars.FIREFOX_ADD_ONS_UPLOAD != 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -260,11 +277,11 @@ jobs:
           WEB_EXT_API_SECRET: ${{ secrets.FIREFOX_ADD_ONS_API_SECRET }}
 
   # The Chrome Web Store's keys live in the environment chrome-web-store, which only v* tags may
-  # use. Runs once the release and mutation jobs tested the tag, builds it the same way and submits
-  # it for review.
+  # use. Runs once the release, e2e and mutation jobs tested the tag, builds it the same way and
+  # submits it for review.
   chrome-web-store:
     name: Chrome Web Store
-    needs: [release, mutation]
+    needs: [release, e2e, mutation]
     if: startsWith(github.ref, 'refs/tags/v') && vars.CHROME_WEB_STORE_UPLOAD != 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -303,12 +320,12 @@ jobs:
           REFRESH_TOKEN: ${{ secrets.CHROME_WEB_STORE_REFRESH_TOKEN }}
 
   # The Edge Add-ons keys live in the environment edge-add-ons, which only v* tags may use. Runs once
-  # the release and mutation jobs tested the tag, builds it the same way, uploads it and submits it
-  # for review.
+  # the release, e2e and mutation jobs tested the tag, builds it the same way, uploads it and
+  # submits it for review.
   # Only once EDGE_ADD_ONS_UPLOAD is 'true': the first version went in by hand, through Partner Center.
   edge-add-ons:
     name: Edge Add-ons
-    needs: [release, mutation]
+    needs: [release, e2e, mutation]
     if: startsWith(github.ref, 'refs/tags/v') && vars.EDGE_ADD_ONS_UPLOAD == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15

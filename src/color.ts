@@ -52,18 +52,23 @@ export function mainColor(pixels: ArrayLike<number>, width: number, height: numb
   return `#${hex(shade(red, target))}${hex(shade(green, target))}${hex(shade(blue, target))}`
 }
 
-// #rgb or #rrggbb, as CSS custom properties hand them over: the stylesheet uses both.
-function luminance(hexColor: string): number {
+// Red, green and blue, 0-255, of #rgb or #rrggbb, as CSS custom properties hand them over: the
+// stylesheet uses both.
+function channels(hexColor: string): number[] {
   const digits = hexColor.trim().slice(1)
   const full = digits.length === 3 ? digits.replace(/./g, '$&$&') : digits
-  const [red, green, blue] = [0, 2, 4].map((start) => {
-    const channel = Number.parseInt(full.slice(start, start + 2), 16) / 255
+  return [0, 2, 4].map((start) => Number.parseInt(full.slice(start, start + 2), 16))
+}
+
+function luminance(hexColor: string): number {
+  const [red, green, blue] = channels(hexColor).map((value) => {
+    const channel = value / 255
     return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
   })
   return 0.2126 * (red ?? 0) + 0.7152 * (green ?? 0) + 0.0722 * (blue ?? 0)
 }
 
-const MARK_CONTRAST = 1.5 // below this, a line or an icon is as good as gone
+const MARK_CONTRAST = 1.9 // below this, a line or an icon is as good as gone
 
 // The WCAG contrast of two colors: 1 for the same color, 21 for black on white.
 export function contrast(a: string, b: string): number {
@@ -79,6 +84,21 @@ export function textOn(background: string): string {
 // A color for lines and icons: the color itself, unless it would vanish on one of the backgrounds.
 export function markOn(color: string, backgrounds: readonly string[], fallback: string): string {
   return backgrounds.every((background) => contrast(color, background) >= MARK_CONTRAST) ? color : fallback
+}
+
+const TEXT_CONTRAST = 4.5
+const TEXT_STEP = 0.05
+
+// A color for text on a background (#rrggbb): as much of the color itself as still reads.
+export function readableOn(color: string, background: string): string {
+  const target = channels(textOn(background))
+  const mixed = (share: number): string =>
+    `#${channels(color)
+      .map((value, at) => hex(value + ((target[at] ?? 0) - value) * share))
+      .join('')}`
+  let share = 0
+  while (contrast(mixed(share), background) < TEXT_CONTRAST) share += TEXT_STEP
+  return mixed(share)
 }
 
 function hslToHex(hue: number, saturation: number, lightness: number): string {

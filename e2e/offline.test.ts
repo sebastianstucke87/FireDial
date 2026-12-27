@@ -1,6 +1,6 @@
-// Offline in a real Firefox: Check asks for site access in its click and finds the sparks whose
-// page is gone or whose site doesn't answer; opening a spark checks it again; without a
-// connection nothing is marked. The tests build on each other.
+// Offline in a real Firefox, an entry at the bottom of the sidebar: Check all asks for site access in its click and finds
+// the sparks whose page is gone or whose site doesn't answer; opening a spark checks nothing;
+// without a connection nothing is marked. The tests build on each other.
 
 import assert from 'node:assert/strict'
 import { createServer, type Server } from 'node:http'
@@ -8,6 +8,7 @@ import type { AddressInfo } from 'node:net'
 import { after, before, test } from 'node:test'
 import { By, Key } from 'selenium-webdriver'
 import type firefox from 'selenium-webdriver/firefox.js'
+import { lastNotice } from './checks.ts'
 import { installFireDial, NEWTAB, startFirefox, until as untilIn } from './firefox.ts'
 
 // What each page answers; a test changes it to bring a page back or take it away.
@@ -17,7 +18,9 @@ const answers = new Map([
   ['/removed', 410],
   ['/busy', 503]
 ])
+let isSilent = false // no page answers
 const server = createServer((request, response) => {
+  if (isSilent) return
   response.statusCode = answers.get(request.url ?? '') ?? 200
   response.setHeader('content-type', 'text/html')
   response.end(`<!doctype html><title>Page ${request.url ?? ''}</title>`)
@@ -59,12 +62,16 @@ async function waitFor(what: string, check: () => Promise<boolean>, ms = 30_000)
 }
 const click = (selector: string): Promise<void> => js('document.querySelector(arguments[0]).click()', selector)
 const sparkCount = (): Promise<number> => js("return document.querySelectorAll('#sparks .Spark[data-id]').length")
-const shownUrls = (): Promise<string[]> => js("return [...document.querySelectorAll('#sparks .Spark[data-id]')].map((tile) => tile.href)")
-const viewNames = (): Promise<string[]> => js("return [...document.querySelectorAll('.Group .Name')].map((name) => name.textContent)")
-const countOf = (name: string): Promise<string> =>
+const listedUrls = (): Promise<string[]> => js("return [...document.querySelectorAll('#sparks .Spark[data-id]')].map((tile) => tile.href)")
+const viewNames = (): Promise<string[]> => js("return [...document.querySelectorAll('.Rail .Row .Name')].map((name) => name.textContent)")
+const countOf = (): Promise<string> =>
   js(
-    "return [...document.querySelectorAll('.Group')].find((row) => row.querySelector('.Name').textContent === arguments[0])?.querySelector('small').textContent",
-    name
+    "return [...document.querySelectorAll('.Rail .Row')].find((row) => row.querySelector('.Name').textContent === 'Offline').querySelector('small')?.textContent ?? ''"
+  )
+// The placeholder: its words, and whether they're a link.
+const note = (): Promise<string> =>
+  js(
+    "const note = document.querySelector('.Empty'); return note?.checkVisibility() ? note.textContent + (note.querySelector('button, a') ? ' [link]' : '') : ''"
   )
 const editing = (): Promise<boolean> => js("return document.querySelector('#app').classList.contains('App--options')")
 const stored = <T>(key: string): Promise<T> =>
@@ -73,11 +80,7 @@ const store = (items: Record<string, unknown>): Promise<void> =>
   driver.executeAsyncScript('const [items, done] = arguments; browser.storage.local.set(items).then(() => done())', items)
 const hasAccess = (): Promise<boolean> => js('return browser.permissions.contains({ origins: ["<all_urls>"] })')
 
-async function notification(): Promise<string> {
-  await waitFor('a notification', () => js("return document.querySelector('#firedial-toasts') !== null"))
-  const host = await driver.findElement(By.css('#firedial-toasts > :last-child'))
-  return (await (await host.getShadowRoot()).findElement(By.css('span'))).getText()
-}
+const notification = (): Promise<string> => lastNotice(driver, waitFor)
 const clearNotifications = (): Promise<void> => js("document.querySelector('#firedial-toasts')?.remove()")
 
 async function addSpark(url: string): Promise<void> {
@@ -90,20 +93,25 @@ async function addSpark(url: string): Promise<void> {
 async function showView(name: string): Promise<void> {
   const index = (await viewNames()).indexOf(name)
   assert.ok(index >= 0, name)
-  await js('document.querySelectorAll(".Group")[arguments[0]].click()', index)
-  await until(name, () => js("return document.querySelector('.Group--active .Name').textContent === arguments[0]", name))
+  await js("document.querySelectorAll('.Rail .Row')[arguments[0]].click()", index)
+  await until(name, () => js("return document.querySelector('.Rail .Row--active .Name').textContent === arguments[0]", name))
 }
+
+const showOffline = (): Promise<void> => showView('Offline')
 
 async function setEditing(on: boolean): Promise<void> {
   if ((await editing()) !== on) await click('#editToggle')
 }
 
-// Check, clicked for real: the click itself may ask for site access.
+// Check all is done: its progress gone and this many listed.
+const checked = (count: string): Promise<void> =>
+  waitFor(`${count} offline`, async () => (await countOf()) === count && (await js<boolean>("return document.querySelector('#checkCard').hidden")))
+
+// Check all, clicked for real: the click itself may ask for site access.
 async function pressCheck(): Promise<void> {
-  await setEditing(true)
-  const button = await driver.findElement(By.css('#checkOffline'))
-  await driver.executeScript('arguments[0].scrollIntoView({ block: "center" })', button)
-  await button.click()
+  await setEditing(false)
+  await showOffline()
+  await driver.findElement(By.css('#viewFilter')).click()
 }
 
 // Opens the spark with this URL from the grid, as a click does, and comes back.
@@ -134,12 +142,21 @@ after(async () => {
   server.close(() => undefined) // closed already by the last test
 })
 
-test('a fresh FireDial lists Offline, empty, after All and Unlabeled', async () => {
-  assert.deepEqual(await viewNames(), ['All', 'Unlabeled', 'Offline'])
-  assert.equal(await countOf('Offline'), '0')
+test('a fresh FireDial lists Offline, empty and without a count, the same in Edit and outside', async () => {
+  assert.deepEqual(await viewNames(), ['All', 'Duplicates', 'Empty', 'Offline', 'Unlabeled'])
+  await showOffline()
+  assert.equal(await countOf(), '')
+  assert.deepEqual(await listedUrls(), [])
+  assert.equal(await note(), 'Not checked yet')
+  const button = (): Promise<string> => js("const button = document.querySelector('#viewFilter'); return button.checkVisibility() ? button.title : ''")
+  assert.equal(await button(), 'Check all', 'outside Edit')
+  await setEditing(true)
+  assert.equal(await button(), 'Check all', 'in Edit')
+  assert.equal(await note(), 'Not checked yet')
+  await setEditing(false)
 })
 
-test('Check asks for site access in its click, shows how far it is, and finds the gone pages and the site that does not answer', async () => {
+test('Check all asks for site access in its click, shows how far it is, and finds the gone pages and the site that does not answer', async () => {
   await js('return browser.permissions.remove({ origins: ["<all_urls>"] })')
   await js(`window.checkTexts = []
     new MutationObserver(() => {
@@ -148,61 +165,79 @@ test('Check asks for site access in its click, shows how far it is, and finds th
     }).observe(document.querySelector('#checkCard'), { attributes: true, childList: true, subtree: true })`)
   await clearNotifications()
   await pressCheck()
-  assert.equal(await notification(), '3 sparks offline')
+  await checked('3')
+  assert.equal(await js("return document.querySelector('#firedial-toasts')"), null, 'in sight: no notification')
   assert.ok(await hasAccess(), 'asked in the click')
   assert.ok(
     (await js<string[]>('return window.checkTexts')).some((text) => text.startsWith('Checking sparks')),
     'progress shown'
   )
-  assert.equal(await js('return document.querySelector("#checkCard").hidden'), true, 'and gone at the end')
-  assert.equal(await js('return document.querySelector("#checkOffline").disabled'), false)
+  assert.equal(await js("return document.querySelector('#viewFilter').title"), 'Check all', 'ready again')
   await setEditing(false)
-  await showView('Offline')
-  assert.deepEqual((await shownUrls()).toSorted(), [`${base}/gone`, `${base}/removed`, down].toSorted())
-  assert.equal(await countOf('Offline'), '3')
+  await showOffline()
+  assert.deepEqual((await listedUrls()).toSorted(), [`${base}/gone`, `${base}/removed`, down].toSorted())
+  assert.equal(await countOf(), '3')
   assert.equal((await stored<{ offline: boolean }>(`check:${base}/busy`)).offline, false, 'a busy server is there')
   assert.equal((await stored<{ offline: boolean }>(`check:${base}/gone`)).offline, true)
 })
 
-test('a page back online leaves Offline when its spark is opened', async () => {
+test('opening a spark checks nothing, however long ago it was checked', async () => {
   answers.set('/gone', 200)
-  await open(`${base}/gone`)
-  await waitFor('the page out of Offline', async () => (await countOf('Offline')) === '2')
-  await showView('Offline')
-  assert.deepEqual((await shownUrls()).toSorted(), [`${base}/removed`, down].toSorted())
-})
-
-test('a page that went away is found when its spark is opened, after a second try', async () => {
-  answers.set('/busy', 404)
-  await store({ [`check:${base}/busy`]: { at: 0, offline: false } }) // checked long ago
-  await open(`${base}/busy`)
-  await waitFor('the page in Offline', async () => (await countOf('Offline')) === '3') // the second try comes 10 s after the first
-})
-
-test('a spark checked lately is not checked again when opened', async () => {
   answers.set('/ok', 404)
+  await store({ [`check:${base}/gone`]: { at: 0, offline: true }, [`check:${base}/ok`]: { at: 0, offline: false } })
+  await open(`${base}/gone`)
   await open(`${base}/ok`)
-  await driver.sleep(1500)
-  assert.equal((await stored<{ offline: boolean }>(`check:${base}/ok`)).offline, false)
+  await driver.sleep(1500) // nothing to wait for: a check would have been done by now
+  assert.deepEqual(await stored(`check:${base}/gone`), { at: 0, offline: true })
+  assert.deepEqual(await stored(`check:${base}/ok`), { at: 0, offline: false })
   answers.set('/ok', 200)
 })
 
-test('Hide takes Offline out of the sidebar and turns Check off', async () => {
-  await setEditing(true)
-  await click('[data-setting="offline"] [data-value="off"]')
-  await until('no Offline', async () => !(await viewNames()).includes('Offline'))
-  assert.equal(await js('return document.querySelector("#checkOffline").disabled'), true)
-  await click('[data-setting="offline"] [data-value="on"]')
-  await until('Offline back', async () => (await viewNames()).includes('Offline'))
-  assert.equal(await js('return document.querySelector("#checkOffline").disabled'), false)
+test('a second click on Check all cancels it: what was found stays, nothing else is marked', async () => {
+  const before = await stored(`check:${base}/removed`)
+  const button = (): Promise<string> => js("return document.querySelector('#viewFilter').title")
+  isSilent = true
+  await clearNotifications()
+  await pressCheck()
+  await until('Cancel', async () => (await button()) === 'Cancel')
+  await driver.findElement(By.css('#viewFilter')).click()
+  await until('Check all again', async () => (await button()) === 'Check all')
+  isSilent = false
+  server.closeAllConnections()
+  assert.ok(await js("return document.querySelector('#checkCard').hidden"))
+  assert.equal(await js("return document.querySelector('#firedial-toasts')"), null)
+  assert.deepEqual(await stored(`check:${base}/removed`), before)
 })
 
-test('Check without a connection says so and marks nothing', async () => {
+test('a page back online leaves Offline with the next Check all', async () => {
+  await pressCheck()
+  await checked('2')
+  await setEditing(false)
+  await showOffline()
+  assert.deepEqual((await listedUrls()).toSorted(), [`${base}/removed`, down].toSorted())
+  assert.equal(await countOf(), '2')
+})
+
+test('Check all without a connection says so and marks nothing', async () => {
   server.closeAllConnections()
   await new Promise((resolve) => server.close(resolve))
   await clearNotifications()
   await pressCheck()
   assert.equal(await notification(), 'No connection')
   await setEditing(false)
-  assert.equal(await countOf('Offline'), '3')
+  await showOffline()
+  assert.equal(await countOf(), '2')
+})
+
+test('an Offline emptied says so, in Edit and outside', async () => {
+  await setEditing(true)
+  await showOffline()
+  for (let left = (await listedUrls()).length; left; left--) {
+    await click('#sparks .Spark[data-id]')
+    await click('#trash')
+    await until('one less', async () => (await listedUrls()).length === left - 1)
+  }
+  await until('nothing offline', async () => (await note()) === 'No offline sparks')
+  await setEditing(false)
+  await until('the same outside', async () => (await note()) === 'No offline sparks')
 })

@@ -1,15 +1,14 @@
-<img height="150" src="browsers/shared/logo.png"/>
+<h1><img height="96" src="browsers/shared/logo-name.svg" alt="FireDial"/></h1>
 
-# FireDial
+Minimal speed dial for your bookmarks in Chrome and Firefox! Completely free and open source: no ads, no account, no tracking, no BS.
 
-Minimal speed dial for your bookmarks in Firefox and Chrome! Completely free and open source: no ads, no account, no tracking, no BS.
-
-<img src="browsers/shared/screenshots/light.png" alt="FireDial in light, wide layout"/>
+<img src="browsers/shared/screenshots/views.png" alt="The view Open Web in light, with a screenshot of each page"/>
 
 <p>
-  <img width="32%" src="browsers/shared/screenshots/dark.png" alt="FireDial in dark, Violet, tiles"/>
-  <img width="32%" src="browsers/shared/screenshots/edit.png" alt="FireDial in Edit, dark, Teal"/>
-  <img width="32%" src="browsers/shared/screenshots/list.png" alt="FireDial in light, light blue, list, with colorful labels"/>
+  <img width="49%" src="browsers/shared/screenshots/search.png" alt="A search in dark, lime: the sparks, views and labels it finds"/>
+  <img width="49%" src="browsers/shared/screenshots/explain.png" alt="Three steps: label your bookmarks, show Game but hide 3D, find the games in one click with the view Online 2D Games"/>
+  <img width="49%" src="browsers/shared/screenshots/tidy.png" alt="Three built-in views: Duplicates with sparks to merge, Offline with pages that are gone, Unlabeled with sparks to label"/>
+  <img width="49%" src="browsers/shared/screenshots/edit.png" alt="The duplicates in dark, cyan: four sparks selected, the settings with the custom color beside them"/>
 </p>
 
 ## Install
@@ -19,12 +18,13 @@ Minimal speed dial for your bookmarks in Firefox and Chrome! Completely free and
 
 ## Usage
 
-- Right-click a page or link: **Add to FireDial**.
-- **Edit**: settings, bookmark import, examples, backups, resets. **About** in Edit: keys and clicks.
-- Views show sparks by label, e.g. _Work or News_, _all but Private_.
-- **Offline** lists sparks whose page is gone: found when you open one, or all at once with **Check** in Edit.
-- **Sync** keeps all browsers the same, through your own Google Drive or OneDrive.
-- Or just your browser's sync: sparks are bookmarks (**Other Bookmarks → FireDial**), previews stay local.
+- **Add a page:** right-click a page or link → `Add to FireDial`, or click the FireDial extension icon.
+- **Bring your bookmarks:** `Edit` → `Import bookmarks`.
+- **Search:** finds sparks, views and labels. Enter keeps the text as a filter, the last suggestion searches the web.
+- **Filter by label:** `+work` shows only that label, `-work` hides it. `Add view` saves the filter for later.
+- **Clean up:** the built-in views show duplicates, pages without a label and pages that are gone.
+- **Sync your browsers:** `Edit` → `Sync with Google Drive` or `Sync with OneDrive`.
+- **Shortcuts:** `Edit` → `About`.
 
 ## Build
 
@@ -35,37 +35,27 @@ npm ci
 npm run build
 ```
 
-The builds are in `dist/chrome`, `dist/edge` and `dist/firefox`. `npm test` runs the checks and the tests in headless Chrome, Edge and Firefox.
-
-To load your build in Chrome:
+Chrome:
 
 1. Open `chrome://extensions`
 2. Turn on `Developer mode`
 3. Click `Load unpacked` and pick `dist/chrome`
 
-The same in Edge: `edge://extensions`, `Developer mode`, `Load unpacked`, `dist/edge`.
+Edge:
 
-To load it until Firefox restarts:
+1. Open `edge://extensions`
+2. Turn on `Developer mode`
+3. Click `Load unpacked` and pick `dist/edge`
+
+Firefox:
 
 1. Open `about:debugging#/runtime/this-firefox`
-2. Click `Load Temporary Add-on...`
-3. Pick `dist/firefox/manifest.json`
-
-Words used in the code, enforced by `npm test`:
-
-- **Browser** (`firefox`, `chrome`, `edge`): where FireDial runs. Names folders, code and `dist`. What differs per browser lives in `src/browser/`.
-- **Store** (Firefox Add-ons, Chrome Web Store, Edge Add-ons): where FireDial is published. Names GitHub environments, secrets and `browsers/<browser>/store/`.
+2. Click `Load Temporary Add-on...` and pick `dist/firefox/manifest.json`
 
 ## Trust
 
-- FireDial collects no data: [privacy policy](https://firedial.org/privacy.html). Sync is optional and goes to your own Google Drive or OneDrive.
-- FireDial is not for sale.
-- FireDial is published at:
-  - Website: [firedial.org](https://firedial.org/)
-  - GitHub: [github.com/sebastianstucke87/FireDial](https://github.com/sebastianstucke87/FireDial)
-  - Google, Chrome Web Store: [chromewebstore.google.com/detail/khflkpkeicdbceieebokdclnedonmphk](https://chromewebstore.google.com/detail/khflkpkeicdbceieebokdclnedonmphk)
-  - Mozilla, Firefox Add-ons: [addons.mozilla.org/firefox/addon/firedial](https://addons.mozilla.org/firefox/addon/firedial)
+FireDial collects no data, takes no money and is not for sale.
 
-  Anything else claiming to be FireDial is fake; report it to the organization that hosts it. FireDial takes no money: no donations, no payments, no sponsors. Anyone asking for money in FireDial's name is a scam.
-
-- Contact: [Open an issue](https://github.com/sebastianstucke87/FireDial/issues) or [report a vulnerability](https://github.com/sebastianstucke87/FireDial/security/advisories/new).
+- **Privacy:** [what FireDial handles and where it stays](https://firedial.org/privacy.html).
+- **Official:** [firedial.org](https://firedial.org/), [GitHub](https://github.com/sebastianstucke87/FireDial), [Chrome Web Store](https://chromewebstore.google.com/detail/khflkpkeicdbceieebokdclnedonmphk) and [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/firedial). Anything else called FireDial is fake. Anyone asking for money in its name is a scam.
+- **Contact:** [open an issue](https://github.com/sebastianstucke87/FireDial/issues) or [report a vulnerability](https://github.com/sebastianstucke87/FireDial/security/advisories/new).

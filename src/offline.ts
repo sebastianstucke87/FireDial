@@ -1,6 +1,5 @@
-// Offline sparks: whether each spark's URL still answers. Checked when a spark is opened, at most
-// once a day unless it's offline, or for all sparks at once with Check. Nothing else asks, and
-// nothing is deleted: the Offline view shows them, and the user decides.
+// Offline sparks: whether each spark's URL still answers. Only Check asks, for all sparks at once,
+// and what it found is kept. Nothing is deleted: the sidebar's Offline lists them, and the user decides.
 //
 // Offline means a clear answer only: the page is gone (404, 410), or the site doesn't answer at
 // all (no such name, refused, a broken certificate: fetch tells these apart no further). A slow
@@ -14,17 +13,19 @@ import * as z from 'zod/mini'
 import { runAdaptive } from './favicons.ts'
 import type { KeyValue } from './store.ts'
 
-export const CHECK_AGAIN = 86_400_000 // ms before an URL that answered is checked again: 24 h
-const RETRY_DELAY = 10_000 // ms before a failed check is tried again, after opening a spark
 const CHECK_TIMEOUT = 10_000 // ms for an answer: no answer by then tells nothing
 
 // missing: the site answered that the page is gone. unreachable: no answer from the site at all.
 // unknown: too slow, or stopped, to tell.
 export type Result = 'online' | 'missing' | 'unreachable' | 'unknown'
 
-const isFailure = (result: Result): boolean => result === 'missing' || result === 'unreachable'
+function isFailure(result: Result): boolean {
+  return result === 'missing' || result === 'unreachable'
+}
 // Some site answered: this browser's connection works.
-export const answered = (result: Result): boolean => result === 'online' || result === 'missing'
+export function answered(result: Result): boolean {
+  return result === 'online' || result === 'missing'
+}
 
 // One look at an URL: its headers only, the page itself isn't loaded.
 export async function checkUrl(url: string, options: { fetcher?: typeof fetch; signal?: AbortSignal } = {}): Promise<Result> {
@@ -39,12 +40,9 @@ export async function checkUrl(url: string, options: { fetcher?: typeof fetch; s
   }
 }
 
-// A failure is tried once more, after wait: a hiccup passes.
-export async function checkTwice(url: string, wait: () => Promise<void>, check: (url: string) => Promise<Result> = checkUrl): Promise<Result> {
-  const first = await check(url)
-  if (!isFailure(first)) return first
-  await wait()
-  return check(url)
+// A page with such an answer tells of an error, not what the spark is about: no preview of it.
+export function isErrorPage(status: number): boolean {
+  return status === 404 || status === 410 || status >= 500
 }
 
 // What a result says, given whether this browser's connection works: offline, online, or
@@ -89,27 +87,6 @@ export async function checkAll(
     if (offline) options.onFound?.(url, true)
   }
   return { found, connected }
-}
-
-// A spark just opened: checked if due. A site that doesn't answer twice counts only when the
-// site that answered last (urls: all sparks' URLs) answers now.
-export async function checkOpened(
-  url: string,
-  checks: Checks,
-  urls: readonly string[],
-  options: { check?: (url: string) => Promise<Result>; wait?: () => Promise<void> } = {}
-): Promise<void> {
-  const check = options.check ?? ((each: string) => checkUrl(each))
-  await checks.load([...new Set([url, ...urls])])
-  if (!checks.due(url)) return
-  const result = await checkTwice(url, options.wait ?? (() => new Promise((resolve) => setTimeout(resolve, RETRY_DELAY))), check)
-  let connected = answered(result)
-  if (result === 'unreachable') {
-    const control = checks.control(urls, url)
-    connected = control !== null && answered(await check(control))
-  }
-  const offline = verdict(result, connected)
-  if (offline !== null) await checks.save(new Map([[url, offline]]))
 }
 
 // The URLs FireDial can check: web pages only.
@@ -193,21 +170,9 @@ export class Checks {
     return new Set([...urls].filter((url) => this.known.get(url)?.offline))
   }
 
-  // Worth a look on opening: never checked, offline (so a wrong mark goes soon), or answered a while ago.
-  due(url: string): boolean {
-    const check = this.known.get(url)
-    return isCheckable(url) && (!check || check.offline || this.now() - check.at >= CHECK_AGAIN)
-  }
-
-  // The URL that answered last, other than on these sites: a control for whether the connection works.
-  control(urls: readonly string[], except: string): string | null {
-    const site = siteOf(except)
-    let best: [string, number] | null = null
-    for (const url of urls) {
-      const check = this.known.get(url)
-      if (check && !check.offline && siteOf(url) !== site && (!best || check.at > best[1])) best = [url, check.at]
-    }
-    return best?.[0] ?? null
+  // Whether any of these URLs was ever checked.
+  checked(urls: Iterable<string>): boolean {
+    return [...urls].some((url) => this.known.has(url))
   }
 
   // Keeps what checks found: offline (true) or not (false).
@@ -223,15 +188,11 @@ export class Checks {
     await this.kv.set(items)
   }
 
-  // Another tab or the background saved these: read again when next asked.
+  // Another tab or a sync saved these: read again when next asked.
   forget(urls: Iterable<string>): void {
     for (const url of urls) {
       this.known.delete(url)
       this.read.delete(url)
     }
   }
-}
-
-function siteOf(url: string): string {
-  return URL.parse(url)?.host ?? url
 }

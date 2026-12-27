@@ -62,9 +62,30 @@ async function expectNewTab(click: () => Promise<void>, index: number): Promise<
   await driver.switchTo().window(current)
 }
 
+// A middle click on a row of the sidebar opens a tab per spark; they're closed again.
+async function expectTabs(selector: string, count: number): Promise<void> {
+  const [current, ...others] = await driver.getAllWindowHandles()
+  assert.ok(current)
+  assert.equal(others.length, 0)
+  const row = await driver.findElement(By.css(selector))
+  await driver.actions().move({ origin: row }).press(Button.MIDDLE).release(Button.MIDDLE).perform()
+  await until('a tab per spark', async () => (await driver.getAllWindowHandles()).length === count + 1)
+  for (const handle of (await driver.getAllWindowHandles()).filter((handle) => handle !== current)) {
+    await driver.switchTo().window(handle)
+    await driver.close()
+  }
+  await driver.switchTo().window(current)
+}
+
+// / jumps to the search from elsewhere; in the search, where the focus is at first, it's typed.
+async function toSearch(): Promise<void> {
+  await js('document.activeElement.blur()')
+  await press('/')
+}
+
 const shortcuts: Record<string, () => Promise<void>> = {
   '/': async () => {
-    await press('/')
+    await toSearch()
     assert.equal(await js('return document.activeElement.id'), 'search')
   },
   Enter: async () => {
@@ -72,13 +93,40 @@ const shortcuts: Record<string, () => Promise<void>> = {
     await press(Key.ENTER)
     await until('the spark', async () => (await driver.getCurrentUrl()) === `${base}/1`)
     await home()
-    await press('/', `${base}/2`)
+    await toSearch()
+    await press(`${base}/2`)
     await until('the suggestion', () => js("return document.querySelector('.SuggestItem--active') !== null"))
     await press(Key.ENTER)
     await until('the suggested spark', async () => (await driver.getCurrentUrl()) === `${base}/2`)
   },
+  Backspace: async () => {
+    const chips = (): Promise<number> => js("return document.querySelectorAll('#searchChips .SearchChip').length")
+    await toSearch()
+    await press('+127', Key.ENTER) // kept as a filter
+    await until('the filter', async () => (await chips()) === 1)
+    await press(Key.BACK_SPACE)
+    await until('the filter gone', async () => (await chips()) === 0)
+    await sparksAre(SPARKS)
+  },
+  'Tab, →': async () => {
+    await (await driver.findElement(By.css('.Side [data-side=labels]'))).click()
+    await (await driver.findElement(By.id('addRow'))).click()
+    await press('Later', Key.ENTER)
+    await until('the label', () => js("return document.querySelector('#rows .Row--active .Name')?.textContent === 'Later'"))
+    for (const key of [Key.TAB, Key.ARROW_RIGHT]) {
+      await toSearch()
+      await press('+la', key)
+      assert.equal(await js("return document.querySelector('#search').value"), '+Later')
+      assert.equal(await js('return document.activeElement.id'), 'search')
+      await press(Key.ESCAPE, Key.ESCAPE)
+    }
+    await chord(Key.CONTROL, 'z')
+    await until('the label gone', () => js("return document.querySelector('#rows .Row:not(.Row--fixed)') === null"))
+    await (await driver.findElement(By.css('.Side [data-side=views]'))).click()
+  },
   Esc: async () => {
-    await press('/', `${base}/2`)
+    await toSearch()
+    await press(`${base}/2`)
     await sparksAre(1)
     await press(Key.ESCAPE)
     await until('the list closed', () => js("return document.querySelector('#suggest').hidden"))
@@ -114,10 +162,14 @@ const shortcuts: Record<string, () => Promise<void>> = {
     await chord(Key.CONTROL, 'z') // outside Edit too
     await sparksAre(SPARKS)
   },
-  'Ctrl Y': async () => {
+  'Ctrl Y, Ctrl Shift Z': async () => {
     await chord(Key.CONTROL, 'y')
     await sparksAre(SPARKS + 1)
     await clickEdit()
+    await chord(Key.CONTROL, 'z')
+    await sparksAre(SPARKS)
+    await driver.actions().keyDown(Key.CONTROL).keyDown(Key.SHIFT).sendKeys('z').keyUp(Key.SHIFT).keyUp(Key.CONTROL).perform()
+    await sparksAre(SPARKS + 1)
     await chord(Key.CONTROL, 'z')
     await sparksAre(SPARKS)
   },
@@ -135,18 +187,19 @@ const shortcuts: Record<string, () => Promise<void>> = {
     await press(Key.ESCAPE)
     await until('closed', () => js("return !document.querySelector('#sparkModal').open"))
   },
-  'Middle click on a view': async () => {
-    const [current, ...others] = await driver.getAllWindowHandles()
-    assert.ok(current)
-    assert.equal(others.length, 0)
-    const view = await driver.findElement(By.css('.Group'))
-    await driver.actions().move({ origin: view }).press(Button.MIDDLE).release(Button.MIDDLE).perform()
-    await until('a tab per spark', async () => (await driver.getAllWindowHandles()).length === SPARKS + 1)
-    for (const handle of (await driver.getAllWindowHandles()).filter((handle) => handle !== current)) {
-      await driver.switchTo().window(handle)
-      await driver.close()
-    }
-    await driver.switchTo().window(current)
+  'Middle click on a view or label': async () => {
+    await focusSpark(0)
+    await press(Key.F2)
+    await until('Edit spark', () => js("return document.querySelector('#sparkModal').open"))
+    await (await driver.findElement(By.css('#sparkPick input'))).click()
+    await press('tagged', Key.ENTER)
+    await (await driver.findElement(By.id('sparkSave'))).click()
+    await until('the label', () => js("return document.querySelector('#sparks [data-label=tagged]') !== null"))
+    await expectTabs('#entries .Row[data-kind=all]', SPARKS)
+    await (await driver.findElement(By.css('.Side [data-side=labels]'))).click()
+    await expectTabs('#rows .Row:not(.Row--fixed)', 1)
+    await chord(Key.CONTROL, 'z')
+    await until('the label gone', () => js("return document.querySelector('#sparks [data-label=tagged]') === null"))
   },
   'Ctrl A': async () => {
     await js('document.activeElement.blur()')
@@ -175,6 +228,32 @@ const shortcuts: Record<string, () => Promise<void>> = {
     await sparksAre(SPARKS - 2)
     await chord(Key.CONTROL, 'z')
     await sparksAre(SPARKS)
+  },
+  // last: it ends in an empty view of its own
+  'Ctrl + click, Space': async () => {
+    const marked = (): Promise<number> => js("return document.querySelectorAll('.Row--marked').length")
+    await clickEdit()
+    await clickWith(Key.CONTROL, await tile(1))
+    await focusSpark(2)
+    await press(' ')
+    assert.equal(await selectedCount(), 2)
+    await press(Key.ESCAPE)
+    // a view and a label of their own to select
+    for (const [side, name] of [
+      ['views', 'Mine'],
+      ['labels', 'Tag']
+    ] as const) {
+      await (await driver.findElement(By.css(`.Side [data-side=${side}]`))).click()
+      await (await driver.findElement(By.id('addRow'))).click()
+      await press(name, Key.ENTER)
+      const row = '#rows .Row--active'
+      await until(name, () => js('return document.querySelector(arguments[0])?.querySelector(".Name").textContent === arguments[1]', row, name))
+      await clickWith(Key.CONTROL, await driver.findElement(By.css(`${row} small`)))
+      assert.equal(await marked(), 1, `${name} by click`)
+      await js('document.querySelector(arguments[0]).focus()', row)
+      await press(' ')
+      assert.equal(await marked(), 0, `${name} by Space`)
+    }
   }
 }
 
@@ -202,7 +281,8 @@ after(async () => {
 
 test('the search box opens a typed address', async () => {
   await home()
-  await press('/', base.replace('http://', ''), '/5')
+  await toSearch()
+  await press(base.replace('http://', ''), '/5')
   await until('the Go to item', () => js("return document.querySelector('.SuggestItem--active')?.textContent.startsWith('Go to')"))
   await press(Key.ENTER)
   await until('the page', async () => (await driver.getCurrentUrl()) === `${base}/5`)

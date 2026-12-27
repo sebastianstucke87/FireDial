@@ -12,6 +12,7 @@ import { By, Key } from 'selenium-webdriver'
 import type chromium from 'selenium-webdriver/chromium.js'
 import * as z from 'zod/mini'
 
+import { checkDrops, checkHighlightOutlivesRedraw, checkNoticeAboveWelcome, checkPreviews, checkSidebar, checkViewChips, checkViewSort } from './checks.ts'
 import { startChromium, until as untilIn } from './chromium.ts'
 import type { Chromium } from './chromium.ts'
 
@@ -25,6 +26,7 @@ export function chromiumTests(browser: Chromium, name: string): void {
       response.end(ICON)
       return
     }
+    if (request.url === '/gone') response.statusCode = 404
     response.setHeader('content-type', 'text/html')
     response.end(`<!doctype html><title>Page ${request.url ?? ''}</title><link rel="icon" href="/favicon.ico"><p id="text">hello</p>`)
   }).listen(0, '127.0.0.1')
@@ -93,6 +95,7 @@ export function chromiumTests(browser: Chromium, name: string): void {
       // The welcome may come after the tab opened: the tab follows the stored flag.
       await fresh.driver.get(fresh.newtab)
       await untilIn(fresh.driver, 'the welcome', () => fresh.driver.executeScript<boolean>("return document.querySelector('#welcomeModal').open"), 30_000)
+      await checkNoticeAboveWelcome(fresh.driver, (what, check) => untilIn(fresh.driver, what, check))
       await fresh.driver.findElement({ css: '#welcomeModal [value=examples]' }).click()
       const shown = (): Promise<number> => fresh.driver.executeScript("return document.querySelectorAll('#sparks .Spark[data-id]').length")
       await untilIn(fresh.driver, 'the defaults', async () => (await shown()) === titles.length)
@@ -122,12 +125,99 @@ export function chromiumTests(browser: Chromium, name: string): void {
     await until('the rename', async () => (await sparkTitles()).includes(`Renamed in ${name}`))
   })
 
-  test(`${name}'s context menu has Add to FireDial with New View and Remove`, async () => {
-    const exists = (id: string): Promise<boolean> => run('browser.menus.update(arguments[0], {}).then(() => done(true), () => done(false))', id)
-    await until('the menu', () => exists('add-root'))
-    assert.equal(await exists('add-to-new-view'), true)
-    assert.equal(await exists('remove-from-firedial'), true)
-    assert.equal(await exists('no-such-entry'), false)
+  test('a click on the notification of an added spark highlights it in a new tab, also when the sparks are redrawn', async () => {
+    const fireDial = await driver.getWindowHandle()
+    const before = await driver.getAllWindowHandles()
+    // What the notification sends when clicked.
+    await js(`
+      const viewId = Number(document.querySelector('.Rail .Row--active').dataset.id)
+      const sparkId = Number(document.querySelector('#sparks .Spark[data-id]').dataset.id)
+      void browser.runtime.sendMessage({ viewId, sparkId })`)
+    await until('the new tab', async () => (await driver.getAllWindowHandles()).length === before.length + 1)
+    const opened = (await driver.getAllWindowHandles()).find((handle) => !before.includes(handle))
+    assert.ok(opened)
+    await driver.switchTo().window(opened)
+    await checkHighlightOutlivesRedraw(driver, until)
+    await driver.close()
+    await driver.switchTo().window(fireDial)
+  })
+
+  test('the sort button sorts the views too, on their own; a drag goes back to their own order', async () => {
+    await home()
+    await checkViewSort(driver, until)
+  })
+
+  test('the spark dialog marks the labels that put the spark into views, and removes them like any other', async () => {
+    await home()
+    await checkViewChips(driver, until)
+  })
+
+  // A browser of its own, with site access, for a check that restores its own sparks.
+  async function withOwn(check: typeof checkSidebar): Promise<void> {
+    const own = await startChromium(browser, { access: true })
+    try {
+      await own.driver.manage().window().setRect({ width: 1400, height: 900 })
+      await own.driver.get(own.newtab)
+      const shown = (what: string, ready: () => Promise<boolean>): Promise<void> => untilIn(own.driver, what, ready)
+      await shown('the page', () => own.driver.executeScript("return document.querySelector('#sparks .AddSpark') !== null"))
+      await check(own.driver, shown, base)
+    } finally {
+      await own.quit()
+    }
+  }
+
+  test(`the sidebar merges labels and duplicates by drag and drop, checks for gone pages and goes Back in ${name}`, () => withOwn(checkSidebar))
+
+  test(`in ${name}, drops add to a view's filter, make views of sparks and labels, and Match all refuses a label`, () => withOwn(checkDrops))
+
+  test(`in ${name}, Refresh takes a page's picture, and none of an error page`, () => withOwn(checkPreviews))
+
+  // Runs code in the extension's background worker, over the DevTools protocol: WebDriver can't.
+  async function inBackground(expression: string): Promise<unknown> {
+    const capabilities = await driver.getCapabilities()
+    const { debuggerAddress } = z.object({ debuggerAddress: z.string() }).parse(capabilities.get(browser === 'edge' ? 'ms:edgeOptions' : 'goog:chromeOptions'))
+    const targets = z
+      .array(z.object({ type: z.string(), url: z.string(), webSocketDebuggerUrl: z.string() }))
+      .parse(await (await fetch(`http://${debuggerAddress}/json/list`)).json())
+    const worker = targets.find((target) => target.type === 'service_worker' && target.url.startsWith(new URL('/', newtab).href))
+    assert.ok(worker, 'the background worker runs')
+    const socket = new WebSocket(worker.webSocketDebuggerUrl)
+    try {
+      return await new Promise((resolve, reject) => {
+        socket.addEventListener('error', reject)
+        socket.addEventListener('open', () => {
+          socket.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression, returnByValue: true } }))
+        })
+        socket.addEventListener('message', (event) => {
+          const message = z.looseObject({ id: z.optional(z.number()) }).parse(JSON.parse(String(event.data)))
+          if (message.id !== 1) return // an event
+          const reply = z.object({ result: z.object({ result: z.object({ value: z.optional(z.unknown()) }) }) }).parse(message)
+          resolve(reply.result.result.value)
+        })
+      })
+    } finally {
+      socket.close()
+    }
+  }
+
+  test(`${name}'s context menu has Add to FireDial with Add view and Delete from FireDial`, async () => {
+    await home()
+    // The browser tells no titles: noted as the menu is built again.
+    await inBackground(`{
+      const create = browser.menus.create.bind(browser.menus)
+      globalThis.titles = {}
+      browser.menus.create = (entry, ...rest) => {
+        globalThis.titles[entry.id] = entry.title
+        return create(entry, ...rest)
+      }
+    }`)
+    // any change of the settings builds it again
+    await run("browser.storage.local.get('prefs').then(({ prefs }) => browser.storage.local.set({ prefs: { ...prefs, rebuild: 1 } })).then(() => done())")
+    await until('the menu built anew', async () => (await inBackground("'add-to-new-view' in globalThis.titles")) === true)
+    const titles = z.record(z.string(), z.optional(z.string())).parse(await inBackground('globalThis.titles'))
+    assert.equal(titles['add-root'], 'Add to FireDial')
+    assert.equal(titles['add-to-new-view'], 'Add view')
+    assert.equal(titles['remove-from-firedial'], 'Delete from FireDial')
   })
 
   test('About shows the version and offers the browser bookmarks', async () => {
@@ -159,7 +249,7 @@ export function chromiumTests(browser: Chromium, name: string): void {
   test(`the search bar searches with ${name}'s default engine`, async () => {
     await home()
     await driver.findElement(By.id('search')).click()
-    await press('firedial cats', Key.ENTER)
+    await press('firedial cats', Key.ARROW_DOWN, Key.ENTER)
     await until('the search', async () => (await driver.getCurrentUrl()).includes('firedial+cats'))
   })
 

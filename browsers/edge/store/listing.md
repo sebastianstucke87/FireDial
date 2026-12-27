@@ -43,12 +43,14 @@ https://firedial.org/privacy.html
 
 At least 250 characters.
 
+No longer than before, or the store folds it behind a click: at most 493 characters, in these five paragraphs.
+
 ```
-FireDial turns your new tab into a speed dial of your bookmarks, in views. Add any page with a right-click.
+FireDial makes your new tab a speed dial of your bookmarks, in your colors. Add pages with a right-click.
 
-Pick a layout, light or dark and a color. Search, undo, backups. Offline shows sparks whose page is gone.
+Add labels, pick which to show or hide, keep it as a view. Merge duplicates, delete dead links.
 
-Optional Sync keeps FireDial the same in Firefox, Chrome and Edge, through your own Google Drive or OneDrive.
+Search, undo, backups. Optional Sync for Chrome, Edge and Firefox through your own Google Drive or OneDrive.
 
 No ads, no account, no tracking. Your sparks are Edge bookmarks, so Edge sync carries them. Open source: https://github.com/sebastianstucke87/FireDial
 
@@ -67,7 +69,7 @@ The name and the short description come from `browsers/edge/manifest.json`.
 
 ### Screenshots
 
-`browsers/shared/screenshots/` scaled to 1280×800, with the captions in `browsers/firefox/store/listing.md`: the same everywhere.
+`browsers/chrome/store/screenshots/`, 1280×800, with the captions in `browsers/firefox/store/listing.md`: the same everywhere.
 
 ### Search terms
 

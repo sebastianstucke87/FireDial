@@ -97,7 +97,7 @@ const pictures = {
   slopes: drawn(20, 12, (x, y) => (y > x / 3 + 2 ? [230, 60, 40, 255] : x > y * 3 - 10 ? [255, 255, 255, 255] : [20, 20, 20, 255])),
   // a cross of bars, one color running into another
   cross: drawn(10, 16, (x, y) => (x >= 4 && x <= 5 ? [0, 0, 0, 255] : y >= 7 && y <= 8 ? [240, 200, 0, 255] : [255, 255, 255, 255])),
-  // noise of a few colors: every rule of the edges at work
+  // noise of a few colors: every filter of the edges at work
   noise: drawn(16, 16, () => palette[Math.floor(random() * palette.length)] ?? [0, 0, 0, 0])
 }
 

@@ -9,7 +9,7 @@
     "build": "node scripts/build.ts",
     "format": "prettier --write . && stylelint --fix \"src/**/*.css\"",
     "mutate": "stryker run",
-    "lint": "tsc && oxlint --type-aware && prettier --check . && stylelint \"src/**/*.css\" && html-validate src && knip",
+    "lint": "tsc && oxlint --type-aware && prettier --check . && stylelint \"src/**/*.css\" && html-validate src && knip && node scripts/check-spec.ts && node scripts/check-look.ts && node scripts/check-words.ts && node scripts/check-gaps.ts",
     "test": "npm run lint && npm run build && web-ext lint --source-dir dist/firefox && vitest run && node --test --test-concurrency=1 e2e/"
   },
   "dependencies": {
@@ -21,6 +21,7 @@
     "@types/firefox-webext-browser": "^143.0.1",
     "@types/node": "^26.6.12",
     "@types/selenium-webdriver": "^4.35.7",
+    "axe-core": "^4.14.1",
     "chrome-webstore-upload-cli": "^4.0.2",
     "esbuild": "^0.28.2",
     "html-validate": "^11.29.0",

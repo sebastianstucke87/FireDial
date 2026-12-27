@@ -10,6 +10,7 @@ import * as z from 'zod/mini'
 export const LIMITS = {
   views: 10_000,
   sparks: 100_000,
+  labels: 100_000,
   undo: 10_000,
   url: 4_000,
   label: 400,
@@ -20,13 +21,13 @@ export const LIMITS = {
 
 const THEMES = ['light', 'dark', 'system'] as const
 const COLORS = ['firedial', 'rose', 'berry', 'violet', 'ocean', 'teal', 'forest', 'custom'] as const
-const LAYOUTS = ['wide', 'tiles', 'square', 'list'] as const
+const LAYOUTS = ['wide', 'tiles', 'square', 'list', 'rows'] as const
 const LABEL_COLORS = ['monochrome', 'solid', 'colorful'] as const
 export const MIN_COLUMNS = 3
 export const MAX_COLUMNS = 8
 const DENSITY_STEPS = 5
-export const MIN_GROUP_WIDTH = 180 // px
-export const MAX_GROUP_WIDTH = 400 // px
+export const MIN_COLUMN_WIDTH = 220 // px: the sidebar, with room around Views and Labels in the switch
+export const MAX_COLUMN_WIDTH = 400 // px
 
 type Theme = (typeof THEMES)[number]
 type Color = (typeof COLORS)[number]
@@ -60,8 +61,13 @@ export function textSchema() {
   )
 }
 
+// The text's first characters, at most that many: one of two halves, as an emoji is, goes as a whole.
+export function cut(text: string, length: number): string {
+  return text.length > length ? text.slice(0, length).replace(/[\ud800-\udbff]$/, '') : text
+}
+
 export function toLabel(text: string): Label {
-  return Label.parse(text.trim().slice(0, LIMITS.label))
+  return Label.parse(cut(text.trim(), LIMITS.label))
 }
 
 export function labelTextSchema() {
@@ -69,27 +75,40 @@ export function labelTextSchema() {
 }
 
 // A label as people write it: free text, spaces and capitals stay. Case doesn't tell two labels
-// apart. A label exists only while a spark carries it or a view is called by it.
+// apart. Once a spark carries it, a view is called by it, a filter names it or it's made in the sidebar,
+// a label is there until it's deleted.
 export const LabelName = z.string().brand<'LabelName'>()
 export type LabelName = z.infer<typeof LabelName>
 
 function tidy(text: string): string {
   return text.trim().replace(/\s+/g, ' ')
 }
+const keys = new Map<string, string>()
 export function labelKey(name: string): string {
-  return tidy(name).toLocaleLowerCase()
+  const known = keys.get(name)
+  if (known !== undefined) return known
+  const key = tidy(name).toLocaleLowerCase()
+  if (keys.size > 2 * LIMITS.labels) keys.clear() // typed texts too; room for every label, or each key is made again
+  keys.set(name, key)
+  return key
 }
 export function sameLabel(a: string, b: string): boolean {
-  return labelKey(a) === labelKey(b)
+  return a === b || labelKey(a) === labelKey(b)
 }
 
-// What's wrong with a label as typed, in words for the user; null when it's fine.
+// What's wrong with a name as typed, in words for the user; null when it's fine.
 export function labelProblem(text: string): string | null {
   const name = tidy(text)
-  if (!name) return 'A label needs a name'
-  if (name.includes(',')) return 'A label has no comma'
-  if (name.length > LIMITS.label) return `A label has at most ${LIMITS.label} characters`
+  if (!name) return 'Add a name'
+  if (name.length > LIMITS.label) return `Names can't be over ${LIMITS.label} characters`
   return null
+}
+
+// The name typed, or an error that says what's wrong with it.
+export function nameTyped(text: string): LabelName {
+  const problem = labelProblem(text)
+  if (problem !== null) throw new LimitError(problem)
+  return LabelName.parse(tidy(text))
 }
 
 export function toLabelName(text: string): LabelName | null {
@@ -97,8 +116,8 @@ export function toLabelName(text: string): LabelName | null {
 }
 
 // Each label once, as first written.
-function onceEach(names: readonly LabelName[]): LabelName[] {
-  const byKey = new Map<string, LabelName>()
+export function onceEach<Name extends string>(names: readonly Name[]): Name[] {
+  const byKey = new Map<string, Name>()
   for (const name of names) {
     const key = labelKey(name)
     if (!byKey.has(key)) byKey.set(key, name)
@@ -106,22 +125,36 @@ function onceEach(names: readonly LabelName[]): LabelName[] {
   return [...byKey.values()]
 }
 
-// Several labels typed at once: a comma separates them.
-export function splitLabels(text: string): LabelName[] {
-  return onceEach(text.split(',').flatMap((part) => toLabelName(part) ?? []))
+// The valid labels, each once.
+export function validLabels(items: readonly unknown[]): LabelName[] {
+  return onceEach(items.flatMap((item) => (typeof item === 'string' ? (toLabelName(item) ?? []) : [])))
 }
 
-// The valid labels, each once, at most as many as a spark holds.
+// Those a spark holds: at most as many as fit.
 export function toLabelNames(items: readonly unknown[]): LabelName[] {
-  return onceEach(items.flatMap((item) => (typeof item === 'string' ? (toLabelName(item) ?? []) : []))).slice(0, LIMITS.labelsPerSpark)
+  return validLabels(items).slice(0, LIMITS.labelsPerSpark)
+}
+
+export function labelListSchema() {
+  return z.pipe(
+    z.array(z.unknown()),
+    z.transform((items: unknown[]) => validLabels(items))
+  )
 }
 
 const SORTS = ['manual', 'name', 'address', 'date'] as const
-const KINDS = ['all', 'unlabeled', 'offline', 'normal'] as const
+const KINDS = ['all', 'normal'] as const
+// Views FireDial once came with: the sidebar lists their sparks without a view now (lists.ts).
+// Unlabeled was Unsorted before; Organize was never released.
+const GONE_KINDS = ['unsorted', 'unlabeled', 'offline', 'organize'] as const
 export type Sort = (typeof SORTS)[number]
+const VIEW_SORTS = ['manual', 'name', 'date'] as const // as the sparks' sorts: a view has no URL
+export type ViewSort = (typeof VIEW_SORTS)[number]
+const LABEL_SORTS = ['name', 'address', 'date'] as const // labels have no order of their own
+export type LabelSort = (typeof LABEL_SORTS)[number]
 type Kind = (typeof KINDS)[number]
 
-function labelsSchema() {
+function sparkLabelsSchema() {
   return z.catch(
     z.pipe(
       z.array(z.unknown()),
@@ -131,32 +164,81 @@ function labelsSchema() {
   )
 }
 
-// all: the base. With it a spark needs every included label, without it any one of them.
-function ruleSchema() {
-  return z.object({ all: z.catch(z.boolean(), false), include: labelsSchema(), exclude: labelsSchema() })
+// What a filter searches for, each once: any text, found as the search finds it.
+export function toTexts(words: readonly string[]): string[] {
+  return onceEach(words.map((text) => cut(tidy(text), LIMITS.label)).filter(Boolean))
 }
-export type Rule = z.infer<ReturnType<typeof ruleSchema>>
-function noRule(): Rule {
-  return { all: false, include: [], exclude: [] }
+
+// all: the base. With it a spark needs every included label and all texts, without it any one of
+// them. A filter names as many labels as it likes. order: its chips as they show, by their keys; empty
+// while that's how the lists have them, the labels before the texts. strict: the filter is all there is.
+// One from before that had the view's own label left out, though the sparks with it always showed:
+// withOwnLabel puts it in. It can't where several are needed at once: those views stay so until they're edited.
+export interface Filter {
+  all: boolean
+  include: LabelName[]
+  exclude: LabelName[]
+  words: string[]
+  order: string[]
+  strict?: true
+}
+
+export function chipKey(kind: 'label' | 'text', name: string): string {
+  return `${kind} ${labelKey(name)}`
+}
+
+// Every chip of the filter, once, as the lists have them.
+function chipsIn({ include, exclude, words }: Filter): Set<string> {
+  return new Set([...[...include, ...exclude].map((label) => chipKey('label', label)), ...words.map((text) => chipKey('text', text))])
+}
+
+// The same in the order they show. Those the filter's order doesn't name go last.
+export function chipOrder(rule: Filter): string[] {
+  const keys = chipsIn(rule)
+  return [...new Set([...rule.order.filter((key) => keys.has(key)), ...keys])]
+}
+
+// The order names the filter's chips and nothing else. One that only repeats the lists is none, or two
+// browsers with the same filter would keep telling each other.
+export function withOrder(rule: Filter): Filter {
+  const order = chipOrder(rule)
+  const isPlain = [...chipsIn(rule)].every((key, at) => key === order[at])
+  return { ...rule, order: isPlain ? [] : order }
+}
+
+function filterSchema() {
+  const words = z.pipe(
+    z.array(z.unknown()),
+    z.transform((items: unknown[]) => toTexts(items.filter((item) => typeof item === 'string')))
+  )
+  return z.pipe(
+    z.object({
+      all: z.catch(z.boolean(), false),
+      include: z.catch(labelListSchema(), []),
+      exclude: z.catch(labelListSchema(), []),
+      words: z.catch(words, []),
+      order: z.catch(listOf(z.string()), []), // none in a filter from before it was kept
+      strict: z.catch(z.optional(z.boolean()), false)
+    }),
+    z.transform(({ strict, ...rule }): Filter => withOrder(strict ? { ...rule, strict } : rule))
+  )
+}
+function noFilter(): Filter {
+  return { all: false, include: [], exclude: [], words: [], order: [] }
 }
 
 export function viewSchema() {
   return z.object({
     id: ViewId,
-    kind: z.catch(
-      z.pipe(
-        z.transform((kind: unknown) => (kind === 'unsorted' ? 'unlabeled' : kind)),
-        z.enum(KINDS)
-      ),
-      'normal'
-    ), // Unlabeled was once Unsorted
+    // a view of a kind that's gone isn't one any more: lists leave it out
+    kind: z.pipe(z.optional(z.unknown()).check(z.refine((kind) => !GONE_KINDS.some((gone) => gone === kind))), z.catch(z.enum(KINDS), 'normal')),
     title: z.pipe(
       textSchema(),
       z.transform((text: string) => toLabelName(text) ?? LabelName.parse('View'))
     ),
     sort: z.catch(z.enum(SORTS), 'name'),
     order: z.catch(z.array(SparkId), []), // the view's own order, kept while it's sorted otherwise
-    rule: z.catch(ruleSchema(), noRule())
+    rule: z.catch(filterSchema(), noFilter())
   })
 }
 export type View = z.infer<ReturnType<typeof viewSchema>>
@@ -173,7 +255,7 @@ export function sparkSchema() {
       SparkUrl
     ),
     thumb: z.catch(z.nullable(ThumbId), null),
-    labels: labelsSchema()
+    labels: sparkLabelsSchema()
   })
 }
 
@@ -192,16 +274,25 @@ export interface Prefs {
   layout: Layout
   showLabels: boolean // chips on the sparks
   showAll: boolean // All in the sidebar
-  showUnlabeled: boolean // Unlabeled in the sidebar
-  showOffline: boolean // Offline in the sidebar, and sparks checked when opened
+  showDuplicates: boolean // these four as well
+  showEmpty: boolean
+  showOffline: boolean
+  showUnlabeled: boolean
+  viewSort: ViewSort // of the views in the sidebar
+  labelListSort: ViewSort // of the labels in the sidebar
+  labelSort: LabelSort // of the sparks in every label
   labelColor: LabelColor
   mergeDuplicates: boolean // sparks with the same address become one
 }
 
-// views in sidebar order; sparks in All's own order.
+// views in the sidebar's own order; sparks in All's own order. labels: all of them in the order they
+// were added, those no spark has too; one that came with sync may still be missing. arranged: the
+// labels put in order by hand, the others go behind them.
 export interface Doc {
   views: View[]
   sparks: Spark[]
+  labels: LabelName[]
+  arranged: LabelName[]
   prefs: Prefs
   nextViewId: number // ids are never reused: undo may bring back any of them
   nextSparkId: number
@@ -222,8 +313,13 @@ export function defaultPrefs(): Prefs {
     layout: 'wide',
     showLabels: true,
     showAll: true,
-    showUnlabeled: true,
+    showDuplicates: true,
+    showEmpty: true,
     showOffline: true,
+    showUnlabeled: true,
+    viewSort: 'manual',
+    labelListSort: 'name',
+    labelSort: 'name',
     labelColor: 'monochrome',
     mergeDuplicates: true
   }
@@ -304,13 +400,23 @@ export function toSparkUrl(text: string): SparkUrl | null {
 
 // Browsers don't let extensions open file:, about: and chrome: URLs, so those sparks copy their URL.
 // Script and inline-document URLs (javascript:, data:, …) are never run from FireDial's page: copied too.
+// Judged by the scheme the browser reads, which skips tabs, newlines and control characters in front.
+// What it can't read as a URL isn't opened either.
 export function isBlocked(url: string): boolean {
-  return /^\s*(file|about|chrome|javascript|vbscript|data|blob):/i.test(url)
+  const scheme = URL.parse(url)?.protocol
+  return scheme === undefined || /^(file|about|chrome|javascript|vbscript|data|blob):$/.test(scheme)
+}
+
+// An address without a scheme: on the local network it gets http://, else https://.
+function withScheme(address: string): string {
+  return /^(\[|(localhost|\d+\.\d+\.\d+\.\d+)(?=[:/?#]|$))/i.test(address) ? `http://${address}` : `https://${address}`
 }
 
 export function normalizeUrl(url: string): string {
   const trimmed = url.trim()
-  return /^[a-z][a-z0-9+.-]*:/i.test(trimmed) ? trimmed : `https://${trimmed}`
+  // localhost:3000 and a.example:8080 are hosts with a port, not schemes. tel:123 has no dot: a scheme.
+  const hasPort = /^(localhost|[a-z0-9-]+(\.[a-z0-9-]+)+):\d+([/?#]|$)/i.test(trimmed)
+  return !hasPort && /^[a-z][a-z0-9+.-]*:/i.test(trimmed) ? trimmed : withScheme(trimmed)
 }
 
 // #rrggbb from what someone typed: with or without the #, three or six digits.
@@ -320,14 +426,14 @@ export function toHexColor(text: string): string | null {
   return `#${digits.length === 3 ? digits.replace(/./g, '$&$&') : digits}`
 }
 
-// What the search box opens instead of searching for. A web address without a scheme gets
-// https://, one on the local network http://.
+// What the search box opens instead of searching for: an address, with or without a scheme.
 export function searchUrl(text: string): string | null {
   const trimmed = text.trim()
   if (!trimmed || /\s/.test(trimmed)) return null
   if (/^(https?|ftp|file|about):/i.test(trimmed)) return trimmed
-  if (!/^(localhost|[a-z0-9-]+(\.[a-z0-9-]+)+|\[[0-9a-f:]+\])(:\d+)?([/?#]\S*)?$/i.test(trimmed)) return null
-  return /^(localhost|\d+\.\d+\.\d+\.\d+|\[)/i.test(trimmed) ? `http://${trimmed}` : `https://${trimmed}`
+  // No host starts with a hyphen: -node.js is meant for a label.
+  if (!/^(localhost|[a-z0-9][a-z0-9-]*(\.[a-z0-9-]+)+|\[[0-9a-f:]+\])(:\d+)?([/?#]\S*)?$/i.test(trimmed)) return null
+  return withScheme(trimmed)
 }
 
 function step(fallback: number, min: number, max: number) {
@@ -343,9 +449,8 @@ function step(fallback: number, min: number, max: number) {
 function prefsSchema() {
   const fallback = defaultPrefs()
   const oldGroupWidths = [196, 236, 296] // px: the width was once a step from 1 to 3
-  // One setting once showed or hid both All and Unlabeled: it carries over to each.
-  const split = (raw: unknown): unknown =>
-    raw !== null && typeof raw === 'object' && 'showBuiltIn' in raw ? { showAll: raw.showBuiltIn, showUnlabeled: raw.showBuiltIn, ...raw } : raw
+  // One setting once showed or hid All together with a view that's gone.
+  const split = (raw: unknown): unknown => (raw !== null && typeof raw === 'object' && 'showBuiltIn' in raw ? { showAll: raw.showBuiltIn, ...raw } : raw)
   return z.pipe(
     z.transform(split),
     z.object({
@@ -355,7 +460,7 @@ function prefsSchema() {
         z.pipe(
           z.coerce.number(),
           z.transform((value: number) =>
-            clamp(Math.round(oldGroupWidths[Math.round(value) - 1] ?? value) || fallback.groupWidth, MIN_GROUP_WIDTH, MAX_GROUP_WIDTH)
+            clamp(Math.round(oldGroupWidths[Math.round(value) - 1] ?? value) || fallback.groupWidth, MIN_COLUMN_WIDTH, MAX_COLUMN_WIDTH)
           )
         ),
         fallback.groupWidth
@@ -378,8 +483,13 @@ function prefsSchema() {
       layout: z.catch(z.enum(LAYOUTS), fallback.layout),
       showLabels: z.catch(z.boolean(), fallback.showLabels),
       showAll: z.catch(z.boolean(), fallback.showAll),
+      showDuplicates: z.catch(z.boolean(), fallback.showDuplicates),
+      showEmpty: z.catch(z.boolean(), fallback.showEmpty),
+      showOffline: z.catch(z.boolean(), fallback.showOffline),
       showUnlabeled: z.catch(z.boolean(), fallback.showUnlabeled),
-      showOffline: z.catch(z.boolean(), false), // on for new installs; those from before it came stay as they were
+      viewSort: z.catch(z.enum(VIEW_SORTS), fallback.viewSort),
+      labelListSort: z.catch(z.enum(VIEW_SORTS), fallback.labelListSort),
+      labelSort: z.catch(z.enum(LABEL_SORTS), fallback.labelSort),
       labelColor: z.catch(z.enum(LABEL_COLORS), fallback.labelColor),
       mergeDuplicates: z.catch(z.boolean(), false) // on for new installs; those from before it came stay as they were
     })
@@ -400,9 +510,8 @@ export function normalizePrefs(raw: unknown): Prefs {
 }
 
 // Views: what the sidebar lists. A view shows the sparks that carry its own label (its title),
-// plus those its rule picks by their labels. All, Unlabeled and Offline are views with a rule of their own:
-// Offline shows the sparks whose URL was found offline, which the shelf brings along.
-// Rules look at labels only, never at other views, so views can't nest or loop.
+// plus those its filter picks by their labels and by texts. All shows every spark.
+// Filters never look at other views, so views can't nest or loop.
 
 export interface Item {
   id: SparkId
@@ -414,36 +523,70 @@ export interface Item {
 export interface Shelf<S extends Item> {
   views: View[]
   sparks: S[] // in All's own order
-  offline?: ReadonlySet<string> // the URLs found offline; none without it
+  labels?: LabelName[] // in the order they were added
+  arranged?: LabelName[] // in the user's own order
 }
 
-export function carries(spark: Item, name: string): boolean {
+export function carries(spark: Pick<Item, 'labels'>, name: string): boolean {
   return spark.labels.some((label) => sameLabel(label, name))
 }
 
+// The text is in the title, the URL or a label, whatever the case. Any white space counts as one
+// space, in both: a page's title may have two of them, or one that doesn't break.
+export function mentions(spark: Omit<Item, 'id'>, text: string): boolean {
+  const needle = tidy(text).toLocaleLowerCase()
+  return [spark.title, spark.url, ...spark.labels].some((each) => tidy(each).toLocaleLowerCase().includes(needle))
+}
+
 export function makeView(id: ViewId, kind: Kind, title: LabelName): View {
-  return { id, kind, title, sort: 'name', order: [], rule: kind === 'all' ? { ...noRule(), all: true } : noRule() }
+  return { id, kind, title, sort: 'name', order: [], rule: kind === 'all' ? { ...noFilter(), all: true } : ownFilter(title) }
 }
 
-// Own sparks always show, whatever the rule says. Base All: the sparks with every included label,
-// so all of them when none is; base None: those with any of them. An excluded label takes a spark out.
-function inNormal(spark: Item, view: View): boolean {
-  if (carries(spark, view.title)) return true
-  const { all, include, exclude } = view.rule
+// What a new view asks for: its own label.
+function ownFilter(title: LabelName): Filter {
+  return { ...noFilter(), include: [title], strict: true }
+}
+
+// A new view with a filter to start with. Any of it: its own label is one more. Where all of it is
+// needed one more would leave nothing.
+export function filterFor(title: LabelName, rule: Filter): Filter {
+  const include = onceEach(rule.all ? rule.include : [title, ...rule.include])
+  return withOrder({ ...rule, include, exclude: without(rule.exclude, include), strict: true })
+}
+
+// A filter from before strict says now what it did: the view's own label is one of those it asks for.
+export function withOwnLabel(view: View): Filter {
+  const { rule, title } = view
+  const count = rule.include.length + rule.words.length
+  if (view.kind !== 'normal' || rule.strict || (rule.all && count > 1)) return rule
+  if (rule.all && !count) return { ...rule, strict: true } // every spark: its own are among them
+  const isIn = isOneOf(rule.include, title)
+  const include = isIn ? rule.include : [title, ...rule.include]
+  const order = rule.order.length && !isIn ? [chipKey('label', title), ...rule.order] : rule.order
+  return withOrder({ ...rule, all: false, include, exclude: without(rule.exclude, include), order, strict: true })
+}
+
+// Own sparks always show, unless the filter is strict. Base All: the sparks with every included label and
+// all texts, so all of them when there are none; base None: those with any of them. An excluded
+// label takes a spark out.
+function inNormal(spark: Omit<Item, 'id'>, view: View): boolean {
+  if (!view.rule.strict && carries(spark, view.title)) return true
+  return asks(view.rule, spark)
+}
+
+function asks({ all, include, exclude, words }: Filter, spark: Omit<Item, 'id'>): boolean {
   const has = (name: LabelName): boolean => carries(spark, name)
-  return (all ? include.every(has) : include.some(has)) && !exclude.some(has)
+  const says = (text: string): boolean => mentions(spark, text)
+  return (all ? include.every(has) && words.every(says) : include.some(has) || words.some(says)) && !exclude.some(has)
 }
 
-function shows(view: View, spark: Item, offline: ReadonlySet<string> = new Set()): boolean {
-  if (view.kind === 'all') return true
-  if (view.kind === 'unlabeled') return !spark.labels.length
-  if (view.kind === 'offline') return offline.has(spark.url)
-  return inNormal(spark, view)
+export function shows(view: View, spark: Item): boolean {
+  return view.kind === 'all' || inNormal(spark, view)
 }
 
 // The sparks a view shows, in All's order.
 export function membersOf<S extends Item>(shelf: Shelf<S>, view: View): S[] {
-  return shelf.sparks.filter((spark) => shows(view, spark, shelf.offline))
+  return shelf.sparks.filter((spark) => shows(view, spark))
 }
 
 // A to Z, whatever the case: a comparer for sort, made once per sort, since making one is slow.
@@ -457,7 +600,7 @@ function addressKey(url: string): string {
 }
 
 // A spark without a title shows its address instead, and sorts by it too.
-function shownName(spark: Item): string {
+export function shownName(spark: Item): string {
   return spark.title || addressKey(spark.url)
 }
 
@@ -481,17 +624,12 @@ export function arrange<S extends Item>(shelf: Shelf<S>, view: View): S[] {
 }
 
 // Each view's own order holds exactly what it shows: what left drops out, what's new goes to the
-// end, in All's order. All's own order is the order of the sparks. What Offline shows isn't in the
-// doc: its order only loses the sparks that are gone, and shows the others at the end.
+// end, in All's order. All's own order is the order of the sparks.
 export function normalizeOrders<S extends Item>(shelf: Shelf<S>): void {
   const ids = new Set(shelf.sparks.map((spark) => spark.id))
   for (const view of shelf.views) {
     if (view.kind === 'all') {
-      view.order = shelf.sparks.map((spark) => spark.id)
-      continue
-    }
-    if (view.kind === 'offline') {
-      view.order = view.order.filter((id) => ids.has(id))
+      view.order = [...ids]
       continue
     }
     const members = new Set(membersOf(shelf, view).map((spark) => spark.id))
@@ -512,10 +650,9 @@ function toManual<S extends Item>(shelf: Shelf<S>, view: View): void {
 export function moveInView<S extends Item>(shelf: Shelf<S>, view: View, ids: readonly SparkId[], target: SparkId | null, after: boolean): void {
   toManual(shelf, view)
   const moving = new Set(ids)
-  if (target !== null && moving.has(target)) return
   const rest = view.order.filter((id) => !moving.has(id))
   const at = target === null ? rest.length : rest.indexOf(target) + (after ? 1 : 0)
-  if (target !== null && at < (after ? 1 : 0)) return
+  if (target !== null && at < (after ? 1 : 0)) return // it's one of those moved, or not there
   rest.splice(at, 0, ...view.order.filter((id) => moving.has(id)))
   view.order = rest
   if (view.kind === 'all') {
@@ -543,22 +680,35 @@ export function addLabels(sparks: readonly Item[], names: readonly LabelName[]):
 }
 
 export function removeLabels(sparks: readonly Item[], names: readonly string[]): number {
-  return relabel(sparks, (labels) => labels.filter((label) => !names.some((name) => sameLabel(label, name))))
+  const isGone = amongLabels(names)
+  return relabel(sparks, (labels) => labels.filter((label) => !isGone(label)))
 }
 
-// Adding to a view gives its own label. All, Unlabeled and Offline have none: nothing changes.
+// Adding to a view gives its own label, and a view that didn't ask for it does now. All has none:
+// nothing changes.
 export function addTo(sparks: readonly Item[], view: View): number {
-  return view.kind === 'normal' ? addLabels(sparks, [view.title]) : 0
+  if (view.kind !== 'normal') return 0
+  const changed = addLabels(sparks, [view.title])
+  if (sparks.length) askForOwn(view)
+  return changed
 }
 
-// Takes the view's own label away; the sparks its rule still shows stay, and are counted.
+// The view's own label is one of its chips again. Where all of several are needed one more would take
+// sparks out: it's only not left out any more then.
+function askForOwn(view: View): void {
+  if (!view.rule.strict || isOneOf(view.rule.include, view.title)) return
+  if (isAnyOf(view.rule)) view.rule = { ...view.rule, all: false }
+  includeLabels(view, [view.title])
+}
+
+// Takes the view's own label away; the sparks its filter still shows stay, and are counted.
 export function removeFrom(view: View, sparks: readonly Item[]): { changed: number; stillShown: number } {
   if (view.kind !== 'normal') return { changed: 0, stillShown: sparks.length }
   const changed = removeLabels(sparks, [view.title])
   return { changed, stillShown: sparks.filter((spark) => shows(view, spark)).length }
 }
 
-function normalViews(views: readonly View[]): View[] {
+export function normalViews(views: readonly View[]): View[] {
   return views.filter((view) => view.kind === 'normal')
 }
 
@@ -566,82 +716,287 @@ export function viewTitled(views: readonly View[], title: string): View | undefi
   return normalViews(views).find((view) => sameLabel(view.title, title))
 }
 
-// The labels in use on sparks or as a view's title, each once, alphabetically: what a rule can pick.
+// The user's own views that show the spark and have this label of it as their title or in their
+// filter's included labels: where the label puts the spark.
+export function viewsOfLabel(views: readonly View[], spark: Omit<Item, 'id'>, label: LabelName): View[] {
+  const asked = ({ title, rule }: View): LabelName[] => (rule.strict ? rule.include : [title, ...rule.include])
+  return normalViews(views).filter((view) => inNormal(spark, view) && isOneOf(asked(view), label))
+}
+
+// Every label, each once, alphabetically: on sparks, in a filter, or kept without a spark. What a filter
+// can pick. A view's title alone is none: its label may have been deleted.
 export function knownLabels(shelf: Shelf<Item>): LabelName[] {
-  return onceEach([...normalViews(shelf.views).map((view) => view.title), ...shelf.sparks.flatMap((spark) => spark.labels)]).sort(labelOrder())
+  return onceEach([...labelsOfViews(shelf), ...(shelf.labels ?? []), ...shelf.sparks.flatMap((spark) => spark.labels)]).sort(labelOrder())
 }
 
-function renameIn(names: readonly LabelName[], from: string, to: LabelName): LabelName[] {
-  return onceEach(names.map((name) => (sameLabel(name, from) ? to : name)))
+function labelsOfViews({ views }: Shelf<Item>): LabelName[] {
+  return normalViews(views).flatMap(({ title, rule }) => [...(rule.strict ? [] : [title]), ...rule.include, ...rule.exclude])
 }
 
-// A label gets a new name on every spark and in every rule. Where the new name is in use, the two
-// become one.
-function renameLabel<S extends Item>(shelf: Shelf<S>, from: string, to: LabelName): void {
-  relabel(shelf.sparks, (labels) => renameIn(labels, from, to))
-  for (const view of shelf.views) {
-    const { include, exclude } = view.rule
-    view.rule = { ...view.rule, include: renameIn(include, from, to), exclude: renameIn(exclude, from, to) }
+// Every label, the oldest first. Those not listed yet are as old as the first spark that has them.
+export function labelsByAge(shelf: Shelf<Item>): LabelName[] {
+  const oldest = new Map<string, { name: LabelName; id: SparkId }>()
+  for (const { id, labels } of shelf.sparks) {
+    for (const name of labels) {
+      const known = oldest.get(labelKey(name))
+      if (!known || id < known.id) oldest.set(labelKey(name), { name, id })
+    }
+  }
+  const worn = [...oldest.values()].sort((a, b) => a.id - b.id).map(({ name }) => name)
+  return onceEach([...(shelf.labels ?? []), ...worn, ...labelsOfViews(shelf)])
+}
+
+// The labels as the sidebar lists them, sorted as views are. names: all of them, A to Z.
+export function arrangeLabels(shelf: Shelf<Item>, sort: ViewSort, names: readonly LabelName[] = knownLabels(shelf)): LabelName[] {
+  if (sort === 'name') return [...names]
+  const byAge = labelsByAge(shelf)
+  const order = sort === 'date' ? byAge.reverse() : onceEach([...(shelf.arranged ?? []), ...byAge])
+  const place = new Map(order.map((name, index) => [labelKey(name), index]))
+  return [...names].sort((a, b) => (place.get(labelKey(a)) ?? 0) - (place.get(labelKey(b)) ?? 0))
+}
+
+// Moves labels before or after another one in the sidebar, as moveViews does with views.
+export function moveLabels(doc: Doc, names: readonly LabelName[], target: LabelName, after: boolean): void {
+  const all = arrangeLabels(doc, doc.prefs.labelListSort)
+  doc.prefs.labelListSort = 'manual'
+  const moving = new Set(names.map(labelKey))
+  doc.arranged = moved(
+    all,
+    (name) => moving.has(labelKey(name)),
+    (name) => sameLabel(name, target),
+    after
+  )
+}
+
+// Those moving go together, and in their order, before or after the target, unless it's one of them.
+function moved<T>(all: readonly T[], isMoving: (item: T) => boolean, isTarget: (item: T) => boolean, after: boolean): T[] {
+  const rest = all.filter((item) => !isMoving(item))
+  const at = rest.findIndex(isTarget)
+  return at < 0 ? [...all] : rest.toSpliced(after ? at + 1 : at, 0, ...all.filter(isMoving))
+}
+
+function isOneOf(names: readonly string[], name: string): boolean {
+  return names.some((each) => sameLabel(each, name))
+}
+
+// isOneOf for many names against a long list: the list is gone through once, not for every name.
+function amongLabels(names: readonly string[]): (name: string) => boolean {
+  const keys = new Set(names.map(labelKey))
+  return (name) => keys.has(labelKey(name))
+}
+
+function without(names: readonly LabelName[], gone: readonly string[]): LabelName[] {
+  const isGone = amongLabels(gone)
+  return names.filter((name) => !isGone(name))
+}
+
+function setLabels(shelf: Shelf<Item>, labels: LabelName[]): void {
+  if (shelf.labels) shelf.labels = onceEach(labels)
+}
+
+// With one thing to match, all of it and any of it are the same.
+function isAnyOf({ all, include, words }: Filter): boolean {
+  return !all || include.length + words.length === 1
+}
+
+function chipsAs({ all, include, exclude, words }: Filter): string {
+  return JSON.stringify([all, ...[include, exclude, words].map((each) => each.map(labelKey).sort())])
+}
+
+export function isSameFilter(a: Filter, b: Filter): boolean {
+  return chipsAs(a) === chipsAs(b)
+}
+
+// One filter that shows what these views show, with the chips of all. A label isn't left out any more
+// when another view asks for it or shows a spark with it. dropped: how many of those one would miss, as
+// not all sparks with them were shown before. One filter can't say "this and that, or something else":
+// views that need all of several aren't merged.
+function joinFilters(views: readonly View[], shown: readonly Item[]): { rule: Filter; dropped: number } {
+  const [first] = views
+  if (first?.rule.strict && views.every(({ rule }) => rule.strict && isSameFilter(rule, first.rule))) return { rule: first.rule, dropped: 0 }
+  const whole = views.find(({ rule }) => rule.all && !chipsIn(rule).size) // every spark, those of the others too
+  if (whole) return { rule: whole.rule, dropped: 0 }
+  if (!views.every(({ rule }) => isAnyOf(rule))) throw new LimitError("Views with Match all can't be merged")
+  const include = onceEach(views.flatMap(({ rule }) => rule.include))
+  const left = onceEach(views.flatMap(({ rule }) => rule.exclude))
+  const exclude = without(left, include).filter((label) => !shown.some((spark) => carries(spark, label)))
+  const isAllShown = (label: LabelName): boolean => views.some(({ rule }) => !rule.exclude.length && isOneOf(rule.include, label))
+  const dropped = without(left, exclude).filter((label) => !isAllShown(label)).length
+  const words = toTexts(views.flatMap(({ rule }) => rule.words))
+  const order = views.some(({ rule }) => rule.order.length) ? views.flatMap(({ rule }) => chipOrder(rule)) : []
+  return { rule: withOrder({ all: false, include, exclude, words, order, strict: true }), dropped }
+}
+
+// The first of the views shows what all of them do, the others go. The labels stay as they are. How many
+// labels are no longer left out.
+export function joinViews<S extends Item>(shelf: Shelf<S>, views: readonly View[]): number {
+  const [first, ...others] = views
+  if (!first || !others.length) return 0
+  const { rule, dropped } = joinFilters(views, [...new Set(views.flatMap((view) => membersOf(shelf, view)))])
+  first.rule = rule
+  shelf.views = shelf.views.filter((view) => !others.includes(view))
+  return dropped
+}
+
+// Labels become one, called to: on every spark and in every filter. The views stay, and keep their
+// names. What a filter includes then it no longer excludes: both at once would show nothing.
+export function joinLabels<S extends Item>(shelf: Shelf<S>, from: readonly string[], to: LabelName): void {
+  const all = [...from, to] // to as well: spelled one way from now on
+  const [isRenamed, isFrom] = [amongLabels(all), amongLabels(from)]
+  const rename = (names: readonly LabelName[]): LabelName[] => onceEach(names.map((name) => (isRenamed(name) ? to : name)))
+  const [old, renamed] = [new Set(all.map((name) => chipKey('label', name))), chipKey('label', to)]
+  const others = from.filter((name) => !sameLabel(name, to))
+  // one there already stays in its place, also where it was never put in order
+  const isThere = isOneOf(shelf.labels ?? [], to)
+  const inPlace = (names: readonly LabelName[]): LabelName[] => rename(isThere ? without(names, others) : names)
+  relabel(shelf.sparks, rename)
+  setLabels(shelf, inPlace(shelf.labels ?? []))
+  if (shelf.arranged) shelf.arranged = inPlace(shelf.arranged)
+  for (const view of normalViews(shelf.views)) {
+    const [include, exclude] = [rename(view.rule.include), rename(view.rule.exclude)]
+    const order = view.rule.order.map((key) => (old.has(key) ? renamed : key))
+    const rule = isFrom(view.title) ? asIs(view.rule) : view.rule
+    view.rule = withOrder({ ...rule, include, exclude: isOneOf(include, to) ? without(exclude, [to]) : exclude, order })
   }
 }
 
-const titleOf = (text: string): LabelName => {
-  const title = toLabelName(text)
-  if (!title) throw new LimitError(labelProblem(text) ?? 'A view needs a name')
-  return title
+// Its chips are all there is: the view's own label is gone.
+function asIs(rule: Filter): Filter {
+  return { ...rule, strict: true }
 }
 
-// Renames a view and its label. A title another view has makes the two one view: that one stays,
-// with its rule and order. The view that's left.
-export function renameView<S extends Item>(shelf: Shelf<S>, view: View, text: string): View {
-  const title = titleOf(text)
-  if (view.kind !== 'normal') {
-    view.title = title
-    return view
+// A label gets a new name, and so do the views called after it; where that name is in use, the two
+// labels become one, spelled as that one is. The name it has then.
+export function renameLabel<S extends Item>(shelf: Shelf<S>, from: string, text: string): LabelName {
+  const typed = nameTyped(text)
+  const to = knownLabels(shelf).find((name) => sameLabel(name, typed) && !sameLabel(name, from)) ?? typed
+  for (const view of normalViews(shelf.views)) if (sameLabel(view.title, from)) view.title = to
+  joinLabels(shelf, [from], to)
+  return to
+}
+
+// The labels go, from every spark and filter; the sparks and the views stay. A view that asked for
+// nothing but them asks for nothing now: with Match all it would show everything.
+export function deleteLabels<S extends Item>(shelf: Shelf<S>, names: readonly string[]): void {
+  removeLabels(shelf.sparks, names)
+  setLabels(shelf, without(shelf.labels ?? [], names))
+  if (shelf.arranged) shelf.arranged = without(shelf.arranged, names)
+  const isGone = amongLabels(names)
+  const left = (labels: readonly LabelName[]): LabelName[] => labels.filter((label) => !isGone(label))
+  for (const view of normalViews(shelf.views)) {
+    const rule = isGone(view.title) ? asIs(view.rule) : view.rule
+    const include = left(rule.include)
+    const isEmpty = rule.include.length > 0 && include.length + rule.words.length === 0
+    view.rule = withOrder({ ...rule, all: rule.all && !isEmpty, include, exclude: left(rule.exclude) })
   }
-  const other = viewTitled(shelf.views, title)
-  const target = other && other !== view ? other : view
-  renameLabel(shelf, view.title, target === view ? title : target.title)
-  if (target === view) view.title = title
-  else shelf.views = shelf.views.filter((each) => each !== view)
-  return target
 }
 
-// A new normal view, at the end; an error when the title is taken.
+// Keeps the labels of before that a change left without a spark: they stay until they're deleted.
+export function keepLabels(shelf: Shelf<Item>, before: readonly LabelName[]): void {
+  const known = new Set(knownLabels(shelf).map(labelKey))
+  setLabels(shelf, [...(shelf.labels ?? []), ...before.filter((name) => !known.has(labelKey(name)))])
+}
+
+// Whatever is done, a label stays when its last spark goes, or loses it: only those in gone go. New ones
+// are listed from now on.
+export function keepingLabels<Result>(shelf: Shelf<Item>, gone: readonly string[], edit: () => Result): Result {
+  const listed = shelf.labels
+  const before = labelsByAge(shelf)
+  setLabels(shelf, before)
+  let result: Result
+  try {
+    result = edit()
+  } catch (error) {
+    if (listed) shelf.labels = listed // refused: nothing has changed
+    throw error
+  }
+  setLabels(shelf, [...(shelf.labels ?? []), ...without(before, gone), ...labelsByAge(shelf)])
+  // Nothing new, and the list as it was says the same: left alone, or a change of nothing would be one.
+  const now = JSON.stringify(shelf.labels)
+  if (listed && now === JSON.stringify(before) && now === JSON.stringify(labelsByAge({ ...shelf, labels: listed }))) shelf.labels = listed
+  return result
+}
+
+// A view shows what has these labels too, so it no longer excludes them. One that starts with All
+// needs every label it includes: another one would only take sparks out, so none is added there.
+// The new ones show last, as they do in Edit view.
+export function includeLabels(view: View, names: readonly LabelName[]): void {
+  const { all, include, exclude } = view.rule
+  const added = all ? [] : names
+  const order = chipOrder(view.rule)
+  view.rule = withOrder({ ...view.rule, include: onceEach([...include, ...added]), exclude: without(exclude, names), order })
+}
+
+// Renames a view and its label; where another label has that name, the two labels become one. While
+// another view is called the same, the label stays as it is: this one asks for the new one as well.
+export function renameView<S extends Item>(shelf: Shelf<S>, view: View, text: string): void {
+  const typed = nameTyped(text)
+  if (view.kind !== 'normal') return
+  const from = view.title
+  const to = knownLabels(shelf).find((name) => sameLabel(name, typed) && !sameLabel(name, from)) ?? typed
+  const isShared = !sameLabel(from, to) && normalViews(shelf.views).some((other) => other !== view && sameLabel(other.title, from))
+  view.title = to
+  if (!isShared) {
+    joinLabels(shelf, [from], to)
+    return
+  }
+  view.rule = asIs(view.rule)
+  askForOwn(view)
+}
+
+// A new normal view, at the end. Another one may be called the same.
 export function newView<S extends Item>(shelf: Shelf<S>, id: ViewId, text: string): View {
-  const title = titleOf(text)
-  if (viewTitled(shelf.views, title)) throw new LimitError(`There is a view called ${title} already`)
-  const view = makeView(id, 'normal', title)
+  const title = nameTyped(text)
+  const view = makeView(id, 'normal', knownLabels(shelf).find((name) => sameLabel(name, title)) ?? title)
   shelf.views.push(view)
   return view
 }
 
-// The view goes, its label stays on the sparks, so rules that use it keep working. With its
-// sparks, those that carry its label go too, from every view.
-export function deleteView<S extends Item>(shelf: Shelf<S>, view: View, withSparks: boolean): S[] {
-  if (view.kind !== 'normal') return []
+// The view goes, its label stays. With its sparks, all it shows go too, from every view.
+export function deleteView<S extends Item>(shelf: Shelf<S>, view: View, withSparks: boolean): void {
+  if (view.kind !== 'normal') return
+  const gone = new Set(withSparks ? membersOf(shelf, view) : [])
   shelf.views = shelf.views.filter((each) => each !== view)
-  if (!withSparks) return []
-  const gone = shelf.sparks.filter((spark) => carries(spark, view.title))
-  shelf.sparks = shelf.sparks.filter((spark) => !carries(spark, view.title))
-  return gone
+  shelf.sparks = shelf.sparks.filter((spark) => !gone.has(spark))
 }
 
-// Moves views before or after another one in the sidebar, together and in their order.
+// The views as the sidebar lists them: All first, then the user's own in their order, or sorted as
+// sparks are, with the newest first by date.
+export function arrangeViews(views: readonly View[], sort: ViewSort): View[] {
+  const [all, own] = [views.filter((view) => view.kind === 'all'), normalViews(views)]
+  const order = labelOrder()
+  if (sort === 'name') own.sort((a, b) => order(a.title, b.title))
+  if (sort === 'date') own.sort((a, b) => b.id - a.id)
+  return [...all, ...own]
+}
+
+// Moves views before or after another one in the sidebar, together and in their order. In a sorted
+// sidebar, as in a sorted view: the own order starts from what's shown.
 export function moveViews(doc: Doc, ids: readonly ViewId[], target: ViewId, after: boolean): void {
+  doc.views = arrangeViews(doc.views, doc.prefs.viewSort)
+  doc.prefs.viewSort = 'manual'
   const moving = new Set(ids)
-  if (moving.has(target)) return
-  const rest = doc.views.filter((each) => !moving.has(each.id))
-  const at = rest.findIndex((each) => each.id === target)
-  if (at < 0) return
-  rest.splice(after ? at + 1 : at, 0, ...doc.views.filter((each) => moving.has(each.id)))
-  doc.views = rest
+  doc.views = moved(
+    doc.views,
+    ({ id }) => moving.has(id),
+    ({ id }) => id === target,
+    after
+  )
+}
+
+// An older FireDial misses its Unlabeled and Offline in what this one writes to the cloud, and gives
+// them the next two ids. A new view leaves those out: a change to them there would replace it.
+export const LEFT_OUT = 2
+
+// The id of a new view, wherever it comes from.
+export function allocViewId(doc: Pick<Doc, 'nextViewId'>): ViewId {
+  const id = ViewId.parse(doc.nextViewId + LEFT_OUT)
+  doc.nextViewId = id + 1
+  return id
 }
 
 export function allocView(doc: Doc, text: string): View {
-  const view = newView(doc, ViewId.parse(doc.nextViewId), text)
-  doc.nextViewId += 1
-  return view
+  return newView(doc, allocViewId(doc), text)
 }
 
 export function allocSpark(doc: Doc, fields: Omit<Spark, 'id' | 'labels'> & { labels?: LabelName[] }): Spark {
@@ -664,51 +1019,69 @@ export function nextViewName(views: readonly View[]): string {
 export function isVanilla(doc: Doc): boolean {
   const fresh = emptyDoc()
   const shape = (each: Doc): string => JSON.stringify(each.views.map(({ kind, title, sort, rule }) => ({ kind, title, sort, rule })))
-  return !doc.sparks.length && shape(doc) === shape(fresh) && JSON.stringify(normalizePrefs(doc.prefs)) === JSON.stringify(fresh.prefs)
+  return !doc.sparks.length && !doc.labels.length && shape(doc) === shape(fresh) && JSON.stringify(normalizePrefs(doc.prefs)) === JSON.stringify(fresh.prefs)
 }
 
-// Every doc has All, Unlabeled and Offline once each, and normal views with titles of their own:
-// what undo or sync bring in otherwise is put right. Then each view's order follows what it shows.
+// Every doc has All once, and each view once: what undo or sync bring in otherwise is put right.
+// Then each view's order follows what it shows.
 export function canonicalize(doc: Doc): void {
-  restoreOffline(doc)
-  const seen = new Set<string>()
+  const seen = new Set<string | ViewId>()
   doc.views = doc.views.filter((view) => {
-    const key = view.kind === 'normal' ? `normal:${labelKey(view.title)}` : view.kind
+    const key = view.kind === 'normal' ? view.id : view.kind
     if (seen.has(key)) return false
     seen.add(key)
     return true
   })
-  for (const [kind, title] of [
-    ['unlabeled', LabelName.parse('Unlabeled')],
-    ['all', LabelName.parse('All')]
-  ] as const) {
-    if (seen.has(kind)) continue
-    doc.views.unshift(makeView(ViewId.parse(doc.nextViewId), kind, title))
-    doc.nextViewId += 1
+  if (!seen.has('all')) doc.views.unshift(makeView(allocViewId(doc), 'all', LabelName.parse('All')))
+  doc.labels = onceEach(doc.labels)
+  doc.arranged = onceEach(doc.arranged)
+  for (const view of doc.views) {
+    if (view.kind === 'all') Object.assign(view, { title: LabelName.parse('All'), rule: { ...noFilter(), all: true } })
+    else view.rule = withOrder(withOwnLabel(view))
   }
-  if (!seen.has('offline')) {
-    const at = doc.views.findIndex((view) => view.kind === 'unlabeled') + 1
-    doc.views.splice(at, 0, makeView(ViewId.parse(doc.nextViewId), 'offline', LabelName.parse('Offline')))
-    doc.nextViewId += 1
-  }
-  for (const view of doc.views) if (view.kind !== 'normal') view.rule = view.kind === 'all' ? { ...noRule(), all: true } : noRule()
   normalizeOrders(doc)
 }
 
-// A FireDial from before Offline reads it as a normal view, and sync may bring that back. Without
-// an Offline view, a normal one called Offline that shows nothing of its own turns back into it.
-function restoreOffline(doc: Doc): void {
-  if (doc.views.some((view) => view.kind === 'offline')) return
-  const old = doc.views.find(
-    (view) =>
-      view.kind === 'normal' &&
-      sameLabel(view.title, 'Offline') &&
-      !view.rule.all &&
-      !view.rule.include.length &&
-      !view.rule.exclude.length &&
-      !doc.sparks.some((spark) => carries(spark, view.title))
-  )
-  if (old) old.kind = 'offline'
+// What a filter got later: its texts, then the order of its chips, and strict along with that.
+export const FILTER_EXTRAS = ['words', 'order'] as const
+type FilterExtra = (typeof FILTER_EXTRAS)[number]
+
+// A FireDial from before one of them drops it from every view it writes. Whether what's stored
+// comes from one that knows it.
+export function knowsExtra(stored: unknown, extra: FilterExtra): boolean {
+  const known = z.object({ rule: z.object({ [extra]: z.array(z.unknown()) }) })
+  return z
+    .catch(z.array(z.unknown()), [])
+    .parse(stored)
+    .some((view) => known.safeParse(view).success)
+}
+
+// Read without strict, a filter got the view's own label, and one that needs a single thing became one
+// that asks for any: undone where it isn't so here.
+function asKept({ rule, title }: View, kept: Filter): Filter {
+  const { strict: _, ...read } = rule
+  const include = isOneOf(kept.include, title) ? read.include : without(read.include, [title])
+  const exclude = onceEach([...read.exclude, ...kept.exclude.filter((label) => sameLabel(label, title))])
+  if (kept.all && (read.all || include.length + read.words.length === 1)) return { ...read, all: true, include, exclude, ...(kept.strict && { strict: true }) }
+  return kept.strict ? { ...read, include, exclude, strict: true } : rule
+}
+
+// Without a view's texts its order lost the sparks only they show: those keep their places, the others
+// have the new order in theirs.
+export function keepPlaces(own: readonly SparkId[], read: readonly SparkId[]): SparkId[] {
+  const [here, there] = [new Set(own), new Set(read)]
+  const moved = read.filter((id) => here.has(id)).values()
+  return [...own.map((id) => (there.has(id) ? (moved.next().value ?? id) : id)), ...read.filter((id) => !here.has(id))]
+}
+
+// It stays as it is here then.
+export function keepExtra(doc: Doc, own: Doc, extra: FilterExtra): void {
+  for (const view of normalViews(doc.views)) {
+    const kept = normalViews(own.views).find((each) => each.id === view.id)
+    if (!kept) continue
+    view.rule = withOrder({ ...asKept(view, kept.rule), [extra]: [...kept.rule[extra]] })
+    if (extra === 'words' && kept.rule.words.length) view.order = keepPlaces(kept.order, view.order)
+  }
 }
 
 // Duplicates: sparks whose addresses are the same, compared as Firefox stores them and nothing
@@ -759,7 +1132,92 @@ export function mergeDuplicates(doc: Doc, sharpness: ReadonlyMap<ThumbId, number
   return gone
 }
 
+// The domain of a URL, with subdomain and port, or the scheme of one without a host. Then what two
+// URLs of one page have in common, and what else each has: its parameters and the part after #.
+// Neither the scheme of a website nor a slash at the end makes another page.
+function pageParts(url: string): { domain: string; page: string; extras: Set<string> } {
+  const parsed = URL.parse(url)
+  if (!parsed) return { domain: url, page: url, extras: new Set() }
+  const { protocol, host, pathname, searchParams, hash } = parsed
+  const site = /^https?:/.test(protocol) ? host : `${protocol}//${host}`
+  const params = [...searchParams].map(([name, value]) => `${name}=${value}`)
+  return { domain: host || protocol, page: `${site}${pathname.replace(/\/$/, '')}`, extras: new Set(hash ? [...params, hash] : params) }
+}
+
+// The first of these whose URL has all the parameters of the others, all being the same page.
+function fullestOf<S extends Item>(sparks: readonly S[]): S | undefined {
+  const parts = sparks.map((spark) => ({ spark, ...pageParts(spark.url) }))
+  return parts.find((most) => parts.every(({ page, extras }) => page === most.page && extras.isSubsetOf(most.extras)))?.spark
+}
+
+// Whether merging these loses no URL.
+export function isOnePage(sparks: readonly Item[]): boolean {
+  return !sparks.length || fullestOf(sparks) !== undefined
+}
+
+// Sparks that look like duplicates, for the user to decide: the same title on the same domain, or the
+// same page, one URL having all the parameters of the other. Groups and their sparks by name.
+export function similarGroups<S extends Item>(sparks: readonly S[]): S[][] {
+  const parent = new Map<S, S>()
+  const top = (spark: S): S => {
+    let at = spark
+    for (let next = parent.get(at); next; next = parent.get(at)) at = next
+    return at
+  }
+  const join = (a: S, b: S): void => {
+    const [first, second] = [top(a), top(b)]
+    if (first !== second) parent.set(second, first)
+  }
+  const parts = sparks.map((spark) => ({ spark, ...pageParts(spark.url) }))
+  const titled = Map.groupBy(
+    parts.filter(({ spark }) => spark.title.trim()),
+    ({ spark, domain }) => `${domain}\n${labelKey(spark.title)}`
+  )
+  for (const [first, ...rest] of titled.values()) for (const { spark } of rest) if (first) join(first.spark, spark)
+  for (const group of Map.groupBy(parts, ({ page }) => page).values()) {
+    if (group.length < 2) continue
+    const having = new Map<string, typeof group>()
+    for (const part of group) {
+      for (const extra of part.extras) {
+        const same = having.get(extra)
+        if (same) same.push(part)
+        else having.set(extra, [part])
+      }
+    }
+    for (const { spark, extras } of group) {
+      // Only the URLs that share its rarest parameter can have them all: thousands of videos on one
+      // page would otherwise be compared each with each, at every change.
+      const others = [...extras].map((extra) => having.get(extra) ?? []).reduce((a, b) => (b.length < a.length ? b : a), group)
+      for (const other of others) if (extras.isSubsetOf(other.extras)) join(spark, other.spark)
+    }
+  }
+  const order = labelOrder()
+  const byName = (a: S, b: S): number => order(shownName(a), shownName(b)) || a.id - b.id
+  return [...Map.groupBy(sparks, top).values()]
+    .filter((group) => group.length > 1)
+    .map((group) => group.sort(byName))
+    .sort(([a], [b]) => (a && b ? byName(a, b) : 0))
+}
+
+// These sparks become one, the first of them: its name and preview stay, the labels of all are on it.
+// Of one page it takes the URL that has all their parameters, else its own stays. In each view, All
+// too, it takes the place of the first of them there.
+export function mergeSparks(doc: Doc, ids: readonly SparkId[]): void {
+  const [kept, ...rest] = [...new Set(ids)].flatMap((id) => doc.sparks.find((spark) => spark.id === id) ?? [])
+  if (!kept || !rest.length) return
+  addLabels(
+    [kept],
+    rest.flatMap((spark) => spark.labels)
+  )
+  kept.thumb ??= rest.find((spark) => spark.thumb)?.thumb ?? null
+  kept.url = fullestOf([kept, ...rest])?.url ?? kept.url
+  const gone = new Set(rest.map((spark) => spark.id))
+  doc.sparks = [...new Set(doc.sparks.map((spark) => (gone.has(spark.id) ? kept : spark)))]
+  for (const view of doc.views) view.order = [...new Set(view.order.map((id) => (gone.has(id) ? kept.id : id)))]
+}
+
 export function checkLimits(doc: Doc): void {
+  if (doc.labels.length > LIMITS.labels) throw new LimitError(`FireDial holds at most ${LIMITS.labels} labels`)
   if (doc.views.length > LIMITS.views) throw new LimitError(`FireDial holds at most ${LIMITS.views} views`)
   if (doc.sparks.length > LIMITS.sparks) throw new LimitError(`FireDial holds at most ${LIMITS.sparks} sparks`)
 }
@@ -770,14 +1228,12 @@ export function newThumbId(): ThumbId {
 
 export function emptyDoc(): Doc {
   return {
-    views: [
-      makeView(ViewId.parse(0), 'all', LabelName.parse('All')),
-      makeView(ViewId.parse(1), 'unlabeled', LabelName.parse('Unlabeled')),
-      makeView(ViewId.parse(2), 'offline', LabelName.parse('Offline'))
-    ],
+    views: [makeView(ViewId.parse(0), 'all', LabelName.parse('All'))],
     sparks: [],
+    labels: [],
+    arranged: [],
     prefs: defaultPrefs(),
-    nextViewId: 3,
+    nextViewId: 1,
     nextSparkId: 0
   }
 }

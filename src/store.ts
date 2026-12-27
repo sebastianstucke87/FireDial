@@ -11,11 +11,13 @@ import { applySide, diff, stepKey, stepSchema, stepThumbs } from './history.ts'
 import type { Step } from './history.ts'
 import {
   allocSpark,
+  allocViewId,
   canonicalize,
   checkLimits,
   duplicateGroups,
   emptyDoc,
   isThumbId,
+  labelListSchema,
   LIMITS,
   makeView,
   mergeDuplicates,
@@ -28,7 +30,7 @@ import {
   viewSchema,
   ViewId
 } from './model.ts'
-import type { Doc, Label, LabelName, Prefs, Rule, Sort, SparkId, SparkUrl, View } from './model.ts'
+import type { Doc, Label, LabelName, Prefs, Filter, Sort, SparkId, SparkUrl, View } from './model.ts'
 
 export interface KeyValue {
   get(keys: string | string[]): Promise<Record<string, unknown>>
@@ -79,7 +81,7 @@ export function thumbKey(id: ThumbId): string {
 
 const SCHEMA = 4
 function stateKeys(): string[] {
-  return ['schema', 'rev', 'views', 'sparks', 'prefs', 'nextIds', 'history']
+  return ['schema', 'rev', 'views', 'sparks', 'labels', 'arranged', 'prefs', 'nextIds', 'history']
 }
 const THUMB_CHUNK = 200 // images per storage write on import
 
@@ -93,14 +95,17 @@ interface State {
   doc: Doc
   rev: number
   history: HistoryMeta
+  newViews: boolean // All wasn't stored yet: the next change stores it, so it keeps its id
 }
 
-// A view from outside: its order by the sparks' keys.
+// A view from outside: its order by the sparks' keys. Keys are the old ids,
+// Infinity where there's none.
 export interface ImportedView {
+  key: number
   kind: View['kind']
   title: LabelName
   sort: Sort
-  rule: Rule
+  rule: Filter
   order: number[]
 }
 
@@ -115,6 +120,8 @@ export interface ImportedSpark {
 export interface ImportedData {
   views: ImportedView[]
   sparks: ImportedSpark[]
+  labels: LabelName[]
+  arranged: LabelName[]
   prefs: Prefs
 }
 
@@ -124,6 +131,7 @@ export interface CommitOptions {
   unchecked?: boolean // from outside FireDial: over-limit data is kept rather than refused
   ifRevision?: number // only if the store is still at this revision
   keep?: () => SparkId | undefined // merging duplicates: the spark whose name stays, once the change is made
+  joins?: number // one to undo with the step before, if the store is still at this revision
 }
 
 // A change: edits the doc it gets, and may return the view to show afterwards.
@@ -152,6 +160,7 @@ function stateReader(): (data: Record<string, unknown>) => State {
   const list = listSchema()
   const view = viewSchema()
   const spark = sparkSchema()
+  const labels = z.catch(labelListSchema(), []) // none stored before they were kept
   const prefsOf = prefsReader()
   const history = historyMetaSchema()
   return (data) => {
@@ -160,12 +169,15 @@ function stateReader(): (data: Record<string, unknown>) => State {
     const doc: Doc = {
       views: validItems(view, list.parse(data['views'])),
       sparks: validItems(spark, list.parse(data['sparks'])),
+      labels: labels.parse(data['labels']),
+      arranged: labels.parse(data['arranged']),
       prefs: prefsOf(data['prefs']),
       nextViewId: ids.view || fallback.nextViewId,
       nextSparkId: ids.spark || fallback.nextSparkId
     }
+    const { nextViewId } = doc
     canonicalize(doc)
-    return { doc, rev: Revision.parse(data['rev']), history: history.parse(data['history']) }
+    return { doc, rev: Revision.parse(data['rev']), history: history.parse(data['history']), newViews: doc.nextViewId > nextViewId }
   }
 }
 
@@ -174,17 +186,21 @@ export function docItems(doc: Doc): Record<string, unknown> {
   return {
     views: doc.views,
     sparks: doc.sparks,
+    labels: doc.labels,
+    arranged: doc.arranged,
     prefs: doc.prefs,
     nextIds: { view: doc.nextViewId, spark: doc.nextSparkId }
   }
 }
 
 // The parts of the doc a step touched: the others stay out of the write and out of onChanged.
-function changedItems(doc: Doc, { after }: Step): Record<string, unknown> {
-  const { views, sparks, prefs, nextIds } = docItems(doc)
+function changedItems(doc: Doc, { after }: Step, newViews: boolean): Record<string, unknown> {
+  const { views, sparks, labels, arranged, prefs, nextIds } = docItems(doc)
   return {
-    ...(after.views.length || after.viewOrder ? { views } : {}),
+    ...(after.views.length || after.viewOrder || newViews ? { views } : {}),
     ...(after.sparks.length || after.sparkOrder ? { sparks } : {}),
+    ...(after.labels ? { labels } : {}),
+    ...(after.arranged ? { arranged } : {}),
     ...(after.prefs ? { prefs } : {}),
     nextIds
   }
@@ -200,6 +216,18 @@ function stepKeys(from: number, to: number): string[] {
 }
 function parseThumbIndex(raw: unknown): ThumbId[] {
   return validItems(ThumbId, listSchema().parse(raw))
+}
+
+// Makes each item, the oldest first: new ids then follow the old ones, and Date added stays as it
+// was. Those of the same age, or of none (Infinity), follow each other as they come. What's made is
+// in the items' own order.
+function makeByAge<Item extends { key: number }, Made>(items: readonly Item[], make: (item: Item) => Made): Made[] {
+  return items
+    .map((item, place) => ({ item, place }))
+    .sort((a, b) => a.item.key - b.item.key) // stable; Infinity - Infinity is NaN, which counts as 0
+    .map(({ item, place }) => ({ made: make(item), place }))
+    .sort((a, b) => a.place - b.place)
+    .map(({ made }) => made)
 }
 
 export class Store {
@@ -223,6 +251,11 @@ export class Store {
     return this.rev
   }
 
+  // How many steps came before: where Undo and Redo are.
+  get position(): number {
+    return this.history.cursor
+  }
+
   get canUndo(): boolean {
     return this.history.cursor > this.history.first
   }
@@ -231,7 +264,7 @@ export class Store {
     return this.history.cursor < this.history.end
   }
 
-  private adopt(state: State): void {
+  private adopt(state: Omit<State, 'newViews'>): void {
     this.doc = state.doc
     this.rev = state.rev
     this.history = state.history
@@ -286,22 +319,34 @@ export class Store {
         this.adopt(state)
         return true
       }
-      const { first, cursor } = state.history
-      const overflow = cursor + 1 - first > LIMITS.undo
-      const history = { first: overflow ? first + 1 : first, cursor: cursor + 1, end: cursor + 1 }
+      const { first, cursor, end } = state.history
+      const joined = options.joins === state.rev && cursor === end && cursor > first ? await this.joined(state.doc, after, cursor - 1, activeAfter) : null
+      const at = joined ? cursor - 1 : cursor
+      const overflow = at + 1 - first > LIMITS.undo
+      const history = { first: overflow ? first + 1 : first, cursor: at + 1, end: at + 1 }
       const thumbs = Object.entries(options.thumbs ?? {})
-      const items: Record<string, unknown> = { ...changedItems(after, step), rev: state.rev + 1, history, [stepKey(cursor)]: step }
+      const items: Record<string, unknown> = { ...changedItems(after, step, state.newViews), rev: state.rev + 1, history, [stepKey(at)]: joined ?? step }
       for (const [id, src] of thumbs) items[`thumb:${id}`] = src
       if (thumbs.length) {
         const { thumbIndex } = await this.kv.get('thumbIndex')
         items['thumbIndex'] = [...parseThumbIndex(thumbIndex), ...thumbs.map(([id]) => id)]
       }
       await this.kv.set(items)
-      const dropped = [...stepKeys(cursor + 1, state.history.end), ...(overflow ? [stepKey(first)] : [])]
+      const dropped = [...stepKeys(at + 1, end), ...(overflow ? [stepKey(first)] : [])]
       await this.kv.remove(dropped)
       this.adopt({ doc: after, rev: state.rev + 1, history })
       return true
     })
+  }
+
+  // One step from before the step at index to after. Null when nothing differs then.
+  private async joined(doc: Doc, after: Doc, index: number, activeAfter: ViewId | null): Promise<Step | null> {
+    const key = stepKey(index)
+    const step = this.steps.parse((await this.kv.get(key))[key])
+    if (!step) return null
+    const from = structuredClone(doc)
+    applySide(from, step.before)
+    return diff(from, after, step.before.active, activeAfter)
   }
 
   // Both return the view to show, if the step knows one.
@@ -327,7 +372,7 @@ export class Store {
       const history = { first, cursor: cursor + direction, end }
       const side = step?.[direction === -1 ? 'before' : 'after']
       if (side) applySide(state.doc, side)
-      await this.kv.set({ ...(step ? changedItems(state.doc, step) : {}), rev: state.rev + 1, history })
+      await this.kv.set({ ...(step ? changedItems(state.doc, step, state.newViews) : {}), rev: state.rev + 1, history })
       this.adopt({ doc: state.doc, rev: state.rev + 1, history })
       return side?.active ?? null
     })
@@ -339,25 +384,27 @@ export class Store {
     return this.lock(async () => {
       const state = await this.read()
       const { thumbIndex } = await this.kv.get('thumbIndex')
-      const doc: Doc = { views: [], sparks: [], prefs: data.prefs, nextViewId: state.doc.nextViewId, nextSparkId: state.doc.nextSparkId }
+      const { nextViewId, nextSparkId } = state.doc
+      const doc: Doc = { views: [], sparks: [], labels: data.labels, arranged: data.arranged, prefs: data.prefs, nextViewId, nextSparkId }
       const oldThumbs = parseThumbIndex(thumbIndex)
       // An image already here keeps its id, so sync doesn't move it again.
       const known = await this.imagesById(oldThumbs)
       const kept = new Set([...known.values()].flat())
       const thumbs = new Map<ThumbId, string>()
       const sparkIds = new Map<number, SparkId>()
-      for (const spark of data.sparks) {
+      doc.sparks = makeByAge(data.sparks, (spark) => {
         const thumb = spark.src ? (known.get(spark.src)?.shift() ?? newThumbId()) : null
         if (thumb) thumbs.set(thumb, spark.src)
-        sparkIds.set(spark.key, allocSpark(doc, { title: spark.title, url: spark.url, thumb, labels: spark.labels }).id)
-      }
-      for (const { kind, title, sort, rule, order } of data.views) {
-        const view = makeView(ViewId.parse(doc.nextViewId), kind, title)
-        doc.nextViewId += 1
-        doc.views.push({ ...view, sort, rule, order: order.flatMap((key) => sparkIds.get(key) ?? []) })
-      }
+        const made = allocSpark(doc, { title: spark.title, url: spark.url, thumb, labels: spark.labels })
+        sparkIds.set(spark.key, made.id)
+        return made
+      })
+      doc.views = makeByAge(data.views, ({ kind, title, sort, rule, order }) => {
+        const view = makeView(allocViewId(doc), kind, title)
+        return { ...view, sort, rule, order: order.flatMap((key) => sparkIds.get(key) ?? []) }
+      })
       await this.merge(doc, Object.fromEntries(thumbs))
-      canonicalize(doc) // a title twice: the first one stays; All and Unlabeled get their own rules
+      canonicalize(doc) // All gets its own filter
       const used = new Set(doc.sparks.map((spark) => spark.thumb))
       for (const id of [...thumbs.keys()]) if (!used.has(id)) thumbs.delete(id) // a merged copy's image isn't stored
       checkLimits(doc)

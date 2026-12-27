@@ -3,7 +3,33 @@
 // and the buttons (or a footer after a divider) stay in sight; what's between them scrolls.
 
 import { $, closest, el, icon } from './dom.ts'
+import { addScrollbar } from './scrollbar.ts'
 import { scrollHints } from './scrollhint.ts'
+
+const opened: HTMLDialogElement[] = [] // the topmost last
+
+// Keeps the notifications above every dialog and its blurred backdrop, whichever came first: what
+// is shown last lies on top. An open dialog blocks clicks on all that's outside it, so they go inside.
+export function raiseToasts(): void {
+  const stack = document.getElementById('firedial-toasts')
+  if (!stack) return
+  ;(opened.at(-1) ?? document.documentElement).append(stack) // hides it as well
+  stack.showPopover()
+}
+
+// A notification that says what to do first: one at a time, and only until it's done.
+export function markHint(): void {
+  const host = document.getElementById('firedial-toasts')?.lastElementChild
+  if (host) Object.assign(host, { firedialHint: true })
+}
+// but: the same one again counts on.
+export function dropHints(but?: string): void {
+  for (const host of [...(document.getElementById('firedial-toasts')?.children ?? [])]) {
+    const remove: unknown = Reflect.get(host, 'firedialRemove')
+    if (Reflect.get(host, 'firedialHint') !== true || Reflect.get(host, 'firedialKey') === JSON.stringify([but, null])) continue
+    if (typeof remove === 'function') Reflect.apply(remove, undefined, [])
+  }
+}
 
 export class Modal {
   readonly dialog: HTMLDialogElement
@@ -19,6 +45,7 @@ export class Modal {
     const body = el('div', { class: 'Modal__body' }, ...[...this.form.children].slice(0, end < 0 ? undefined : end))
     this.form.prepend(el('header', { class: 'Modal__head' }, el('h2', { class: 'Modal__title' }, icon('flame'), this.titleText), this.closeButton), body)
     scrollHints(body, dialog.id || 'question')
+    addScrollbar(body)
     this.title = title
     this.dismissible = dismissible
     dialog.addEventListener('click', (event) => {
@@ -32,6 +59,11 @@ export class Modal {
     })
     dialog.addEventListener('cancel', (event) => {
       if (!this.canDismiss) event.preventDefault()
+    })
+    dialog.addEventListener('close', () => {
+      if (dialog.open) return // from closing it before, come only now
+      opened.splice(0, opened.length, ...opened.filter((each) => each !== dialog))
+      raiseToasts()
     })
   }
 
@@ -62,12 +94,16 @@ export class Modal {
         done('save')
       }
       const onClose = (): void => {
+        if (dialog.open) return // from closing it before, come only now
         done(dialog.returnValue)
       }
       form.addEventListener('submit', onSubmit)
       dialog.addEventListener('close', onClose)
       dialog.returnValue = ''
+      dropHints()
       dialog.showModal()
+      opened.push(dialog)
+      raiseToasts()
     })
   }
 

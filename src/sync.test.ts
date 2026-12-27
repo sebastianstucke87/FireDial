@@ -4,10 +4,34 @@ import * as z from 'zod/mini'
 
 import type { Drive, DriveFile } from './drive.ts'
 import { OfflineError, SignInError } from './drive.ts'
-import { allocSpark, allocView, emptyDoc, LabelName, LIMITS, newThumbId, SparkId, SparkUrl, toLabel } from './model.ts'
-import type { Doc } from './model.ts'
+import {
+  addLabels,
+  addTo,
+  allocSpark,
+  allocView,
+  arrangeLabels,
+  chipOrder,
+  deleteLabels,
+  emptyDoc,
+  joinLabels,
+  keepingLabels,
+  knownLabels,
+  labelsByAge,
+  LabelName,
+  LIMITS,
+  newThumbId,
+  normalViews,
+  removeLabels,
+  renameLabel,
+  SparkId,
+  SparkUrl,
+  ThumbId,
+  toLabel,
+  ViewId
+} from './model.ts'
+import type { Doc, Filter, Spark, View } from './model.ts'
 import { backupName } from './backup.ts'
-import { Store, thumbKey } from './store.ts'
+import { docItems, parseDoc, Store, thumbKey } from './store.ts'
 import type { KeyValue, Lock } from './store.ts'
 import { parseSyncState, rebase, Sync, syncCommandSchema } from './sync.ts'
 import type { Keep } from './sync.ts'
@@ -323,11 +347,12 @@ test('without a backup, the choice replaces nothing and sync stops', async () =>
   const b = await browserWith(drive, () => Promise.reject(new Error('quota')))
   await add(b.store, 'mine')
   await b.sync.start('Chrome on Windows')
-  await b.kv.set({ syncBase: {}, syncIcons: {} })
+  await b.kv.set({ syncBase: {}, syncIcons: {}, syncChecks: {} })
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
   await b.sync.choose('drive')
   assert.deepEqual(warn.mock.calls, [['FireDial sync: no backup, so not started', new Error('quota')]])
   assert.equal(b.kv.data.has('syncIcons'), false)
+  assert.equal(b.kv.data.has('syncChecks'), false)
   assert.deepEqual(titles(b.store), ['mine'])
   const state = await b.sync.state()
   assert.equal(state.on, false)
@@ -383,6 +408,28 @@ test('rebase gives new ids to sparks made on both sides', () => {
   assert.equal(doc.nextSparkId, 2)
 })
 
+test('rebase: what was made here and dragged keeps its age, with new ids after the remote doc made some too', () => {
+  const base = emptyDoc()
+  const [local, remote] = [structuredClone(base), structuredClone(base)]
+  const add = (doc: Doc, name: string): void => {
+    allocSpark(doc, { title: toLabel(name), url: SparkUrl.parse(`https://${name}.example/`), thumb: null })
+    allocView(doc, name)
+  }
+  for (const name of ['first', 'second', 'third']) add(local, name)
+  local.sparks.reverse()
+  local.views.reverse()
+  add(remote, 'theirs')
+  const doc = rebase(base, local, remote)
+  const byAge = (items: readonly { id: number; title: string }[]): string[] => items.toSorted((a, b) => a.id - b.id).map((item) => item.title)
+  assert.deepEqual(byAge(doc.sparks), ['theirs', 'first', 'second', 'third'])
+  assert.deepEqual(byAge(doc.views.filter((view) => view.kind === 'normal')), ['theirs', 'first', 'second', 'third'])
+  assert.deepEqual(
+    doc.sparks.map((spark) => spark.title).filter((title) => title !== 'theirs'),
+    ['third', 'second', 'first'],
+    'dragged as here'
+  )
+})
+
 test('many previews: how far it is, while they move', async () => {
   const drive = new FakeDrive()
   const a = await browserWith(drive)
@@ -430,7 +477,7 @@ test('re-importing the same images moves no previews, an image on several sparks
     src: spark.thumb ? (images.get(spark.thumb) ?? '') : '',
     labels: []
   }))
-  await a.store.replaceAll({ views: [], sparks, prefs: a.store.doc.prefs })
+  await a.store.replaceAll({ views: [], sparks, labels: [], arranged: [], prefs: a.store.doc.prefs })
   drive.creates = []
   await a.sync.run(false)
   assert.equal(drive.creates.filter((name) => name.startsWith('thumb-')).length, 0, 'nothing uploaded')
@@ -501,7 +548,7 @@ test('rebase of nothing changed here: the remote doc, with ids never going back'
   allocSpark(local, { title: toLabel('gone'), url: SparkUrl.parse('https://a.example/'), thumb: null })
   allocView(local, 'Gone')
   local.sparks = []
-  local.views = local.views.slice(0, 3)
+  local.views = local.views.slice(0, 1)
   const remote = structuredClone(base)
   remote.prefs.columns = 7
   const doc = rebase(base, base, remote)
@@ -528,8 +575,6 @@ test('rebase keeps the ids made here when the remote doc made none', () => {
     doc.views.map((view) => [view.id, view.title]),
     [
       [0, 'All'],
-      [1, 'Unlabeled'],
-      [2, 'Offline'],
       [3, 'Mine']
     ]
   )
@@ -567,15 +612,13 @@ test('rebase: only what’s new here gets a new id, a change to something known 
     doc.views.map((view) => [view.id, view.title]),
     [
       [0, 'All'],
-      [1, 'Unlabeled'],
-      [2, 'Offline'],
       [3, 'Older'],
-      [4, 'Theirs'],
-      [5, 'Mine']
+      [6, 'Theirs'],
+      [9, 'Mine']
     ]
   )
   assert.equal(doc.nextSparkId, 3)
-  assert.equal(doc.nextViewId, 6)
+  assert.equal(doc.nextViewId, 10)
 })
 
 test('rebase: a new order made here wins, otherwise the remote one stays', () => {
@@ -585,7 +628,7 @@ test('rebase: a new order made here wins, otherwise the remote one stays', () =>
   for (const title of ['X', 'Y']) allocView(base, title)
   const remote = structuredClone(base)
   remote.sparks.reverse()
-  remote.views = [...remote.views.slice(0, 3), ...remote.views.slice(3).reverse()]
+  remote.views = [...remote.views.slice(0, 1), ...remote.views.slice(1).reverse()]
   const added = structuredClone(base)
   allocSpark(added, { title: toLabel('c'), url, thumb: null })
   allocView(added, 'Z')
@@ -596,11 +639,11 @@ test('rebase: a new order made here wins, otherwise the remote one stays', () =>
   )
   assert.deepEqual(
     kept.views.map((view) => view.title),
-    ['All', 'Unlabeled', 'Offline', 'Y', 'X', 'Z']
+    ['All', 'Y', 'X', 'Z']
   )
   const moved = structuredClone(base)
   moved.sparks.reverse()
-  moved.views = [...moved.views.slice(0, 3), ...moved.views.slice(3).reverse()]
+  moved.views = [...moved.views.slice(0, 1), ...moved.views.slice(1).reverse()]
   const remoteChanged = structuredClone(base)
   remoteChanged.prefs.columns = 7
   const mine = rebase(base, moved, remoteChanged)
@@ -610,8 +653,66 @@ test('rebase: a new order made here wins, otherwise the remote one stays', () =>
   )
   assert.deepEqual(
     mine.views.map((view) => view.title),
-    ['All', 'Unlabeled', 'Offline', 'Y', 'X']
+    ['All', 'Y', 'X']
   )
+})
+
+test('rebase: labels kept without a spark come and go on both sides; without a change here, the remote ones count', () => {
+  const doc = (...labels: string[]): Doc => ({ ...emptyDoc(), labels: labels.map((text) => LabelName.parse(text)) })
+  const base = doc('stays', 'gone here', 'gone there')
+  assert.deepEqual(rebase(base, doc('stays', 'gone there', 'mine'), doc('stays', 'gone here', 'theirs')).labels, ['stays', 'theirs', 'mine'])
+  assert.deepEqual(rebase(base, base, doc('theirs')).labels, ['theirs'])
+  assert.deepEqual(rebase(base, doc(), base).labels, [])
+  assert.deepEqual(rebase(base, doc('STAYS', 'gone here', 'gone there'), base).labels, ['STAYS', 'gone here', 'gone there'], 'spelled anew')
+})
+
+test('rebase: a label made here is the newest, also when no label was listed before', () => {
+  const base = emptyDoc()
+  wear(base, 'one', 'z', 'a')
+  const local = structuredClone(base)
+  addLabels(local.sparks, names('new'))
+  local.labels = names('z', 'a', 'new') // as every change lists them
+  assert.deepEqual(labelsByAge(rebase(base, local, structuredClone(base))), ['z', 'a', 'new'])
+})
+
+test('rebase: the same new view on both sides is one; one with another filter, or a second one of its own, is not', () => {
+  const base = emptyDoc()
+  allocView(base, 'Old')
+  const [local, remote] = [structuredClone(base), structuredClone(base)]
+  const theirs = ['Work', 'Trip', 'Old'].map((title) => allocView(remote, title))
+  const [trip, , , , second] = ['Trip', 'Work', 'work', 'Mine', 'Old'].map((title) => allocView(local, title))
+  assert.ok(trip && second)
+  trip.rule.words = ['rome']
+  second.sort = 'date'
+  const doc = rebase(base, local, remote)
+  assert.deepEqual(
+    doc.views.map((view) => view.title),
+    ['All', 'Old', 'Work', 'Trip', 'Old', 'Trip', 'Work', 'Mine']
+  )
+  assert.deepEqual(
+    doc.views.slice(2, 5).map((view) => view.id),
+    theirs.map((view) => view.id)
+  )
+  assert.deepEqual([doc.views[4]?.sort, doc.views[5]?.rule.words], ['date', ['rome']])
+  assert.equal(new Set(doc.views.map((view) => view.id)).size, doc.views.length)
+  assert.deepEqual(rebase(base, base, doc).views, doc.views)
+})
+
+test('rebase: a label whose last sparks went on both sides is still there; one deleted on a side is not', () => {
+  const base = emptyDoc()
+  for (const title of ['a', 'b'])
+    allocSpark(base, {
+      title: toLabel(title),
+      url: SparkUrl.parse(`https://${title}.example/`),
+      thumb: null,
+      labels: ['Trip', 'gone'].map((text) => LabelName.parse(text))
+    })
+  const [local, remote] = [structuredClone(base), structuredClone(base)]
+  local.sparks.shift()
+  remote.sparks.pop()
+  for (const spark of remote.sparks) spark.labels = spark.labels.slice(0, 1)
+  const doc = rebase(base, local, remote)
+  assert.deepEqual([doc.sparks, doc.labels], [[], ['Trip']])
 })
 
 test('taking a doc keeps the higher ids of this browser', async () => {
@@ -665,10 +766,10 @@ test('start begins afresh: no old base, syncing until done', async () => {
   await synced(drive, 'a')
   const b = await browserWith(drive)
   await add(b.store, 'mine')
-  await b.kv.set({ syncBase: { sparks: [] } })
+  await b.kv.set({ syncBase: { sparks: [] }, syncIcons: {}, syncChecks: {} })
   const seen = written(b, 'sync')
   await b.sync.start('Chrome on Windows')
-  assert.equal(b.kv.data.has('syncBase'), false)
+  for (const key of ['syncBase', 'syncIcons', 'syncChecks']) assert.equal(b.kv.data.has(key), false, key)
   assert.deepEqual(statuses(seen), ['syncing', 'syncing', 'choose'])
 })
 
@@ -1161,3 +1262,995 @@ for (const merge of [false, true]) {
     assert.deepEqual(titles(a.store), titles(b.store))
   })
 }
+
+const keepLabels = (store: Store, ...labels: string[]): Promise<boolean> =>
+  store.commit((doc) => {
+    doc.labels = labels.map((text) => LabelName.parse(text))
+    return undefined
+  })
+
+test('labels kept without a spark reach the other browser, and the last one gone is gone there too', async () => {
+  const drive = new FakeDrive()
+  const a = await synced(drive, 'a')
+  const b = await synced(drive)
+  await keepLabels(a.store, 'one', 'two')
+  await a.sync.run(false)
+  await b.sync.run(true)
+  assert.deepEqual(b.store.doc.labels, ['one', 'two'])
+  await keepLabels(b.store)
+  await b.sync.run(false)
+  await a.sync.run(true)
+  assert.deepEqual(a.store.doc.labels, [])
+})
+
+// A doc as an older FireDial writes it: the views gone are there, no list of labels, and no setting for
+// Duplicates.
+function older(doc: unknown): Record<string, unknown> {
+  const { labels: _, arranged: _arranged, views, prefs, ...rest } = z.looseObject({ views: z.array(z.unknown()), prefs: z.looseObject({}) }).parse(doc)
+  const gone = ['unlabeled', 'offline'].map((kind, index) => ({ id: 50 + index, kind, title: kind, sort: 'name', order: [], rule: {} }))
+  const { showDuplicates: _shown, ...known } = prefs
+  return { ...rest, prefs: known, views: [...gone, ...views], nextIds: { view: 60, spark: 60 } }
+}
+
+const view = (doc: Doc, title: string): Doc['views'][number] => doc.views.find((each) => each.title === title) ?? assert.fail(title)
+
+const stateOn = (drive: FakeDrive): { content: string; props: Record<string, string> } =>
+  [...drive.files.values()].find((file) => file.name === 'state.json') ?? assert.fail('no state')
+
+test("a browser with an older FireDial changes Drive: it's taken once, and nothing goes back by itself", async () => {
+  const drive = new FakeDrive()
+  const a = await synced(drive, 'a')
+  const b = await synced(drive)
+  await keepLabels(a.store, 'kept')
+  await a.sync.run(false)
+  await b.sync.run(true)
+  const state = stateOn(drive)
+  const { version, doc, ...rest } = z
+    .looseObject({ version: z.number(), doc: z.looseObject({ sparks: z.array(z.looseObject({})) }) })
+    .parse(JSON.parse(state.content))
+  const changed = { ...older(doc), sparks: doc.sparks.map((spark) => ({ ...spark, title: 'theirs' })) }
+  state.content = JSON.stringify({ ...rest, version: version + 1, doc: changed })
+  state.props = { ...state.props, version: String(version + 1) }
+  const written = state.content
+  for (const { store, sync } of [a, b, a, b]) {
+    await sync.run(true)
+    await sync.run(false)
+    assert.deepEqual(titles(store), ['theirs'])
+    assert.deepEqual(
+      store.doc.views.map((view) => view.kind),
+      ['all']
+    )
+    assert.deepEqual(store.doc.labels, ['kept'], 'it says nothing about them')
+    assert.equal(stateOn(drive).content, written)
+  }
+  const { revision } = a.store
+  await a.sync.run(true)
+  assert.equal(a.store.revision, revision)
+})
+
+// The settings on Drive replaced, as another browser writes them; a then takes the doc.
+async function prefsThere(drive: FakeDrive, a: Browser, prefs: Record<string, unknown>): Promise<Doc['prefs']> {
+  const state = stateOn(drive)
+  const { version, doc, ...rest } = z.looseObject({ version: z.number(), doc: z.looseObject({}) }).parse(JSON.parse(state.content))
+  state.content = JSON.stringify({ ...rest, version: version + 1, doc: { ...doc, prefs } })
+  state.props = { ...state.props, version: String(version + 1) }
+  await a.sync.run(true)
+  return a.store.doc.prefs
+}
+
+test('whether Duplicates is shown stays when an older FireDial says nothing about it; a newer one decides', async () => {
+  for (const isShown of [true, false]) {
+    const drive = new FakeDrive()
+    const a = await synced(drive, 'a')
+    await commit(a.store, (doc) => void (doc.prefs.showDuplicates = isShown))
+    await a.sync.run(false)
+    assert.equal((await prefsThere(drive, a, { columns: 4 })).showDuplicates, isShown)
+    assert.equal(a.store.doc.prefs.columns, 4, 'the rest comes')
+    assert.equal((await prefsThere(drive, a, { showDuplicates: !isShown })).showDuplicates, !isShown)
+  }
+})
+
+test('the own order of the labels comes along, the last one moved counts, and an older FireDial says nothing about it', async () => {
+  const drive = new FakeDrive()
+  const a = await synced(drive, 'a')
+  const b = await synced(drive)
+  const arrange = (store: Store, ...labels: string[]): Promise<boolean> =>
+    commit(store, (doc) => void (doc.arranged = labels.map((text) => LabelName.parse(text))))
+  await arrange(a.store, 'two', 'one')
+  await a.sync.run(false)
+  await commit(b.store, (doc) => void (doc.prefs.columns = 4))
+  await b.sync.run(true)
+  assert.deepEqual(b.store.doc.arranged, ['two', 'one'])
+  await arrange(b.store, 'one', 'two')
+  await b.sync.run(false)
+  await a.sync.run(true)
+  assert.deepEqual(a.store.doc.arranged, ['one', 'two'])
+  const state = stateOn(drive)
+  const { version, doc, ...rest } = z.looseObject({ version: z.number(), doc: z.looseObject({}) }).parse(JSON.parse(state.content))
+  state.content = JSON.stringify({ ...rest, version: version + 1, doc: older(doc) })
+  state.props = { ...state.props, version: String(version + 1) }
+  await a.sync.run(true)
+  assert.deepEqual(a.store.doc.arranged, ['one', 'two'])
+})
+
+test('the sort in labels stays when an older FireDial says nothing about it; a newer one decides', async () => {
+  const drive = new FakeDrive()
+  const a = await synced(drive, 'a')
+  await commit(a.store, (doc) => void (doc.prefs.labelSort = 'date'))
+  await a.sync.run(false)
+  assert.equal((await prefsThere(drive, a, { columns: 4 })).labelSort, 'date')
+  assert.equal(a.store.doc.prefs.columns, 4, 'the rest comes')
+  assert.equal((await prefsThere(drive, a, { labelSort: 'address' })).labelSort, 'address')
+})
+
+test('whether Empty, Offline and Unlabeled are shown is taken from Drive as it is', async () => {
+  const drive = new FakeDrive()
+  const a = await synced(drive, 'a')
+  for (const isShown of [false, true]) {
+    const prefs = await prefsThere(drive, a, { showEmpty: isShown, showOffline: isShown, showUnlabeled: isShown })
+    assert.deepEqual([prefs.showEmpty, prefs.showOffline, prefs.showUnlabeled], [isShown, isShown, isShown])
+  }
+})
+
+test('All renamed by an older FireDial is called All here', async () => {
+  const drive = new FakeDrive()
+  const a = await synced(drive, 'a')
+  const state = stateOn(drive)
+  state.content = state.content.replace('"title":"All"', '"title":"Everything"').replace('"version":1', '"version":2')
+  assert.match(state.content, /Everything/)
+  state.props = { ...state.props, version: '2' }
+  await a.sync.run(true)
+  assert.deepEqual(
+    a.store.doc.views.map(({ kind, title }) => `${kind} ${title}`),
+    ['all All']
+  )
+})
+
+test('rebase: a view made here gets no id an older FireDial gives its Unlabeled or Offline meanwhile', () => {
+  const base = emptyDoc()
+  const local = structuredClone(base)
+  allocView(local, 'Mine')
+  // Its own id only where that and the next two are free there.
+  for (const [nextViewId, expected] of [
+    [1, 3],
+    [2, 6],
+    [4, 6],
+    [5, 7]
+  ] as const) {
+    const doc = rebase(base, local, { ...structuredClone(base), nextViewId })
+    assert.equal(view(doc, 'Mine').id, expected)
+    assert.equal(doc.nextViewId, expected + 1)
+  }
+})
+
+test('a browser that just got this FireDial pushes nothing by itself, and a change of its own once', async () => {
+  const drive = new FakeDrive()
+  const a = await synced(drive, 'a')
+  const state = stateOn(drive)
+  const { doc, ...rest } = z.looseObject({ doc: z.looseObject({}) }).parse(JSON.parse(state.content))
+  const old = older(doc)
+  state.content = JSON.stringify({ ...rest, doc: old })
+  await a.kv.set({ ...old, syncBase: old })
+  a.kv.data.delete('labels')
+  const written = state.content
+  await a.sync.run(true)
+  await a.sync.run(false)
+  assert.equal(stateOn(drive).content, written)
+  assert.equal((await a.sync.state()).status, 'ok')
+  await add(a.store, 'b')
+  await a.sync.run(false)
+  const version = stateOn(drive).props['version']
+  assert.equal(version, '2')
+  await a.sync.run(true)
+  assert.equal(stateOn(drive).props['version'], version)
+})
+
+const commit = (store: Store, change: (doc: Doc) => void): Promise<boolean> =>
+  store.commit((doc) => {
+    change(doc)
+    return undefined
+  })
+
+// What an older FireDial writes to Drive: no words in the filters nor an order of their chips, no
+// setting for Duplicates.
+function writeAsOlder(drive: FakeDrive): void {
+  const state = stateOn(drive)
+  const { version, doc, ...rest } = z.looseObject({ version: z.number(), doc: z.looseObject({ prefs: z.looseObject({}) }) }).parse(JSON.parse(state.content))
+  const { showDuplicates: _, ...prefs } = doc.prefs
+  const content = JSON.stringify({ ...rest, version: version + 1, doc: { ...doc, prefs } })
+  state.content = withoutOrder(content.replaceAll(/,"words":\[[^\]]*\]/g, '').replaceAll(',"strict":true', ''))
+  state.props = { ...state.props, version: String(version + 1) }
+}
+
+// The order of a filter's chips is its last field; that of a view's sparks isn't.
+const withoutOrder = (content: string): string => content.replaceAll(/,"order":\[[^\]]*\]\}/g, '}')
+
+// The next version of the doc on Drive, written by another FireDial.
+function rewrite(drive: FakeDrive, change: (content: string) => string): void {
+  const state = stateOn(drive)
+  const version = Number(state.props['version']) + 1
+  state.content = change(state.content).replace(/"version":\d+/, `"version":${version}`)
+  state.props = { ...state.props, version: String(version) }
+}
+
+// Two browsers with this FireDial, both with the doc as change leaves it.
+async function twoWith(change: (doc: Doc) => void): Promise<{ drive: FakeDrive; a: Browser; b: Browser }> {
+  const drive = new FakeDrive()
+  const a = await synced(drive, 'a')
+  const b = await synced(drive)
+  await commit(a.store, change)
+  await a.sync.run(false)
+  await b.sync.run(true)
+  return { drive, a, b }
+}
+test('an older FireDial drops the words of a view: they stay here, and the next push brings them back', async () => {
+  const { drive, a, b } = await twoWith((doc) => void (allocView(doc, 'Trip').rule.words = ['rome']))
+  const wordsIn = ({ store }: Browser): string[] => view(store.doc, 'Trip').rule.words
+  assert.deepEqual(wordsIn(b), ['rome'])
+  writeAsOlder(drive)
+  assert.doesNotMatch(stateOn(drive).content, /words/)
+  await a.sync.run(true)
+  await b.sync.run(true)
+  for (const browser of [a, b]) assert.deepEqual(wordsIn(browser), ['rome'])
+  await add(a.store, 'b')
+  await a.sync.run(false)
+  assert.match(stateOn(drive).content, /"words":\["rome"\]/)
+  const { content } = stateOn(drive)
+  for (const { sync } of [b, a, b]) await sync.run(true)
+  assert.equal(stateOn(drive).content, content, 'then nothing more goes there')
+  // One that knows them takes them off for all.
+  await commit(b.store, (doc) => void (view(doc, 'Trip').rule.words = []))
+  await b.sync.run(false)
+  await a.sync.run(true)
+  assert.deepEqual(wordsIn(a), [])
+})
+
+test('an older FireDial drops the order of the chips: it stays here, and comes back to Drive at once', async () => {
+  const order = ['text rome', 'label bus']
+  const rule = { all: true, include: [LabelName.parse('bus')], exclude: [], words: ['rome'], order }
+  const { drive, a, b } = await twoWith((doc) => void (allocView(doc, 'Trip').rule = rule))
+  const rulesHere = (): unknown[] => [a, b].map(({ store }) => view(store.doc, 'Trip').rule)
+  assert.deepEqual(rulesHere(), [rule, rule])
+  // From one that knows the words, and from one before those.
+  for (const write of [(): void => rewrite(drive, withoutOrder), (): void => writeAsOlder(drive)]) {
+    write()
+    assert.doesNotMatch(stateOn(drive).content, /label bus/)
+    await a.sync.run(true)
+    assert.match(stateOn(drive).content, /"words":\["rome"\],"order":\["text rome","label bus"\]/)
+    const { content } = stateOn(drive)
+    for (const { sync } of [b, a, b]) await sync.run(true)
+    assert.equal(stateOn(drive).content, content, 'then nothing more goes there')
+    assert.deepEqual(rulesHere(), [rule, rule])
+  }
+  // One that knows it puts the chips as the lists have them.
+  await commit(b.store, (doc) => void (view(doc, 'Trip').rule.order = []))
+  await b.sync.run(false)
+  await a.sync.run(true)
+  assert.deepEqual(view(a.store.doc, 'Trip').rule.order, [])
+})
+
+test('a strict rule goes to Drive and back, and an older FireDial leaves it so', async () => {
+  const { drive, a, b } = await twoWith((doc) => void Object.assign(allocView(doc, 'Trip').rule, { words: ['rome'], strict: true }))
+  const strict = (): unknown[] => [a, b].map(({ store }) => view(store.doc, 'Trip').rule.strict)
+  assert.deepEqual(strict(), [true, true])
+  rewrite(drive, (content) => withoutOrder(content.replace(',"strict":true', '')))
+  assert.doesNotMatch(stateOn(drive).content, /strict/)
+  await a.sync.run(true)
+  await b.sync.run(true)
+  assert.deepEqual(strict(), [true, true])
+})
+
+test('a rule stays what it is when a FireDial that knows less of it wrote it', async () => {
+  const labels = (...names: string[]): LabelName[] => names.map((each) => LabelName.parse(each))
+  for (const [all, include, exclude, words = []] of [
+    [false, ['x'], []],
+    [false, ['x'], ['y', 'Trip']],
+    [false, ['x', 'Trip'], ['y']],
+    [true, ['x'], []],
+    [true, ['x'], ['Trip']],
+    [true, ['Trip'], []],
+    [true, ['x', 'y'], []],
+    [true, [], ['x']],
+    [false, ['x'], [], ['rome']],
+    [true, ['x'], [], ['rome']],
+    [true, [], [], ['rome']],
+    [true, [], [], ['rome', 'bus']]
+  ] as const) {
+    const rule: Filter = { all, include: labels(...include), exclude: labels(...exclude), words: [...words], order: [], strict: true }
+    const { drive, a, b } = await twoWith((doc) => void (allocView(doc, 'Trip').rule = structuredClone(rule)))
+    // One that knows the words, and one from before those.
+    for (const write of [(): void => rewrite(drive, (content) => withoutOrder(content.replace(',"strict":true', ''))), (): void => writeAsOlder(drive)]) {
+      write()
+      assert.doesNotMatch(stateOn(drive).content, /strict/)
+      for (const { sync } of [a, b, a]) await sync.run(true)
+      assert.deepEqual(
+        [a, b].map(({ store }) => view(store.doc, 'Trip').rule),
+        [rule, rule],
+        JSON.stringify(rule)
+      )
+      const { content } = stateOn(drive)
+      for (const { sync } of [b, a]) await sync.run(true)
+      assert.equal(stateOn(drive).content, content, 'then nothing more goes there')
+    }
+  }
+})
+
+test('an older FireDial changes a rule: the order goes on with the chips that are left', async () => {
+  const { drive, a } = await twoWith((doc) => void Object.assign(allocView(doc, 'Trip').rule, { words: ['rome', 'bus'], order: ['text bus', 'text rome'] }))
+  rewrite(drive, (content) => withoutOrder(content).replace('["rome","bus"]', '["new","bus"]'))
+  await a.sync.run(true)
+  const { words, order } = view(a.store.doc, 'Trip').rule
+  assert.deepEqual(
+    [words, order],
+    [
+      ['new', 'bus'],
+      ['text bus', 'label trip', 'text new']
+    ]
+  )
+})
+
+test('without an order of its own a rule is the same to an older FireDial: nothing goes back', async () => {
+  const { drive, a, b } = await twoWith((doc) => void Object.assign(allocView(doc, 'Trip').rule, { words: ['rome'], order: ['label trip', 'text rome'] }))
+  assert.deepEqual(view(b.store.doc, 'Trip').rule.order, [])
+  rewrite(drive, withoutOrder)
+  const { content } = stateOn(drive)
+  for (const { sync } of [a, b, a, b]) await sync.run(true)
+  assert.equal(stateOn(drive).content, content)
+})
+
+test('a status no FireDial knows reads as off', () => {
+  assert.equal(parseSyncState({ status: 'bogus' }).status, 'off')
+})
+
+test('a backup of exactly the size limit is made; one byte more is refused with the reason', async () => {
+  const drive = new FakeDrive()
+  await synced(drive, 'a')
+  let size = 0
+  const bytes = LIMITS.backupBytes
+  const choose = async (limit: number): Promise<Browser> => {
+    Object.assign(LIMITS, { backupBytes: limit })
+    const b = await browserWith(drive, (_, content) => {
+      size = content.size
+      return Promise.resolve()
+    })
+    await add(b.store, 'mine')
+    await b.sync.start('Chrome on Windows')
+    await b.sync.choose('drive')
+    return b
+  }
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+  try {
+    await choose(bytes)
+    const exact = size
+    assert.deepEqual(titles((await choose(exact)).store), ['a'])
+    assert.deepEqual(titles((await choose(exact - 1)).store), ['mine'])
+    assert.match(String(warn.mock.calls.at(-1)?.[1]), /larger than 1 GB/)
+  } finally {
+    Object.assign(LIMITS, { backupBytes: bytes })
+  }
+})
+
+test('with Drive emptied meanwhile, picking this browser has nothing to keep as a backup', async () => {
+  const drive = new FakeDrive()
+  await synced(drive, 'a')
+  const backup = kept()
+  const b = await browserWith(drive, backup.keep)
+  await add(b.store, 'mine')
+  await b.sync.start('Chrome on Windows')
+  drive.files.clear()
+  await b.sync.choose('local')
+  assert.deepEqual(backup.types, [])
+  assert.equal((await b.sync.state()).status, 'ok')
+})
+
+test('a doc from before words that says whether Duplicates shows gets them back at once', async () => {
+  const { drive, a } = await twoWith((doc) => void (allocView(doc, 'Trip').rule.words = ['rome']))
+  const state = stateOn(drive)
+  const version = Number(state.props['version']) + 1
+  state.content = state.content.replaceAll(/,"words":\[[^\]]*\]/g, '').replace(/"version":\d+/, `"version":${version}`)
+  state.props = { ...state.props, version: String(version) }
+  await a.sync.run(true)
+  assert.match(stateOn(drive).content, /"words":\["rome"\]/)
+})
+
+test('an older FireDial that dropped the words gets them back at once', async () => {
+  const { drive, a } = await twoWith((doc) => void (allocView(doc, 'Trip').rule.words = ['rome']))
+  writeAsOlder(drive)
+  await a.sync.run(true)
+  assert.match(stateOn(drive).content, /"words":\["rome"\]/)
+})
+
+test('taking a doc while this browser keeps changing is given up after a few rounds', async () => {
+  const drive = new FakeDrive()
+  const a = await browserWith(drive)
+  await add(a.store, 'a', ICON)
+  await a.sync.start('Firefox on Windows')
+  const b = await browserWith(drive)
+  const read = drive.read.bind(drive)
+  let reads = 0
+  drive.read = async (id) => {
+    const content = await read(id)
+    if (drive.files.get(id)?.name.startsWith('thumb-') && ++reads < 20) await add(b.store, `meanwhile${reads}`)
+    return content
+  }
+  await b.sync.start('Chrome on Windows')
+  assert.equal(reads, 5)
+})
+
+test('icons.json gone from Drive is written again', async () => {
+  const drive = new FakeDrive()
+  const a = await browserWith(drive)
+  await add(a.store, 'a')
+  await a.kv.set({ 'icon:https://a.example': { src: 'data:image/png;base64,AAAA', at: 1 } })
+  await a.sync.start('Firefox on Windows')
+  for (const [id, file] of drive.files) if (file.name === 'icons.json') drive.files.delete(id)
+  await a.sync.run(true)
+  assert.ok(drive.names().includes('icons.json'))
+})
+
+test('how far previews are shows again once a quarter second has passed exactly', async () => {
+  const drive = new FakeDrive()
+  const first = await browserWith(drive)
+  for (let index = 0; index < 12; index++) await add(first.store, `s${index}`, `data:image/png;base64,${index}`)
+  let now = 0
+  const sync = new Sync(first.store, first.kv, drive, () => (now += 250))
+  const shown = written(first, 'syncProgress')
+  await sync.start('Firefox on Windows')
+  assert.equal(shown.length, 13)
+})
+
+test('a preview that is not on Drive is not asked for', async () => {
+  const drive = new FakeDrive()
+  const a = await browserWith(drive)
+  await add(a.store, 'a', ICON)
+  await a.sync.start('Firefox on Windows')
+  for (const [id, file] of drive.files) if (file.name.startsWith('thumb-')) drive.files.delete(id)
+  const read = drive.read.bind(drive)
+  const asked: unknown[] = []
+  drive.read = (id) => {
+    asked.push(id)
+    return read(id)
+  }
+  await (await browserWith(drive)).sync.start('Chrome on Windows')
+  assert.equal(asked.includes(undefined), false)
+})
+
+test('a browser that lost its base takes the newer doc on Drive', async () => {
+  const { a, b } = await twoWith(() => undefined)
+  await add(a.store, 'news')
+  await a.sync.run(false)
+  await b.kv.remove(['syncBase'])
+  await b.sync.run(true)
+  assert.deepEqual(titles(b.store), ['a', 'news'])
+  assert.equal((await b.sync.state()).status, 'ok')
+})
+
+test('a pull with news asks Drive for its files once', async () => {
+  const { drive, a, b } = await twoWith(() => undefined)
+  await add(a.store, 'news')
+  await a.sync.run(false)
+  const list = drive.list.bind(drive)
+  let lists = 0
+  drive.list = () => {
+    lists += 1
+    return list()
+  }
+  await b.sync.run(true)
+  assert.equal(lists, 1)
+})
+
+const names = (...labels: string[]): LabelName[] => labels.map((text) => LabelName.parse(text))
+const wear = (doc: Doc, title: string, ...labels: string[]): Doc['sparks'][number] =>
+  allocSpark(doc, { title: toLabel(title), url: SparkUrl.parse(`https://${title}.example/`), thumb: null, labels: names(...labels) })
+const edit = (store: Store, gone: string[], change: (doc: Doc) => void): Promise<boolean> =>
+  commit(store, (doc) => {
+    keepingLabels(doc, gone, () => {
+      change(doc)
+    })
+  })
+
+test('a label deleted or renamed in one browser stays so when the other one changes something else, listed before or not', async () => {
+  const changes: [string, (doc: Doc) => void][] = [
+    [
+      'x',
+      (doc) => {
+        deleteLabels(doc, ['x'])
+      }
+    ],
+    ['press', (doc) => void renameLabel(doc, 'x', 'press')]
+  ]
+  for (const [label, change] of changes) {
+    const drive = new FakeDrive()
+    const a = await browserWith(drive)
+    await commit(a.store, (doc) => {
+      wear(doc, 'one', 'x', 'y')
+      wear(doc, 'two', 'z')
+    })
+    await a.sync.start('a')
+    const b = await synced(drive)
+    await edit(b.store, ['x'], change)
+    await b.sync.run(false)
+    await edit(a.store, [], (doc) => void doc.sparks.pop())
+    await a.sync.run(true)
+    await b.sync.run(true)
+    for (const { store } of [a, b]) assert.deepEqual(knownLabels(store.doc), label === 'x' ? ['y', 'z'] : ['press', 'y', 'z'])
+  }
+})
+
+test('a new label stays when another browser deletes its only spark meanwhile', async () => {
+  const drive = new FakeDrive()
+  const a = await synced(drive, 'one', 'two')
+  const b = await synced(drive)
+  await edit(a.store, [], (doc) => void addLabels(doc.sparks.slice(1), names('new')))
+  await edit(b.store, [], (doc) => void doc.sparks.pop())
+  await a.sync.run(false)
+  await b.sync.run(true)
+  await a.sync.run(true)
+  for (const { store } of [a, b]) assert.deepEqual([titles(store), knownLabels(store.doc)], [['one'], ['new']])
+})
+
+test('rebase: the labels keep the order another browser gave them while some were renamed or deleted here', () => {
+  const base: Doc = { ...emptyDoc(), labels: names('a', 'b', 'c'), arranged: names('a', 'b', 'c') }
+  const remote: Doc = { ...structuredClone(base), arranged: names('c', 'b', 'a') }
+  const local = structuredClone(base)
+  deleteLabels(local, ['b'])
+  assert.deepEqual(arrangeLabels(rebase(base, local, remote), 'manual'), ['c', 'a'])
+  local.arranged = names('c', 'a')
+  remote.arranged = names('b', 'a', 'c')
+  assert.deepEqual(arrangeLabels(rebase(base, local, remote), 'manual'), ['c', 'a'], 'moved here as well: the last one counts')
+  renameLabel(base, 'b', 'x')
+  assert.deepEqual(rebase(remote, { ...base, arranged: names('a', 'x', 'c') }, { ...remote, arranged: remote.arranged }).arranged, ['a', 'x', 'c'], 'only here')
+})
+
+test('rebase: a renamed label is as old as it was, also when the other browser changed something else', () => {
+  const base: Doc = { ...emptyDoc(), labels: names('a', 'b') }
+  const [local, remote] = [structuredClone(base), structuredClone(base)]
+  renameLabel(local, 'a', 'x')
+  remote.prefs.columns = 4
+  assert.deepEqual(rebase(base, local, remote).labels, ['x', 'b'])
+})
+
+// Two browsers with the same doc: each changes it, then both have what comes of it.
+async function bothChange(start: (doc: Doc) => void, here: (doc: Doc) => void, there: (doc: Doc) => void, gone: string[] = []): Promise<Doc> {
+  const drive = new FakeDrive()
+  const a = await browserWith(drive)
+  await commit(a.store, start)
+  await a.sync.start('a')
+  const b = await synced(drive)
+  await edit(b.store, gone, there)
+  await b.sync.run(false)
+  await edit(a.store, gone, here)
+  await a.sync.run(true)
+  await b.sync.run(true)
+  assert.deepEqual(b.store.doc, a.store.doc, 'both have the same')
+  return a.store.doc
+}
+const sparkOf = (doc: Doc, at = 0): Spark => doc.sparks[at] ?? assert.fail('no spark')
+const viewOf = (doc: Doc, at = 0): View => normalViews(doc.views)[at] ?? assert.fail('no view')
+
+test('a spark changed in two browsers has both changes: name, URL, preview and labels each on their own', async () => {
+  const start = (doc: Doc): void => void wear(doc, 'one', 'x', 'y')
+  const url = SparkUrl.parse('https://new.example/')
+  const changes: ((doc: Doc) => void)[] = [
+    (doc) => void (sparkOf(doc).title = toLabel('renamed')),
+    (doc) => void (sparkOf(doc).url = url),
+    (doc) => void (sparkOf(doc).thumb = ThumbId.parse('t')),
+    (doc) => void addLabels(doc.sparks, names('new')),
+    (doc) => void removeLabels(doc.sparks, ['x'])
+  ]
+  for (const here of changes)
+    for (const there of changes) {
+      if (here === there) continue
+      const wanted = emptyDoc()
+      for (const change of [start, here, there]) change(wanted)
+      assert.deepEqual((await bothChange(start, here, there)).sparks, wanted.sparks)
+    }
+})
+
+test('a spark changed the same way in two browsers: the name of the one that syncs last, the labels of both', async () => {
+  const doc = await bothChange(
+    (each) => void wear(each, 'one', 'x', 'y', 'z'),
+    (each) => {
+      sparkOf(each).title = toLabel('here')
+      sparkOf(each).labels = names('y', 'Z', 'mine', 'Shared')
+    },
+    (each) => {
+      sparkOf(each).title = toLabel('there')
+      sparkOf(each).labels = names('x', 'z', 'theirs', 'shared')
+    }
+  )
+  assert.deepEqual([sparkOf(doc).title, sparkOf(doc).labels], ['here', ['Z', 'theirs', 'Shared', 'mine']])
+})
+
+test('a spark deleted in one browser and changed in the other is as the one that syncs last has it', async () => {
+  const start = (doc: Doc): void => void ['one', 'two'].map((title) => wear(doc, title))
+  const rename = (doc: Doc): void => void (sparkOf(doc, 1).title = toLabel('renamed'))
+  const remove = (doc: Doc): void => void doc.sparks.pop()
+  const left = (doc: Doc): string[] => doc.sparks.map((spark) => spark.title)
+  assert.deepEqual(left(await bothChange(start, rename, remove)), ['one', 'renamed'])
+  assert.deepEqual(left(await bothChange(start, remove, rename)), ['one'])
+})
+
+const ruled = (doc: Doc, title: string, rule: Partial<Filter>): View => {
+  const view = allocView(doc, title)
+  view.rule = { ...view.rule, ...rule }
+  return view
+}
+
+test('a view changed in two browsers has both changes: name, sort, match and each chip on their own', async () => {
+  const start = (doc: Doc): void => {
+    for (const title of ['one', 'two', 'three']) wear(doc, title, 'a', 'b')
+    ruled(doc, 'Mix', { all: true, include: names('a', 'b'), exclude: names('c', 'd'), words: ['e', 'o'] })
+  }
+  const changes: ((view: View) => void)[] = [
+    (view) => void (view.title = LabelName.parse('Other')),
+    (view) => void (view.sort = 'date'),
+    ({ rule }) => void (rule.all = false),
+    ({ rule }) => void rule.include.push(...names('new')),
+    ({ rule }) => void rule.include.shift(),
+    ({ rule }) => void rule.exclude.push(...names('out')),
+    ({ rule }) => void rule.exclude.shift(),
+    ({ rule }) => void rule.words.push('more'),
+    ({ rule }) => void rule.words.shift()
+  ]
+  for (const here of changes)
+    for (const there of changes) {
+      if (here === there) continue
+      const wanted = emptyDoc()
+      start(wanted)
+      for (const change of [here, there]) change(viewOf(wanted))
+      const [{ title, sort, rule }, want] = [
+        viewOf(
+          await bothChange(
+            start,
+            (doc) => {
+              here(viewOf(doc))
+            },
+            (doc) => {
+              there(viewOf(doc))
+            }
+          )
+        ),
+        viewOf(wanted)
+      ]
+      assert.deepEqual([title, sort, rule], [want.title, want.sort, want.rule])
+    }
+}, 20_000) // 1.5 s alone, longer beside other work
+
+test('a view: a label is never included and left out at once, and one that lost all its chips shows nothing', async () => {
+  const start = (doc: Doc): void => void ruled(doc, 'Mix', { all: true, include: names('a', 'b') })
+  const include = (doc: Doc): void => void viewOf(doc).rule.include.push(...names('x'))
+  const exclude = (doc: Doc): void => void viewOf(doc).rule.exclude.push(...names('X'))
+  const rule = async (here: (doc: Doc) => void, there: (doc: Doc) => void, from = start): Promise<unknown[]> => {
+    const { all, include: isIn, exclude: isOut } = viewOf(await bothChange(from, here, there)).rule
+    return [all, isIn, isOut]
+  }
+  assert.deepEqual(await rule(include, exclude), [true, ['a', 'b', 'x'], []])
+  assert.deepEqual(await rule(exclude, include), [true, ['a', 'b'], ['X']])
+  const left = (doc: Doc): void => void ruled(doc, 'Mix', { all: true, include: names('a', 'b'), exclude: names('x') })
+  const turned = (doc: Doc): void => {
+    exclude(doc)
+    viewOf(doc).rule = { ...viewOf(doc).rule, include: names('a', 'b', 'x'), exclude: [] }
+  }
+  const more = (doc: Doc): void => void viewOf(doc).rule.include.push(...names('c'))
+  assert.deepEqual(await rule(more, turned, left), [true, ['a', 'b', 'x', 'c'], []], 'left out before, included there')
+  const without =
+    (name: string) =>
+    (doc: Doc): void =>
+      void (viewOf(doc).rule.include = viewOf(doc).rule.include.filter((each) => each !== name))
+  assert.deepEqual(await rule(without('a'), without('b')), [false, [], []])
+  const clear = (doc: Doc): void => void (viewOf(doc).rule.include = [])
+  assert.deepEqual(await rule(clear, without('b')), [true, [], []], 'emptied here: every spark')
+  assert.deepEqual(await rule(without('b'), clear), [true, [], []], 'emptied there')
+})
+
+test('a view sorted by hand in one browser keeps that order when the other one only adds a spark; sorted in both, the last to sync counts', async () => {
+  const start = (doc: Doc): void => {
+    for (const title of ['one', 'two', 'three']) wear(doc, title, 'Work')
+    allocView(doc, 'Work').sort = 'manual'
+  }
+  const drag =
+    (...order: number[]) =>
+    (doc: Doc): void =>
+      void (viewOf(doc).order = order.map((id) => SparkId.parse(id)))
+  const more = (doc: Doc): void => void wear(doc, 'four', 'Work')
+  const order = async (here: (doc: Doc) => void, there: (doc: Doc) => void): Promise<number[]> => viewOf(await bothChange(start, here, there)).order
+  assert.deepEqual(await order(more, drag(2, 0, 1)), [2, 0, 1, 3])
+  assert.deepEqual(await order(drag(2, 0, 1), more), [2, 0, 1, 3])
+  assert.deepEqual(await order(drag(2, 0, 1), drag(1, 0, 2)), [2, 0, 1])
+  assert.deepEqual(await order((doc) => void (viewOf(doc).sort = 'date'), drag(2, 0, 1)), [2, 0, 1])
+  assert.deepEqual(
+    await order(
+      (doc) => {
+        more(doc)
+        drag(0, 3, 1, 2)(doc)
+      },
+      (doc) => void (viewOf(doc).sort = 'date')
+    ),
+    [0, 3, 1, 2]
+  )
+  const chips = async (here: string[], there: string[]): Promise<string[]> => {
+    const to =
+      (words: string[]) =>
+      (doc: Doc): void =>
+        void (viewOf(doc).rule = {
+          ...viewOf(doc).rule,
+          words: words.filter((word) => word !== 'Work'),
+          order: words.map((word) => (word === 'Work' ? 'label work' : `text ${word}`))
+        })
+    return chipOrder(
+      viewOf(
+        await bothChange(
+          (doc) => {
+            allocView(doc, 'Work')
+            to(['Work', 'a'])(doc)
+          },
+          to(here),
+          to(there)
+        )
+      ).rule
+    )
+  }
+  assert.deepEqual(await chips(['Work', 'a', 'b'], ['a', 'Work']), ['text a', 'label work', 'text b'])
+  assert.deepEqual(await chips(['a', 'Work'], ['Work', 'a', 'b']), ['text a', 'label work', 'text b'])
+})
+
+test('the same view made in two browsers has the sort either gave it', async () => {
+  const make = (doc: Doc): void => void allocView(doc, 'Work')
+  const sorted = (doc: Doc): void => void (allocView(doc, 'Work').sort = 'date')
+  for (const [here, there] of [
+    [make, sorted],
+    [sorted, make]
+  ] as const)
+    assert.deepEqual(
+      normalViews((await bothChange(() => undefined, here, there)).views).map((view) => view.sort),
+      ['date']
+    )
+})
+
+test('a label renamed, merged or deleted in one browser is so where the other one gave it to a spark or a view meanwhile', async () => {
+  const start = (doc: Doc): void => {
+    wear(doc, 'one', 'x', 'y')
+    wear(doc, 'two', 'x')
+    wear(doc, 'three')
+    wear(doc, 'four', 'z')
+    ruled(doc, 'Mix', { include: names('y') })
+  }
+  const use = (doc: Doc): void => {
+    addLabels(doc.sparks.slice(2), names('x'))
+    viewOf(doc).rule.include.push(...names('x'))
+  }
+  const labels = (doc: Doc): string[][] => [...doc.sparks.map((spark) => spark.labels), viewOf(doc).rule.include]
+  const cases: [(doc: Doc) => void, string[][]][] = [
+    [(doc) => void renameLabel(doc, 'x', 'press'), [['press', 'y'], ['press'], ['press'], ['z', 'press'], ['y', 'press']]],
+    [
+      (doc) => {
+        joinLabels(doc, ['x'], LabelName.parse('y'))
+      },
+      [['y'], ['y'], ['y'], ['z', 'y'], ['y']]
+    ],
+    [
+      (doc) => {
+        deleteLabels(doc, ['x'])
+      },
+      [['y'], [], [], ['z'], ['y']]
+    ]
+  ]
+  for (const [change, wanted] of cases) {
+    for (const [here, there] of [
+      [change, use],
+      [use, change]
+    ] as const) {
+      const doc = await bothChange(start, here, there, ['x'])
+      assert.deepEqual(labels(doc), wanted)
+      assert.ok(!knownLabels(doc).includes(LabelName.parse('x')))
+    }
+  }
+})
+
+test('a label only a view asks for, renamed in one browser, is so on the spark the other one gave it to', async () => {
+  const doc = await bothChange(
+    (each) => {
+      wear(each, 'one')
+      ruled(each, 'Mix', { include: names('x') })
+    },
+    (each) => void renameLabel(each, 'x', 'press'),
+    (each) => void addLabels(each.sparks, names('x')),
+    ['x']
+  )
+  assert.deepEqual([sparkOf(doc).labels, viewOf(doc).rule.include], [['press'], ['press']])
+})
+
+test('a label renamed in both browsers gets the name of the one that syncs last; merged into different ones, sparks have both', async () => {
+  const start = (doc: Doc): void => {
+    wear(doc, 'one', 'x', 'own')
+    wear(doc, 'two', 'y')
+    wear(doc, 'three', 'z')
+  }
+  const to =
+    (name: string) =>
+    (doc: Doc): void =>
+      void renameLabel(doc, 'x', name)
+  const labels = async (here: string, there: string): Promise<string[][]> =>
+    (await bothChange(start, to(here), to(there), ['x'])).sparks.map((spark) => spark.labels)
+  assert.deepEqual(await labels('mine', 'theirs'), [['mine', 'own'], ['y'], ['z']])
+  assert.deepEqual(await labels('y', 'theirs'), [['y', 'own'], ['y'], ['z']])
+  assert.deepEqual(await labels('y', 'z'), [['z', 'own', 'y'], ['y'], ['z']])
+})
+
+test('a label merged into one that is gone in the other browser goes along', async () => {
+  const start = (doc: Doc): void => {
+    wear(doc, 'one', 'x')
+    wear(doc, 'two', 'y')
+  }
+  const join =
+    (from: string, to: string) =>
+    (doc: Doc): void => {
+      joinLabels(doc, [from], LabelName.parse(to))
+    }
+  const rename = (doc: Doc): void => void renameLabel(doc, 'y', 'new')
+  for (const [here, there] of [
+    [join('x', 'y'), rename],
+    [rename, join('x', 'y')]
+  ] as const)
+    assert.deepEqual(
+      (await bothChange(start, here, there, ['x', 'y'])).sparks.map((spark) => spark.labels),
+      [['new'], ['new']]
+    )
+  assert.deepEqual(
+    (await bothChange(start, join('x', 'y'), join('y', 'x'), ['x', 'y'])).sparks.map((spark) => spark.labels),
+    [['y'], ['y']]
+  )
+})
+
+test('undo and redo go through a sync that brought a change of the same spark', async () => {
+  const drive = new FakeDrive()
+  const a = await browserWith(drive)
+  await commit(a.store, (doc) => void wear(doc, 'one'))
+  await a.sync.start('a')
+  const b = await synced(drive)
+  await edit(b.store, [], (doc) => void addLabels(doc.sparks, names('new')))
+  await b.sync.run(false)
+  await edit(a.store, [], (doc) => void (sparkOf(doc).title = toLabel('renamed')))
+  await a.sync.run(true)
+  const is = (): unknown[] => [sparkOf(a.store.doc).title, sparkOf(a.store.doc).labels]
+  assert.deepEqual(is(), ['renamed', ['new']])
+  await a.store.undo()
+  assert.deepEqual(is(), ['renamed', []], 'what came in goes first')
+  await a.store.undo()
+  assert.deepEqual(is(), ['one', []])
+  await a.store.redo()
+  await a.store.redo()
+  assert.deepEqual(is(), ['renamed', ['new']])
+  await a.sync.run(true)
+  await b.sync.run(true)
+  assert.deepEqual(b.store.doc, a.store.doc)
+})
+
+// What Drive has once a FireDial that knows no name with a comma took it and changed something.
+function writeWithoutCommas(drive: FakeDrive, change: (doc: Doc) => void): void {
+  const state = stateOn(drive)
+  const { version, doc: raw, ...rest } = z.looseObject({ version: z.number(), doc: z.looseObject({}) }).parse(JSON.parse(state.content))
+  const doc = parseDoc(raw)
+  const known = (labels: readonly LabelName[]): LabelName[] => labels.filter((label) => !label.includes(','))
+  for (const spark of doc.sparks) spark.labels = known(spark.labels)
+  for (const each of doc.views) if (each.title.includes(',')) each.title = LabelName.parse('View')
+  doc.views = doc.views.filter((each, at) => doc.views.findIndex(({ title }) => title === each.title) === at)
+  change(doc)
+  const views = doc.views.map((each) => ({ ...each, rule: { all: each.rule.all, include: known(each.rule.include), exclude: known(each.rule.exclude) } }))
+  state.content = JSON.stringify({ ...rest, version: version + 1, doc: older({ ...docItems(doc), views }) })
+  state.props = { ...state.props, version: String(version + 1) }
+}
+
+test('an older FireDial costs no label and no view name with a comma, and what it does change comes', async () => {
+  const drive = new FakeDrive()
+  const a = await browserWith(drive)
+  await edit(a.store, [], (doc) => {
+    addTo([wear(doc, 'one', 'x', 'old', 'red, blue')], allocView(doc, 'cats, dogs'))
+    wear(doc, 'two', 'red, blue')
+    allocView(doc, 'Plain').rule = { all: true, include: names('red, blue', 'x'), exclude: names('no, never'), words: [], order: [], strict: true }
+    allocView(doc, 'salt, pepper')
+  })
+  await a.sync.start('a')
+  const b = await synced(drive)
+  const views = structuredClone(a.store.doc.views)
+  writeWithoutCommas(drive, (doc) => {
+    addLabels(doc.sparks, names('theirs'))
+    removeLabels(doc.sparks, ['old'])
+  })
+  for (const { sync } of [a, b, a, b]) await sync.run(true)
+  const written = stateOn(drive).content
+  for (const { store, sync } of [a, b]) {
+    await sync.run(true)
+    assert.deepEqual(
+      store.doc.sparks.map((spark) => spark.labels),
+      [
+        ['x', 'red, blue', 'cats, dogs', 'theirs'],
+        ['red, blue', 'theirs']
+      ]
+    )
+    assert.deepEqual(store.doc.views, views)
+  }
+  assert.equal(stateOn(drive).content, written, 'settled')
+  const c = await synced(drive)
+  assert.deepEqual(c.store.doc.views, views, 'it is on Drive again')
+})
+
+test('of the views with a comma an older FireDial has one: renamed or deleted there it is so here, the others stay', async () => {
+  const change = async (there: (doc: Doc) => void): Promise<string[]> => {
+    const drive = new FakeDrive()
+    const a = await browserWith(drive)
+    await edit(a.store, [], (doc) => {
+      for (const title of ['one, two', 'Plain', 'three, four']) allocView(doc, title)
+      wear(doc, 'last', 'gone, there')
+    })
+    await a.sync.start('a')
+    writeWithoutCommas(drive, there)
+    await a.sync.run(true)
+    assert.ok(knownLabels(a.store.doc).includes(LabelName.parse('gone, there')))
+    return a.store.doc.views.map(({ title }) => title)
+  }
+  assert.deepEqual(await change((doc) => void (view(doc, 'View').title = LabelName.parse('New'))), ['All', 'New', 'Plain', 'three, four'])
+  assert.deepEqual(await change((doc) => void (doc.views = doc.views.filter(({ title }) => title !== 'View'))), ['All', 'Plain', 'three, four'])
+  assert.deepEqual(await change((doc) => void (doc.sparks = [])), ['All', 'one, two', 'Plain', 'three, four'])
+})
+
+test('a status that is empty reads as off', () => {
+  assert.equal(parseSyncState({ status: '' }).status, 'off')
+})
+
+test('rebase: an order here that only lacks a label leaves the order the remote doc got meanwhile', () => {
+  const base: Doc = { ...emptyDoc(), labels: names('a', 'b', 'c'), arranged: names('a', 'b', 'c') }
+  const local: Doc = { ...structuredClone(base), arranged: names('a', 'c') }
+  const remote: Doc = { ...structuredClone(base), arranged: names('c', 'b', 'a') }
+  assert.deepEqual(rebase(base, local, remote).arranged, ['c', 'b', 'a'])
+})
+
+test('rebase: of two views alike, the one deleted here goes and the other stays itself', () => {
+  const base = emptyDoc()
+  allocView(base, 'Trip')
+  const kept = allocView(base, 'Trip').id
+  const local = structuredClone(base)
+  local.views = local.views.filter((each) => each.kind === 'all' || each.id === kept)
+  const doc = rebase(base, local, structuredClone(base))
+  assert.deepEqual(
+    normalViews(doc.views).map((each) => each.id),
+    [kept]
+  )
+})
+
+test('rebase: All is the same one whatever its id', () => {
+  const base = emptyDoc()
+  const local = structuredClone(base)
+  const remote = structuredClone(base)
+  for (const all of local.views) all.sort = 'date'
+  for (const all of remote.views) all.id = ViewId.parse(7)
+  remote.nextViewId = 8
+  assert.deepEqual(
+    rebase(base, local, remote).views.map(({ id, kind, sort }) => [id, kind, sort]),
+    [[7, 'all', 'date']]
+  )
+})
+
+test('Line stays when an older FireDial takes it for Panel; any other layout on Drive counts', async () => {
+  const drive = new FakeDrive()
+  const a = await synced(drive, 'a')
+  const layoutAfter = async (own: Doc['prefs']['layout'], there: Record<string, unknown>): Promise<string> => {
+    await commit(a.store, (doc) => void (doc.prefs.layout = own))
+    await a.sync.run(false)
+    return (await prefsThere(drive, a, there)).layout
+  }
+  assert.equal(await layoutAfter('rows', { layout: 'wide' }), 'rows')
+  assert.equal(await layoutAfter('rows', { layout: 'wide', viewSort: 'manual' }), 'wide', 'a newer one decides')
+  assert.equal(await layoutAfter('rows', { layout: 'list' }), 'list')
+  assert.equal(await layoutAfter('list', { layout: 'wide' }), 'wide')
+})
+
+test('a label with a comma taken off in another browser is off here too', async () => {
+  const doc = await bothChange(
+    (start) => void (allocSpark(start, { title: toLabel('s'), url: SparkUrl.parse('https://s.example/'), thumb: null }).labels = names('a,b')),
+    () => undefined,
+    (there) => void (sparkOf(there).labels = [])
+  )
+  assert.deepEqual(sparkOf(doc).labels, [])
+})

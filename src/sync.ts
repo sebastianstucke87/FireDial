@@ -2,7 +2,7 @@
 // in to the same account has the same FireDial. Drive holds state.json (the doc and a version that counts up with each change) and
 // one file per image, named by its id: images never change, so only missing ones move. The sites'
 // icons go together in icons.json, read again only when another browser changed it; so do the
-// Offline checks in checks.json.
+// offline checks in checks.json.
 //
 // Each browser keeps the doc as it last synced it (the base). A change here is pushed when the
 // version on Drive is still the one the base came from; otherwise the newer doc is pulled first
@@ -19,9 +19,25 @@ import { addIcons, iconsFrom, readIcons, sitesOf } from './icons.ts'
 import { addChecks, checksFrom, readChecks } from './offline.ts'
 import type { Check } from './offline.ts'
 import { isStoredImage } from './images.ts'
-import type { Step } from './history.ts'
-import { LimitError, LIMITS, SparkId, ViewId } from './model.ts'
-import type { Doc, ThumbId } from './model.ts'
+import { isSameList, keptOrder, mergeSpark, mergeView, withSameLabels } from './merge.ts'
+import {
+  allocViewId,
+  isSameFilter,
+  keepExtra,
+  keepLabels,
+  knownLabels,
+  knowsExtra,
+  LEFT_OUT,
+  LimitError,
+  LIMITS,
+  makeView,
+  normalViews,
+  FILTER_EXTRAS,
+  sameLabel,
+  SparkId
+} from './model.ts'
+import type { Doc, LabelName, Prefs, ThumbId, ViewId, View } from './model.ts'
+import { keepSparkCommas, keepViewCommas, labelsLeft } from './older.ts'
 import { docItems, parseDoc } from './store.ts'
 import type { KeyValue, Store } from './store.ts'
 
@@ -100,11 +116,12 @@ interface Remote {
   version: number
   stamp: Stamp
   doc: Doc
+  written: Doc // as it is on Drive, where the words of filters and their order may be missing: the next push puts that right
   files: readonly DriveFile[] // all on Drive, as listed with it
 }
 
 function content(doc: Doc): string {
-  return JSON.stringify({ views: doc.views, sparks: doc.sparks, prefs: doc.prefs })
+  return JSON.stringify({ views: doc.views, sparks: doc.sparks, labels: doc.labels, arranged: doc.arranged, prefs: doc.prefs })
 }
 function same(a: Doc, b: Doc): boolean {
   return content(a) === content(b)
@@ -116,61 +133,134 @@ function thumbsOf(doc: Doc): Set<ThumbId> {
   return new Set(doc.sparks.flatMap((spark) => spark.thumb ?? []))
 }
 
-type Side = Step['after']
-
 // The change from base to local, made again on the newer remote doc. Sparks and views made here
-// may have got ids the remote doc gave to others meanwhile: those get new ones.
-export function rebase(base: Doc, local: Doc, remote: Doc): Doc {
+// may have got ids the remote doc gave to others meanwhile: those get new ones, in the order they
+// were made, so Date added stays as it was. All is the same one whatever its id. A spark or view
+// changed on both sides has both changes (merge.ts). One deleted on one side and changed on the other
+// is as it is here: a deletion made here counts, a change made here brings it back.
+export function rebase(...docs: [base: Doc, local: Doc, remote: Doc]): Doc {
+  const [base, local, remote] = withSameLabels(...docs)
   const doc = structuredClone(remote)
   doc.nextSparkId = Math.max(remote.nextSparkId, local.nextSparkId)
   doc.nextViewId = Math.max(remote.nextViewId, local.nextViewId)
-  const step = diff(base, local, null, null)
-  if (!step) return doc
   const sparkIds = new Map<SparkId, SparkId>()
-  const viewIds = new Map<ViewId, ViewId>()
+  const viewIds = builtInIds(local, remote)
   if (remote.nextSparkId > base.nextSparkId) {
-    const known = new Set(base.sparks.map((spark) => spark.id))
-    for (const { id } of local.sparks) if (!known.has(id)) sparkIds.set(id, SparkId.parse(doc.nextSparkId++))
+    for (const id of newIds(base.sparks, local.sparks)) sparkIds.set(id, SparkId.parse(doc.nextSparkId++))
   }
-  if (remote.nextViewId > base.nextViewId) {
-    const known = new Set(base.views.map((view) => view.id))
-    for (const { id } of local.views) if (!known.has(id)) viewIds.set(id, ViewId.parse(doc.nextViewId++))
+  const newViews = newIds(normalViews(base.views), normalViews(local.views))
+  const same = sameNewViews(base, local, remote)
+  for (const [id, other] of same) viewIds.set(id, other)
+  if (newViews.some((id) => id < remote.nextViewId + LEFT_OUT)) {
+    for (const id of newViews) if (!same.has(id)) viewIds.set(id, allocViewId(doc))
   }
-  const side = renumber(step.after, sparkIds, viewIds)
+  const from = renumber(base, new Map(), builtInIds(base, remote))
+  const to = renumber(local, sparkIds, viewIds)
+  const step = diff(from, to, null, null)
+  if (!step) return doc
+  const side = step.after
+  // The same view made on both sides: changed is what's not as a new one has it.
+  const made = doc.views.filter(({ id }) => [...same.values()].includes(id)).map(({ id, title }) => makeView(id, 'normal', title))
+  side.sparks = mergeChanges(side.sparks, from.sparks, doc.sparks, mergeSpark)
+  side.views = mergeChanges(side.views, [...from.views, ...made], doc.views, mergeView)
   // Only additions: they go after the remote doc's own, which keeps its order.
-  if (keptOrder(base.sparks, local.sparks)) side.sparkOrder = null
-  if (keptOrder(base.views, local.views)) side.viewOrder = null
+  if (keptOrder(idsOf(from.sparks), idsOf(to.sparks))) side.sparkOrder = null
+  if (keptOrder(idsOf(from.views), idsOf(to.views))) side.viewOrder = null
+  side.labels = rebaseLabels(base, local, remote)
+  // Labels only renamed or deleted here: the order the remote doc got meanwhile counts.
+  if (!isSameList(base.arranged, remote.arranged) && keptOrder(base.arranged, local.arranged)) side.arranged = null
+  side.prefs = rebasePrefs(base, local, remote)
   applySide(doc, side)
+  // One that lost its last spark only by what both sides did together is still there.
+  keepLabels(doc, knownLabels(local))
   return doc
 }
 
-// Whether the items both have are in the same order in both.
-function keptOrder(before: readonly { id: number }[], after: readonly { id: number }[]): boolean {
-  const kept = new Set(after.map((item) => item.id))
-  const known = new Set(before.map((item) => item.id))
-  const order = (items: readonly { id: number }[], other: Set<number>): string => JSON.stringify(items.flatMap((item) => (other.has(item.id) ? [item.id] : [])))
-  return order(before, kept) === order(after, known)
+// The changes made here, each with what the remote doc changed of the same one.
+function mergeChanges<Item extends { id: number }>(
+  changes: readonly { id: Item['id']; value: Item | null }[],
+  base: readonly Item[],
+  remote: readonly Item[],
+  merge: (base: Item, here: Item, there: Item) => Item
+): { id: Item['id']; value: Item | null }[] {
+  const byId = (items: readonly Item[]): Map<Item['id'], Item> => new Map(items.map((item) => [item.id, item]))
+  const [old, other] = [byId(base), byId(remote)]
+  return changes.map(({ id, value }) => {
+    const [was, is] = [old.get(id), other.get(id)]
+    return { id, value: value && was && is ? merge(was, value, is) : value }
+  })
 }
 
-function renumber(side: Side, sparkIds: ReadonlyMap<SparkId, SparkId>, viewIds: ReadonlyMap<ViewId, ViewId>): Side {
+// The views made here that the remote doc has as well, made there or brought by the bookmarks: the same
+// name and the same filter. Theirs by the id it has here.
+function sameNewViews(base: Doc, local: Doc, remote: Doc): Map<ViewId, ViewId> {
+  const isOld = new Set(base.views.map((view) => view.id))
+  const newIn = ({ views }: Doc): View[] => normalViews(views).filter((view) => !isOld.has(view.id))
+  const left = new Set(newIn(remote))
+  const same = new Map<ViewId, ViewId>()
+  for (const view of newIn(local)) {
+    const other = [...left].find((each) => sameLabel(each.title, view.title) && isSameFilter(each.rule, view.rule))
+    if (!other) continue
+    same.set(view.id, other.id)
+    left.delete(other)
+  }
+  return same
+}
+
+// The remote doc's id of All, by the one it has in this one.
+function builtInIds(doc: Doc, remote: Doc): Map<ViewId, ViewId> {
+  const ids = new Map<ViewId, ViewId>()
+  for (const { id, kind } of doc.views) {
+    const other = kind === 'normal' ? undefined : remote.views.find((view) => view.kind === kind)
+    if (other) ids.set(id, other.id)
+  }
+  return ids
+}
+
+// The labels: those of the remote doc and the ones that came here, which are newer. The ones gone in either
+// are gone in both already (withSameLabels). A list that only changed here is as it is here.
+function rebaseLabels(base: Doc, local: Doc, remote: Doc): LabelName[] {
+  if (base.labels.length && isSameList(base.labels, remote.labels)) return local.labels
+  return [...remote.labels, ...local.labels]
+}
+
+// Setting by setting: those changed here, the others as they are there.
+function rebasePrefs(base: Doc, local: Doc, remote: Doc): Prefs {
+  const old = new Map<string, unknown>(Object.entries(base.prefs))
+  return Object.assign({ ...remote.prefs }, Object.fromEntries(Object.entries(local.prefs).filter(([key, value]) => old.get(key) !== value)))
+}
+
+// What's in after only. Ids are given out in turn: the oldest comes first.
+function newIds<Id extends number>(before: readonly { id: Id }[], after: readonly { id: Id }[]): Id[] {
+  const known = new Set(before.map((item) => item.id))
+  return after
+    .map((item) => item.id)
+    .filter((id) => !known.has(id))
+    .sort((a, b) => a - b)
+}
+
+function idsOf(items: readonly { id: number }[]): number[] {
+  return items.map((item) => item.id)
+}
+
+function renumber(doc: Doc, sparkIds: ReadonlyMap<SparkId, SparkId>, viewIds: ReadonlyMap<ViewId, ViewId>): Doc {
   const spark = (id: SparkId): SparkId => sparkIds.get(id) ?? id
   const view = (id: ViewId): ViewId => viewIds.get(id) ?? id
   return {
-    sparks: side.sparks.map(({ id, value }) => ({ id: spark(id), value: value && { ...value, id: spark(value.id) } })),
-    views: side.views.map(({ id, value }) => ({ id: view(id), value: value && { ...value, id: view(value.id), order: value.order.map(spark) } })),
-    sparkOrder: side.sparkOrder?.map(spark) ?? null,
-    viewOrder: side.viewOrder?.map(view) ?? null,
-    prefs: side.prefs,
-    active: null // made by diff without a view to show
+    ...doc,
+    sparks: doc.sparks.map((each) => ({ ...each, id: spark(each.id) })),
+    views: doc.views.map((each) => ({ ...each, id: view(each.id), order: each.order.map(spark) }))
   }
 }
 
 // Makes the store's doc this one, as one undo step. Ids never go back: undo may bring back any.
-function becomes(target: Doc) {
+export function becomes(target: Doc) {
   return (doc: Doc): undefined => {
     const copy = structuredClone(target)
     doc.views = copy.views
     doc.sparks = copy.sparks
+    doc.labels = copy.labels
+    doc.arranged = copy.arranged
     doc.prefs = copy.prefs
     doc.nextViewId = Math.max(doc.nextViewId, copy.nextViewId)
     doc.nextSparkId = Math.max(doc.nextSparkId, copy.nextSparkId)
@@ -354,7 +444,31 @@ export class Sync {
     const file = files.find((each) => each.name === stateFile())
     if (!file) return null
     const data = remoteSchema().parse(JSON.parse(await this.drive.read(file.id)))
-    return { file, version: data.version, stamp: { device: data.device, at: data.savedAt }, doc: parseDoc(data.doc), files }
+    const doc = parseDoc(data.doc)
+    // An older FireDial says nothing about the list of labels and their order, nor about the settings it
+    // doesn't know: they stay as they are here, but for a label its sparks and views lost there.
+    await this.store.load()
+    const own = this.store.doc
+    if (!('labels' in data.doc)) doc.labels = labelsLeft(own, doc, true)
+    if (!('arranged' in data.doc)) doc.arranged = own.arranged
+    const prefs = StoredDoc.safeParse(data.doc['prefs']).data ?? {}
+    Object.assign(doc.prefs, Object.fromEntries(Object.entries(own.prefs).filter(([key]) => !(key in prefs))))
+    // It came with Line, which an older one takes for Panel.
+    if (!('viewSort' in prefs) && own.prefs.layout === 'rows' && doc.prefs.layout === 'wide') doc.prefs.layout = 'rows'
+    let written = doc
+    const dropped = FILTER_EXTRAS.filter((extra) => !knowsExtra(data.doc['views'], extra))
+    // Names with a comma are as old as the order of the labels. They come from what was synced last: a spark
+    // made here since may have an id that the older one gave to another.
+    const base = 'arranged' in data.doc ? null : await this.base()
+    if (dropped.length || base) {
+      written = structuredClone(doc)
+      for (const extra of dropped) keepExtra(doc, own, extra)
+      if (base) {
+        keepSparkCommas(doc, base)
+        keepViewCommas(doc, base)
+      }
+    }
+    return { file, version: data.version, stamp: { device: data.device, at: data.savedAt }, doc, written, files }
   }
 
   // The Drive doc becomes this browser's, as it is.
@@ -366,7 +480,7 @@ export class Sync {
   }
 
   private async synced(remote: Remote): Promise<void> {
-    await this.kv.set({ syncBase: docItems(remote.doc) })
+    await this.kv.set({ syncBase: docItems(remote.written) })
     await this.syncIcons(remote.doc, remote.files)
     await this.syncChecks(remote.doc, remote.files)
     await this.update({ status: 'ok', version: remote.version, last: remote.stamp, lastPull: this.now() })
@@ -418,7 +532,7 @@ export class Sync {
     }
   }
 
-  // Offline checks both ways, the newer check of each URL winning: read when another browser
+  // The offline checks both ways, the newer check of each URL winning: read when another browser
   // changed checks.json, written when a check here is newer than what it held.
   private async syncChecks(doc: Doc, listed?: readonly DriveFile[]): Promise<void> {
     const urls = urlsOfDoc(doc)

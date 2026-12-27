@@ -28,10 +28,11 @@
     "fileName": "reports/mutation.json"
   },
   "thresholds": {
-    "high": 95,
+    "high": 98,
     "low": 85,
-    "break": 95
+    "break": 98
   },
+  "ignoreStatic": true,
   "incremental": true,
   "incrementalFile": "reports/stryker-incremental.json"
 }

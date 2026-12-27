@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict'
 import { onTestFinished, test, vi } from 'vitest'
+import * as z from 'zod/mini'
 
-import { BookmarkSync, hasBookmarkFolder, labelDataUrls, parseMap, readLabelData, readViewData, samePage, viewDataUrls } from './bookmarks.ts'
-import type { BookmarkApi, TreeNode } from './bookmarks.ts'
+import { labelDataUrls, readLabelData, readViewData, viewDataUrls } from './bookmark-data.ts'
+import type { TreeNode } from './bookmark-data.ts'
+import { BookmarkSync, hasBookmarkFolder, parseMap, samePage } from './bookmarks.ts'
+import type { BookmarkApi } from './bookmarks.ts'
 import { chromeBookmarks } from './browser/chrome.ts'
 import { firefoxBookmarks } from './browser/firefox.ts'
 import type { BookmarkTree } from './browser/index.ts'
@@ -13,6 +16,10 @@ import {
   allocView,
   arrange,
   defaultPrefs,
+  deleteLabels,
+  joinLabels,
+  keepingLabels,
+  knownLabels,
   LabelName,
   LIMITS,
   moveInView,
@@ -412,12 +419,12 @@ test('edits in Firefox reach FireDial', async () => {
   assert.equal(store.doc.sparks[1]?.url, 'https://moved.example/')
 })
 
-test('a new bookmark in Firefox becomes a spark in Unlabeled', async () => {
+test('a new bookmark in Firefox becomes a spark without a label', async () => {
   const { store, api, settle } = await seeded()
   await api.create({ parentId: api.folder().id, title: 'new', url: 'https://new.example/' })
   await settle()
   assert.deepEqual(titles(store), ['a', 'b', 'c', 'new'])
-  assert.deepEqual(shownIn(store, 'Unlabeled'), ['new'])
+  assert.deepEqual(labelsOf(store).at(-1), [])
   assert.equal(store.doc.sparks[3]?.thumb, null)
 })
 
@@ -479,7 +486,7 @@ test('a fresh install picks up an existing FireDial folder: sparks, labels, view
     home.sort = 'name'
     moveInView(doc, viewOf(doc, 'Linux'), [], null, false)
     const morning = allocView(doc, 'Morning')
-    morning.rule = { all: false, include: [LabelName.parse('linux')], exclude: [LabelName.parse('Home')] }
+    morning.rule = { all: false, include: [LabelName.parse('linux')], exclude: [LabelName.parse('Home')], words: [], order: [] }
     addLabels(doc.sparks.slice(0, 1), [LabelName.parse('Trip to Rome')])
     return undefined
   })
@@ -506,7 +513,7 @@ test('views changed on one device reach the other, keeping their ids where they 
   await second.settle()
   assert.deepEqual(
     second.store.doc.views.map((view) => view.title),
-    ['All', 'Unlabeled', 'Offline', 'Linux', 'Fresh']
+    ['All', 'Linux', 'Fresh']
   )
   assert.equal(viewOf(second.store.doc, 'Linux').id, linux)
   assert.equal(viewOf(second.store.doc, 'Linux').sort, 'date')
@@ -517,6 +524,180 @@ test('views changed on one device reach the other, keeping their ids where they 
     'a new view takes a new id'
   )
   assert.deepEqual(labelsOf(second.store), [['Home'], ['Home'], ['Linux']], 'labels stay with a deleted view')
+})
+
+test('views that come from the bookmarks leave out the ids an older FireDial gives its Unlabeled and Offline', async () => {
+  const first = await seeded()
+  const second = await secondDevice(first.api)
+  const { nextViewId } = second.store.doc
+  await first.store.commit((doc) => {
+    allocView(doc, 'One')
+    allocView(doc, 'Two')
+    return undefined
+  })
+  await first.settle()
+  await second.settle()
+  const { doc } = second.store
+  assert.deepEqual([viewOf(doc, 'One').id, viewOf(doc, 'Two').id, doc.nextViewId], [nextViewId + 2, nextViewId + 5, nextViewId + 6])
+})
+
+// Date added, the oldest first: a view shows the newest first.
+const sparksByAge = (store: Store): string[] => store.doc.sparks.toSorted((a, b) => a.id - b.id).map((item) => item.title)
+const viewsByAge = (store: Store): string[] =>
+  store.doc.views
+    .filter((view) => view.kind === 'normal')
+    .sort((a, b) => a.id - b.id)
+    .map((view) => view.title)
+
+// The view data as another browser might have left it.
+function rewriteViews(api: FakeBookmarks, change: (view: Record<string, unknown>) => Record<string, unknown>): void {
+  const node = api.child('FireDial views')
+  const [head, text] = (node.url ?? '').split('#')
+  const views = z.array(z.record(z.string(), z.unknown())).parse(JSON.parse(decodeURIComponent(text ?? '')))
+  node.url = `${head}#${encodeURIComponent(JSON.stringify(views.map(change)))}`
+}
+
+// a, b, c and Home, Linux, then the views' and All's order turned around.
+async function dragged(merge?: boolean): Promise<Setup> {
+  const context = await seeded(merge)
+  await context.store.commit((doc) => {
+    doc.views.reverse()
+    moveInView(doc, viewOf(doc, 'All'), [SparkId.parse(2)], SparkId.parse(0), false)
+    moveInView(doc, viewOf(doc, 'All'), [SparkId.parse(1)], SparkId.parse(0), false)
+    return undefined
+  })
+  await context.settle()
+  return context
+}
+
+for (const merge of STATES) {
+  test(`another device has the sparks and views in the same order by date, though they were dragged (${state(merge)})`, async () => {
+    const first = await dragged(merge)
+    const second = await secondDevice(first.api)
+    assert.deepEqual(titles(second.store), ['c', 'b', 'a'], 'All as dragged')
+    assert.deepEqual(sparksByAge(second.store), ['a', 'b', 'c'])
+    assert.deepEqual(second.store.doc.views.map((view) => view.title).slice(0, 2), ['Linux', 'Home'])
+    assert.deepEqual(viewsByAge(second.store), ['Home', 'Linux'])
+
+    // What comes later is newer, wherever it's put.
+    await first.store.commit((doc) => {
+      for (const title of ['d', 'e']) spark(doc, title)
+      for (const title of ['Fresh', 'New']) allocView(doc, title)
+      doc.sparks.reverse()
+      doc.views.reverse()
+      return undefined
+    })
+    await first.settle()
+    await second.settle()
+    assert.deepEqual(titles(second.store), ['e', 'd', 'a', 'b', 'c'])
+    assert.deepEqual(sparksByAge(second.store), ['a', 'b', 'c', 'd', 'e'])
+    assert.deepEqual(viewsByAge(second.store), ['Home', 'Linux', 'Fresh', 'New'])
+  })
+}
+
+test('view data without the age, or with a broken one, brings new sparks and views in their shown order', async () => {
+  for (const [what, change] of [
+    ['none', ({ age: _age, sparksByAge: _sparks, ...view }) => view],
+    ['broken', (view) => ({ ...view, age: 'old', sparksByAge: 7 })],
+    ['naming nothing here', (view) => ({ ...view, sparksByAge: ['gone', 3, null] })]
+  ] as const satisfies [string, (view: Record<string, unknown>) => Record<string, unknown>][]) {
+    const first = await dragged()
+    rewriteViews(first.api, change)
+    const second = await secondDevice(first.api)
+    assert.deepEqual(sparksByAge(second.store), ['c', 'b', 'a'], what)
+    assert.deepEqual(viewsByAge(second.store), what === 'naming nothing here' ? ['Home', 'Linux'] : ['Linux', 'Home'], what)
+    assert.deepEqual(shownIn(second.store, 'Home'), ['a', 'b'], `${what}: the rest of the data counts`)
+  }
+})
+
+test('sparks the age data leaves out are the newest', async () => {
+  const first = await dragged()
+  const gone = first.api.child('a').id
+  rewriteViews(first.api, (view) => (Array.isArray(view['sparksByAge']) ? { ...view, sparksByAge: view['sparksByAge'].filter((id) => id !== gone) } : view))
+  const second = await secondDevice(first.api)
+  assert.deepEqual(sparksByAge(second.store), ['b', 'c', 'a'])
+})
+
+test('devices that disagree about the age leave the data as the first one wrote it, and add to it', async () => {
+  const first = await dragged()
+  const data = first.api.child('FireDial views').url ?? ''
+  rewriteViews(first.api, ({ age: _age, sparksByAge: _sparks, ...view }) => view)
+  const second = await secondDevice(first.api)
+  assert.deepEqual(sparksByAge(second.store), ['c', 'b', 'a'], 'they disagree')
+  first.api.child('FireDial views').url = data
+
+  const rename = async (device: Setup, title: string): Promise<number> => {
+    const { writes } = first.api
+    await device.store.commit((doc) => {
+      const [top] = doc.sparks
+      if (top) top.title = toLabel(title)
+      return undefined
+    })
+    await device.settle()
+    return first.api.writes - writes
+  }
+  for (const [device, title] of [
+    [second, 'one'],
+    [first, 'two'],
+    [second, 'three']
+  ] as const) {
+    assert.equal(await rename(device, title), 1, 'only the title')
+    assert.equal(first.api.child('FireDial views').url, data)
+    await first.settle()
+    await second.settle()
+  }
+  const { writes } = first.api
+  for (const device of [first, second, first, second]) await device.settle()
+  assert.equal(first.api.writes, writes)
+
+  await second.store.commit((doc) => {
+    spark(doc, 'd')
+    allocView(doc, 'Fresh')
+    return undefined
+  })
+  await second.settle()
+  const third = await secondDevice(first.api)
+  assert.deepEqual(sparksByAge(third.store), ['a', 'b', 'three', 'd'])
+  assert.deepEqual(viewsByAge(third.store), ['Home', 'Linux', 'Fresh'])
+})
+
+test('a spark or view brought back by undo has its old place by date again', async () => {
+  const first = await dragged()
+  await first.store.commit((doc) => {
+    doc.sparks = doc.sparks.filter((item) => item.title !== 'b')
+    doc.views = doc.views.filter((view) => view.title !== 'Home')
+    return undefined
+  })
+  await first.settle()
+  assert.ok(!decodeURIComponent(first.api.child('FireDial views').url ?? '').includes('Home'), 'a view that went leaves no age')
+  await first.store.undo()
+  await first.settle()
+  const second = await secondDevice(first.api)
+  assert.deepEqual(sparksByAge(second.store), ['a', 'b', 'c'])
+  assert.deepEqual(viewsByAge(second.store), ['Home', 'Linux'])
+})
+
+test('the age data drops bookmarks that went, and keeps those a push has not pulled yet', async () => {
+  const first = await dragged()
+  const { data } = first.kv
+  const old = structuredClone([data.get('bookmarkMap'), data.get('syncedRev')])
+  const second = await secondDevice(first.api)
+  await second.store.commit((doc) => {
+    spark(doc, 'late')
+    return undefined
+  })
+  await second.settle()
+  assert.deepEqual([data.get('bookmarkMap'), data.get('syncedRev')], old, 'the first device has not pulled')
+  const late = first.api.child('late').id
+  const gone = first.api.child('b').id
+  await first.store.commit((doc) => {
+    doc.sparks = doc.sparks.filter((item) => item.title !== 'b')
+    return undefined
+  })
+  await first.sync.requestPush()
+  const listed = readViewData([first.api.child('FireDial views')])?.find((view) => view.kind === 'all')?.sparksByAge
+  assert.deepEqual(listed, [first.api.child('a').id, first.api.child('c').id, late])
+  assert.ok(!listed.includes(gone))
 })
 
 test('folders and other items in the FireDial folder are left alone', async () => {
@@ -785,7 +966,7 @@ test('broken data bookmarks leave labels and views alone', async () => {
   assert.deepEqual(labelsOf(store), [['Home'], ['Home'], ['Linux'], []])
   assert.deepEqual(
     store.doc.views.map((view) => view.title),
-    ['All', 'Unlabeled', 'Offline', 'Home', 'Linux']
+    ['All', 'Home', 'Linux']
   )
 })
 
@@ -805,11 +986,11 @@ test('label data longer than one address is split and joined again', () => {
 test('label data keeps only valid labels, each once', () => {
   const [url] = labelDataUrls({ b1: ['docs', 'Docs', 'Two Words', '', 'a,b'].map((text) => LabelName.parse(text)) })
   assert.ok(url)
-  assert.deepEqual(readLabelData([{ id: 'x', title: '', type: 'bookmark', url }]), new Map([['b1', ['docs', 'Two Words']]]))
+  assert.deepEqual(readLabelData([{ id: 'x', title: '', type: 'bookmark', url }]), new Map([['b1', ['docs', 'Two Words', 'a,b']]]))
 })
 
 test('view data reads back, and broken views are left out', () => {
-  const rule = { all: false, include: [LabelName.parse('a')], exclude: [] }
+  const rule = { all: false, include: [LabelName.parse('a')], exclude: [], words: [], order: [] }
   const urls = viewDataUrls([{ kind: 'normal', title: LabelName.parse('Work'), sort: 'name', rule, order: ['b1', 'b2'] }])
   const nodes: TreeNode[] = urls.map((url, index) => ({ id: `v${index}`, title: 'FireDial views', type: 'bookmark', url }))
   assert.deepEqual(readViewData(nodes), [{ kind: 'normal', title: 'Work', sort: 'name', rule, order: ['b1', 'b2'] }])
@@ -936,20 +1117,1152 @@ test('a spark without a bookmark is logged, and puts nothing about itself in the
   assert.equal(warnings.mock.calls[0]?.[0], 'FireDial bookmark sync:')
   const folder = context.api.folder().children ?? []
   const a = context.api.child('a').id
-  assert.deepEqual([...(readLabelData(folder.filter((node) => node.title === 'FireDial labels')) ?? [])], [[a, ['Work']]])
+  assert.deepEqual(
+    [...(readLabelData(folder.filter((node) => node.title === 'FireDial labels')) ?? [])],
+    [
+      [',', []],
+      [a, ['Work']]
+    ]
+  )
   const work = readViewData(folder.filter((node) => node.title === 'FireDial views'))?.find((view) => view.title === 'Work')
   assert.deepEqual(work?.order, [a])
 })
 
-test('All renamed on one device is still All on the other', async () => {
+const keepLabels = async (device: Setup, ...labels: string[]): Promise<void> => {
+  await device.store.commit((doc) => {
+    doc.labels = labels.map((text) => LabelName.parse(text))
+    return undefined
+  })
+  await device.settle()
+}
+
+// No more writes and no more changes, however often both devices look.
+async function settled(...devices: Setup[]): Promise<void> {
+  const look = (): unknown[] => devices.map(({ api, store }) => [api.writes, store.revision])
+  const before = look()
+  for (const device of [...devices, ...devices]) await device.settle()
+  assert.deepEqual(look(), before, 'settled')
+}
+
+// The label data as another browser might have left it.
+function rewriteLabels(api: FakeBookmarks, change: (labels: Record<string, unknown>) => Record<string, unknown>): void {
+  const node = api.child('FireDial labels')
+  const [head, text] = (node.url ?? '').split('#')
+  const labels = z.record(z.string(), z.unknown()).parse(JSON.parse(decodeURIComponent(text ?? '')))
+  node.url = `${head}#${encodeURIComponent(JSON.stringify(change(labels)))}`
+}
+
+test('labels kept without a spark reach the other device, more than a spark holds, and the last one gone is gone there too', async () => {
   const first = await seeded()
   const second = await secondDevice(first.api)
-  const all = viewOf(second.store.doc, 'All').id
+  const many = Array.from({ length: LIMITS.labelsPerSpark + 5 }, (_, index) => `l${index}`)
+  await keepLabels(first, ...many)
+  await second.settle()
+  assert.deepEqual(second.store.doc.labels, many)
+  await settled(first, second)
+  await keepLabels(second, 'one')
+  await first.settle()
+  assert.deepEqual(first.store.doc.labels, ['one'])
+  await keepLabels(first)
+  await second.settle()
+  assert.deepEqual(second.store.doc.labels, [])
+  assert.deepEqual(labelsOf(second.store), [['Home'], ['Home'], ['Linux']], 'the labels on sparks stay')
+  await settled(first, second)
+})
+
+test('kept labels are in the data under no bookmark, only All has the sparks by age, and a spark gets what it can hold', async () => {
+  const context = await seeded()
+  await keepLabels(context, 'kept')
+  const seen: unknown[] = []
+  rewriteLabels(context.api, (labels) => {
+    seen.push(labels[''])
+    return labels
+  })
+  assert.deepEqual(seen, [['kept']])
+  assert.deepEqual(
+    readViewData([context.api.child('FireDial views')])?.map((view) => view.sparksByAge?.length),
+    [3, undefined, undefined]
+  )
+  const many = Array.from({ length: LIMITS.labelsPerSpark + 5 }, (_, index) => LabelName.parse(`l${index}`))
+  const nodes = labelDataUrls({ '': many, b1: many }).map((url, index) => ({ id: `n${index}`, title: '', type: 'bookmark', url }))
+  const read = readLabelData(nodes)
+  assert.deepEqual([read?.get('')?.length, read?.get('b1')?.length], [many.length, LIMITS.labelsPerSpark])
+})
+
+test('views moved on one device are moved on the other', async () => {
+  const first = await seeded()
+  const second = await secondDevice(first.api)
   await first.store.commit((doc) => {
-    viewOf(doc, 'All').title = LabelName.parse('Everything')
+    doc.views.reverse()
     return undefined
   })
   await first.settle()
   await second.settle()
-  assert.equal(viewOf(second.store.doc, 'Everything').id, all)
+  const titlesOfViews = (store: Store): string[] => store.doc.views.map((view) => view.title)
+  assert.deepEqual(titlesOfViews(second.store), ['Linux', 'Home', 'All'])
+  await settled(first, second)
+})
+
+test('labels kept without a spark travel without any on a spark, and without any spark', async () => {
+  const context = await setup()
+  await keepLabels(context, 'kept')
+  assert.deepEqual(context.api.shape(), ['FireDial labels', 'FireDial views'])
+  const second = await secondDevice(context.api)
+  assert.deepEqual(second.store.doc.labels, ['kept'])
+  await keepLabels(second)
+  await context.settle()
+  assert.deepEqual(context.store.doc.labels, [])
+  await settled(context, second)
+})
+
+test('the own order of the labels reaches the other device, and one that starts syncing adds its own behind', async () => {
+  const arrange = async (device: Setup, ...labels: string[]): Promise<void> => {
+    await device.store.commit((doc) => {
+      doc.arranged = labels.map((text) => LabelName.parse(text))
+      return undefined
+    })
+    await device.settle()
+  }
+  const first = await seeded()
+  await arrange(first, 'Linux', 'Home')
+  const second = await setup(first.api)
+  await arrange(second, 'home', 'Mine')
+  assert.deepEqual(second.store.doc.arranged, ['Linux', 'Home', 'Mine'])
+  assert.ok(!second.store.doc.labels.includes(LabelName.parse('Mine')), 'an order makes no labels')
+  await first.settle()
+  assert.deepEqual(first.store.doc.arranged, ['Linux', 'Home', 'Mine'])
+  await arrange(first)
+  await second.settle()
+  assert.deepEqual(second.store.doc.arranged, [])
+  await settled(first, second)
+})
+
+test('a device that starts syncing adds its kept labels to those it finds', async () => {
+  const first = await seeded()
+  await keepLabels(first, 'theirs', 'Both')
+  const second = await setup(first.api)
+  await keepLabels(second, 'both', 'mine')
+  assert.deepEqual(second.store.doc.labels, ['theirs', 'Both', 'mine'])
+  await first.settle()
+  assert.deepEqual(first.store.doc.labels, ['theirs', 'Both', 'mine'])
+  await settled(first, second)
+})
+
+test('kept labels a device has while the bookmarks say none are left alone, until it changes them', async () => {
+  const first = await seeded()
+  const second = await secondDevice(first.api)
+  await keepLabels(first, 'kept')
+  await second.settle()
+  // An older FireDial writes the label data: it drops what it doesn't know.
+  rewriteLabels(first.api, ({ '': _kept, ...labels }) => labels)
+  await settled(first, second)
+  for (const { store } of [first, second]) assert.deepEqual(store.doc.labels, ['kept'])
+  await keepLabels(first, 'kept', 'more')
+  await second.settle()
+  assert.deepEqual(second.store.doc.labels, ['kept', 'more'])
+  await settled(first, second)
+})
+
+// The view data as an older FireDial writes it, with the views gone.
+const OLD_VIEWS = ['unlabeled', 'offline', 'unsorted', 'organize'].map((kind) => ({ kind, title: kind, sort: 'name', order: [], rule: {}, age: 0 }))
+function olderViews(api: FakeBookmarks, change: (view: Record<string, unknown>) => Record<string, unknown>[]): void {
+  const node = api.child('FireDial views')
+  const [head, text] = (node.url ?? '').split('#')
+  const views = z.array(z.record(z.string(), z.unknown())).parse(JSON.parse(decodeURIComponent(text ?? '')))
+  node.url = `${head}#${encodeURIComponent(JSON.stringify([...OLD_VIEWS, ...views.flatMap(change)]))}`
+}
+
+test('view data from an older FireDial: the views gone stay out, and nothing is written back', async () => {
+  const first = await seeded()
+  const second = await secondDevice(first.api)
+  const views = structuredClone(first.store.doc.views)
+  olderViews(first.api, (view) => [view])
+  await settled(first, second)
+  assert.deepEqual(first.store.doc.views, views)
+  // Its next change writes the data anew, once.
+  const { writes } = first.api
+  await first.store.commit((doc) => {
+    viewOf(doc, 'Home').sort = 'date'
+    return undefined
+  })
+  await first.settle()
+  assert.equal(first.api.writes, writes + 1)
+  await second.settle()
+  assert.equal(viewOf(second.store.doc, 'Home').sort, 'date')
+  await settled(first, second)
+  const listed = readViewData([first.api.child('FireDial views')])?.map((view) => view.kind)
+  assert.deepEqual(listed, ['all', 'normal', 'normal'])
+})
+
+// The data as a FireDial writes it that knows no name with a comma: such a label is gone, of the views
+// called so the first is there, as View. It lists no labels either.
+function withoutCommas(api: FakeBookmarks, change: (view: Record<string, unknown>) => Record<string, unknown>[] = (view) => [view]): void {
+  const known = (labels: unknown): unknown[] =>
+    z
+      .array(z.string())
+      .parse(labels)
+      .filter((label) => !label.includes(','))
+  rewriteLabels(api, ({ '': _listed, '#': _arranged, ',': _commas, ...labels }) =>
+    Object.fromEntries(Object.entries(labels).map(([id, each]) => [id, known(each)]))
+  )
+  let isThere = false
+  olderViews(api, ({ kind, title, sort, order, rule }) => {
+    const { all, include, exclude } = z.object({ all: z.boolean(), include: z.unknown(), exclude: z.unknown() }).parse(rule)
+    const isUnread = String(title).includes(',')
+    if (isUnread && isThere) return []
+    isThere ||= isUnread
+    return change({ kind, title: isUnread ? 'View' : title, sort, order, rule: { all, include: known(include), exclude: known(exclude) } })
+  })
+}
+
+async function withCommas(): Promise<Setup> {
+  const context = await seeded()
+  await context.store.commit((doc) => {
+    keepingLabels(doc, [], () => {
+      for (const title of ['one, two', 'three, four']) allocView(doc, title)
+      spark(doc, 'd', 'three, four')
+      addLabels(doc.sparks.slice(0, 2), [LabelName.parse('red, blue')])
+      viewOf(doc, 'Home').rule.exclude = [LabelName.parse('no, never')]
+    })
+    return undefined
+  })
+  await context.settle()
+  return context
+}
+
+test('an older FireDial costs no label and no view name with a comma, and the bookmarks have them again', async () => {
+  const first = await withCommas()
+  const second = await secondDevice(first.api)
+  const { views } = structuredClone(first.store.doc)
+  const labels = labelsOf(first.store)
+  withoutCommas(first.api)
+  for (const { settle } of [first, second, first]) await settle()
+  await settled(first, second)
+  for (const { store } of [first, second]) {
+    assert.deepEqual(labelsOf(store), labels)
+    assert.deepEqual(
+      store.doc.views.map(({ title, rule }) => [title, rule]),
+      views.map(({ title, rule }) => [title, rule])
+    )
+  }
+  const third = await secondDevice(first.api)
+  assert.deepEqual(labelsOf(third.store), labels)
+  assert.deepEqual(
+    third.store.doc.views.map(({ title }) => title),
+    views.map(({ title }) => title)
+  )
+})
+
+test('an older FireDial that starts syncing writes the labels only, and costs none with a comma', async () => {
+  const first = await withCommas()
+  const labels = labelsOf(first.store)
+  const { views } = structuredClone(first.store.doc)
+  const listed = structuredClone(first.api.child('FireDial views').url)
+  withoutCommas(first.api)
+  first.api.child('FireDial views').url = listed ?? ''
+  // One that starts syncing now has nothing to put back, and doesn't say it has it all.
+  const second = await setup(first.api)
+  await second.store.commit((doc) => void spark(doc, 'mine'))
+  await second.settle()
+  for (const { settle } of [first, second]) await settle()
+  for (const { store } of [first, second])
+    assert.deepEqual(
+      labelsOf(store).filter((each) => each.length),
+      labels
+    )
+  assert.deepEqual(
+    first.store.doc.views.map(({ title, rule }) => [title, rule]),
+    views.map(({ title, rule }) => [title, rule])
+  )
+  await settled(first, second)
+})
+
+test('a view with a comma that an older FireDial renames or deletes is so here, and its others stay', async () => {
+  const change = async (there: (view: Record<string, unknown>) => Record<string, unknown>[]): Promise<string[]> => {
+    const context = await withCommas()
+    withoutCommas(context.api, (view) => (view['title'] === 'View' ? there(view) : [view]))
+    await context.settle()
+    return context.store.doc.views.map(({ title }) => title).toSorted()
+  }
+  assert.deepEqual(await change((view) => [{ ...view, title: 'New' }]), ['All', 'Home', 'Linux', 'New', 'three, four'])
+  assert.deepEqual(await change(() => []), ['All', 'Home', 'Linux', 'three, four'])
+})
+
+test('a label an older FireDial renames or takes away is gone here too, and one no spark had stays', async () => {
+  const first = await seeded()
+  await first.store.commit((doc) => {
+    doc.labels = ['Home', 'kept', 'Linux'].map((text) => LabelName.parse(text))
+    return undefined
+  })
+  await first.settle()
+  const second = await secondDevice(first.api)
+  rewriteLabels(first.api, ({ '': _listed, ...labels }) =>
+    Object.fromEntries(Object.entries(labels).map(([id, each]) => [id, JSON.stringify(each).includes('Linux') ? ['Tux'] : each]))
+  )
+  olderViews(first.api, (view) => [view['title'] === 'Linux' ? { ...view, title: 'Tux', rule: { all: false, include: ['Tux'], exclude: [] } } : view])
+  for (const { settle } of [first, second]) await settle()
+  await settled(first, second)
+  for (const { store } of [first, second]) {
+    assert.deepEqual(store.doc.labels, ['Home', 'kept'])
+    assert.deepEqual(knownLabels(store.doc), ['Home', 'kept', 'Tux'])
+  }
+})
+
+test('the only label, one with a comma, deleted on one device is gone on the other', async () => {
+  const first = await setup()
+  await first.store.commit((doc) => void spark(doc, 'a').labels.push(LabelName.parse('red, blue')))
+  await first.settle()
+  const second = await secondDevice(first.api)
+  await first.store.commit((doc) => {
+    keepingLabels(doc, ['red, blue'], () => {
+      deleteLabels(doc, ['red, blue'])
+    })
+    return undefined
+  })
+  await first.settle()
+  await second.settle()
+  assert.deepEqual(knownLabels(second.store.doc), [])
+  await settled(first, second)
+})
+
+test('All renamed on an older device is called All here', async () => {
+  const first = await seeded()
+  const all = viewOf(first.store.doc, 'All').id
+  olderViews(first.api, (view) => [view['kind'] === 'all' ? { ...view, title: 'Everything', sort: 'date' } : view])
+  await first.settle()
+  assert.equal(viewOf(first.store.doc, 'All').id, all)
+  assert.equal(viewOf(first.store.doc, 'All').sort, 'date', 'the change came')
+})
+
+test('view data without words, from an older FireDial, leaves them as they are; data with them brings them', async () => {
+  const first = await seeded()
+  const second = await secondDevice(first.api)
+  const search = async (words: string[]): Promise<void> => {
+    await first.store.commit((doc) => {
+      viewOf(doc, 'Home').rule.words = words
+      return undefined
+    })
+    await first.settle()
+  }
+  await search(['rome'])
+  await second.settle()
+  const words = (store: Store): string[] => viewOf(store.doc, 'Home').rule.words
+  assert.deepEqual(words(second.store), ['rome'])
+  olderViews(first.api, ({ rule, ...each }) => {
+    const { words: _, ...old } = z.looseObject({}).parse(rule)
+    return [{ ...each, rule: old }]
+  })
+  await settled(first, second)
+  for (const { store } of [first, second]) assert.deepEqual(words(store), ['rome'])
+  await search([])
+  await second.settle()
+  assert.deepEqual(words(second.store), [])
+})
+
+test('view data without an order of the chips, from an older FireDial, leaves it as it is; data with one brings it', async () => {
+  const first = await seeded()
+  const second = await secondDevice(first.api)
+  const setRule = async (words: string[], order: string[]): Promise<void> => {
+    await first.store.commit((doc) => {
+      const include = ['Home', 'x'].map((label) => LabelName.parse(label))
+      viewOf(doc, 'Home').rule = { all: false, include, exclude: [], words, order, strict: true }
+      return undefined
+    })
+    await first.settle()
+  }
+  await setRule(['rome', 'bus'], ['label home', 'text bus', 'label x', 'text rome'])
+  await second.settle()
+  const rules = (): unknown[] => [first, second].map(({ store }) => viewOf(store.doc, 'Home').rule)
+  const rule = {
+    all: false,
+    include: ['Home', 'x'],
+    exclude: [],
+    words: ['rome', 'bus'],
+    order: ['label home', 'text bus', 'label x', 'text rome'],
+    strict: true
+  }
+  assert.deepEqual(rules(), [rule, rule])
+  const olderRules = (words: string[]): void => {
+    olderViews(first.api, ({ rule: whole, ...each }) => {
+      const { order: _, ...old } = z.looseObject({}).parse(whole)
+      return [{ ...each, rule: each['title'] === 'Home' ? { ...old, words } : old }]
+    })
+  }
+  olderRules(['rome', 'bus'])
+  await settled(first, second)
+  assert.deepEqual(rules(), [rule, rule])
+  // Words it took off and added: the order goes on with those that are left.
+  olderRules(['new', 'bus'])
+  await first.settle()
+  await second.settle()
+  const changed = { ...rule, words: ['new', 'bus'], order: ['label home', 'text bus', 'label x', 'text new'] }
+  assert.deepEqual(rules(), [changed, changed])
+  // One that repeats the lists is none, and brings the others back to it.
+  await setRule(['new', 'bus'], ['label home', 'label x', 'text new', 'text bus'])
+  await second.settle()
+  assert.deepEqual(rules(), [
+    { ...changed, order: [] },
+    { ...changed, order: [] }
+  ])
+})
+
+test('a strict rule reaches the other device, and view data from an older FireDial leaves it so', async () => {
+  const first = await seeded()
+  const second = await secondDevice(first.api)
+  await first.store.commit((doc) => {
+    viewOf(doc, 'Home').rule = { all: false, include: [LabelName.parse('x')], exclude: [], words: [], order: [], strict: true }
+    return undefined
+  })
+  await first.settle()
+  await second.settle()
+  const strict = (): unknown[] => [first, second].map(({ store }) => viewOf(store.doc, 'Home').rule.strict)
+  assert.deepEqual(strict(), [true, true])
+  olderViews(first.api, ({ rule: whole, ...each }) => {
+    const { order: _, strict: __, ...old } = z.looseObject({}).parse(whole)
+    return [{ ...each, rule: old }]
+  })
+  await settled(first, second)
+  assert.deepEqual(strict(), [true, true])
+  assert.deepEqual(
+    [first, second].map(({ store }) => viewOf(store.doc, 'Home').rule.include),
+    [['x'], ['x']],
+    'without its own label'
+  )
+})
+
+test('view data without words still brings the rest of a rule', async () => {
+  const first = await seeded()
+  const second = await secondDevice(first.api)
+  olderViews(first.api, ({ rule, ...each }) => {
+    const { words: _, ...old } = z.looseObject({}).parse(rule)
+    return [{ ...each, rule: each['title'] === 'Home' ? { ...old, include: ['theirs'] } : old }]
+  })
+  await second.settle()
+  assert.deepEqual(viewOf(second.store.doc, 'Home').rule.include, ['theirs'])
+})
+
+test('a spark the bookmark API refuses stays when the deleted folder comes back', async () => {
+  const { store, api, settle } = await seeded()
+  await store.commit((doc) => {
+    const [first] = doc.sparks
+    if (first) first.title = toLabel('refused')
+    return undefined
+  })
+  await settle()
+  await api.remove(api.folder().id)
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+  await settle()
+  await settle()
+  assert.deepEqual(titles(store), ['refused', 'b', 'c'])
+  // Only the refused creation failed: nothing tried to move a bookmark that is gone.
+  for (const [, error] of warn.mock.calls) assert.match(String(error), /Invalid bookmark/)
+  warn.mockRestore()
+})
+
+test('a new bookmark with an address FireDial takes comes in beside one it refuses', async () => {
+  const { store, api, settle } = await seeded()
+  api.child('a').url = `https://long.example/${'x'.repeat(LIMITS.url)}`
+  await api.create({ parentId: api.folder().id, title: 'new', url: 'https://new.example/' })
+  await settle()
+  assert.deepEqual(titles(store), ['a', 'b', 'c', 'new'])
+  assert.equal(store.doc.sparks[3]?.thumb, null)
+})
+
+test('a deleted view leaves no gap in the ages the data gives the views', async () => {
+  const { store, api, settle } = await seeded()
+  await store.commit((doc) => {
+    doc.views = doc.views.filter((view) => view.title !== 'Home')
+    return undefined
+  })
+  await settle()
+  const views = readViewData([api.child('FireDial views')]) ?? []
+  assert.deepEqual(
+    views.map((view) => view.age).sort((a, b) => Number(a) - Number(b)),
+    views.map((_, index) => index)
+  )
+})
+
+test('a push does not try to move a bookmark Firefox removed and will not take back', async () => {
+  const { store, api, kv } = await seeded()
+  await store.commit((doc) => {
+    const [first] = doc.sparks
+    if (first) first.title = toLabel('refused')
+    return undefined
+  })
+  await new BookmarkSync(store, kv, api, api.browserTree).requestPush()
+  await api.remove(api.child('refused').id)
+  await store.commit((doc) => {
+    const [, second] = doc.sparks
+    if (second) second.title = toLabel('edited')
+    return undefined
+  })
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+  await new BookmarkSync(store, kv, api, api.browserTree).requestPush()
+  assert.deepEqual(
+    warn.mock.calls.map(([, error]) => String(error)),
+    ['Error: Invalid bookmark']
+  )
+  warn.mockRestore()
+})
+
+test('a view the data gives no age counts as the newest', async () => {
+  const first = await seeded()
+  olderViews(first.api, ({ age, ...each }) => [each['title'] === 'Home' ? each : { ...each, age }])
+  const second = await secondDevice(first.api)
+  assert.ok(viewOf(second.store.doc, 'Linux').id < viewOf(second.store.doc, 'Home').id)
+})
+
+// The views' names with what they include, in their order.
+const viewsIn = ({ store }: Setup): string[] =>
+  store.doc.views.filter((view) => view.kind === 'normal').map(({ title, rule }) => `${title}: ${[...rule.include, ...rule.words].join(' ')}`)
+const idsOf = ({ store }: Setup): number[] => store.doc.views.filter((view) => view.kind === 'normal').map((view) => view.id)
+
+// Two views called Home, the second one with a text.
+async function twins(): Promise<Setup> {
+  const first = await seeded()
+  await first.store.commit((doc) => {
+    allocView(doc, 'Home').rule.words = ['rome']
+    return undefined
+  })
+  await first.settle()
+  return first
+}
+
+test('two views of the same name are two on every device, whichever changes, moves or goes', async () => {
+  const first = await twins()
+  const second = await secondDevice(first.api)
+  assert.deepEqual(viewsIn(second), ['Home: Home', 'Linux: Linux', 'Home: Home rome'])
+  const [plain, linux, rome] = idsOf(second)
+  await settled(first, second)
+
+  await first.store.commit((doc) => {
+    doc.views.reverse()
+    return undefined
+  })
+  await first.settle()
+  await second.settle()
+  assert.deepEqual(viewsIn(second), ['Home: Home rome', 'Linux: Linux', 'Home: Home'])
+  assert.deepEqual(idsOf(second), [rome, linux, plain], 'each is still the one it was')
+
+  await second.store.commit((doc) => {
+    const view = doc.views.find((each) => each.id === rome) ?? assert.fail()
+    view.title = LabelName.parse('Trip')
+    doc.views = doc.views.filter((each) => each.id !== linux)
+    return undefined
+  })
+  await second.settle()
+  const before = idsOf(first)
+  await first.settle()
+  assert.deepEqual(viewsIn(first), ['Trip: Home rome', 'Home: Home'])
+  assert.deepEqual(idsOf(first), [before[0], before[2]], 'renamed, it is the same one')
+  await settled(first, second)
+
+  await first.store.commit((doc) => {
+    doc.views = doc.views.filter((view) => view.title !== 'Home')
+    return undefined
+  })
+  await first.settle()
+  await second.settle()
+  assert.deepEqual([viewsIn(second), idsOf(second)], [['Trip: Home rome'], [rome]])
+  await settled(first, second)
+})
+
+test('view data without keys, from an older FireDial: known by name, one after the other, and nothing is written back', async () => {
+  const first = await twins()
+  const second = await secondDevice(first.api)
+  const ids = idsOf(second)
+  rewriteViews(first.api, (view) => ({ ...view, key: undefined, sort: view['title'] === 'Linux' ? 'date' : view['sort'] }))
+  const { writes } = first.api
+  await second.settle()
+  await first.settle()
+  assert.deepEqual(viewsIn(second), ['Home: Home', 'Linux: Linux', 'Home: Home rome'])
+  assert.deepEqual(idsOf(second), ids)
+  assert.equal(viewOf(first.store.doc, 'Linux').sort, 'date')
+  await settled(first, second)
+  assert.equal(first.api.writes, writes)
+  const keys = (): unknown[] => readViewData([first.api.child('FireDial views')])?.map((view) => typeof view.key) ?? []
+  assert.deepEqual(keys(), ['undefined', 'undefined', 'undefined', 'undefined'])
+  await editCount(first, (doc) => {
+    viewOf(doc, 'Linux').sort = 'name'
+  })
+  assert.deepEqual(keys(), ['undefined', 'string', 'string', 'string'], 'the next change writes them')
+  await second.settle()
+  assert.deepEqual(idsOf(second), ids)
+  await settled(first, second)
+})
+
+test('an older FireDial changes the filter of a view and writes no key: still the same view', async () => {
+  const context = await seeded()
+  const ids = idsOf(context)
+  rewriteViews(context.api, (view) => {
+    const rule = z.record(z.string(), z.unknown()).parse(view['rule'])
+    return { ...view, key: undefined, ...(view['title'] === 'Linux' ? { rule: { ...rule, include: ['Linux', 'rome'] } } : {}) }
+  })
+  await context.settle()
+  assert.deepEqual(viewsIn(context), ['Home: Home', 'Linux: Linux rome'])
+  assert.deepEqual(idsOf(context), ids)
+})
+
+test('a device with views of its own that starts syncing keeps them, and the others get them', async () => {
+  const first = await seeded()
+  const second = await setup(first.api)
+  await second.store.commit((doc) => {
+    for (const title of ['Mine', 'Linux']) allocView(doc, title)
+    allocView(doc, 'Home').rule.words = ['mine']
+    return undefined
+  })
+  await second.settle()
+  const all = ['Home: Home', 'Linux: Linux', 'Mine: Mine', 'Home: Home mine']
+  assert.deepEqual(viewsIn(second), all, 'Linux is the one there')
+  await first.settle()
+  assert.deepEqual(viewsIn(first), all)
+  await settled(first, second)
+})
+
+test('a map from before the keys: views deleted on another device go, those here keep their ids', async () => {
+  const first = await seeded()
+  const second = await secondDevice(first.api)
+  const [home, linux] = idsOf(second)
+  const { data } = second.kv
+  data.set('bookmarkMap', z.object({ root: z.string(), sparks: z.unknown() }).parse(data.get('bookmarkMap')))
+  assert.equal(parseMap(data.get('bookmarkMap')).views, null)
+  assert.equal(parseMap({ root: null, sparks: [] }).views?.size, 0, 'nothing synced yet')
+  await first.store.commit((doc) => {
+    doc.views = doc.views.filter((view) => view.title !== 'Home')
+    return undefined
+  })
+  await first.settle()
+  await second.settle()
+  assert.deepEqual(idsOf(second), [linux])
+  assert.notEqual(home, linux)
+  assert.deepEqual([...(parseMap(data.get('bookmarkMap')).views?.keys() ?? [])], [linux])
+  await settled(first, second)
+})
+
+test('a bookmark deleted in the browser takes its spark, not its label', async () => {
+  const first = await seeded()
+  const second = await secondDevice(first.api)
+  await first.store.commit((doc) => {
+    doc.views = doc.views.filter((view) => view.kind === 'all')
+    return undefined
+  })
+  await first.settle()
+  await second.settle()
+  await first.api.remove(first.api.child('c').id)
+  await first.settle()
+  await second.settle()
+  for (const { store } of [first, second]) {
+    assert.deepEqual(titles(store), ['a', 'b'])
+    assert.deepEqual(knownLabels(store.doc), ['Home', 'Linux'])
+    assert.deepEqual(store.doc.labels, ['Linux'])
+  }
+  await settled(first, second)
+})
+
+test("a spark whose address starts like FireDial's data stays a spark, through push and pull", async () => {
+  const { store, api, settle } = await seeded()
+  const urls = ['https://firedial.invalid/', 'https://firedial.invalid/labels/', 'https://firedial.invalid/views/1-1', 'https://firedial.invalid/x/1-1#a']
+  await store.commit((doc) => {
+    for (const url of urls) allocSpark(doc, { title: toLabel(url), url: SparkUrl.parse(url), thumb: null })
+    return undefined
+  })
+  await settle()
+  await settle()
+  await api.create({ parentId: api.folder().id, title: 'new', url: 'https://new.example/' })
+  await settle()
+  assert.deepEqual(titles(store), ['a', 'b', 'c', ...urls, 'new'])
+  assert.deepEqual(api.shape().toSorted(), ['a', 'b', 'c', 'new', ...urls, ...DATA].toSorted())
+})
+
+const sparkOf = (doc: Doc, title: string): Spark => doc.sparks.find((each) => each.title === title) ?? assert.fail(`no ${title}`)
+const edit = ({ store }: Setup, change: (doc: Doc) => void): Promise<boolean> =>
+  store.commit((doc) => {
+    change(doc)
+    return undefined
+  })
+
+test('a bookmark renamed while its spark gets a label in FireDial: both stay, as one step to undo each', async () => {
+  const context = await seeded()
+  const { api, store } = context
+  const [a, b] = [api.child('a'), api.child('b')]
+  a.title = 'renamed'
+  b.url = 'https://moved.example/'
+  await edit(context, (doc) => {
+    addLabels(doc.sparks.slice(0, 1), [LabelName.parse('web')])
+    sparkOf(doc, 'b').title = toLabel('bee')
+  })
+  await context.settle()
+  assert.deepEqual(
+    store.doc.sparks.map(({ title, url, labels }) => [title, url, labels]),
+    [
+      ['renamed', 'https://a.example', ['Home', 'web']],
+      ['bee', 'https://moved.example/', ['Home']],
+      ['c', 'https://c.example', ['Linux']]
+    ]
+  )
+  assert.deepEqual([a.title, b.title, b.url], ['renamed', 'bee', 'https://moved.example/'])
+  await settled(context)
+  await store.undo()
+  await context.settle()
+  assert.deepEqual([titles(store), a.title], [['a', 'bee', 'c'], 'a'])
+  assert.deepEqual(labelsOf(store)[0], ['Home', 'web'])
+  await settled(context)
+})
+
+test('the same thing changed in FireDial and in the bookmarks: FireDial counts, and the rest of both stays', async () => {
+  const context = await seeded()
+  const { api, store } = context
+  const [a, b, c] = [api.child('a'), api.child('b'), api.child('c')]
+  a.title = 'theirs'
+  c.title = 'sea'
+  await api.move(c.id, { parentId: api.folder().id, index: 0 })
+  await edit(context, (doc) => {
+    sparkOf(doc, 'a').title = toLabel('mine')
+  })
+  await context.settle()
+  assert.deepEqual(titles(store), ['sea', 'mine', 'b'], 'and in the order of the bookmarks')
+  await api.move(b.id, { parentId: api.folder().id, index: 0 })
+  await edit(context, (doc) => doc.sparks.reverse())
+  await context.settle()
+  assert.deepEqual(titles(store), ['b', 'mine', 'sea'])
+  assert.deepEqual(api.shape(), ['b', 'mine', 'sea', ...DATA])
+  await settled(context)
+})
+
+test('two devices that change the same spark, view and labels before either looks keep both changes', async () => {
+  const first = await seeded()
+  await keepLabels(first, 'kept')
+  const second = await secondDevice(first.api)
+  await edit(first, (doc) => {
+    addLabels(doc.sparks.slice(0, 1), [LabelName.parse('web')])
+    viewOf(doc, 'Home').sort = 'date'
+    allocView(doc, 'Theirs')
+    doc.labels.push(LabelName.parse('one'))
+  })
+  await edit(second, (doc) => {
+    addLabels(doc.sparks.slice(0, 1), [LabelName.parse('news')])
+    sparkOf(doc, 'a').title = toLabel('renamed')
+    viewOf(doc, 'Home').rule.words = ['mine']
+    viewOf(doc, 'Linux').title = LabelName.parse('Tux')
+    allocView(doc, 'Mine')
+    doc.labels.push(LabelName.parse('two'))
+  })
+  const ids = idsOf(second)
+  for (const { settle } of [first, second, first]) await settle()
+  for (const device of [first, second]) {
+    const { doc } = device.store
+    assert.deepEqual(titles(device.store), ['renamed', 'b', 'c'])
+    assert.deepEqual(sparkOf(doc, 'renamed').labels.toSorted(), ['Home', 'news', 'web'])
+    assert.equal(viewOf(doc, 'Home').sort, 'date')
+    assert.deepEqual(viewOf(doc, 'Home').rule.words, ['mine'])
+    assert.deepEqual(viewsIn(device).toSorted(), ['Home: Home mine', 'Mine: Mine', 'Theirs: Theirs', 'Tux: Linux'])
+    assert.deepEqual(doc.labels.toSorted(), ['kept', 'one', 'two'])
+  }
+  assert.deepEqual(
+    ids.filter((id) => !idsOf(second).includes(id)),
+    [],
+    'the views here are still the ones they were'
+  )
+  await settled(first, second)
+})
+
+test('a label renamed on one device is so on a spark another one gave it meanwhile', async () => {
+  const first = await seeded()
+  const second = await secondDevice(first.api)
+  await edit(first, (doc) => joinLabels(doc, [LabelName.parse('Linux')], LabelName.parse('Tux')))
+  await edit(second, (doc) => addLabels(doc.sparks.slice(0, 1), [LabelName.parse('Linux')]))
+  for (const { settle } of [first, second, first]) await settle()
+  for (const { store } of [first, second]) assert.deepEqual(labelsOf(store), [['Home', 'Tux'], ['Home'], ['Tux']])
+  await settled(first, second)
+})
+
+test('what comes or goes in the bookmarks while FireDial changes: new ones come in once, those gone come back', async () => {
+  const first = await seeded()
+  const second = await secondDevice(first.api)
+  const { api } = first
+  await edit(first, (doc) => {
+    doc.views = doc.views.filter(({ title }) => title !== 'Home')
+  })
+  await first.settle()
+  await api.remove(api.child('a').id)
+  await api.create({ parentId: api.folder().id, title: 'new', url: 'https://new.example/' })
+  await edit(second, (doc) => {
+    sparkOf(doc, 'b').title = toLabel('bee')
+    doc.views = doc.views.filter(({ title }) => title !== 'Linux')
+  })
+  for (const { settle } of [second, first]) await settle()
+  for (const device of [first, second]) {
+    assert.deepEqual(titles(device.store), ['a', 'bee', 'c', 'new'])
+    assert.deepEqual(viewsIn(device), ['Home: Home'], 'one deleted here stays deleted')
+  }
+  await settled(first, second)
+})
+
+test('a push interrupted at any write and more changes: the newest count, and nothing is there twice', async () => {
+  for (let writes = 0; writes < 8; writes++) {
+    const context = await seeded()
+    const { api, kv, store } = context
+    await edit(context, (doc) => {
+      sparkOf(doc, 'a').title = toLabel('once')
+      spark(doc, 'd', 'Home')
+      allocView(doc, 'New')
+      doc.sparks.reverse()
+    })
+    // The background script stops: nothing it does from then on arrives.
+    const stop = api.writes + writes
+    const until = <T>(write: () => Promise<T>): Promise<T> => (api.writes >= stop ? new Promise(() => undefined) : write())
+    const stopping: BookmarkApi = {
+      getTree: () => api.getTree(),
+      getChildren: (id) => api.getChildren(id),
+      getSubTree: (id) => api.getSubTree(id),
+      create: (details) => until(() => api.create(details)),
+      update: (id, changes) => until(() => api.update(id, changes)),
+      move: (id, destination) => until(() => api.move(id, destination)),
+      remove: (id) => until(() => api.remove(id)),
+      removeTree: (id) => until(() => api.removeTree(id))
+    }
+    void new BookmarkSync(store, { ...kv, set: (items) => until(() => kv.set(items)) }, stopping, api.browserTree).requestPush()
+    for (let turn = 0; turn < 20; turn++) await new Promise(setImmediate)
+    const next: Setup = { ...context, settle: () => new BookmarkSync(store, kv, api, api.browserTree).start() }
+    await edit(next, (doc) => {
+      sparkOf(doc, 'once').title = toLabel('twice')
+      viewOf(doc, 'New').sort = 'date'
+    })
+    await next.settle()
+    assert.deepEqual(titles(store), ['d', 'c', 'b', 'twice'], `after ${writes} writes`)
+    assert.deepEqual(viewsIn(next), ['Home: Home', 'Linux: Linux', 'New: New'])
+    assert.equal(viewOf(store.doc, 'New').sort, 'date')
+    assert.deepEqual(api.shape().toSorted(), ['d', 'c', 'b', 'twice', ...DATA].toSorted())
+    await settled(next)
+  }
+})
+
+test('a folder deleted and made anew says nothing about what changed before', async () => {
+  const context = await seeded()
+  await context.api.remove(context.api.folder().id)
+  const folder = await context.api.create({ parentId: 'unfiled_____', title: 'FireDial' })
+  await context.api.create({ parentId: folder.id, title: 'old', url: 'https://a.example/' })
+  await edit(context, (doc) => {
+    sparkOf(doc, 'b').title = toLabel('bee')
+  })
+  await context.settle()
+  assert.deepEqual(titles(context.store), ['a', 'bee', 'c'])
+  await settled(context)
+})
+
+test('a change made while the push looks at the folder is in it as well', async () => {
+  const context = await seeded()
+  const { api, store } = context
+  api.child('a').title = 'renamed'
+  await edit(context, (doc) => {
+    sparkOf(doc, 'b').title = toLabel('bee')
+  })
+  const read = api.getSubTree.bind(api)
+  vi.spyOn(api, 'getSubTree').mockImplementationOnce(async (id) => {
+    await edit({ ...context, store: await opened(context.kv) }, (doc) => {
+      sparkOf(doc, 'c').title = toLabel('sea')
+    })
+    return read(id)
+  })
+  await context.settle()
+  assert.deepEqual(titles(store), ['renamed', 'bee', 'sea'])
+  assert.deepEqual(api.shape(), ['renamed', 'bee', 'sea', ...DATA])
+  await settled(context)
+})
+
+async function opened(kv: KeyValue): Promise<Store> {
+  const store = new Store(kv, noLock)
+  await store.load()
+  return store
+}
+
+// A push whose storage writes are lost, all of them or all but the map, which a long push saves along the way.
+async function cutShort({ store, kv, api }: Setup, saved: 'nothing' | 'the map'): Promise<void> {
+  const set: KeyValue['set'] = (items) => (saved === 'the map' ? kv.set({ bookmarkMap: items['bookmarkMap'] }) : Promise.resolve())
+  await new BookmarkSync(store, { ...kv, set }, api, api.browserTree).requestPush()
+}
+
+const push = ({ sync }: Setup): Promise<void> => sync.requestPush()
+
+// A map as a FireDial from before the keys of the views left it.
+function forgetKeys({ kv }: Setup): void {
+  kv.data.set('bookmarkMap', z.object({ root: z.string(), sparks: z.unknown() }).parse(kv.data.get('bookmarkMap')))
+}
+
+const viewData = (api: FakeBookmarks) => readViewData([api.child('FireDial views')]) ?? []
+const viewNames = ({ store }: Setup): string[] => store.doc.views.map(({ title }) => title)
+
+test('data bookmarks of ten parts and more are not sparks, and an address that only contains such a part is one', async () => {
+  const context = await seeded()
+  const { api, store } = context
+  const parentId = api.folder().id
+  for (const part of ['labels/10-12#x', 'labels/1-12#x', 'views/11-11#x'])
+    await api.create({ parentId, title: 'data', url: `https://firedial.invalid/${part}` })
+  await api.create({ parentId, title: 'spark', url: 'https://firedial.invalid/labels/x1-1#a' })
+  await context.settle()
+  assert.deepEqual(titles(store), ['a', 'b', 'c', 'spark'])
+})
+
+test('a new bookmark makes a spark without an image', async () => {
+  const context = await seeded()
+  await context.api.create({ parentId: context.api.folder().id, title: 'new', url: 'https://new.example/' })
+  await context.settle()
+  assert.equal(sparkOf(context.store.doc, 'new').thumb, null)
+})
+
+test('a view called All stays a view of its own, also before All', async () => {
+  const first = await seeded()
+  await edit(first, (doc) => {
+    allocView(doc, 'All')
+    doc.views.unshift(...doc.views.splice(-1))
+  })
+  await first.settle()
+  const second = await secondDevice(first.api)
+  assert.deepEqual(
+    second.store.doc.views.map(({ kind, title }) => `${kind} ${title}`),
+    ['normal All', 'all All', 'normal Home', 'normal Linux']
+  )
+})
+
+test('view data without keys leaves a view made here alone', async () => {
+  const first = await seeded()
+  rewriteViews(first.api, (view) => ({ ...view, key: undefined }))
+  const second = await setup(first.api)
+  await edit(second, (doc) => allocView(doc, 'Mine'))
+  await second.settle()
+  assert.deepEqual(viewsIn(second).toSorted(), ['Home: Home', 'Linux: Linux', 'Mine: Mine'])
+})
+
+test('a map from before the keys knows views in data without keys by name, whatever their filter', async () => {
+  const context = await seeded()
+  const ids = idsOf(context)
+  forgetKeys(context)
+  rewriteViews(context.api, (view) => {
+    const rule = z.record(z.string(), z.unknown()).parse(view['rule'])
+    return { ...view, key: undefined, ...(view['title'] === 'Linux' ? { rule: { ...rule, include: ['Linux', 'rome'] } } : {}) }
+  })
+  await context.settle()
+  assert.deepEqual(viewsIn(context), ['Home: Home', 'Linux: Linux rome'])
+  assert.deepEqual(idsOf(context), ids)
+})
+
+test('a view another device calls View is not taken for the one with a comma here', async () => {
+  const context = await withCommas()
+  const keyOf = (title: string): string | undefined => viewData(context.api).find((view) => view.title === title)?.key
+  const key = keyOf('one, two')
+  context.kv.data.delete('bookmarkBase')
+  rewriteViews(context.api, (view) => (view['title'] === 'one, two' ? { ...view, title: 'View', key: 'theirs' } : view))
+  await edit(context, (doc) => {
+    viewOf(doc, 'Home').sort = 'date'
+  })
+  await push(context)
+  assert.equal(keyOf('one, two'), key)
+})
+
+test('what another device takes away from views called with a comma is gone here too', async () => {
+  const first = await withCommas()
+  const second = await secondDevice(first.api)
+  await edit(first, (doc) => {
+    doc.views = doc.views.filter(({ title }) => title !== 'three, four')
+    viewOf(doc, 'Home').rule.exclude = []
+  })
+  await first.settle()
+  await second.settle()
+  assert.deepEqual(viewNames(second), ['All', 'Home', 'Linux', 'one, two'])
+  assert.deepEqual(viewOf(second.store.doc, 'Home').rule.exclude, [])
+})
+
+test('data with commas and without keys is from a FireDial that reads commas: nothing is written back', async () => {
+  const context = await withCommas()
+  rewriteViews(context.api, (view) => ({ ...view, key: undefined }))
+  const { writes } = context.api
+  await context.settle()
+  assert.equal(context.api.writes, writes)
+})
+
+test('a spark the data order does not know goes to the end, in a view with words too', async () => {
+  for (const words of [[], ['example']]) {
+    const context = await seeded()
+    await edit(context, (doc) => {
+      viewOf(doc, 'Home').rule.words = words
+      allocSpark(doc, { title: toLabel('refused'), url: SparkUrl.parse('https://refused.example'), thumb: null })
+      const made = sparkOf(doc, 'refused')
+      addTo([made], viewOf(doc, 'Home'))
+    })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    await context.settle()
+    await edit(context, (doc) => {
+      const view = viewOf(doc, 'Home')
+      view.sort = 'manual'
+      moveInView(doc, view, [sparkOf(doc, 'refused').id], sparkOf(doc, shownIn(context.store, 'Home')[0] ?? '').id, false)
+    })
+    await context.settle()
+    await context.api.update(context.api.child('a').id, { title: 'aa' })
+    await context.settle()
+    assert.equal(shownIn(context.store, 'Home').at(-1), 'refused', words.join())
+    warn.mockRestore()
+  }
+})
+
+test('a view another device adds under a name and filter used here comes in while this one changes', async () => {
+  const first = await seeded()
+  const second = await secondDevice(first.api)
+  await edit(second, (doc) => allocView(doc, 'Linux'))
+  await second.settle()
+  await edit(first, (doc) => {
+    sparkOf(doc, 'a').title = toLabel('renamed')
+  })
+  await push(first)
+  assert.deepEqual(viewsIn(first), ['Home: Home', 'Linux: Linux', 'Linux: Linux'])
+  const ids = idsOf(first)
+  assert.equal(new Set(ids).size, ids.length)
+  assert.ok(
+    ids.every((id) => id < first.store.doc.nextViewId),
+    'a new view takes a new id'
+  )
+})
+
+test('two views of one name and different filters made on two devices are both kept', async () => {
+  const first = await seeded()
+  const second = await secondDevice(first.api)
+  for (const [device, word] of [
+    [first, 'one'],
+    [second, 'two']
+  ] as const)
+    await edit(device, (doc) => {
+      allocView(doc, 'Mine').rule.words = [word]
+    })
+  await first.settle()
+  await second.settle()
+  assert.deepEqual(viewsIn(second).toSorted(), ['Home: Home', 'Linux: Linux', 'Mine: Mine one', 'Mine: Mine two'])
+})
+
+test('views a lost push wrote are not there twice', async () => {
+  const context = await seeded()
+  await edit(context, (doc) => {
+    for (const title of ['One', 'Two']) allocView(doc, title)
+  })
+  await cutShort(context, 'nothing')
+  await edit(context, (doc) => {
+    viewOf(doc, 'One').sort = 'date'
+  })
+  await push(context)
+  assert.deepEqual(viewNames(context), ['All', 'Home', 'Linux', 'One', 'Two'])
+})
+
+test('a view a push wrote before it stopped stays renamed or deleted here', async () => {
+  for (const [change, names] of [
+    [(doc: Doc) => (viewOf(doc, 'New').title = LabelName.parse('Other')), ['All', 'Home', 'Linux', 'Other']],
+    [(doc: Doc) => (doc.views = doc.views.filter(({ title }) => title !== 'New')), ['All', 'Home', 'Linux']]
+  ] as const) {
+    const context = await seeded()
+    await edit(context, (doc) => allocView(doc, 'New'))
+    await cutShort(context, 'the map')
+    await edit(context, change)
+    await push(context)
+    assert.deepEqual(viewNames(context), names)
+  }
+})
+
+test('a map from before the keys takes the keys the data has, and gives new views one', async () => {
+  const context = await seeded()
+  const keys = viewData(context.api).map((view) => view.key)
+  forgetKeys(context)
+  const error = vi.spyOn(console, 'error')
+  onTestFinished(() => {
+    error.mockRestore()
+  })
+  await edit(context, (doc) => allocView(doc, 'New'))
+  await push(context)
+  const written = viewData(context.api).map((view) => view.key)
+  assert.equal(error.mock.calls.length, 0)
+  assert.deepEqual(written.slice(0, 3), keys)
+  assert.equal(typeof written[3], 'string')
+})
+
+test('a view the data gives no age is placed by its age here', async () => {
+  const context = await seeded()
+  rewriteViews(context.api, (view) => (view['title'] === 'Home' ? { ...view, age: undefined } : view))
+  await edit(context, (doc) => {
+    allocView(doc, 'New')
+  })
+  await push(context)
+  assert.deepEqual(
+    viewData(context.api).map((view) => view.age),
+    [0, 1, 2, 3]
+  )
+})
+
+test('a change made while a push alone looks at the folder is pushed as well', async () => {
+  const context = await seeded()
+  const { api } = context
+  await edit(context, (doc) => {
+    sparkOf(doc, 'b').title = toLabel('bee')
+  })
+  api.child('a').title = 'renamed'
+  const read = api.getSubTree.bind(api)
+  vi.spyOn(api, 'getSubTree').mockImplementationOnce(async (id) => {
+    await edit({ ...context, store: await opened(context.kv) }, (doc) => {
+      sparkOf(doc, 'c').title = toLabel('sea')
+    })
+    return read(id)
+  })
+  await push(context)
+  assert.deepEqual(api.shape(), ['renamed', 'bee', 'sea', ...DATA])
+})
+
+test('a push that finds its folder gone forgets what was in step, even when it then fails', async () => {
+  const context = await seeded()
+  const { api, kv } = context
+  await api.remove(api.folder().id)
+  vi.spyOn(api, 'create').mockRejectedValue(new Error('no'))
+  const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  onTestFinished(() => {
+    error.mockRestore()
+  })
+  await edit(context, (doc) => {
+    sparkOf(doc, 'b').title = toLabel('bee')
+  })
+  await push(context)
+  assert.equal(kv.data.has('bookmarkBase'), false)
+})
+
+test('a folder deleted while a push sorts it gets no more writes', async () => {
+  const context = await seeded()
+  const { api } = context
+  const move = api.move.bind(api)
+  vi.spyOn(api, 'move').mockImplementationOnce(async (id, destination) => {
+    await move(id, destination)
+    await api.remove(api.folder().id)
+  })
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+  onTestFinished(() => {
+    warn.mockRestore()
+  })
+  await edit(context, (doc) => doc.sparks.unshift(...doc.sparks.splice(-1)))
+  await push(context)
+  assert.equal(warn.mock.calls.length, 0)
+})
+
+test('views from two devices that are too many together are all kept', async () => {
+  const first = await seeded()
+  const second = await secondDevice(first.api)
+  for (const [device, name] of [
+    [first, 'one'],
+    [second, 'two']
+  ] as const)
+    await edit(device, (doc) => {
+      for (let index = 0; index < 12; index++) allocView(doc, `${name} ${index}`)
+    })
+  await first.settle()
+  await push(second)
+  assert.equal(second.store.doc.views.length, 3 + 24)
+})
+
+test('a pull that finds nothing changed leaves what was in step as it is', async () => {
+  const context = await seeded()
+  await settled(context)
+  context.kv.sets.length = 0
+  await context.settle()
+  assert.ok(!context.kv.sets.flat().includes('bookmarkBase'))
 })

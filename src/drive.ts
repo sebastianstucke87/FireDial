@@ -199,7 +199,7 @@ export class GoogleDrive implements Drive {
       }
     )
     const location = start.headers.get('Location')
-    if (!location) throw new Error('Google Drive gave no upload address')
+    if (!location) throw new Error('Google Drive gave no upload URL')
     await this.send(location, { method: 'PUT', body: content }, { 'Content-Type': content.type })
   }
 

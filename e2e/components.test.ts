@@ -28,11 +28,13 @@ const PAGE = `<!doctype html>
 const COMPONENTS = `
   import { clearable } from './clearable.ts'
   import { Confirm } from './confirm.ts'
-  import { Dropdown } from './dropdown.ts'
+  import { Dropdown, part } from './dropdown.ts'
   import { editable } from './editable.ts'
+  import { el, icon } from './dom.ts'
+  import { LabelPick } from './labelpick.ts'
   import { Modal } from './modal.ts'
   import { showToast, toastArgs } from './toast.ts'
-  Object.assign(window, { clearable, Confirm, Dropdown, editable, Modal, showToast, toastArgs })
+  Object.assign(window, { clearable, Confirm, Dropdown, editable, el, icon, LabelPick, Modal, part, showToast, toastArgs })
   window.log = []
   window.ready = true
 `
@@ -192,8 +194,7 @@ const opened = (root: string): Promise<boolean> => js(`return !document.querySel
 
 test('dropdown: shows the value, the list hangs on the button, a pick reports back', async () => {
   await page(`
-    window.pick = new Dropdown(document.querySelector('#pick'), 'Numbers', (value) => log.push(value))
-    pick.setChoices(${CHOICES}, 2)
+    new Dropdown(document.querySelector('#pick'), 'Numbers').setParts([part('Numbers', ${CHOICES}, 2, (value) => log.push(value))])
   `)
   assert.equal(await (await find('#pick .Dropdown__button')).getText(), 'Two')
   assert.equal(await opened('#pick'), false)
@@ -208,12 +209,13 @@ test('dropdown: shows the value, the list hangs on the button, a pick reports ba
   await click('#pick .Dropdown__option:nth-child(3)')
   assert.equal(await opened('#pick'), false)
   assert.equal(await (await find('#pick .Dropdown__button')).getText(), 'Three')
-  assert.equal(await js('return pick.value'), 3)
+  assert.equal(await js('return document.querySelector(\'[aria-selected="true"]\').textContent'), 'Three')
+  assert.equal(await js("return document.querySelector('.Dropdown__head')"), null, 'a single part needs no head')
   assert.deepEqual(await logged(), [3])
 })
 
 test('dropdown: works by keyboard, and a click elsewhere closes it', async () => {
-  await page(`new Dropdown(document.querySelector('#pick'), 'Numbers', (value) => log.push(value)).setChoices(${CHOICES}, 1)`)
+  await page(`new Dropdown(document.querySelector('#pick'), 'Numbers').setParts([part('Numbers', ${CHOICES}, 1, (value) => log.push(value))])`)
   await (await find('#pick .Dropdown__button')).sendKeys(Key.ARROW_DOWN)
   assert.equal(await opened('#pick'), true)
   await press(Key.ARROW_DOWN)
@@ -231,10 +233,35 @@ test('dropdown: works by keyboard, and a click elsewhere closes it', async () =>
   assert.equal(await opened('#pick'), false)
 })
 
+test('dropdown: several parts, each with its head and a choice of its own; the button shows the first one', async () => {
+  await page(`
+    const numbers = part('Numbers', ${CHOICES}, 1, (value) => log.push(value))
+    const letters = part('Letters', [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }], 'a', (value) => log.push(value))
+    new Dropdown(document.querySelector('#pick'), 'Things').setParts([numbers, letters])
+  `)
+  const selected = (): Promise<string[]> => js('return [...document.querySelectorAll(\'#pick [aria-selected="true"]\')].map((option) => option.textContent)')
+  const button = await find('#pick .Dropdown__button')
+  await button.click()
+  assert.deepEqual(await js("return [...document.querySelectorAll('.Dropdown__head')].map((head) => head.textContent)"), ['Numbers', 'Letters'])
+  assert.deepEqual(await selected(), ['One', 'A'])
+  await press(Key.ARROW_UP)
+  assert.equal(await js('return document.activeElement.textContent'), 'B', 'the keys go through all parts')
+  await press(Key.ENTER)
+  assert.deepEqual(await selected(), ['One', 'B'])
+  assert.equal(await button.getText(), 'One')
+  await button.click()
+  await click('#pick .Dropdown__head')
+  assert.equal(await opened('#pick'), true, 'a head is no choice')
+  await click('#pick .Dropdown__option:last-child')
+  assert.deepEqual(await selected(), ['Three', 'B'])
+  assert.equal(await button.getText(), 'Three')
+  assert.deepEqual(await logged(), ['b', 3])
+})
+
 test("dropdown: in a modal it isn't cut off, and Esc closes only the list", async () => {
   await page(`
     window.modal = new Modal(document.querySelector('#dialog'), 'A title')
-    new Dropdown(document.querySelector('#pickInDialog'), 'Numbers').setChoices(${CHOICES}, 1)
+    new Dropdown(document.querySelector('#pickInDialog'), 'Numbers').setParts([part('Numbers', ${CHOICES}, 1, () => undefined)])
     modal.open()
   `)
   await click('#pickInDialog .Dropdown__button')
@@ -254,7 +281,7 @@ test('dropdown: at the bottom of the window it opens upward', async () => {
   await page(`
     const pick = document.querySelector('#pick')
     pick.style.cssText = 'position: fixed; left: 40px; bottom: 20px; width: 200px; margin: 0'
-    new Dropdown(pick, 'Numbers').setChoices(${CHOICES}, 1)
+    new Dropdown(pick, 'Numbers').setParts([part('Numbers', ${CHOICES}, 1, () => undefined)])
   `)
   await click('#pick .Dropdown__button')
   const box = await js<number[]>(`
@@ -316,6 +343,104 @@ const toast = async (): Promise<WebElement> => {
 }
 const toasts = (): Promise<number> => js("return document.querySelectorAll('#firedial-toasts > *').length")
 const prefs = "{ color: 'ocean', customColor: '#000000' }"
+
+// Label picker
+
+const LABELS = ['a web page', 'news', 'web', 'wiki']
+// texts: as in Edit view, where texts can be picked and labels left out; else as in the label dialogs.
+const openPicker = (texts: boolean, picked: object = {}, some: string[] = []): Promise<void> =>
+  page(`
+    const chip = (name, data, sign) => el('button', { type: 'button', class: 'Chip SearchChip', ...data }, icon(sign), el('span', {}, name))
+    document.querySelector('#pick').style.width = '400px'
+    window.picker = new LabelPick(document.querySelector('#pick'), {
+      name: 'it', title: 'Labels', placeholder: 'Search', plus: ['Add', 'added'], minus: ['Exclude', 'excluded'],
+      labels: () => ${JSON.stringify(LABELS)},
+      count: () => '1',
+      chip: ({ label, excluded }) => chip(label, { 'data-label': label }, excluded ? 'minus' : 'plus'),
+      ${texts ? "canExclude: () => true, texts: { count: () => '2', chip: (word) => chip(word, { 'data-text': word }, 'search') }," : ''}
+      onChange: (what) => log.push(what)
+    })
+    picker.set(${JSON.stringify(picked)}, [], ${JSON.stringify(some)})
+    picker.focus()
+  `)
+const pickerChips = (): Promise<string[]> =>
+  js(
+    "return [...document.querySelectorAll('#itBox .SearchChip')].map((chip) => chip.querySelector('use').getAttribute('href').slice(3) + ' ' + chip.textContent)"
+  )
+// * marks one picked, > the one Enter takes.
+const pickerRows = (): Promise<string[]> =>
+  js(
+    "return [...document.querySelectorAll('#itList .PickRow')].map((row) => (row.matches('.PickRow--lit') ? '>' : '') + (row.matches('.PickRow--on') ? '*' : '') + row.querySelector('span').textContent)"
+  )
+const pickerText = (): Promise<string> => js("return document.querySelector('#itText').value")
+
+test('label picker: with nothing typed every label, a click adds one and takes it out again', async () => {
+  await openPicker(false)
+  assert.deepEqual(await pickerRows(), LABELS)
+  await click('#itList [data-label=web] > span')
+  assert.deepEqual(await pickerChips(), ['plus web'])
+  assert.deepEqual(await pickerRows(), ['a web page', 'news', '*web', 'wiki'])
+  await click('#itList [data-label=web] > span')
+  assert.deepEqual(await pickerChips(), [])
+  await click('#itList [data-label=news] [data-sign=plus]')
+  await click('#itBox .Chip__remove')
+  assert.deepEqual(await pickerChips(), [])
+  assert.equal(await js("return document.querySelectorAll('#itList [data-sign=minus]').length"), 0)
+})
+
+test('label picker: a label picked already is not taken again, nor another one for it', async () => {
+  await openPicker(false, { include: ['web'] })
+  await press('web')
+  assert.deepEqual(await pickerRows(), ['*web', 'a web page'], 'nothing lit')
+  assert.equal(await js("return document.querySelector('#itText').hasAttribute('aria-activedescendant')"), false)
+  await press(Key.ENTER)
+  assert.deepEqual(await pickerChips(), ['plus web'])
+  assert.equal(await pickerText(), '')
+  await press('web', Key.ARROW_DOWN)
+  assert.deepEqual(await pickerRows(), ['>*web', 'a web page'])
+  await press(Key.ARROW_UP)
+  assert.deepEqual(await pickerRows(), ['*web', '>a web page'])
+  await press(Key.ESCAPE, 'web, new', Key.ENTER)
+  assert.deepEqual(await pickerChips(), ['plus web', 'plus web, new'], 'one label, comma and all')
+})
+
+test('label picker: one only some have is taken for all', async () => {
+  await openPicker(false, { include: ['web'] }, ['web'])
+  await press('web')
+  assert.deepEqual(await pickerRows(), ['>web', 'a web page'])
+  await press(Key.ENTER)
+  assert.deepEqual(await js('return picker.some'), [])
+  assert.deepEqual(await pickerChips(), ['plus web'])
+})
+
+test('label picker: with texts it goes by the rules of the search', async () => {
+  await openPicker(true)
+  await press('web')
+  assert.deepEqual(await pickerRows(), ['>web'], 'the text alone')
+  await press(Key.ENTER)
+  await press('+we')
+  assert.deepEqual(await pickerRows(), ['>we', 'web', 'a web page'])
+  await press('b', Key.ENTER)
+  assert.deepEqual(await pickerChips(), ['search web', 'plus web'])
+  await press('-web', Key.ENTER)
+  assert.deepEqual(await pickerChips(), ['search web', 'minus web'])
+  await press('-we')
+  await click('#itList [data-label="a web page"] > span')
+  assert.deepEqual(await pickerChips(), ['search web', 'minus web', 'minus a web page'], 'a click does what Enter would')
+  await press('+a,b', Key.ENTER)
+  assert.deepEqual((await pickerChips()).at(-1), 'plus a,b')
+})
+
+test('label picker: Save takes what is still typed, and reports it', async () => {
+  await openPicker(true)
+  await js('log.length = 0')
+  await press('x')
+  await js('picker.commit()')
+  assert.deepEqual(await pickerChips(), ['search x'])
+  assert.deepEqual(await logged(), ['text', 'chips'])
+  await js('picker.commit()')
+  assert.deepEqual(await logged(), ['text', 'chips'], 'nothing typed, nothing done')
+})
 
 test('notification: flame, text and dismiss button in the chosen color', async () => {
   await page(`showToast(...toastArgs('Hello', ${prefs}))`)

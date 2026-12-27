@@ -1,13 +1,14 @@
 // "Add to FireDial ▸ <view>" in the browser's context menu everywhere: one item for all contexts,
 // no URL restriction. Links add the link, everything else the page. A view gives the spark its
-// label; Unlabeled adds it without one.
+// label; All adds it without one.
 // "New view" adds to a new view, named automatically; rename it in FireDial.
 // "Remove from FireDial" deletes sparks with the same link or page. Extensions learn the
 // page only with the click, so it's always enabled and the click finds out.
+// A click on FireDial's button in Firefox adds the page as All does.
 // Also keeps the native bookmarks in sync with the store.
 
 import './start.ts'
-import { allSites, currentBrowser } from './browser/index.ts'
+import { allSites, currentBrowser, menuTitle } from './browser/index.ts'
 
 import * as z from 'zod/mini'
 
@@ -15,12 +16,11 @@ import { BookmarkSync, samePage } from './bookmarks.ts'
 import { cloudFor, currentDrive, deviceName } from './cloud.ts'
 import { cloudSchema } from './drive.ts'
 import type { CloudId } from './drive.ts'
-import { originOf, SiteIcons } from './icons.ts'
+import { SiteIcons } from './icons.ts'
 import { isStoredImage } from './images.ts'
-import { addTo, allocSpark, allocView, findByAddress, newThumbId, nextViewName, SparkId, toLabel, toSparkUrl, ViewId } from './model.ts'
+import { addTo, allocSpark, allocView, arrangeViews, findByAddress, newThumbId, nextViewName, SparkId, toLabel, toSparkUrl, ViewId } from './model.ts'
 import type { Doc } from './model.ts'
 import { forgetToken } from './oauth.ts'
-import { checkOpened, Checks, isCheckable } from './offline.ts'
 import { browserKeyValue, Store, webLock } from './store.ts'
 import { Sync, syncCommandSchema } from './sync.ts'
 import type { SyncCommand } from './sync.ts'
@@ -44,13 +44,13 @@ async function buildMenu(): Promise<void> {
   await store.load().catch((error: unknown) => {
     console.error('FireDial menu:', error)
   })
-  const views = store.doc.views.filter((view) => view.kind !== 'all' && view.kind !== 'offline')
+  const views = arrangeViews(store.doc.views, store.doc.prefs.viewSort)
   browser.menus.create({ contexts, id: 'add-root', title: 'Add to FireDial' }) // Browsers allow an extension one entry here, with the manifest's icon
-  browser.menus.create({ contexts, id: NEW_VIEW, parentId: 'add-root', title: 'New view' })
-  browser.menus.create({ contexts, id: REMOVE, parentId: 'add-root', title: 'Remove from FireDial' })
+  browser.menus.create({ contexts, id: NEW_VIEW, parentId: 'add-root', title: 'Add view' })
+  browser.menus.create({ contexts, id: REMOVE, parentId: 'add-root', title: 'Delete from FireDial' })
   browser.menus.create({ contexts, id: 'add-separator', parentId: 'add-root', type: 'separator' })
   for (const view of views) {
-    browser.menus.create({ contexts, id: ADD_PREFIX + view.id, parentId: 'add-root', title: view.title })
+    browser.menus.create({ contexts, id: ADD_PREFIX + view.id, parentId: 'add-root', title: menuTitle(view.title) })
   }
 }
 
@@ -63,6 +63,7 @@ function rebuildMenu(): void {
 
 interface MenuTarget {
   linkUrl?: string | undefined
+  linkText?: string | undefined
   pageUrl?: string | undefined
 }
 
@@ -104,7 +105,7 @@ async function tabIcon(tab: browser.tabs.Tab): Promise<string> {
   return tab.url ? thisBrowser.iconOf(tab.url) : ''
 }
 
-async function addSpark(info: browser.menus.OnClickData, tab: browser.tabs.Tab | undefined, viewId: ViewId | null): Promise<void> {
+async function addSpark(info: MenuTarget, tab: browser.tabs.Tab | undefined, viewId: ViewId | null): Promise<void> {
   const isLink = Boolean(info.linkUrl)
   const url = toSparkUrl(targetUrl(info, tab))
   if (!url || url.startsWith(browser.runtime.getURL(''))) return
@@ -117,7 +118,7 @@ async function addSpark(info: browser.menus.OnClickData, tab: browser.tabs.Tab |
   const src = shot
   const thumb = src ? newThumbId() : null
 
-  const added: (Reveal & { name: string })[] = []
+  const added: Reveal[] = []
   let known: SparkId | undefined // merging duplicates: the spark with this address, which keeps its name
   await store.commit(
     (doc: Doc) => {
@@ -125,16 +126,16 @@ async function addSpark(info: browser.menus.OnClickData, tab: browser.tabs.Tab |
       known = doc.prefs.mergeDuplicates ? findByAddress(doc.sparks, url)?.id : undefined
       const spark = allocSpark(doc, { title, url, thumb })
       addTo([spark], view)
-      added.push({ viewId: view.id, sparkId: known ?? spark.id, name: view.title })
+      added.push({ viewId: view.id, sparkId: known ?? spark.id })
       return view.id
     },
     { ...(thumb ? { thumbs: { [thumb]: src } } : {}), keep: () => known }
   )
   const [spark] = added
-  if (spark) await toast(tab, `Added to ${spark.name}`, { viewId: spark.viewId, sparkId: spark.sparkId })
+  if (spark) await toast(tab, 'Added to FireDial', spark)
 }
 
-async function removeSpark(info: browser.menus.OnClickData, tab: browser.tabs.Tab | undefined): Promise<void> {
+async function removeSpark(info: MenuTarget, tab: browser.tabs.Tab | undefined): Promise<void> {
   const url = targetUrl(info, tab)
   await store.load()
   if (!inFireDial(url)) {
@@ -145,7 +146,7 @@ async function removeSpark(info: browser.menus.OnClickData, tab: browser.tabs.Ta
     doc.sparks = doc.sparks.filter((spark) => !samePage(spark.url, url))
     return undefined
   })
-  await toast(tab, 'Removed from FireDial')
+  await toast(tab, 'Deleted from FireDial')
 }
 
 browser.menus.onClicked.addListener((info, tab) => {
@@ -154,6 +155,13 @@ browser.menus.onClicked.addListener((info, tab) => {
   else if (id === REMOVE) void removeSpark(info, tab)
   else if (id.startsWith(ADD_PREFIX)) void addSpark(info, tab, ViewId.parse(Number(id.slice(ADD_PREFIX.length))))
 })
+
+async function addPage(tab: browser.tabs.Tab): Promise<void> {
+  await store.load()
+  const all = store.doc.views.find((view) => view.kind === 'all')
+  if (all) await addSpark({}, tab, all.id)
+}
+thisBrowser.onButton((tab) => void addPage(tab))
 
 // Images of undone history pile up slowly: once a day is plenty.
 async function dailyCleanup(): Promise<void> {
@@ -208,33 +216,14 @@ async function syncCommand(command: SyncCommand, cloud: CloudId): Promise<void> 
 const fromFireDial = (sender: browser.runtime.MessageSender): boolean =>
   sender.id === browser.runtime.id && Boolean(sender.url?.startsWith(browser.runtime.getURL('')))
 
-// A spark just opened: is it offline? Only while Offline is shown and sites may be asked; the tab
-// doesn't wait for it, and the page loads as it would without.
-const OpenedMessage = z.object({ opened: z.string() })
-
-async function checkSpark(url: string): Promise<void> {
-  const origin = originOf(url)
-  if (!isCheckable(url) || !origin || thisBrowser.closedSites.has(origin)) return
-  await store.load()
-  const isSpark = store.doc.sparks.some((spark) => spark.url === url) // not a URL typed in the search
-  if (!isSpark || !store.doc.prefs.showOffline || !(await browser.permissions.contains(allSites()).catch(() => false))) return
-  await checkOpened(
-    url,
-    new Checks(browserKeyValue),
-    store.doc.sparks.map((spark) => spark.url)
-  )
-}
-
 browser.runtime.onMessage.addListener((message: unknown, sender) => {
   if (!fromFireDial(sender)) return
   const command = SyncMessage.safeParse(message)
   if (command.success) void syncCommand(command.data.sync, command.data.cloud)
-  const opened = OpenedMessage.safeParse(message)
-  if (opened.success) void checkSpark(opened.data.opened).catch((error: unknown) => console.warn('FireDial check:', error))
 })
 
 browserKeyValue.onChanged((keys) => {
-  if (keys.has('views')) rebuildMenu()
+  if (keys.has('views') || keys.has('prefs')) rebuildMenu() // prefs: how the views are sorted
   if (keys.has('rev')) {
     void sync.requestPush()
     clearTimeout(pushTimer)

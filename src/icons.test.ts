@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
 
-import { addIcons, ICON_RETRY, iconKey, iconWidth, isSmallIcon, originOf, originOfKey, SiteIcons, sitesOf } from './icons.ts'
+import { addIcons, ICON_RETRY, iconKey, iconsFrom, iconWidth, isSmallIcon, originOf, originOfKey, SiteIcons, sitesOf } from './icons.ts'
 import type { KeyValue } from './store.ts'
 
 function memory(): KeyValue & { data: Map<string, unknown>; reads: number; writes: number } {
@@ -142,6 +142,12 @@ test('a header with one letter of PNG off is no PNG', () => {
     off[at] = 0
     assert.equal(iconWidth(`data:image/png;base64,${off.toString('base64')}`), null, `byte ${at}`)
   }
+})
+
+test('icons from elsewhere that are none are left out', () => {
+  const sites = new Set(['https://a.example', 'https://b.example'])
+  assert.deepEqual(iconsFrom(null, sites), new Map())
+  assert.deepEqual(iconsFrom({ 'https://a.example': null, 'https://b.example': 5 }, sites), new Map())
 })
 
 test('sites are web sites only: http and https', () => {

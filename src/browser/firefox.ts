@@ -1,4 +1,4 @@
-import { allSites } from './shared.ts'
+import { allSites, searchPlace } from './shared.ts'
 import type { Browser, BookmarkTree } from './shared.ts'
 
 // What sync sends to Drive, in Firefox's words: sparks are bookmarks, previews show web pages.
@@ -21,6 +21,10 @@ export function firefox(): Browser {
   return {
     product: 'Firefox',
     menuContexts: ['all', 'tab'],
+    // The menu is on the button's right-click.
+    onButton: (listener) => {
+      browser.action.onClicked.addListener(listener)
+    },
     bookmarks: firefoxBookmarks(),
     closedSites: new Set(),
     // Firefox gives the tab's icon itself, and keeps no copies to ask for.
@@ -37,8 +41,8 @@ export function firefox(): Browser {
       await browser.permissions.remove({ data_collection: syncData() }).catch(() => false)
     },
     searchEngines: async (search) => (await search.get?.()) ?? [],
-    searchWeb: async (search, query, engine) => {
-      await search.search({ query, ...(engine === undefined ? {} : { engine }), disposition: 'CURRENT_TAB' })
+    searchWeb: async (search, query, engine, tab) => {
+      await search.search({ query, ...(engine === undefined ? {} : { engine }), ...searchPlace(tab) })
     },
     pageApi: 'browser'
   }

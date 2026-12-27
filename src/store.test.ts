@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
+import * as z from 'zod/mini'
 
+import { parseBackup } from './backup.ts'
 import {
   addTo,
   allocSpark,
@@ -17,7 +19,7 @@ import {
   toLabel,
   ViewId
 } from './model.ts'
-import type { Doc, Spark } from './model.ts'
+import type { Doc, Filter, Spark } from './model.ts'
 import { Store, thumbKey } from './store.ts'
 import type { KeyValue, Lock } from './store.ts'
 
@@ -199,13 +201,13 @@ test('undo restores a removed view with its sparks and returns to it', async () 
     },
     { active: shown }
   )
-  assert.equal(store.doc.views.length, 3)
+  assert.equal(store.doc.views.length, 1)
   assert.equal(await store.undo(), shown)
-  assert.equal(store.doc.views.length, 4)
+  assert.equal(store.doc.views.length, 2)
   assert.deepEqual(titles(store), ['distrosea'])
 })
 
-test('removing every view leaves All, Unlabeled and Offline', async () => {
+test('removing every view leaves All', async () => {
   const [store] = await tabs(1)
   assert.ok(store)
   await store.commit((doc) => {
@@ -214,7 +216,7 @@ test('removing every view leaves All, Unlabeled and Offline', async () => {
   })
   assert.deepEqual(
     store.doc.views.map((view) => view.kind),
-    ['all', 'unlabeled', 'offline']
+    ['all']
   )
   assert.notEqual(store.doc.views[0]?.id, 0)
 })
@@ -274,15 +276,84 @@ test('import replaces everything and clears history', async () => {
   await add(store, 'old')
   const before = store.doc.nextSparkId
   await store.replaceAll({
-    views: [{ kind: 'normal', title: LabelName.parse('Imported'), sort: 'manual', rule: { all: false, include: [], exclude: [] }, order: [40] }],
+    views: [{ key: 7, kind: 'normal', title: LabelName.parse('Imported'), sort: 'manual', rule: TRIP, order: [40] }],
     sparks: [{ key: 40, title: toLabel('new'), url: url('https://new.example/'), src: 'data:new', labels: [LabelName.parse('Imported')] }],
-    prefs: store.doc.prefs
+    labels: [LabelName.parse('kept')],
+    arranged: [LabelName.parse('kept')],
+    prefs: { ...store.doc.prefs, labelSort: 'address' }
   })
+  assert.deepEqual(ruleOf(store), TRIP)
+  assert.equal(store.doc.prefs.labelSort, 'address')
+  assert.deepEqual(store.doc.labels, ['kept'])
+  assert.deepEqual(kv.data.get('labels'), ['kept'])
+  assert.deepEqual(kv.data.get('history'), { first: 0, cursor: 0, end: 0 })
   assert.deepEqual(titles(store), ['new'])
   assert.equal(store.canUndo, false)
   assert.ok(SparkId.parse(store.doc.sparks[0]?.id) >= before)
   assert.equal([...kv.data.keys()].filter((key) => key.startsWith('step:')).length, 0)
 })
+
+for (const merge of STATES) {
+  test(`import: sparks and views keep their order and, by date, their age (${state(merge)})`, async () => {
+    const kv = memory()
+    const [store] = await tabs(1, kv)
+    assert.ok(store)
+    await merging(kv, store, merge)
+    const rule = { all: false, include: [], exclude: [], words: [], order: [] }
+    const view = (key: number, title: string) => ({ key, kind: 'normal' as const, title: LabelName.parse(title), sort: 'manual' as const, rule, order: [] })
+    const spark = (key: number) => ({ key, title: toLabel(`s${key}`), url: url(`https://s${key}.example/`), src: '', labels: [] })
+    await store.replaceAll({
+      views: [view(8, 'C'), view(4, 'A'), view(6, 'B')],
+      sparks: [spark(5), spark(1), spark(3)],
+      labels: [],
+      arranged: [],
+      prefs: { ...store.doc.prefs, viewSort: 'date' }
+    })
+    assert.deepEqual(titles(store), ['s5', 's1', 's3'])
+    const byAge = (items: readonly { id: number; title: string }[]): string[] => items.toSorted((a, b) => a.id - b.id).map((item) => item.title)
+    assert.deepEqual(byAge(store.doc.sparks), ['s1', 's3', 's5'])
+    const views = store.doc.views.filter((each) => each.kind === 'normal')
+    assert.deepEqual(
+      views.map((each) => each.title),
+      ['C', 'A', 'B']
+    )
+    assert.deepEqual(byAge(views), ['A', 'B', 'C'])
+    assert.equal(new Set(store.doc.views.map((each) => each.id)).size, store.doc.views.length)
+    assert.equal(store.doc.prefs.viewSort, 'date', 'the sort comes along')
+  })
+}
+
+for (const merge of STATES) {
+  test(`import: sparks and views without an id count as the newest, the others keep their age (${state(merge)})`, async () => {
+    const kv = memory()
+    const [store] = await tabs(1, kv)
+    assert.ok(store)
+    await merging(kv, store, merge)
+    const ids = [5, null, 1, undefined, 3, 'x', 2]
+    const names = ['five', 'none A', 'one', 'none B', 'three', 'none C', 'two']
+    const data = parseBackup({
+      format: 'firedial',
+      views: ids.map((id, index) => ({ id, kind: 'normal', title: names[index], sort: 'manual', order: [2, 5, 3, 1], rule: { all: true } })),
+      sparks: ids.map((id, index) => ({ id, title: names[index], url: `https://s${index}.example/` })),
+      prefs: { mergeDuplicates: merge }
+    })
+    await store.replaceAll(data)
+    const byAge = (items: readonly { id: number; title: string }[]): string[] => items.toSorted((a, b) => a.id - b.id).map((item) => item.title)
+    const oldestFirst = ['one', 'two', 'three', 'five', 'none A', 'none B', 'none C']
+    const views = store.doc.views.filter((each) => each.kind === 'normal')
+    assert.deepEqual(titles(store), names, 'in the order of the file')
+    assert.deepEqual(byAge(store.doc.sparks), oldestFirst)
+    assert.deepEqual(
+      views.map((each) => each.title),
+      names
+    )
+    assert.deepEqual(byAge(views), oldestFirst)
+    for (const { order } of views) {
+      const shown: (string | undefined)[] = order.map((id) => store.doc.sparks.find((spark) => spark.id === id)?.title)
+      assert.deepEqual(shown, ['two', 'five', 'three', 'one', 'none A', 'none B', 'none C'], 'its own order, then the others')
+    }
+  })
+}
 
 test('collectGarbage keeps images the history can reach and drops the rest', async () => {
   const kv = memory()
@@ -366,15 +437,17 @@ test('the first start sets up an empty FireDial at revision 1, a later one reads
   const [store] = await tabs(1, kv)
   assert.ok(store)
   assert.equal(store.revision, 1)
+  assert.deepEqual(kv.data.get('history'), { first: 0, cursor: 0, end: 0 })
   assert.deepEqual(
     store.doc.views.map((view) => view.title),
-    ['All', 'Unlabeled', 'Offline']
+    ['All']
   )
   await store.commit((doc) => {
     allocView(doc, 'Work')
     doc.prefs.columns = 7
     return undefined
   })
+  assert.equal(store.revision, 2)
   const writes = kv.writes.length
   const [again] = await tabs(1, kv)
   assert.ok(again)
@@ -385,15 +458,11 @@ test('the first start sets up an empty FireDial at revision 1, a later one reads
 })
 
 test('broken stored data reads as empty', async () => {
-  const kv = memory({ schema: 4, rev: 'x', views: 'x', sparks: 7, prefs: null, nextIds: 'x', history: 'x' })
+  const kv = memory({ schema: 4, rev: 'x', views: 'x', sparks: 7, labels: 'x', prefs: null, nextIds: 'x', history: 'x' })
   const [store] = await tabs(1, kv)
   assert.ok(store)
-  const views = [
-    makeView(ViewId.parse(4), 'all', LabelName.parse('All')),
-    makeView(ViewId.parse(3), 'unlabeled', LabelName.parse('Unlabeled')),
-    makeView(ViewId.parse(5), 'offline', LabelName.parse('Offline'))
-  ]
-  assert.deepEqual(store.doc, { ...emptyDoc(), views, nextViewId: 6 })
+  const views = [makeView(ViewId.parse(3), 'all', LabelName.parse('All'))]
+  assert.deepEqual(store.doc, { ...emptyDoc(), views, nextViewId: 4 })
   assert.equal(store.revision, 0)
   assert.equal(store.canUndo, false)
   assert.equal(store.canRedo, false)
@@ -420,11 +489,13 @@ test('a change writes only what it touched, and counts the revision up', async (
     }),
     ['history', 'nextIds', 'prefs', 'rev']
   )
-  assert.equal(store.revision, 5)
+  assert.deepEqual(await write((doc) => doc.labels.push(LabelName.parse('kept'))), ['history', 'labels', 'nextIds', 'rev'])
+  await store.undo()
+  assert.equal(store.revision, 7)
   kv.writes.length = 0
   await store.undo()
   assert.deepEqual(kv.writes, [['history', 'nextIds', 'prefs', 'rev']])
-  assert.equal(store.revision, 6)
+  assert.equal(store.revision, 8)
 })
 
 test('only a commit at the expected revision goes through', async () => {
@@ -579,13 +650,13 @@ for (const merge of STATES) {
     )
     await store.saveColors(new Map([[old, '#000000']]))
     const many = 450
-    const rule = { all: false, include: [], exclude: [] }
+    const rule = { all: false, include: [], exclude: [], words: [], order: [] }
     const one = LabelName.parse('One')
     const first = await store.replaceAll({
       views: [
-        { kind: 'normal', title: one, sort: 'manual', rule, order: [9, 2, 1] },
-        { kind: 'all', title: LabelName.parse('Everything'), sort: 'name', rule, order: [] },
-        { kind: 'normal', title: LabelName.parse('one'), sort: 'manual', rule, order: [] }
+        { key: 0, kind: 'normal', title: one, sort: 'manual', rule, order: [9, 2, 1] },
+        { key: 1, kind: 'all', title: LabelName.parse('Everything'), sort: 'name', rule, order: [] },
+        { key: 2, kind: 'normal', title: LabelName.parse('one'), sort: 'manual', rule, order: [] }
       ],
       sparks: [
         { key: 1, title: toLabel('p'), url: url('https://p.example/'), src: '', labels: [one] },
@@ -598,21 +669,22 @@ for (const merge of STATES) {
           labels: []
         }))
       ],
+      labels: [],
+      arranged: [],
       prefs: store.doc.prefs
     })
     const last = `p${many - 1}`
     assert.deepEqual(
       store.doc.views.map((view) => [view.kind, view.title, view.sort]),
       [
-        ['unlabeled', 'Unlabeled', 'name'],
-        ['offline', 'Offline', 'name'],
         ['normal', 'One', 'manual'],
-        ['all', 'Everything', 'name']
+        ['all', 'All', 'name'],
+        ['normal', 'one', 'manual']
       ],
-      'the second "one" is the same view; Unlabeled and Offline come back'
+      'two may be called the same; All keeps its own title'
     )
-    assert.equal(first, store.doc.views[3]?.id, 'All shows first')
-    const view = store.doc.views[2]
+    assert.equal(first, store.doc.views[1]?.id, 'All shows first')
+    const [view] = store.doc.views
     assert.ok(view)
     assert.deepEqual(
       view.order.map((id) => store.doc.sparks.find((spark) => spark.id === id)?.title),
@@ -647,11 +719,13 @@ for (const merge of STATES) {
       { thumbs: { [same]: 'data:same', [twice]: 'data:same', [gone]: 'data:gone' } }
     )
     kv.writes.length = 0
-    const rule = { all: false, include: [], exclude: [] }
+    const rule = { all: false, include: [], exclude: [], words: [], order: [] }
     const spark = (key: number, src: string) => ({ key, title: toLabel(`s${key}`), url: url('https://s.example/'), src, labels: [] })
     await store.replaceAll({
-      views: [{ kind: 'all', title: LabelName.parse('All'), sort: 'name', rule, order: [] }],
+      views: [{ key: 0, kind: 'all', title: LabelName.parse('All'), sort: 'name', rule, order: [] }],
       sparks: [spark(1, 'data:same'), spark(2, 'data:same'), spark(3, 'data:same'), spark(4, 'data:new')],
+      labels: [],
+      arranged: [],
       prefs: store.doc.prefs
     })
     const ids = store.doc.sparks.map((one) => one.thumb)
@@ -678,6 +752,8 @@ for (const merge of STATES) {
     const imported = store.replaceAll({
       views: [],
       sparks: Array.from({ length: LIMITS.sparks + 1 }, () => spark),
+      labels: [],
+      arranged: [],
       prefs: { ...store.doc.prefs, mergeDuplicates: merge }
     })
     if (!merge) {
@@ -724,6 +800,8 @@ test('an import is one revision on, for every tab, and shows All', async () => {
   const all = await a.replaceAll({
     views: [],
     sparks: [{ key: 1, title: toLabel('x'), url: url('https://x.example/'), src: '', labels: [] }],
+    labels: [],
+    arranged: [],
     prefs: a.doc.prefs
   })
   assert.equal(a.revision, before + 1)
@@ -807,7 +885,7 @@ for (const merge of STATES) {
     const [store] = await tabs(1)
     assert.ok(store)
     const spark = (key: number) => ({ key, title: toLabel(`s${key}`), url: url('https://same.example/'), src: '', labels: [LabelName.parse(`l${key}`)] })
-    await store.replaceAll({ views: [], sparks: [spark(1), spark(2)], prefs: { ...store.doc.prefs, mergeDuplicates: merge } })
+    await store.replaceAll({ views: [], sparks: [spark(1), spark(2)], labels: [], arranged: [], prefs: { ...store.doc.prefs, mergeDuplicates: merge } })
     assert.deepEqual(
       store.doc.sparks.map((each) => [each.title, each.labels]),
       merge
@@ -894,4 +972,304 @@ test('a new install merges duplicates, one from before the setting keeps them', 
   const kv = memory({ schema: 4, prefs: { columns: 6 }, sparks: [], views: [] })
   const [older] = await tabs(1, kv)
   assert.equal(older?.doc.prefs.mergeDuplicates, false)
+})
+
+const label = (text: string): LabelName => LabelName.parse(text)
+
+test('labels kept without a spark are there in every tab and after a restart; undo and redo bring and take them', async () => {
+  const kv = memory()
+  const [store, other] = await tabs(2, kv)
+  assert.ok(store && other)
+  const many = Array.from({ length: LIMITS.labelsPerSpark + 5 }, (_, index) => label(`l${index}`))
+  await store.commit((doc) => {
+    doc.labels = many
+    return undefined
+  })
+  await other.refresh()
+  assert.deepEqual(other.doc.labels, many)
+  await other.commit((doc) => {
+    doc.labels = []
+    return undefined
+  })
+  const [again] = await tabs(1, kv)
+  assert.ok(again)
+  assert.deepEqual(again.doc.labels, [])
+  await again.undo()
+  assert.deepEqual(again.doc.labels, many)
+  await again.undo()
+  assert.deepEqual(again.doc.labels, [])
+  await again.redo()
+  assert.deepEqual(again.doc.labels, many)
+})
+
+// What a FireDial with its own Unlabeled and Offline views left: its views, its settings and its undo steps.
+function old(): ReturnType<typeof memory> {
+  const view = (id: number, kind: string, title: string): object => ({
+    id,
+    kind,
+    title,
+    sort: 'name',
+    order: [],
+    rule: { all: kind === 'all', include: [], exclude: [], words: [] }
+  })
+  const unlabeled = view(1, 'unlabeled', 'Unlabeled')
+  const side = (value: object | null, prefs: object): object => ({ sparks: [], views: [{ id: 1, value }], sparkOrder: null, viewOrder: null, prefs, active: 1 })
+  return memory({
+    schema: 4,
+    rev: 9,
+    views: [view(0, 'all', 'All'), unlabeled, view(2, 'offline', 'Offline'), view(3, 'normal', 'Work'), view(4, 'unsorted', 'Unsorted')],
+    sparks: [{ id: 0, title: 'a', url: 'https://a.example/', thumb: null, labels: ['Work'] }],
+    prefs: { ...defaultPrefs(), showUnlabeled: false, showOffline: true },
+    nextIds: { view: 5, spark: 1 },
+    history: { first: 0, cursor: 1, end: 1 },
+    'step:0': { before: side(null, { showUnlabeled: true }), after: side(unlabeled, { showUnlabeled: false }) }
+  })
+}
+
+test('the views an older FireDial came with are left out, and undo works', async () => {
+  const kv = old()
+  const [store] = await tabs(1, kv)
+  assert.ok(store)
+  const shape = (): unknown => store.doc.views.map((view) => [view.id, view.kind, view.title])
+  const views = [
+    [0, 'all', 'All'],
+    [3, 'normal', 'Work']
+  ]
+  assert.deepEqual(shape(), views)
+  assert.deepEqual(store.doc.labels, [])
+  assert.equal(await store.undo(), 1)
+  assert.deepEqual(shape(), views)
+  await store.redo()
+  assert.deepEqual(shape(), views)
+})
+
+// The filter of the one view of the user's own.
+const ruleOf = (store: Store): Filter => store.doc.views.find((view) => view.kind === 'normal')?.rule ?? assert.fail('no view')
+const TRIP: Filter = { all: true, include: [LabelName.parse('bus')], exclude: [], words: ['rome'], order: ['text rome', 'label bus'] }
+
+test('the order of the chips and the sort in labels are undone and redone, also after a reload', async () => {
+  const kv = memory()
+  const [store] = await tabs(1, kv)
+  assert.ok(store)
+  await store.commit((doc) => {
+    allocView(doc, 'Trip').rule = { ...TRIP, order: [] }
+    return undefined
+  })
+  await store.commit((doc) => {
+    Object.assign(doc.views.find((view) => view.kind === 'normal')?.rule ?? {}, { order: TRIP.order })
+    return undefined
+  })
+  await store.commit((doc) => {
+    doc.prefs.labelSort = 'date'
+    return undefined
+  })
+  const [again] = await tabs(1, kv)
+  assert.ok(again)
+  const seen = (): unknown => [ruleOf(again).order, again.doc.prefs.labelSort]
+  assert.deepEqual(seen(), [TRIP.order, 'date'])
+  await again.undo()
+  assert.deepEqual(seen(), [TRIP.order, 'name'])
+  await again.undo()
+  assert.deepEqual(seen(), [[], 'name'])
+  await again.redo()
+  await again.redo()
+  assert.deepEqual(seen(), [TRIP.order, 'date'])
+})
+
+test('an order that only repeats the lists of the rule is no change', async () => {
+  const [store] = await tabs(1)
+  assert.ok(store)
+  await store.commit((doc) => {
+    allocView(doc, 'Trip').rule = { ...TRIP, order: [] }
+    return undefined
+  })
+  const { revision } = store
+  await store.commit((doc) => {
+    Object.assign(doc.views.find((view) => view.kind === 'normal')?.rule ?? {}, { order: ['label bus', 'text rome'] })
+    return undefined
+  })
+  assert.equal(store.revision, revision)
+  assert.deepEqual(ruleOf(store).order, [])
+})
+
+test('what an older FireDial stored has no order of chips, and labels by name; its undo steps work', async () => {
+  const { order: _, ...rule } = TRIP
+  const { labelSort: _sort, ...prefs } = defaultPrefs()
+  const trip = (title: string): object => ({ id: 3, kind: 'normal', title, sort: 'name', order: [], rule })
+  const side = (title: string, columns: number): object => ({
+    sparks: [],
+    views: [{ id: 3, value: trip(title) }],
+    sparkOrder: null,
+    viewOrder: null,
+    prefs: { ...prefs, columns },
+    active: 3
+  })
+  const kv = memory({
+    schema: 4,
+    rev: 9,
+    views: [{ id: 0, kind: 'all', title: 'All', sort: 'name', order: [], rule: { all: true, include: [], exclude: [], words: [] } }, trip('Trip')],
+    sparks: [],
+    labels: [],
+    arranged: [],
+    prefs,
+    nextIds: { view: 4, spark: 0 },
+    history: { first: 0, cursor: 1, end: 1 },
+    'step:0': { before: side('Before', 4), after: side('Trip', 5) }
+  })
+  const [store] = await tabs(1, kv)
+  assert.ok(store)
+  const seen = (): unknown => [store.doc.views[1]?.title, ruleOf(store), store.doc.prefs]
+  assert.deepEqual(seen(), ['Trip', { ...rule, order: [] }, { ...prefs, labelSort: 'name' }])
+  await store.undo()
+  assert.deepEqual(seen(), ['Before', { ...rule, order: [] }, { ...prefs, columns: 4, labelSort: 'name' }])
+})
+
+test('All added to a storage without it keeps its id, whatever is changed first', async () => {
+  const all = (store: Store): ViewId | undefined => store.doc.views.find((view) => view.kind === 'all')?.id
+  for (const first of ['change', 'undo'] as const) {
+    const kv = old()
+    kv.data.set(
+      'views',
+      z
+        .array(z.looseObject({ kind: z.string() }))
+        .parse(kv.data.get('views'))
+        .filter((view) => view.kind !== 'all')
+    )
+    const [store] = await tabs(1, kv)
+    assert.ok(store)
+    const id = all(store)
+    assert.ok(id !== undefined)
+    if (first === 'undo') await store.undo()
+    for (const columns of [6, 7]) {
+      await store.commit((doc) => {
+        doc.prefs.columns = columns
+        return undefined
+      })
+    }
+    assert.equal(all(store), id, first)
+    const [again] = await tabs(1, kv)
+    assert.ok(again)
+    assert.equal(all(again), id, first)
+  }
+})
+
+test('an import writes its images a few at a time, each once', async () => {
+  const kv = spied()
+  const [store] = await tabs(1, kv)
+  assert.ok(store)
+  kv.writes.length = 0
+  await store.replaceAll({
+    views: [],
+    sparks: Array.from({ length: 450 }, (_, key) => ({ key, title: toLabel('s'), url: url(`https://s${key}.example/`), src: `data:${key}`, labels: [] })),
+    labels: [],
+    arranged: [],
+    prefs: store.doc.prefs
+  })
+  const images = kv.writes.map((keys) => keys.filter((key) => key.startsWith('thumb:')))
+  assert.deepEqual(
+    images.map((keys) => keys.length).filter((count) => count),
+    [200, 200, 50]
+  )
+  assert.equal(new Set(images.flat()).size, 450)
+  assert.ok(
+    kv.writes.every((keys) => keys.length),
+    'no write is empty'
+  )
+})
+
+test('imported views leave out the next two ids, which an older FireDial gives to its Unlabeled and Offline', async () => {
+  const [store] = await tabs(1)
+  assert.ok(store)
+  const { nextViewId } = store.doc
+  await store.replaceAll({ views: [], sparks: [], labels: [], arranged: [], prefs: defaultPrefs() })
+  assert.deepEqual(
+    store.doc.views.map((view) => view.id),
+    [nextViewId + 2]
+  )
+})
+
+test('a change that joins the step before is one to undo with it, unless the store changed since', async () => {
+  const [store = assert.fail()] = await tabs(1)
+  await add(store, 'a')
+  const add2 = (title: string, joins: number): Promise<boolean> =>
+    store.commit(
+      (doc) => {
+        addSpark(doc, title)
+        return undefined
+      },
+      { joins }
+    )
+  await add2('b', store.revision)
+  assert.equal(store.position, 1)
+  await add2('c', store.revision - 1)
+  assert.equal(store.position, 2)
+  await store.undo()
+  assert.deepEqual(titles(store), ['a', 'b'])
+  await store.undo()
+  assert.deepEqual(titles(store), [])
+})
+
+test('there is nothing to undo before loading, or with a history that reads as broken', async () => {
+  const kv = memory()
+  assert.equal(new Store(kv, queue()).position, 0)
+  await tabs(1, kv)
+  kv.data.set('history', 'broken')
+  const [store = assert.fail()] = await tabs(1, kv)
+  assert.equal(store.position, 0)
+  assert.equal(store.canUndo, false)
+  await add(store, 'a')
+  assert.equal(store.position, 1)
+})
+
+test('a list of images that reads as broken is empty', async () => {
+  const kv = memory()
+  const [store = assert.fail()] = await tabs(1, kv)
+  kv.data.set('thumbIndex', 'broken')
+  assert.deepEqual([...(await store.thumbIds())], [])
+})
+
+test('a change removes only undo steps that are there', async () => {
+  const kv = memory()
+  const missing: string[] = []
+  const remove = kv.remove.bind(kv)
+  kv.remove = (keys) => {
+    missing.push(...[keys].flat().filter((key) => !kv.data.has(key)))
+    return remove(keys)
+  }
+  const [store = assert.fail()] = await tabs(1, kv)
+  await add(store, 'a')
+  await add(store, 'b')
+  await store.undo()
+  await add(store, 'c')
+  assert.deepEqual(missing, [])
+})
+
+const joining = (store: Store, title: string): Promise<boolean> =>
+  store.commit(
+    (doc) => {
+      addSpark(doc, title)
+      return undefined
+    },
+    { joins: store.revision }
+  )
+
+test('after undo, a change that would join is a step of its own', async () => {
+  const [store = assert.fail()] = await tabs(1)
+  await add(store, 'a')
+  await add(store, 'b')
+  await store.undo()
+  await joining(store, 'c')
+  assert.equal(store.position, 2)
+  await store.undo()
+  assert.deepEqual(titles(store), ['a'])
+})
+
+test('a change that would join a lost step is a step of its own', async () => {
+  const kv = memory()
+  const [store = assert.fail()] = await tabs(1, kv)
+  await add(store, 'a')
+  kv.data.delete('step:0')
+  await joining(store, 'b')
+  assert.equal(store.position, 2)
+  assert.deepEqual(titles(store), ['a', 'b'])
 })

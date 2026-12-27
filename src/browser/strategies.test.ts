@@ -19,7 +19,9 @@ beforeEach(() => {
   favicon = new Response(new Blob(['icon'], { type: 'image/png' }))
 })
 
+const clicked: ((tab: object) => void)[] = []
 const fake = {
+  action: { onClicked: { addListener: (listener: (tab: object) => void) => clicked.push(listener) } },
   runtime: { getURL: (path: string) => `chrome-extension://id${path}` },
   windows: { WINDOW_ID_CURRENT: -2 },
   tabs: {
@@ -121,6 +123,15 @@ test('menus, closed sites and the page API differ by browser', () => {
   assert.equal(firefox().pageApi, 'browser')
   assert.equal(chrome().pageApi, 'chrome')
   assert.equal(chromeFor('Brave').product, 'Brave')
+})
+
+test('a click on the button is heard in Firefox; Chrome has none and opens the menu', () => {
+  clicked.length = 0
+  const tabs: unknown[] = []
+  for (const each of [firefox(), chrome()]) each.onButton((from) => tabs.push(from))
+  assert.equal(clicked.length, 1)
+  clicked[0]?.(tab)
+  assert.deepEqual(tabs, [tab])
 })
 
 test('a refused or failed question: Firefox starts no sync, Chrome starts it anyway', async () => {

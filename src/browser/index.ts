@@ -4,7 +4,7 @@
 import { browserFor } from './factory.ts'
 import type { Browser } from './shared.ts'
 
-export { allSites } from './shared.ts'
+export { allSites, menuTitle } from './shared.ts'
 export type { BookmarkTree } from './shared.ts'
 
 export function currentBrowser(): Browser {

@@ -34,21 +34,38 @@
   --on-accent: #fff;
   --off-accent: #000;
   --accent-mark: var(--accent);
+  --focus: var(--accent-mark);
   --accent-hover: color-mix(in srgb, var(--accent) 88%, var(--off-accent));
   --shadow: 0 1px 2px rgb(20 20 30 / 6%), 0 4px 14px rgb(20 20 30 / 6%);
-  --edge-shade: rgb(20 20 30 / 20%); /* along the edge of a list that scrolls on */
+  --edge-shade: rgb(20 20 30 / 9%); /* along the edge of a list that scrolls on */
+  --shade: rgb(0 0 0 / 14%); /* under what opens over the page: lists, menus, the bars */
+  --shade-deep: rgb(0 0 0 / 22%); /* under dialogs, and what's held */
+  --backdrop: rgb(10 10 14 / 38%);
+  --dimmed: 0.4; /* what's held, and what Delete or Merge would take; nothing else is see-through */
+  --firedial: #c2410c;
+  --rose: #be123c;
+  --berry: #a3307a;
+  --violet: #6d28d9;
+  --ocean: #1d4ed8;
+  --teal: #0f766e;
+  --forest: #166534;
   --font: 'Onest', system-ui, 'Segoe UI', roboto, sans-serif;
   --firedial-toast-font: var(--font);
   --thumb-bg: #fff; /* behind previews that don't fill the tile */
   --accent-soft: color-mix(in srgb, var(--accent-mark) 13%, var(--surface));
-  --raised: var(--surface); /* the chosen part of a segmented control */
   --columns: 5;
   --gap: 18px;
   --first-row: 140px;
+  --row: 40px; /* a view, a label or a built-in entry */
+  --row-gap: 2px; /* between them, and in lists to choose from */
+  --side: 16px; /* from a column's line to its rows: the sidebar's and the page's */
   --rail: 236px;
+  --part: min(calc(84px / 63), calc((var(--rail) - 1px) / 235)); /* of the logo, see .Rail */
+  --slot: 18px; /* the icons' column in the sidebar: one line for every name */
+  --name-at: calc(12px + var(--slot) + 8px); /* where the names start in their rows */
   --options: 360px;
   --bars: 60px;
-  --scrollbar: 0px;
+  --scrollbar: 12px; /* from a column's rows to its other line: the list's bar stands there, see ui/scrollbar.ts */
 }
 
 [data-theme='dark'] {
@@ -62,53 +79,51 @@
   --border: #36363d;
   --danger: #f87171;
   --thumb-bg: var(--surface-2);
-  --raised: #3f3f46;
   --shadow: 0 1px 2px rgb(0 0 0 / 30%), 0 6px 18px rgb(0 0 0 / 25%);
   --edge-shade: rgb(0 0 0 / 55%);
+  --focus: color-mix(in srgb, var(--accent-mark) 65%, var(--text));
   --accent-soft: color-mix(in srgb, var(--accent-mark) 20%, var(--surface));
 }
 
 /* --accent: the selected color, for fills. newtab.ts works out the rest for any color:
    --on-accent: black or white, whatever reads on a fill; --off-accent: the other one, for hover;
    --accent-mark: lines and icons on the page, the color itself unless it would vanish there.
-   Text is never in the selected color: on the page it's --text, on a fill --on-accent. */
+   Text is never in the selected color: on the page it's --text, on a fill --on-accent. Only Undo,
+   Redo and what was just done have --accent-text: as much of it as still reads. */
 [data-color='firedial'] {
-  --accent: #c2410c;
+  --accent: var(--firedial);
 }
 
 [data-color='rose'] {
-  --accent: #be123c;
+  --accent: var(--rose);
 }
 
 [data-color='berry'] {
-  --accent: #a3307a;
+  --accent: var(--berry);
 }
 
 [data-color='violet'] {
-  --accent: #6d28d9;
+  --accent: var(--violet);
 }
 
 [data-color='ocean'] {
-  --accent: #1d4ed8;
+  --accent: var(--ocean);
 }
 
 [data-color='teal'] {
-  --accent: #0f766e;
+  --accent: var(--teal);
 }
 
 [data-color='forest'] {
-  --accent: #166534;
+  --accent: var(--forest);
 }
 
 [data-color='custom'] {
   --accent: var(--custom);
 }
 
-/* every scrollbar the same: thin, a muted thumb, no track */
 * {
   box-sizing: border-box;
-  scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--text) 28%, transparent) transparent;
 }
 
 [hidden] {
@@ -139,10 +154,11 @@ body {
   transition: none;
 }
 
-.Booting .Groups,
-.Booting .NewGroup,
+.Booting .Rows,
+.Booting .AddRow,
+.Booting .Entries,
 .Booting .Main,
-.Booting .GroupPick,
+.Booting .ViewPick,
 .Booting .ViewSort {
   visibility: hidden;
 }
@@ -167,8 +183,27 @@ select {
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent-mark);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
+}
+
+/* said to screen readers only */
+.VisuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* in a list that scrolls, inside its box: the list's edge would cut it off */
+:is(.Rows, .Options__body, .Modal__body, .PickList, .ContextMenu, .Dropdown__list) :focus-visible {
+  outline-offset: -2px;
+}
+
+:is(.Chip__remove, .PickSigns button[aria-pressed='true'], .Dropdown__option[aria-selected='true'], .BarStart .Dropdown__option):focus-visible {
+  outline-color: currentcolor;
 }
 
 /* ---------- layout: rail | content | options (a column, never an overlay) ---------- */
@@ -184,41 +219,43 @@ select {
 
 /* notifications stay next to the options, above the bars */
 html:has(.App--options) {
-  --firedial-toast-right: calc(var(--options) + 24px + var(--scrollbar));
+  --firedial-toast-right: calc(var(--options) + var(--scrollbar));
+}
+
+html:has(.App--options, .History:not([hidden])) {
   --firedial-toast-bottom: calc(var(--bars) + 12px);
 }
 
-/* --logo: FireDial's size; --slot: the flame's width, and the views' icon column */
+/* The logo fills the sidebar, less its border. Of 235 parts, 14 each are left of the flame, between
+   flame and name, and right of the name, so the space is the same everywhere. It grows up to a
+   84px flame, with 28px above and below it; in a wider sidebar it stays in the middle. */
 .Rail {
-  --logo: min(30px, calc(var(--rail) * 0.13));
-  --slot: calc(var(--logo) * 1.33);
-
   display: flex;
   flex-direction: column;
   gap: 12px;
   min-height: 0;
-  padding: 14px 12px 14px 16px;
+  padding: 14px 12px 14px var(--side);
   position: relative;
   border-right: 1px solid var(--border);
   user-select: none;
 }
 
 /* In Edit, the right edge of the group sidebar: drag it, or focus it and use the arrow keys */
-.Rail__resize {
+.Resize {
   display: none;
   position: absolute;
   inset: 0 -5px 0 auto;
-  z-index: 2;
+  z-index: 5; /* over the sidebar's scrollbar */
   width: 9px;
   cursor: col-resize;
   touch-action: none;
 }
 
-.editing .Rail__resize {
+.editing .Resize {
   display: block;
 }
 
-.Rail__resize::after {
+.Resize::after {
   content: '';
   position: absolute;
   inset: 0 3px;
@@ -226,13 +263,13 @@ html:has(.App--options) {
   transition: background-color 0.15s;
 }
 
-.Rail__resize:hover::after,
-.Rail__resize:focus-visible::after,
-.resizing .Rail__resize::after {
+.Resize:hover::after,
+.Resize:focus-visible::after,
+.Resize--held::after {
   background: var(--accent-mark);
 }
 
-.Rail__resize:focus-visible {
+.Resize:focus-visible {
   outline: none;
 }
 
@@ -247,42 +284,51 @@ html:has(.App--options) {
   flex-shrink: 0;
   align-items: center;
   height: calc(var(--first-row) - 14px - 12px - 2px);
-  padding: 0 12px; /* as the views': the flame over their icons, the name in line with theirs */
 }
 
-/* as large as the narrowest group sidebar holds it */
+/* one drawing, which only grows or shrinks as a whole: it always looks the same */
 .Logo {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-weight: 700;
-  font-size: var(--logo);
-  letter-spacing: -0.02em;
+  display: block;
+  flex-shrink: 0;
+  width: 207px;
+  aspect-ratio: 207 / 63;
+  overflow: visible; /* its round edges touch the box: cut off, they look flat */
 }
 
-.Logo svg {
-  width: var(--slot);
-  height: var(--slot);
-  color: var(--accent-mark);
+.RailHead .Logo {
+  width: calc(var(--part) * 207);
+  margin-left: calc((var(--rail) - 1px - var(--part) * 207) / 2 - 16px); /* less the sidebar's padding */
+}
+
+.Logo__flame {
+  fill: none;
+  stroke: var(--accent-mark);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 /* ---------- groups ---------- */
-.Groups {
+
+/* the padding leaves room for the focus ring */
+.Rows {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--row-gap);
+  min-width: 0;
+  min-height: 0;
   overflow: auto;
   margin: 0 -4px;
   padding: 2px 4px;
 }
 
-.Group {
+.Row {
   position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
   width: 100%;
-  min-height: 40px;
+  min-height: var(--row);
   padding: 0 14px 0 12px; /* the count as far from the right edge as from top and bottom */
   border: 0;
   border-radius: 12px;
@@ -294,7 +340,7 @@ html:has(.App--options) {
   cursor: pointer;
 }
 
-.Group .Name {
+.Rail .Name {
   flex: 1;
   min-width: 0;
   align-self: stretch;
@@ -310,55 +356,68 @@ html:has(.App--options) {
   cursor: pointer;
 }
 
-.Group .Name:focus-visible {
+.Row .Name:focus-visible {
   outline: 0;
 }
 
-.Group:has(.Name:focus-visible) {
-  outline: 2px solid var(--accent-mark);
-  outline-offset: 2px;
+.Row:has(.Name:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
 }
 
-.Group small {
-  display: block;
+.Row--active:is(:focus-visible, :has(.Name:focus-visible)) {
+  outline-color: var(--on-accent);
+}
+
+/* the counts: one column with room for three digits, so every name has the same width. A view
+   without a count keeps it free */
+.Row small,
+.Rail .Row:not(:has(> small))::after {
+  flex: none;
+  min-width: 3.1ch;
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
   line-height: 1;
-} /* as far from the right edge as from the top and bottom */
-.Group:hover {
+  text-align: right;
+}
+
+.Row small {
+  display: block;
+}
+
+.Rail .Row:not(:has(> small))::after {
+  content: '';
+}
+
+.Row:hover {
   background: var(--surface-2);
   color: var(--text);
 }
 
-.Group--active,
-.Group--active:hover {
+.Row--active,
+.Row--active:hover {
   background: var(--accent);
   box-shadow: inset 0 0 0 1px var(--accent-mark);
   color: var(--on-accent);
 }
 
-.Group--drop,
-.Group--drop:hover {
-  background: var(--accent-soft);
-  color: var(--text);
-}
-
 /* marked for deleting: the same look as a selected spark */
-.Group--marked,
-.Group--marked:hover {
+.Row--marked,
+.Row--marked:hover {
   background: color-mix(in srgb, var(--accent-mark) 14%, var(--surface));
   box-shadow: inset 0 0 0 2px var(--accent-mark);
   color: var(--text);
 }
 
-.Group--active.Group--marked {
+.Row--active.Row--marked {
   background: var(--accent);
   box-shadow: inset 0 0 0 2px var(--on-accent);
   color: var(--on-accent);
 }
 
 /* where a dragged group lands: a straight line in the gap */
-.Group--dropBefore::before,
-.Group--dropAfter::before {
+.Row--dropBefore::before,
+.Row--dropAfter::before {
   content: '';
   position: absolute;
   left: 4px;
@@ -369,28 +428,28 @@ html:has(.App--options) {
   pointer-events: none;
 }
 
-.Group--dropBefore::before {
+.Row--dropBefore::before {
   top: -2px;
 }
 
-.Group--dropAfter::before {
+.Row--dropAfter::before {
   bottom: -2px;
 }
 
-.Group--dragging {
-  opacity: 0.4;
+.Row--dragging {
+  opacity: var(--dimmed);
 }
 
-/* All, Unlabeled and Offline have an icon a view's name can't copy; every view keeps its place,
-   so all names start in one line, under FireDial */
-.Group__icon {
+/* the built-in entries have an icon a view's name can't copy; every row keeps its place, so all
+   names start in one line, under FireDial */
+.Row__icon {
   display: flex;
   flex: none;
   justify-content: center;
   width: var(--slot);
 }
 
-.Group__icon .icon {
+.Row__icon .icon {
   width: 16px;
   height: 16px;
 }
@@ -400,7 +459,7 @@ html:has(.App--options) {
 }
 
 /* edit mode: the handle in the icons' place, the editable name where the name stands */
-.editing .Group {
+.editing .Row {
   cursor: default;
 }
 
@@ -413,87 +472,135 @@ html:has(.App--options) {
   cursor: grab;
 }
 
-/* a built-in view's icon as its handle: as large as outside Edit */
-.Group:not([data-kind='normal']) .Handle .icon {
-  width: 16px;
-  height: 16px;
-}
-
-.editing .Group--active .Handle {
+.editing .Row--active .Handle {
   color: inherit;
 }
 
-.editing .Group .Name {
+.editing .Rail .Name {
   display: none;
 }
 
-.editing:not(.resizing) .Group__icon {
+.editing .Rail:not(:has(> .Resize--held)) .Row__icon {
   display: none;
 }
 
 /* while the sidebar is resized: the normal look, so the names show the width they will have */
-.editing.resizing .Handle,
-.editing.resizing .NameInput {
+.editing .Rail:has(> .Resize--held) .Handle,
+.editing .Rail:has(> .Resize--held) .NameInput {
   display: none;
 }
 
-.editing.resizing .Group .Name {
+.editing .Rail:has(> .Resize--held) .Row .Name {
   display: block;
 }
 
+/* the field a click on the open row's name renames it in: as wide as the column, whatever the name */
 .NameInput {
-  display: none;
+  --behind: var(--accent);
+
   flex: 1;
   min-width: 0;
   height: 30px;
+  margin: 0 0 0 -9px; /* its text where the name starts: less its padding and border */
   padding: 0 8px;
+  overflow: hidden;
   border: 1px solid transparent;
   border-radius: 8px;
-  background: transparent;
+  background: none;
   color: inherit;
-  outline: 0;
+  font: inherit;
+  line-height: 28px;
+  text-align: left;
+  white-space: nowrap;
   text-overflow: ellipsis;
+  cursor: text;
+  outline: 0;
+  display: none;
 }
 
 .editing .NameInput {
   display: block;
-  margin-left: -9px; /* its text where the name starts: less its padding and border */
 }
 
-.editing .Group:not(.Group--active) .NameInput {
+.editing .Row:not(.Row--active) .NameInput,
+.editing .Row--marked .NameInput {
   pointer-events: none;
-} /* a click switches to the group, the next one renames */
-.NameInput:hover,
-.editing .Group--active .NameInput {
-  border-color: color-mix(in srgb, currentcolor 45%, var(--accent));
+} /* a click switches to the group, or unmarks it; the next one renames */
+.editing .Row--active .NameInput {
+  border-color: color-mix(in srgb, currentcolor 45%, var(--behind));
+  cursor: text;
 }
 
-.NameInput:focus {
+.editing .NameInput:focus {
   border-color: var(--accent-mark);
   background: var(--surface);
   color: var(--text);
   text-overflow: clip;
 }
 
-.NewGroup {
+/* a row held while the other list is open */
+.Row[hidden] {
+  display: none;
+}
+
+/* the built-in entries are the same in Edit: nothing to rename, drag or mark */
+.editing .Rail .Row--fixed .Name {
+  display: block;
+}
+
+.editing .Rail:not(:has(> .Resize--held)) .Row--fixed .Row__icon {
+  display: flex;
+}
+
+.editing .Rail .Row--fixed,
+.editing .Rail .Row--fixed .Name {
+  cursor: pointer;
+}
+
+/* a view just made, or Edit label: the name can be typed over, outside Edit too */
+.Rail .Row--naming .Name {
+  display: none;
+}
+
+.Rail .Row--naming .NameInput {
+  display: block;
+  border-color: var(--accent-mark);
+  background: var(--surface);
+  color: var(--text);
+  pointer-events: auto;
+}
+
+.AddRow {
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 40px;
+  min-height: var(--row);
   flex-shrink: 0;
   border-radius: 12px;
 }
 
-.NewGroupInput {
+.AddRowInput {
   flex-shrink: 0;
-  height: 40px;
-  padding: 0 12px;
+  height: var(--row);
+  padding: 0 12px 0 calc(var(--name-at) - 1px); /* what's typed starts where the names do */
   border: 1px solid var(--accent-mark);
   border-radius: 12px;
   background: var(--surface);
   color: var(--text);
   outline: 0;
   box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+/* the built-in entries below the list */
+.Entries {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--row-gap);
+  margin-top: auto;
+  margin-right: calc(var(--scrollbar) - 12px); /* as wide as the list's rows, beside its bar */
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
 }
 
 input::placeholder {
@@ -508,34 +615,61 @@ input::placeholder {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  container-type: inline-size;
+  container: content / inline-size;
 }
 
-/* the bar in the middle of the space above --first-row; below it, .Main's padding comes on top */
+/* the bar in the middle of the space above --first-row; below it, .Main's padding comes on top.
+   Beside the search there's room for Add view from the start: the field never moves */
 .Top {
   container: top / inline-size; /* Edit view and the sort follow its width */
   display: grid;
-  grid-template-columns: 1fr minmax(0, 600px) 1fr;
+  grid-template-columns: minmax(var(--view-button), 1fr) [search] minmax(0, 600px) minmax(var(--view-button), 1fr);
   justify-content: center;
   align-items: center;
   gap: 16px;
-  padding: calc((var(--first-row) - 48px) / 2) 24px calc((var(--first-row) - 48px) / 2 - 20px);
+  padding: calc((var(--first-row) - 48px) / 2) var(--scrollbar) calc((var(--first-row) - 48px) / 2 - 20px) var(--side);
+
+  --view-button: 186px; /* Merge duplicates, the widest */
 }
 
-.GroupPick {
+/* too narrow for a middle: the search takes all but the room for Add view */
+@container content (width < 880px) {
+  .Top {
+    grid-template-columns: [search] minmax(0, 1fr) var(--view-button);
+  }
+}
+
+/* narrower still, the search needs the room: the button is its icon alone */
+@container content (width < 600px) {
+  .Top {
+    --view-button: 48px;
+  }
+
+  body:not(.editing) .Button.ViewFilter {
+    justify-content: center;
+    width: 48px;
+    padding: 0;
+  }
+
+  body:not(.editing) .ViewFilter span {
+    display: none;
+  }
+}
+
+.ViewPick {
   display: none;
 }
 
 /* the open view's sort, in Edit only: as tall as the search, beside it, which stays in the middle */
 .ViewSort {
-  visibility: hidden;
+  display: none;
   flex: none;
   width: 170px;
   max-width: 100%;
 }
 
 .editing .ViewSort {
-  visibility: visible;
+  display: block;
 }
 
 /* in Edit the search makes room: it and Edit view and the sort sit together in the middle.
@@ -579,7 +713,7 @@ input::placeholder {
   }
 }
 
-/* Edit view, in Edit only, before the sort */
+/* Edit view, before the sort; while searching, Add view */
 .TopEnd {
   display: flex;
   align-items: center;
@@ -589,6 +723,7 @@ input::placeholder {
 
 .Button.ViewFilter {
   flex: none;
+  justify-content: flex-start; /* the words beside the icon, as in the sort */
   gap: 8px;
   height: 48px;
   padding: 0 18px 0 16px;
@@ -598,16 +733,48 @@ input::placeholder {
   color: var(--text);
   font-size: 15px;
   font-weight: 400;
+  transition: transform 0.15s;
+
+  --grow: 1.08;
+}
+
+/* Edit view and Add view are as wide */
+.ViewFilter span {
+  min-width: 8.1em; /* Merge duplicates fits: every view's button is as wide */
+  text-align: left;
 }
 
 .Button.ViewFilter:hover {
   background: var(--surface-2);
 }
 
-/* All and Unlabeled have no rule: the button stays where it is, off */
+/* what's built in and labels have no rule: the button stays where it is, off */
 .Button.ViewFilter:disabled {
   border-color: var(--border);
   background: var(--surface);
+}
+
+/* Add view takes what's dragged, as Delete and Merge do */
+.Button.ViewFilter.BarButton--takes {
+  background: var(--accent-soft);
+}
+
+.Button.ViewFilter.BarButton--takes.BarButton--over {
+  background: var(--accent);
+  color: var(--on-accent);
+  transform: scale(var(--grow));
+}
+
+/* hardly any room: Edit view is its icon alone, as the sort is */
+@container top (width < 200px) {
+  .Button.ViewFilter {
+    justify-content: center;
+    padding: 0;
+  }
+
+  .ViewFilter span {
+    display: none;
+  }
 }
 
 .ViewSort .Dropdown__button {
@@ -624,10 +791,9 @@ input::placeholder {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  scrollbar-gutter: stable; /* the same width with or without a scrollbar: nothing moves between groups */
   display: flex;
   justify-content: center;
-  padding: 20px 24px calc(var(--bars) + 20px);
+  padding: 20px var(--scrollbar) calc(var(--bars) + 20px) var(--side);
   user-select: none;
 } /* scrolls clear of the bars */
 
@@ -705,8 +871,9 @@ input::placeholder {
   --round: 24px;
 
   position: relative;
-  grid-column: 2;
+  grid-column: search;
   width: 100%;
+  min-width: 0; /* chips never widen it */
 }
 
 .Search {
@@ -717,6 +884,11 @@ input::placeholder {
   background: var(--surface);
   color: var(--muted);
   box-shadow: var(--shadow);
+  cursor: text;
+}
+
+.Search > .icon {
+  flex: none;
 }
 
 .Search:focus-within {
@@ -724,13 +896,85 @@ input::placeholder {
   box-shadow: 0 0 0 4px var(--accent-soft);
 }
 
+/* the cursor keeps its room beside any number of chips: they take one line and scroll */
 .Search input {
+  flex: 1 0 min(120px, 50%);
   padding: 0 8px;
   font-size: 16px;
 }
 
+/* until something is typed, that's the chips' room but for the cursor itself */
+@container top (width >= 220px) {
+  .Search .SearchChips:not(:empty) + input:not([data-typed]) {
+    flex-basis: 24px;
+  }
+}
+
+.SearchChips {
+  display: flex;
+  flex: 0 1 auto;
+  gap: 4px;
+  min-width: 0;
+  overflow: auto hidden;
+  scrollbar-width: none;
+}
+
+.SearchChips:not(:empty) {
+  margin-left: 8px;
+}
+
 .Search .Clear {
   width: 44px;
+}
+
+/* how many sparks it finds */
+.SearchCount {
+  flex: none;
+  padding: 0 14px;
+  font-size: 13px;
+}
+
+.SearchCount:empty {
+  display: none;
+}
+
+.SearchCount:has(+ .Clear:not([hidden])) {
+  padding-right: 4px;
+}
+
+/* hardly any room beside Add view: it's the chips'. In Edit the field has a line of its own */
+@container top (width < 460px) {
+  body:not(.editing) .Search input {
+    flex-basis: 60px;
+  }
+
+  body:not(.editing) .SearchCount {
+    display: none;
+  }
+}
+
+/* in Edit the field has a line of its own, but hardly any room on it: it's the chips' */
+@container top (width < 300px) {
+  .SearchCount {
+    display: none;
+  }
+}
+
+/* narrower still, the search is its icon alone, as Edit view and the sort are */
+@container top (width < 220px) {
+  .Search input::placeholder {
+    color: transparent;
+  }
+
+  /* Clear needs the magnifier's room, too */
+  .Search:has(.Clear:not([hidden])) > .icon {
+    display: none;
+  }
+
+  .Search input {
+    flex-basis: 0;
+    padding: 0;
+  }
 }
 
 .SearchWrap:has(.Suggest:not([hidden])) .Search {
@@ -883,6 +1127,41 @@ input::placeholder {
   text-transform: uppercase;
 }
 
+/* a group of tiles: a head as in the settings */
+.GroupHead {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.GroupHead .icon {
+  color: var(--accent-mark);
+}
+
+.Spark + .GroupHead {
+  margin-top: 16px;
+}
+
+/* a view or label in place of a spark */
+.ViewTile {
+  cursor: pointer;
+  color: var(--text);
+}
+
+.ViewTile .Thumb {
+  color: var(--muted);
+}
+
+.ViewTile .Thumb .icon {
+  width: var(--letter, 34px);
+  height: var(--letter, 34px);
+  max-height: 60%;
+}
+
 .Text {
   min-width: 0;
   padding: 0 6px 4px;
@@ -923,6 +1202,13 @@ input::placeholder {
 .Skeleton .icon {
   width: 20px;
   height: 20px;
+}
+
+/* it takes what's being dragged, and stands out more under it: as Delete does */
+.Skeleton--target {
+  border-color: var(--accent-mark);
+  background: var(--accent-soft);
+  color: var(--text);
 }
 
 /* the next-spark tile: same box as a spark, so it never collapses */
@@ -971,6 +1257,17 @@ input::placeholder {
   outline: 0;
 }
 
+/* the + for a spark, with what was typed not being a URL */
+.AddSpark--editing.AddSpark--invalid {
+  border-color: var(--danger);
+}
+
+.AddSpark .Field__error {
+  position: absolute;
+  inset: auto 0 10px;
+  justify-content: center;
+}
+
 /* edit mode on sparks: select, drag, edit */
 .EditSpark {
   display: none;
@@ -995,16 +1292,29 @@ input::placeholder {
     var(--shadow);
 }
 
+/* the pencil: a strip at the end of a list's row, on the corner of a tile's preview */
 .editing .EditSpark {
   position: absolute;
-  inset: 0 0 0 auto;
   z-index: 1;
   display: flex;
+  color: var(--text);
+}
+
+:is([data-layout='rows'], [data-layout='wide'], [data-layout='list']) .editing .EditSpark {
+  inset: 0 0 0 auto;
   width: 32px;
   border-top-right-radius: inherit;
   border-bottom-right-radius: inherit;
   background: var(--surface-2);
-  color: var(--text);
+}
+
+:is([data-layout='tiles'], [data-layout='square']) .editing .EditSpark {
+  inset: 12px 12px auto auto;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface);
 }
 
 .editing .EditSpark:hover {
@@ -1012,14 +1322,20 @@ input::placeholder {
   color: var(--on-accent);
 }
 
+:is([data-layout='tiles'], [data-layout='square']) .editing .EditSpark:hover {
+  border-color: var(--accent-mark);
+}
+
 .EditSpark .icon {
   width: 15px;
   height: 15px;
 }
 
-body.editing .Sparks .Spark {
+/* the strip takes no content away; a tile with the pencil on its corner needs no room for it */
+body.editing .Sparks .AddSpark,
+:is([data-layout='rows'], [data-layout='wide'], [data-layout='list']) body.editing .Sparks .Spark {
   padding-right: 40px;
-} /* the strip takes no content away */
+}
 
 /* in Edit the tiles are narrower: the name takes the host's line, over two lines when it needs them */
 [data-layout='wide'] .editing .Sparks .Host {
@@ -1029,13 +1345,15 @@ body.editing .Sparks .Spark {
 [data-titles='on'][data-layout='wide'] .editing .Sparks .Title {
   display: -webkit-box;
   white-space: normal;
+  overflow-wrap: anywhere; /* a word cut short in the middle of a name has an ellipsis of its own */
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   line-clamp: 2;
+  line-height: 1.32; /* two lines as high as the name and the host */
 }
 
 .Spark--dragging {
-  opacity: 0.4;
+  opacity: var(--dimmed);
 }
 
 /* a spark just added, opened from the toast */
@@ -1048,6 +1366,28 @@ body.editing .Sparks .Spark {
     box-shadow:
       0 0 0 4px var(--accent-mark),
       var(--shadow);
+  }
+}
+
+/* the same, for a row of the sidebar */
+.Reveal {
+  animation: reveal-row 1s ease-in-out 3;
+}
+
+.Row--active.Reveal {
+  animation-name: reveal-active;
+}
+
+@keyframes reveal-row {
+  50% {
+    background: var(--accent-soft);
+    box-shadow: inset 0 0 0 3px var(--accent-mark);
+  }
+}
+
+@keyframes reveal-active {
+  50% {
+    box-shadow: inset 0 0 0 3px var(--on-accent);
   }
 }
 
@@ -1095,7 +1435,7 @@ body.editing .Sparks .Spark {
   pointer-events: none;
 }
 
-/* Square layout: 1:1 previews */
+/* Square: 1:1 previews */
 [data-layout='square'] .Sparks {
   --icon: 50%;
   --letter: 48px;
@@ -1105,7 +1445,7 @@ body.editing .Sparks .Spark {
   aspect-ratio: 1;
 }
 
-/* Wide layout: text-friendly, about 4:1 */
+/* Panel: text-friendly, about 4:1 */
 [data-layout='wide'] .Sparks {
   --tile-min: 240px;
   --icon: 64%;
@@ -1115,9 +1455,23 @@ body.editing .Sparks .Spark {
 [data-layout='wide'] .Sparks .Spark {
   flex-direction: row;
   align-items: center;
-  gap: 12px;
+  gap: 14px;
   padding: 7px;
   border-radius: 14px;
+}
+
+/* as high without a label as with one */
+[data-titles='on'][data-labels='on'][data-layout='wide'] .Sparks .Spark {
+  min-height: 72.2px;
+}
+
+/* without labels, in Edit: as high as a name over two lines, which a long one takes */
+[data-titles='on'][data-labels='off'][data-layout='wide'] .editing .Sparks .Spark {
+  min-height: calc(2 * 1.32 * 13.5px + 14px);
+}
+
+[data-layout='wide'] .Sparks .AddSpark {
+  padding: 5px; /* with its border as high as a spark */
 }
 
 [data-layout='wide'] .Sparks .Thumb {
@@ -1146,7 +1500,7 @@ body.editing .Sparks .Spark {
 [data-layout='list'] .Sparks .Spark {
   flex-direction: row;
   align-items: center;
-  gap: 10px;
+  gap: 14px;
   padding: 6px 10px 6px 6px;
   border-radius: 12px;
 }
@@ -1179,21 +1533,167 @@ body.editing .Sparks .Spark {
   padding: 4px 10px 4px 4px;
 }
 
-/* titles off: the chips stay, if shown; with nothing left, the text box goes too */
-[data-titles='off'] .Sparks .Title,
+/* labels shown: a spark without one has the room of their line all the same, so all sparks are as
+   high: under the name, or in a row half above and half below it, which stays in the middle */
+[data-labels='on']:is([data-layout='tiles'], [data-layout='square']) .Sparks .Spark:not(.ViewTile, :has(.Chips)) .Text::after {
+  content: '';
+  display: block;
+  height: 18.5px; /* a chip */
+  margin-top: 4px;
+}
+
+[data-labels='on']:is([data-layout='list'], [data-layout='wide']) .Sparks .Spark:not(.ViewTile, :has(.Chips)) .Text {
+  padding-block: 11.25px; /* half of a chip and its margin */
+}
+
+/* titles off: the chips stay, if shown, or their room; with nothing left, the text box goes too. A
+   view or label keeps its name: without it, it says nothing */
+[data-titles='off'] .Spark:not(.ViewTile) .Title,
 [data-titles='off'] .Sparks .Host,
-[data-titles='off'] .Sparks .Text:not(:has(.Chips)),
-[data-titles='off'][data-labels='off'] .Sparks .Text {
+[data-titles='off']:is([data-layout='list'], [data-layout='rows'], [data-layout='wide']) .Spark:not(.ViewTile) .Text:not(:has(.Chips)),
+[data-titles='off'][data-labels='off'] .Spark:not(.ViewTile) .Text {
   display: none;
 }
 
-[data-counts='off'] .Group small {
+[data-counts='off'] .Rail .Row::after,
+[data-counts='off'] .Row small,
+[data-counts='off'] .Sparks .Spark.ViewTile .Host {
   display: none;
 }
 
-[data-titles='off'][data-layout='wide'] .Sparks .Spark:not(:has(.Chips)) .Thumb,
-[data-titles='off'][data-labels='off'][data-layout='wide'] .Sparks .Thumb {
+[data-titles='off'][data-labels='off'][data-layout='wide'] .Sparks .Spark:not(.ViewTile) .Thumb {
   width: 100%;
+}
+
+/* Duplicates: each group in a frame, one below the other */
+.Sparks.Sparks--twins {
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.Twins {
+  display: grid;
+  gap: var(--row-gap) var(--col-gap);
+  grid-template-columns: repeat(auto-fill, minmax(max(var(--tile-min), calc((100% - (var(--columns) - 1) * var(--col-gap)) / var(--columns) - 0.1px)), 1fr));
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 24px;
+}
+
+.editing .Twins {
+  grid-template-columns: repeat(var(--columns-shown), minmax(0, 1fr));
+}
+
+/* duplicates differ in their URL only, so it always shows */
+.Sparks--twins.Sparks .Spark .Host {
+  display: -webkit-box;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+/* Line: one spark a line, as wide as the page: icon, title over the URL, labels at the end */
+[data-layout='rows'] .Sparks,
+[data-layout='rows'] .editing .Sparks {
+  --letter: 15px;
+  --row-gap: max(6px, calc(var(--gap) * 0.25)); /* marked rows don't touch */
+
+  grid-template-columns: minmax(0, 1fr);
+}
+
+[data-layout='rows'] .Sparks .Spark {
+  --grow: 1.01;
+
+  flex-direction: row;
+  align-items: center;
+  gap: 14px;
+  min-height: 52px;
+  padding: 6px 14px 6px 10px;
+  border-radius: 12px;
+}
+
+[data-layout='rows'] .Sparks .Spark:not(.Spark--selected, .AddSpark, .Spark--twin) {
+  background: none;
+  box-shadow: none;
+}
+
+[data-layout='rows'] .Sparks .Spark:not(.Spark--selected, .AddSpark, .Spark--twin):hover {
+  background: var(--surface);
+  transform: none;
+}
+
+[data-layout='rows'] .Sparks .Thumb {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  aspect-ratio: 1;
+  border-radius: 8px;
+}
+
+[data-layout='rows'] .Sparks .Thumb img {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  border-radius: 0;
+}
+
+[data-layout='rows'] .Sparks .Text {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 40%);
+  column-gap: 16px;
+  align-items: center;
+  padding: 0;
+  text-align: left;
+}
+
+[data-layout='rows'] .Sparks .Title,
+[data-layout='rows'] .Sparks .Host {
+  grid-column: 1;
+}
+
+[data-layout='rows'][data-titles='on'] .Sparks .Host {
+  display: block;
+}
+
+[data-layout='rows'] .Sparks .Chips {
+  grid-row: 1 / 3;
+  grid-column: 2;
+  justify-content: flex-end;
+  margin: 0;
+}
+
+[data-layout='rows'][data-titles='off'] .Sparks .Text {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+[data-layout='rows'][data-titles='off'] .Sparks .Chips {
+  grid-column: 1;
+  justify-content: flex-start;
+}
+
+[data-layout='rows'] .Sparks .Spark--drop::after,
+[data-layout='rows'] .Sparks .Spark--dropAfter::after {
+  inset: auto 6px;
+  width: auto;
+  height: 3px;
+}
+
+[data-layout='rows'] .Sparks .Spark--drop::after {
+  top: calc(var(--row-gap) / -2 - 1.5px);
+}
+
+[data-layout='rows'] .Sparks .Spark--dropAfter::after {
+  bottom: calc(var(--row-gap) / -2 - 1.5px);
+}
+
+[data-layout='rows'] .Sparks .Twins {
+  gap: 6px; /* two marked rows, each with a 2px ring, don't touch */
+  grid-template-columns: minmax(0, 1fr);
+  padding: 6px;
+  border-radius: 18px;
 }
 
 /* ---------- selection bar ---------- */
@@ -1213,24 +1713,107 @@ body.editing .Sparks .Spark {
 
 .Bars {
   position: absolute;
-  right: calc(24px + var(--scrollbar));
+  right: var(--scrollbar);
   bottom: 20px;
-  left: 24px;
+  left: var(--side);
   z-index: 35;
   display: flex;
-  flex-wrap: wrap;
   align-items: flex-end;
   justify-content: space-between;
   gap: 8px;
   pointer-events: none;
 }
 
-/* two buttons in one box, like Show/Hide, but plain: none of them is chosen */
+#previewMenu {
+  pointer-events: auto;
+}
+
+/* two buttons in one box, like Show/Hide, but plain: none of them is chosen. Room for .Tally is kept
+   free on its left */
 .History {
+  --tally: 116px;
+
+  position: relative;
+  isolation: isolate;
+  flex: none;
+  margin-left: var(--tally);
   gap: 3px;
-  box-shadow: 0 12px 30px rgb(0 0 0 / 14%);
   user-select: none;
   pointer-events: auto;
+}
+
+/* outside Edit it's alone there */
+.BarStart[hidden] + .History {
+  margin-left: auto;
+}
+
+/* the box itself, so that it's one with one shadow however wide */
+.History::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 12px;
+  background: var(--surface-2);
+  box-shadow: 0 12px 30px var(--shade);
+  transition: left 0.16s ease-out;
+}
+
+/* over the sparks, with no shade behind it: an edge sets it off */
+.BarStart[hidden] + .History::before {
+  box-shadow:
+    0 0 0 1px var(--border),
+    0 12px 30px var(--shade);
+}
+
+/* How many are marked, or what was just done to how many: the box grows to the left for it, and
+   nothing else moves */
+.History--open::before {
+  left: calc(-1 * var(--open));
+}
+
+.Tally {
+  position: absolute;
+  top: 0;
+  right: 100%;
+  width: 0;
+  overflow: hidden;
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    width 0.16s ease-out,
+    opacity 0.16s ease-out,
+    visibility 0.16s;
+}
+
+.History--open .Tally {
+  width: var(--open);
+  visibility: visible;
+  opacity: 1;
+}
+
+.Tally b {
+  display: block;
+  box-sizing: border-box;
+  width: max-content;
+  min-width: var(--tally);
+  padding: 0 14px;
+  color: var(--text);
+  font-weight: 600;
+  line-height: 40px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.History--done .Tally b {
+  color: var(--accent-text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .History::before,
+  .Tally {
+    transition: none;
+  }
 }
 
 .History button {
@@ -1240,7 +1823,7 @@ body.editing .Sparks .Spark {
 
 .History button:not(:disabled) {
   background: var(--surface);
-  color: var(--text);
+  color: var(--accent-text);
 }
 
 .History button:not(:disabled):hover {
@@ -1253,55 +1836,163 @@ body.editing .Sparks .Spark {
   cursor: default;
 }
 
-/* Delete: a plain button, as tall as the bars, filled once something is marked. During a drag it
-   is the dashed place to drop on, opens wide under one, and gulps what it gets */
-.Trash {
+/* Every button keeps its place and its width; only a long name in Remove is cut short */
+.BarStart {
   display: flex;
+  flex: 0 1 auto;
+  flex-wrap: var(--bar-wrap, nowrap);
+  gap: 8px;
+  min-width: 0;
+}
+
+/* A button as tall as the bars, filled once it does something with what's marked. Dashed is a place
+   to drop on too, as every + is: during a drag it lights up, opens wide under one, and gulps it */
+.BarButton {
+  display: grid;
+  grid-template-columns: var(--bar-columns, 1fr auto minmax(0, auto) 1fr);
+  flex: none;
+  place-content: center var(--bar-place, normal);
   align-items: center;
-  gap: 6px;
+  width: var(--bar-width, auto);
   height: 40px;
-  padding: 0 16px;
+  padding: 0 var(--bar-end, 16px);
   border: 1px solid var(--border);
   border-radius: 12px;
   background: var(--surface);
   color: var(--text);
   cursor: pointer;
   font-weight: 600;
+  white-space: nowrap;
   user-select: none;
   pointer-events: auto;
   transform-origin: left center;
   transition: transform 0.15s;
 }
 
-.Trash--armed,
-.Trash--armed:hover {
-  border-style: solid;
+.BarButton .icon {
+  grid-column: 2;
+}
+
+.BarButton span,
+.History span {
+  display: var(--bar-text, block);
+}
+
+/* One with a menu: it only opens filled, and the menu grows out of it in the same color. The menu is as
+   narrow as the button: its icons alone where the button is one */
+.BarStart .Dropdown {
+  flex: none;
+}
+
+.BarStart .Dropdown:has(> [hidden]:first-child) {
+  display: none;
+}
+
+.BarButton[aria-haspopup] {
+  grid-template-columns: var(--bar-columns, 1fr auto minmax(0, auto) auto 1fr);
+}
+
+.BarButton .Dropdown__chevron {
+  display: var(--bar-text, block);
+  grid-column: 4;
+  margin-left: 6px;
+}
+
+.Dropdown--open .BarButton {
+  border-top-color: var(--accent);
+  border-radius: 0 0 12px 12px;
+}
+
+.BarStart .Dropdown--up .Dropdown__list {
+  padding: 4px 4px 0;
+  border-width: 1px;
+  border-bottom: 0;
+  border-radius: 12px 12px 0 0;
+  background: var(--accent);
+}
+
+.BarStart .Dropdown__option {
+  display: flex;
+  align-items: center;
+  justify-content: var(--bar-place, flex-start);
+  gap: 6px;
+  padding: 0 var(--bar-end, 11px);
+  border-radius: 9px;
+  color: var(--on-accent);
+  font-size: inherit;
+  font-weight: 600;
+}
+
+.BarStart .Dropdown__option:hover,
+.BarStart .Dropdown__option:focus-visible {
+  background: color-mix(in srgb, var(--accent) 80%, var(--on-accent));
+}
+
+.BarStart .Dropdown__option span {
+  display: var(--bar-text, block);
+}
+
+.BarStart .Dropdown__option:disabled {
+  background: none;
+  color: var(--disabled);
+  cursor: default;
+
+  --disabled: color-mix(in srgb, var(--on-accent) 55%, var(--accent)); /* it stands on the accent */
+}
+
+.BarButton span {
+  overflow: hidden;
+  margin-left: 6px;
+  text-overflow: ellipsis;
+}
+
+#removeFromView {
+  flex-shrink: 1;
+  min-width: 0;
+}
+
+/* where the longest row doesn't fit in one line: icons only, on every page the same */
+@container (width < 1000px) {
+  .Bars {
+    --bar-wrap: wrap-reverse;
+    --bar-columns: 0 auto;
+    --bar-place: center;
+    --bar-width: 40px;
+    --bar-end: 0px;
+    --bar-text: none;
+  }
+}
+
+.BarButton--armed {
   border-color: var(--accent-mark);
   background: var(--accent);
   color: var(--on-accent);
 }
 
-.dragging .Trash {
-  border-width: 2px;
-  border-style: dashed;
+.BarButton--takes {
   border-color: var(--accent-mark);
   background: var(--accent-soft);
   color: var(--text);
 }
 
-.dragging .Trash.Trash--over {
+.BarButton--takes.BarButton--over {
   transform: scale(1.12);
-  border-style: solid;
   background: var(--accent);
   color: var(--on-accent);
 }
 
-.Trash--over .icon {
+.BarButton--over .icon {
   animation: wiggle 0.35s ease-in-out infinite;
 }
 
-.Trash--gulp {
+.BarButton--gulp {
   animation: gulp 0.4s ease-out;
+}
+
+/* what Merge or Delete would take away, shown before the click */
+body:has(#merge:is(:hover, :focus-visible, .BarButton--over)) .Goes,
+body:has(#trash:is(:hover, :focus-visible, .BarButton--over)) .Doomed {
+  opacity: var(--dimmed);
 }
 
 @keyframes wiggle {
@@ -1321,6 +2012,90 @@ body.editing .Sparks .Spark {
 
   70% {
     transform: scale(0.92);
+  }
+}
+
+/* our scrollbar (ui/scrollbar.ts): a press area along the list's edge, in it a thin thumb between
+   two triangles, no track */
+.Scrolls {
+  scrollbar-width: none;
+}
+
+/* the sidebar's list reaches the rail's edge: the bar stands there, the rows stay where they are */
+.Rail > .Rows {
+  margin-right: -12px;
+  padding-right: var(--scrollbar);
+}
+
+/* it starts level with the first row, the switch above that stays */
+.Rail > .Rows + .Scrollbar {
+  --head: 49px;
+}
+
+.Scrollbar {
+  --thumb: color-mix(in srgb, var(--text) 28%, var(--bg));
+
+  position: absolute;
+  z-index: 4; /* over the shades */
+  width: 14px;
+  touch-action: none;
+  user-select: none;
+}
+
+.Scrollbar:hover,
+.Scrollbar--held {
+  --thumb: color-mix(in srgb, var(--text) 45%, var(--bg));
+}
+
+.Scrollbar__thumb,
+.Scrollbar__arrow {
+  position: absolute;
+  right: 3px;
+  width: 6px;
+  background: var(--thumb);
+}
+
+.Scrollbar__thumb {
+  top: 0;
+  border-radius: 3px;
+}
+
+.Scrollbar__arrow {
+  height: 4px;
+}
+
+.Scrollbar__arrow--up {
+  top: 3px;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+
+.Scrollbar__arrow--down {
+  bottom: 3px;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+
+/* a dropdown's list is fixed to the window and round at the end: its bar too, and off the curve */
+.Dropdown__list.Scrolls {
+  padding-right: var(--scrollbar);
+}
+
+.Dropdown__list + .Scrollbar {
+  --inset: 8px;
+
+  position: fixed;
+  z-index: 32;
+}
+
+/* what's held scrolls the list under the pointer, the bar's strip included */
+.dragging .Scrollbar {
+  pointer-events: none;
+}
+
+@media (forced-colors: active) {
+  .Scrollbar__thumb,
+  .Scrollbar__arrow {
+    forced-color-adjust: none;
+    background: CanvasText;
   }
 }
 
@@ -1349,6 +2124,11 @@ body.editing .Sparks .Spark {
   padding-bottom: 4px;
   background: linear-gradient(transparent, var(--edge-shade));
   transform: translateY(-100%);
+}
+
+/* in the sidebar as wide as the rows, whose list has room for their focus rings */
+.Rail > .ScrollEdge {
+  clip-path: inset(0 4px);
 }
 
 .ScrollEdge__more {
@@ -1386,7 +2166,8 @@ body.editing .Sparks .Spark {
 @media (prefers-reduced-motion: reduce) {
   .ScrollEdge__more,
   .Spark--reveal,
-  .Section--reveal {
+  .Section--reveal,
+  .Reveal {
     animation: none;
   }
 
@@ -1400,16 +2181,24 @@ body.editing .Sparks .Spark {
     outline-color: var(--accent-mark);
   }
 
+  .Reveal {
+    box-shadow: inset 0 0 0 3px var(--accent-mark);
+  }
+
+  .Row--active.Reveal {
+    box-shadow: inset 0 0 0 3px var(--on-accent);
+  }
+
   .Spark,
   .Sparks .Spark:hover {
     transition: none;
     transform: none;
   }
 
-  .Trash,
-  .Trash--over,
-  .Trash--over .icon,
-  .Trash--gulp {
+  .BarButton,
+  .BarButton--over,
+  .BarButton--over .icon,
+  .BarButton--gulp {
     transition: none;
     transform: none;
     animation: none;
@@ -1519,21 +2308,17 @@ body.editing .Sparks .Spark {
   margin-bottom: 16px;
 }
 
-.Setting > label {
+.Setting > :is(label, .Setting__name) {
   color: var(--muted);
   font-weight: 500;
 }
 
-/* A built-in view: its icon and name as it came, as in the sidebar */
+/* a built-in entry: its icon and name, as in the sidebar */
 .ViewName .icon {
   width: 16px;
   height: 16px;
   margin-right: 6px;
   vertical-align: -3px;
-}
-
-.Renamed {
-  font-weight: 400;
 }
 
 .Segmented {
@@ -1563,9 +2348,16 @@ body.editing .Sparks .Spark {
   cursor: default;
 }
 
+/* the chosen part: the same look as a selected spark */
 .Segmented button[aria-pressed='true'] {
-  background: var(--raised);
+  background: color-mix(in srgb, var(--accent-mark) 14%, var(--surface));
+  box-shadow: inset 0 0 0 2px var(--accent-mark);
   color: var(--text);
+}
+
+/* around its line, not on it */
+.Segmented button[aria-pressed='true']:focus-visible {
+  outline-offset: 2px;
 }
 
 .Segmented .icon {
@@ -1580,6 +2372,128 @@ body.editing .Sparks .Spark {
 
 .Segmented button[aria-pressed='true'] .Segmented__warn {
   display: none;
+}
+
+/* the sidebar's switch between views and labels. Which list is below stays in sight however far
+   it's scrolled, and not under the shade there */
+.Side {
+  position: sticky;
+  z-index: 4;
+  top: 0;
+  flex-shrink: 0;
+  margin: 0 0 8px;
+  background: none; /* its own is ::after: ::before keeps the list's shade out of the round corners */
+}
+
+.Side::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: -8px -6px -6px;
+  background: var(--bg);
+}
+
+.Side::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+
+/* icon and word exactly over those of the entries below (its track has 3px of its own). Both parts
+   have the same room on the left, and share what's left over on the right */
+.Side button {
+  flex: 1 1 auto;
+  justify-content: flex-start;
+  gap: 9px;
+  padding: 0 10px;
+  transition: transform 0.15s;
+
+  --grow: 1.08;
+}
+
+.Side .icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+/* what's dragged can be held over the other list to open it */
+.dragging .Side button[aria-pressed='false']:not(.Side--over) {
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+/* ---------- what takes the thing held: all look the same, and the same under it ---------- */
+.Side--takes button[aria-pressed='false'] {
+  box-shadow: inset 0 0 0 1px var(--accent-mark);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+/* the open list doesn't take it: only its line stays */
+.Side--takes button[aria-pressed='true'] {
+  background: var(--surface);
+}
+
+/* how much each grows under it */
+.Row,
+.Skeleton,
+.Spark {
+  --grow: 1.04;
+}
+
+.dragging .Row,
+.dragging .AddRow {
+  transition: transform 0.15s;
+}
+
+.Side button.Side--over,
+.Skeleton--target.Row--drop,
+.Rail .Row.Row--drop,
+.Sparks .Spark.Spark--twin {
+  z-index: 2;
+  border-color: var(--accent-mark);
+  outline: 0;
+  background: var(--accent);
+  color: var(--on-accent);
+  transform: scale(var(--grow));
+}
+
+/* the dashed + has no line inside its border: the border turns solid */
+.Side button.Side--over,
+.Rail .Row.Row--drop,
+.Sparks .Spark.Spark--twin {
+  box-shadow: inset 0 0 0 1px var(--accent-mark);
+}
+
+.Skeleton--target.Row--drop {
+  border-style: solid;
+}
+
+.Rail .Row.Row--drop *,
+.Sparks .Spark.Spark--twin .Text * {
+  color: inherit;
+}
+
+.Side--over .icon,
+.Rail .Row--drop .icon {
+  animation: wiggle 0.35s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .Side--over .icon,
+  .Rail .Row--drop .icon {
+    animation: none;
+  }
+
+  .Button.ViewFilter,
+  .Side button,
+  .dragging .Row,
+  .dragging .AddRow {
+    transition: none;
+  }
 }
 
 .Swatches {
@@ -1620,31 +2534,31 @@ body.editing .Sparks .Spark {
 }
 
 .Swatch[data-value='firedial'] i {
-  background: #c2410c;
+  background: var(--firedial);
 }
 
 .Swatch[data-value='rose'] i {
-  background: #be123c;
+  background: var(--rose);
 }
 
 .Swatch[data-value='berry'] i {
-  background: #a3307a;
+  background: var(--berry);
 }
 
 .Swatch[data-value='violet'] i {
-  background: #6d28d9;
+  background: var(--violet);
 }
 
 .Swatch[data-value='ocean'] i {
-  background: #1d4ed8;
+  background: var(--ocean);
 }
 
 .Swatch[data-value='teal'] i {
-  background: #0f766e;
+  background: var(--teal);
 }
 
 .Swatch[data-value='forest'] i {
-  background: #166534;
+  background: var(--forest);
 }
 
 /* the custom color: a hexagon, its value underneath, the honeycomb to pick from */
@@ -1710,7 +2624,6 @@ body.editing .Sparks .Spark {
 .Hex:hover,
 .Hex:focus-visible {
   z-index: 1;
-  outline: 0;
   transform: scale(1.12);
 }
 
@@ -1747,7 +2660,7 @@ body.editing .Sparks .Spark {
 .Stepper input {
   flex: 1;
   min-width: 0;
-  accent-color: var(--accent-mark);
+  accent-color: var(--focus); /* lighter in dark: beside a dark color, Chrome makes the rest of the line white */
 }
 
 .Stepper output {
@@ -1800,6 +2713,12 @@ body.editing .Sparks .Spark {
 }
 
 /* ---------- context menu ---------- */
+
+/* its landmark is there only while it's open */
+section:has(> .ContextMenu[hidden]) {
+  display: none;
+}
+
 .ContextMenu {
   position: fixed;
   z-index: 100;
@@ -1809,7 +2728,8 @@ body.editing .Sparks .Spark {
   border-radius: 14px;
   background: var(--surface);
   color: var(--text);
-  box-shadow: 0 16px 40px rgb(0 0 0 / 16%);
+  box-shadow: 0 16px 40px var(--shade);
+  outline: 0;
   user-select: none;
 }
 
@@ -1831,7 +2751,6 @@ body.editing .Sparks .Spark {
 .ContextMenu__item:hover,
 .ContextMenu__item:focus-visible {
   background: var(--surface-2);
-  outline: none;
 }
 
 .ContextMenu__item:disabled,
@@ -1839,6 +2758,12 @@ body.editing .Sparks .Spark {
   background: none;
   color: var(--disabled);
   cursor: default;
+}
+
+.ContextMenu__item span {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .ContextMenu__item .icon {
@@ -1857,12 +2782,12 @@ body.editing .Sparks .Spark {
   border-radius: 22px;
   background: var(--surface);
   color: var(--text);
-  box-shadow: 0 24px 64px rgb(0 0 0 / 22%);
+  box-shadow: 0 24px 64px var(--shade-deep);
   outline: 0;
 }
 
 .Modal::backdrop {
-  background: rgb(10 10 14 / 38%);
+  background: var(--backdrop);
   backdrop-filter: blur(3px);
 }
 
@@ -1886,17 +2811,18 @@ body.editing .Sparks .Spark {
   overflow: auto;
 }
 
+.Modal__body:focus-visible {
+  outline-offset: -2px; /* or the dialog's edge would cut it off */
+}
+
 /* dialogs with label fields keep one height while their lists open and close */
 .Modal--steady form {
   height: min(var(--steady, 680px), calc(100vh - 34px));
 }
 
-#labelModal {
-  --steady: 480px;
-}
-
 .Modal__head {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: space-between;
   min-height: 32px;
@@ -1919,21 +2845,11 @@ body.editing .Sparks .Spark {
   color: var(--accent-mark);
 }
 
-/* About: the name as big as the logo in the group sidebar, centered, the close button aside */
+/* About: the logo as its title, as big as in the group sidebar, centered, the close button aside */
 .Modal--hero .Modal__head {
   position: relative;
   justify-content: center;
   margin-bottom: 16px;
-}
-
-.Modal--hero .Modal__title {
-  gap: 0.33em;
-  font-size: 30px;
-}
-
-.Modal--hero .Modal__title .icon {
-  width: 1.33em;
-  height: 1.33em;
 }
 
 .Modal--hero .Modal__close {
@@ -1961,6 +2877,25 @@ body.editing .Sparks .Spark {
 /* two lines, as the question after it: nothing jumps between them */
 #welcomeModal .Modal__text {
   min-height: 2lh;
+}
+
+/* the user's own words in a sentence of FireDial's, see ui/usertext.ts. No padding above or below: no
+   line gets higher. A press on a button stays the button's, whose words may be put in anew meanwhile */
+.UserText {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  font: inherit;
+  box-decoration-break: clone;
+}
+
+button .UserText {
+  pointer-events: none;
+}
+
+/* on the accent: away from the text's color, so it reads no worse */
+:is(.BarButton--armed, .BarButton--over, .SuggestItem--active) .UserText {
+  background: color-mix(in srgb, var(--off-accent) 18%, transparent);
 }
 
 .TextLink {
@@ -1994,10 +2929,50 @@ body.editing .Sparks .Spark {
   flex-direction: column;
 }
 
-.Modal progress {
+/* drawn here, as Firefox's own bar is white on dark */
+progress {
+  appearance: none;
   width: 100%;
-  height: 8px;
-  accent-color: var(--accent-mark);
+  height: 6px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 3px;
+  background: var(--border);
+}
+
+progress::-webkit-progress-bar {
+  background: none;
+}
+
+progress::-webkit-progress-value {
+  background: var(--accent-mark);
+}
+
+progress::-moz-progress-bar {
+  background: var(--accent-mark);
+}
+
+/* how much there is to do isn't known: a part of the bar wanders */
+progress:indeterminate {
+  background: linear-gradient(var(--accent-mark) 0 0) 0 0 / 30% 100% no-repeat var(--border);
+  animation: wander 1.4s ease-in-out infinite alternate;
+}
+
+progress:indeterminate::-moz-progress-bar {
+  background: none;
+}
+
+@keyframes wander {
+  to {
+    background-position: 100% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  progress:indeterminate {
+    background-size: 100% 100%;
+    animation: none;
+  }
 }
 
 .Drop {
@@ -2096,15 +3071,14 @@ body.editing .Sparks .Spark {
   background: var(--accent-hover);
 }
 
-/* Sync: status and account as the labels of their rows, the dot on Edit when sync waits for a
-   sign-in, the first sync's choice */
-.SyncLabel {
+/* Sync: the status, the dot on Edit when sync waits for a sign-in, the first sync's choice */
+.SyncStatus {
   color: var(--muted);
   font-weight: 500;
   overflow-wrap: anywhere;
 }
 
-.SyncLabel.SyncStatus--alert {
+.SyncStatus--alert {
   color: var(--accent-mark);
   font-weight: 600;
 }
@@ -2172,6 +3146,10 @@ body.editing .Sparks .Spark {
   color: var(--accent-mark);
 }
 
+#welcomeExamples:not(.Button--warn) .icon {
+  display: none;
+}
+
 /* in Settings, every ! in one column; the names stay centered like the other buttons' */
 .Options .Button--warn {
   position: relative;
@@ -2189,7 +3167,7 @@ body.editing .Sparks .Spark {
 /* ---------- about ---------- */
 .Keys {
   display: grid;
-  grid-template-columns: 12rem 1fr; /* fixed, so the descriptions of both lists line up */
+  grid-template-columns: 13rem 1fr; /* fixed, so the descriptions of both lists line up */
   gap: 12px 24px;
   margin: 0;
   align-items: center;
@@ -2264,8 +3242,14 @@ kbd {
   border-radius: 22px 22px 0 0;
 }
 
-.Dropdown--open .Dropdown__chevron {
+.Dropdown--open .Dropdown__chevron,
+.BarButton .Dropdown__chevron {
   transform: rotate(180deg);
+}
+
+/* the bar's menu opens upward: closed the chevron points there, open back down */
+.Dropdown--open .BarButton .Dropdown__chevron {
+  transform: none;
 }
 
 /* what the choice is about, muted like the search's magnifier */
@@ -2273,16 +3257,25 @@ kbd {
   color: var(--muted);
 }
 
+/* nothing to choose here: greyed like Edit view */
+.Dropdown__button:disabled,
+.Dropdown__button:disabled .icon {
+  border-color: var(--border);
+  color: var(--disabled);
+  cursor: default;
+}
+
 .Dropdown__list,
 .Suggest {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--row-gap);
   padding: 4px 6px 8px;
   border: 2px solid var(--accent-mark);
   border-top: 0;
   background: var(--surface);
-  box-shadow: 0 16px 40px rgb(0 0 0 / 14%);
+  box-shadow: 0 16px 40px var(--shade);
+  clip-path: inset(0 -60px -60px); /* no shadow on the button, or it would be darker than its list */
 }
 
 .Dropdown__list {
@@ -2312,7 +3305,6 @@ kbd {
 
 .Dropdown__option:hover,
 .Dropdown__option:focus-visible {
-  outline: 0;
   background: var(--surface-2);
 }
 
@@ -2320,6 +3312,37 @@ kbd {
   background: var(--accent);
   box-shadow: inset 0 0 0 1px var(--accent-mark);
   color: var(--on-accent);
+}
+
+.Dropdown__part .Dropdown__option:disabled {
+  background: none;
+  box-shadow: none;
+  color: var(--disabled);
+  cursor: default;
+}
+
+.Dropdown__part .Dropdown__option[aria-selected='true']:disabled {
+  background: var(--surface-2);
+}
+
+/* a list of several parts, each with its head */
+.Dropdown__part {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: var(--row-gap);
+}
+
+.Dropdown__part + .Dropdown__part {
+  margin-top: 6px;
+  border-top: 1px solid var(--border);
+}
+
+.Dropdown__head {
+  padding: 8px 12px 2px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
 }
 
 .Dropdown--open.Dropdown--up .Dropdown__button {
@@ -2333,6 +3356,8 @@ kbd {
   border-top: 2px solid var(--accent-mark);
   border-bottom: 0;
   border-radius: 22px 22px 0 0;
+  box-shadow: 0 -16px 40px var(--shade);
+  clip-path: inset(-60px -60px 0);
 }
 
 .BootError {
@@ -2345,8 +3370,8 @@ kbd {
 
 /* ---------- narrow windows ---------- */
 
-/* too narrow for the search bar to pass the Edit button */
-@media (width >= 701px) and (width <= 1120px) {
+/* too narrow for the search bar and the button beside it to pass the Edit button */
+@media (width >= 701px) and (width <= 1480px) {
   .App:not(.App--options) .Top {
     padding-right: 120px;
   }
@@ -2357,28 +3382,37 @@ kbd {
     grid-template-columns: var(--rail) minmax(0, 1fr);
   }
 
-  .App--options .Bars {
-    right: calc(var(--options) + 24px + var(--scrollbar));
+  /* the settings lie over the page here: the top keeps clear of them */
+  .App--options .Top {
+    padding-right: calc(var(--options) + var(--scrollbar));
   }
 
-  /* the settings lie over the page here: the top keeps clear of them like the bars */
-  .App--options .Top {
-    padding-right: calc(var(--options) + 24px);
+  /* and the sparks, as long as one of them has the room */
+  .App--options .Main {
+    padding-right: min(calc(var(--options) + var(--scrollbar)), calc(100% - 90px - var(--side)));
+  }
+
+  .App--options :is(.Sparks:not(.Sparks--twins), .Twins) {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--tile-min)), 1fr));
   }
 
   .Options {
     position: fixed;
-    inset: 0 0 0 auto;
+    inset: 0 0 calc(var(--bars) + 20px) auto; /* above the bars, which need the whole width */
     z-index: 40;
     width: min(var(--options), 100vw);
-    box-shadow: 0 0 40px rgb(0 0 0 / 22%);
+    border-bottom: 1px solid var(--border);
+    box-shadow: 0 0 40px var(--shade-deep);
   }
 }
 
 @container (max-width: 460px) {
-  .Top,
-  .Main {
+  .Top {
     padding-inline: 12px;
+  }
+
+  .Main {
+    padding-inline: 12px var(--scrollbar);
   }
 }
 
@@ -2411,7 +3445,11 @@ kbd {
     height: 44px;
   }
 
-  .GroupPick {
+  .SearchCount {
+    display: none; /* its room is the chips' */
+  }
+
+  .ViewPick {
     display: block;
   }
 
@@ -2420,51 +3458,17 @@ kbd {
   }
 
   .Main {
-    padding-inline: 12px;
+    padding-inline: 12px var(--scrollbar);
   }
 }
 
 /* ---------- labels ---------- */
 
 /* a chip's colors: grey, the accent, or the label's own color */
-.Chip,
-.Dot {
+.Chip {
   --chip-bg: var(--surface-2);
   --chip-text: var(--muted);
-}
 
-[data-label-color='solid'] .Chip,
-[data-label-color='solid'] .Dot {
-  --chip-bg: var(--accent);
-  --chip-text: var(--on-accent);
-}
-
-[data-label-color='colorful'] .Chip,
-[data-label-color='colorful'] .Dot {
-  --chip-bg: var(--chip, var(--surface-2));
-  --chip-text: var(--on-chip, var(--text));
-}
-
-.Dot {
-  width: 8px;
-  height: 8px;
-  flex-shrink: 0;
-  border-radius: 50%;
-  background: var(--chip-bg);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 15%, transparent);
-}
-
-.Chips {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 4px;
-  max-height: 44px;
-  margin-top: 4px;
-  overflow: hidden;
-}
-
-.Chip {
   display: inline-block;
   max-width: 100%;
   padding: 1px 7px;
@@ -2480,6 +3484,63 @@ kbd {
   cursor: pointer;
 }
 
+[data-label-color='solid'] .Chip {
+  --chip-bg: var(--accent);
+  --chip-text: var(--on-accent);
+}
+
+[data-label-color='colorful'] .Chip {
+  --chip-bg: var(--chip, var(--surface-2));
+  --chip-text: var(--on-chip, var(--text));
+}
+
+/* a text in a filter or search. Beside colorful labels it has the accent, which no label has */
+[data-label-color='colorful'] .SearchChip--text {
+  --chip-bg: var(--accent);
+  --chip-text: var(--on-accent);
+}
+
+/* with one color for all labels it's inverted: it may be why there's no match */
+[data-label-color='solid'] .SearchChip--text {
+  --chip-bg: var(--on-accent);
+  --chip-text: var(--accent);
+}
+
+[data-label-color='monochrome'] .SearchChip--text {
+  --chip-bg: var(--text);
+  --chip-text: var(--bg);
+}
+
+.SearchChip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.SearchChip .icon {
+  flex: none;
+  width: 11px;
+  height: 11px;
+}
+
+.Chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+  margin-top: 4px;
+  overflow: hidden;
+}
+
+/* on a spark they take one line, so all sparks are as high; only the first is cut short if need be */
+.Sparks .Chips {
+  flex-wrap: nowrap;
+}
+
+.Sparks .Chip:not(:first-child),
+.Sparks .Chip--more {
+  flex: none;
+}
+
 [data-labels='off'] .Sparks .Chips {
   display: none;
 }
@@ -2489,25 +3550,26 @@ kbd {
   justify-content: flex-start;
 }
 
-/* the chips in the edit dialog: always shown, with a button to remove each */
-.Modal .Chips {
-  justify-content: flex-start;
-  max-height: none;
-  margin: 0 0 8px;
+/* the first label's text starts where the title does */
+[data-titles='on'][data-layout='wide'] .Sparks .Chips,
+[data-titles='on'][data-layout='list'] .Sparks .Chips {
+  margin-left: -7px; /* a chip's padding */
 }
 
-.Modal .Chip {
+/* in a label filter and the search each chip has a button to remove it */
+.PickChip {
+  flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  padding: 2px 4px 2px 9px;
+  gap: 0;
+  padding: 0 6px 0 0;
   font-size: 12.5px;
   cursor: default;
 }
 
 .Chip__remove {
   display: flex;
-  padding: 2px;
+  padding: 3px;
   border: 0;
   border-radius: 50%;
   background: none;
@@ -2516,12 +3578,41 @@ kbd {
 }
 
 .Chip__remove .icon {
+  flex: none;
   width: 12px;
   height: 12px;
 }
 
 .Chip__remove:hover {
   background: color-mix(in srgb, currentcolor 20%, transparent);
+}
+
+/* a chip that's new or changed over, once, in its own color (a grey one in its text's) */
+.Chip--reveal {
+  --glow: var(--chip-bg);
+
+  position: relative;
+  z-index: 1;
+  animation: reveal-chip 1s ease-in-out;
+}
+
+[data-label-color='monochrome'] .Chip--reveal:not(.SearchChip--text) {
+  --glow: var(--chip-text);
+}
+
+@keyframes reveal-chip {
+  35% {
+    box-shadow:
+      0 0 0 3px var(--glow),
+      0 0 14px 4px var(--glow);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .Chip--reveal {
+    box-shadow: 0 0 0 3px var(--glow);
+    animation: none;
+  }
 }
 
 .Field__error {
@@ -2540,34 +3631,27 @@ kbd {
   height: 14px;
 }
 
-/* Delete and Labels side by side on the left of the bars */
+/* ---------- label filters: Label all, Edit view, a spark's labels ---------- */
 
-/* narrow: the actions go on more rows rather than squeeze their words, Delete stays on the bottom one */
-.BarStart {
+/* the chips and the text wrap inside one box, the labels to choose from are its lower half */
+.Pick {
+  position: relative;
   display: flex;
-  flex: 1 1 0;
-  flex-wrap: wrap-reverse;
-  gap: 8px;
-  min-width: min-content; /* Delete never slides under Undo: the bars wrap first */
-  pointer-events: none;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
 }
 
-.BarStart > * {
-  white-space: nowrap;
-}
-
-.LabelBulk {
-  height: 40px;
-  pointer-events: auto;
-}
-
-/* a field of label chips: the chips and the text wrap inside one box, the list hangs below it like the search's */
 .ChipField__box {
+  flex: none;
   flex-wrap: wrap;
   gap: 4px;
   height: auto;
   min-height: 42px;
+  max-height: 40%;
   padding: 4px 6px;
+  border-radius: 12px 12px 0 0;
+  overflow: auto;
   cursor: text;
 }
 
@@ -2577,17 +3661,267 @@ kbd {
   padding: 0 6px;
 }
 
-.ChipField__list {
-  position: static; /* in the flow, all of it: the dialog scrolls, never the list inside it */
-  border-width: 1px;
-  border-radius: 0 0 12px 12px;
-  box-shadow: none;
+.PickChip .SearchChip {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  max-width: 200px;
+  padding: 4px 4px 4px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: inherit;
+  font-family: var(--font);
+  font-size: 12.5px;
+  font-weight: inherit;
+  line-height: inherit;
+  white-space: nowrap;
+  cursor: pointer;
 }
 
-.ChipField:has(.ChipField__list:not([hidden])) .ChipField__box {
-  border-bottom-color: transparent;
-  border-radius: 12px 12px 0 0;
-  box-shadow: none;
+.PickChip .SearchChip:is([data-text], [data-among]) {
+  cursor: default;
+}
+
+/* the ring is around the whole chip, its × included */
+.PickChip .SearchChip:focus {
+  outline: none;
+}
+
+.PickChip:has(.SearchChip:focus) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* the search's one line would cut it off */
+.SearchChips .PickChip:has(.SearchChip:focus) {
+  outline-offset: -2px;
+}
+
+/* a label only some of the marked sparks have: on how many */
+.Pick .SearchChip small {
+  flex: none;
+  font-size: inherit;
+  font-weight: 400;
+}
+
+.PickList {
+  flex: 1;
+  min-height: 0;
+  padding: 6px var(--scrollbar) 6px 6px;
+  border: 1px solid var(--border);
+  border-top: 0;
+  border-radius: 0 0 12px 12px;
+  overflow: auto;
+}
+
+.PickRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+  padding: 0 4px 0 10px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.PickRow:hover {
+  background: var(--surface-2);
+}
+
+.PickRow > .icon {
+  flex: none;
+  color: var(--muted);
+}
+
+.PickRow > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.PickRow--on > span {
+  font-weight: 600;
+}
+
+.PickRow small {
+  color: var(--muted);
+}
+
+.PickSigns {
+  display: flex;
+  gap: 4px;
+}
+
+/* a text typed as a row of its own, and a new label: they can't be left out, so there's no minus */
+.PickRow--text .PickSigns,
+.PickSigns--one {
+  padding-right: 34px;
+}
+
+.PickSigns button {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.PickSigns button:hover {
+  border-color: var(--accent-mark);
+  color: var(--text);
+}
+
+.PickSigns button[aria-pressed='true'] {
+  border-color: var(--accent-mark);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.PickSigns .icon {
+  width: 14px;
+  height: 14px;
+}
+
+/* what Enter takes */
+.PickRow--lit,
+.PickRow--lit:hover {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent-mark);
+}
+
+.PickRow kbd {
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--muted);
+  font: 12px var(--font);
+}
+
+/* Edit view and Label all: one height and one list, which alone scrolls */
+#viewModal,
+#labelModal {
+  --steady: min(1100px, calc(100vh - 112px));
+}
+
+#viewModal .Modal__body,
+#labelModal .Modal__body {
+  overflow: hidden;
+}
+
+#viewModal .Sections,
+#viewSection,
+#viewSection .Setting {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+#viewModal .Sections {
+  gap: 28px;
+}
+
+#viewSection .Setting {
+  gap: 12px;
+}
+
+.FilterCount {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+/* Label all, one spark after the other: which one it is */
+.LabelSpark {
+  display: flex;
+  flex: none;
+  padding-bottom: 6px;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.LabelSpark .Thumb {
+  flex: none;
+  width: 32px;
+  height: 32px;
+}
+
+.LabelSpark .Letter {
+  font-size: 15px;
+}
+
+.LabelSpark .Text {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  text-align: left;
+}
+
+.LabelSpark .Host {
+  display: block;
+}
+
+.LabelSpark .Host,
+.LabelSpark small {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* Next becomes Done on the last one: Previous stays where it is */
+#labelSave {
+  min-width: 76px;
+}
+
+/* Edit spark: labels on the right, as high as the rest on the left: their list alone scrolls */
+#sparkModal {
+  --steady: 700px;
+
+  width: min(920px, calc(100vw - 32px));
+}
+
+#sparkModal .Sections {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  flex: 1;
+  gap: 28px 32px;
+  min-height: 0;
+}
+
+#sparkLabelSection {
+  grid-area: 1 / 2 / span 2;
+  min-height: 0;
+}
+
+#sparkLabelSection .Setting {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+
+/* no room for two columns */
+@media (width <= 860px) {
+  #sparkModal .Sections {
+    display: flex;
+    flex: none;
+  }
+
+  #sparkPick {
+    flex: none;
+    height: 360px;
+  }
 }
 
 /* Work going on (sync, icons, previews): its cards stay until done, where the notifications
@@ -2615,12 +3949,94 @@ kbd {
   background: var(--surface);
   color: var(--text);
   font-weight: 600;
-  box-shadow: 0 10px 30px rgb(0 0 0 / 22%);
+  box-shadow: 0 10px 30px var(--shade-deep);
 }
 
 .RefreshCard progress {
   grid-column: 1 / -1;
-  width: 100%;
-  height: 8px;
-  accent-color: var(--accent-mark);
+}
+
+/* ---------- a page without sparks ---------- */
+
+/* in its upper third, where the eye is, and in the middle of where the sparks would be: beside the
+   settings it moves with them; clicks, drops and the menu go through to the page */
+.Empty {
+  position: absolute;
+  inset: 20px var(--scrollbar) 0 var(--side);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding-top: max(60px, 33vh - 215px);
+  color: var(--muted);
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 40px;
+  pointer-events: none;
+}
+
+/* here the settings lie over the page: it stays clear of them, as the sparks do */
+@media (width <= 1000px) {
+  .App--options .Empty {
+    padding-right: var(--options);
+    text-align: center;
+  }
+}
+
+/* the welcome says what to do, and would cover half of it */
+body:has(#welcomeModal[open]) .Empty {
+  visibility: hidden;
+}
+
+.Empty .icon {
+  width: 128px;
+  height: 128px;
+}
+
+/* where chips are measured, out of sight */
+.ChipRuler {
+  position: absolute;
+  display: flex;
+  width: max-content;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+
+.ChipRuler .Chip {
+  flex: none;
+}
+
+/* ---------- a button while it's pressed ---------- */
+
+/* the same for all: its own color, 16% toward the text's; on the accent toward --off-accent. Nothing
+   moves. Sparks and the entries of the sidebar open at once: they need none. */
+:is(
+    .Button,
+    .BarButton,
+    .IconButton,
+    .Strip,
+    .AddRow,
+    .Dropdown__option,
+    .ContextMenu__item,
+    .Chip__remove,
+    .History button,
+    .Segmented button,
+    .PickSigns button
+  ):active:not(:disabled),
+:is(.Swatch, .Hex):active i {
+  --press: color-mix(in srgb, var(--toward, var(--text)) 16%, transparent);
+
+  background-image: linear-gradient(var(--press), var(--press));
+}
+
+:is(
+  .Button--primary,
+  .EditToggle[aria-pressed='true'],
+  .BarButton--armed,
+  .EditSpark,
+  .Dropdown__option[aria-selected='true'],
+  .PickSigns button[aria-pressed='true']
+) {
+  --toward: var(--off-accent);
 }

@@ -5,6 +5,7 @@ import { allocView, emptyDoc, LimitError, LIMITS, moveViews, SparkId } from './m
 import {
   addTo,
   arrange,
+  arrangeViews,
   carries,
   deleteView,
   knownLabels,
@@ -17,10 +18,11 @@ import {
   normalizeOrders,
   removeFrom,
   renameView,
-  splitLabels,
-  ViewId
+  toLabelName,
+  ViewId,
+  viewsOfLabel
 } from './model.ts'
-import type { Item, Rule, Shelf, View } from './model.ts'
+import type { Item, Filter, Shelf, View, ViewSort } from './model.ts'
 
 const name = (text: string): LabelName => LabelName.parse(text)
 
@@ -29,17 +31,17 @@ function spark(id: number, title: string, labels: string[] = [], url = `https://
 }
 
 let nextView = 0
-function view(title: string, rule: Partial<Record<keyof Rule, string[] | boolean>> = {}): View {
+function view(title: string, rule: Partial<Record<keyof Filter, string[] | boolean>> = {}): View {
   const made = makeView(ViewId.parse(nextView++), 'normal', name(title))
-  const list = (key: 'include' | 'exclude'): LabelName[] => {
+  const list = (key: 'include' | 'exclude' | 'words'): LabelName[] => {
     const value = rule[key]
     return Array.isArray(value) ? value.map(name) : []
   }
-  made.rule = { all: rule.all === true, include: list('include'), exclude: list('exclude') }
+  made.rule = { all: rule.all === true, include: list('include'), exclude: list('exclude'), words: list('words'), order: [] }
   return made
 }
 
-const builtIns = (): View[] => [makeView(ViewId.parse(nextView++), 'all', name('All')), makeView(ViewId.parse(nextView++), 'unlabeled', name('Unlabeled'))]
+const builtIns = (): View[] => [makeView(ViewId.parse(nextView++), 'all', name('All'))]
 
 const titles = (sparks: readonly Item[]): string[] => sparks.map((each) => each.title)
 
@@ -67,6 +69,31 @@ const shown = (of: Shelf<Item>, title: string): string[] => {
   return titles(membersOf(of, found))
 }
 
+const viewsBy = (views: View[], labels: string[], label: string): string[] =>
+  viewsOfLabel(views, { title: 'Timetable', url: 'https://bus.example/', labels: labels.map(name) }, name(label)).map((each) => each.title)
+
+test('a label belongs to the views it shows the spark in: by their title or their included labels', () => {
+  const views = [view('Transport', { include: ['bus', 'train'] }), view('Foo'), view('Bar', { include: ['foo'] })]
+  assert.deepEqual(viewsBy(views, ['foo', 'bus'], 'bus'), ['Transport'])
+  assert.deepEqual(viewsBy(views, ['foo', 'bus'], 'FOO'), ['Foo', 'Bar'], 'in the order given, whatever the case')
+  assert.deepEqual(viewsBy(views, ['foo', 'car'], 'car'), [], 'a label no view uses')
+})
+
+test('a label belongs to no view that leaves the spark out', () => {
+  const views = [view('Both', { all: true, include: ['a', 'b'] }), view('Less', { include: ['a'], exclude: ['c'] })]
+  assert.deepEqual(viewsBy(views, ['a'], 'a'), ['Less'], 'Both needs b too')
+  assert.deepEqual(viewsBy(views, ['a', 'b'], 'a'), ['Both', 'Less'])
+  assert.deepEqual(viewsBy(views, ['a', 'c'], 'a'), [], 'c takes it out')
+  assert.deepEqual(viewsBy(views, ['a', 'c'], 'c'), [])
+})
+
+test("a view of all sparks and the built-in views belong to no label but the view's own", () => {
+  const views = [...builtIns(), view('Rest', { all: true, exclude: ['c'] })]
+  assert.deepEqual(viewsBy(views, ['a'], 'a'), [])
+  assert.deepEqual(viewsBy(views, ['All', 'Rest'], 'All'), [])
+  assert.deepEqual(viewsBy(views, ['All', 'Rest'], 'rest'), ['Rest'])
+})
+
 test('a topic view shows the sparks that carry its title, whatever the case', () => {
   const work = view('work')
   assert.deepEqual(shown(shelf(work), 'work'), ['GitHub', 'Docs'])
@@ -93,6 +120,27 @@ test('base None without included labels shows only its own sparks', () => {
   assert.deepEqual(shown(shelf(view('Fun', { exclude: ['work'] })), 'Fun'), [])
 })
 
+test('words are found in the title, the URL and the labels: base None shows those with any, base All needs all', () => {
+  const sparks = [
+    spark(0, 'Rome', ['trip']),
+    spark(1, 'Bus'),
+    spark(2, 'Map', ['bus to rome']),
+    spark(3, 'Cat', [], 'https://ROME.example/bus'),
+    spark(4, 'Dog')
+  ]
+  const views = [view('Any', { words: ['rome', 'bus'] }), view('Both', { all: true, words: ['rome', 'BUS'] })]
+  assert.deepEqual(shown({ views, sparks }, 'Any'), ['Rome', 'Bus', 'Map', 'Cat'])
+  assert.deepEqual(shown({ views, sparks }, 'Both'), ['Map', 'Cat'])
+  const mixed = [
+    view('Either', { include: ['trip'], words: ['cat'] }),
+    view('Needs', { all: true, include: ['trip'], words: ['rome'] }),
+    view('Less', { all: true, exclude: ['trip'], words: ['rome'] })
+  ]
+  assert.deepEqual(shown({ views: mixed, sparks }, 'Either'), ['Rome', 'Cat'])
+  assert.deepEqual(shown({ views: mixed, sparks }, 'Needs'), ['Rome'])
+  assert.deepEqual(shown({ views: mixed, sparks }, 'Less'), ['Map', 'Cat'])
+})
+
 test('a spark put into a view shows there even when the rule leaves it out', () => {
   const home = view('Home', { all: true, exclude: ['work'] })
   const of = shelf(home)
@@ -102,43 +150,10 @@ test('a spark put into a view shows there even when the rule leaves it out', () 
   assert.deepEqual(shown(of, 'Home'), ['GitHub', 'Jira', 'Netflix', 'Shop', 'Recipe'])
 })
 
-test('All shows everything, Unlabeled the sparks without any label', () => {
+test('All shows every spark', () => {
   const of = shelf(view('Work'))
   of.sparks.push(spark(6, 'Blank'))
   assert.deepEqual(shown(of, 'All'), ['GitHub', 'Jira', 'Netflix', 'Shop', 'Docs', 'Recipe', 'Blank'])
-  assert.deepEqual(shown(of, 'Unlabeled'), ['Blank'])
-})
-
-test('Offline shows the sparks whose URL was found offline, and none without that', () => {
-  const of = shelf()
-  const offline = makeView(ViewId.parse(nextView++), 'offline', name('Offline'))
-  of.views.push(offline)
-  assert.deepEqual(titles(membersOf(of, offline)), [])
-  of.offline = new Set(['https://jira.example', 'https://recipe.example', 'https://gone.example'])
-  assert.deepEqual(titles(membersOf(of, offline)), ['Jira', 'Recipe'])
-  // Adding gives no label, and removing takes none.
-  const jira = of.sparks[1]
-  assert.ok(jira)
-  assert.equal(addTo([jira], offline), 0)
-  assert.deepEqual(removeFrom(offline, [jira]), { changed: 0, stillShown: 1 })
-  assert.deepEqual(jira.labels, [name('jira')])
-})
-
-test('Offline keeps its own order without knowing what it shows; sparks gone drop out', () => {
-  const of = shelf()
-  const offline = makeView(ViewId.parse(nextView++), 'offline', name('Offline'))
-  of.views.push(offline)
-  of.offline = new Set(['https://jira.example', 'https://recipe.example', 'https://netflix.example'])
-  moveInView(of, offline, [SparkId.parse(5)], SparkId.parse(1), false)
-  assert.deepEqual(titles(arrange(of, offline)), ['Recipe', 'Jira', 'Netflix'])
-  // The doc alone, as a commit has it: the order stays.
-  const doc = { views: of.views, sparks: of.sparks }
-  normalizeOrders(doc)
-  assert.deepEqual(offline.order, [5, 1, 2])
-  of.sparks = of.sparks.filter((each) => each.title !== 'Jira')
-  normalizeOrders(of)
-  assert.deepEqual(offline.order, [5, 2])
-  assert.deepEqual(titles(arrange(of, offline)), ['Recipe', 'Netflix'])
 })
 
 test('a view sorts by name, address or newest first, and keeps its own order for later', () => {
@@ -208,15 +223,14 @@ test('removing from a view takes its label and counts the sparks its rule still 
   assert.deepEqual(shown(of, 'Work'), ['GitHub'])
 })
 
-test('All and Unlabeled give and take no label', () => {
+test('All gives and takes no label', () => {
   const of = shelf()
-  const [all, unlabeled] = of.views
-  assert.ok(all && unlabeled)
+  const [all] = of.views
+  assert.ok(all)
   assert.equal(addTo(of.sparks, all), 0)
-  assert.equal(addTo(of.sparks, unlabeled), 0)
-  assert.equal(removeFrom(unlabeled, of.sparks).changed, 0)
-  assert.deepEqual(deleteView(of, all, true), [])
-  assert.equal(of.views.length, 2)
+  assert.equal(removeFrom(all, of.sparks).changed, 0)
+  deleteView(of, all, true)
+  assert.deepEqual([of.views.length, of.sparks.length], [1, 6])
 })
 
 test('renaming a view renames its label on sparks and in rules', () => {
@@ -229,25 +243,29 @@ test('renaming a view renames its label on sparks and in rules', () => {
   assert.deepEqual(morning.rule.include, ['Job'])
 })
 
-test('renaming onto another view title makes them one view', () => {
+test('renaming onto another view title: both stay, with one label', () => {
   const work = view('Work')
   const job = view('Job', { include: ['jira'] })
   const of = shelf(work, job)
-  const kept = renameView(of, work, 'job')
-  assert.equal(kept, job)
-  assert.equal(of.views.includes(work), false)
-  assert.deepEqual(shown(of, 'Job'), ['GitHub', 'Jira', 'Docs'])
+  renameView(of, work, 'job')
+  assert.equal(work.title, 'Job')
+  assert.ok(of.views.includes(work) && of.views.includes(job))
+  assert.deepEqual(titles(membersOf(of, work)), ['GitHub', 'Docs'])
+  assert.deepEqual(titles(membersOf(of, job)), ['GitHub', 'Jira', 'Docs'])
   assert.deepEqual(of.sparks[4]?.labels, ['Job', 'docs'])
 })
 
-test('a new view needs a free title', () => {
+test('a new view may be called like another one, spelled as the label is', () => {
   const of = shelf(view('Work'))
-  assert.throws(() => newView(of, ViewId.parse(99), 'WORK'), LimitError)
   assert.throws(() => newView(of, ViewId.parse(99), '  '), LimitError)
+  const second = newView(of, ViewId.parse(98), 'WORK')
+  assert.equal(second.title, 'Work')
+  assert.deepEqual(titles(membersOf(of, second)), ['GitHub', 'Docs'])
+  assert.equal(of.views.length, 3)
   assert.equal(newView(of, ViewId.parse(99), 'Trip to Rome').title, 'Trip to Rome')
 })
 
-test('deleting a view keeps its label, or takes its sparks along from everywhere', () => {
+test('deleting a view keeps its label, or takes all it shows along from everywhere', () => {
   const work = view('Work')
   const morning = view('Morning', { include: ['work'] })
   const of = shelf(work, morning)
@@ -256,14 +274,16 @@ test('deleting a view keeps its label, or takes its sparks along from everywhere
   const job = view('Job', { include: ['jira'] })
   of.views.push(job)
   addTo([of.sparks[0] ?? spark(9, 'x')], job)
-  assert.deepEqual(titles(deleteView(of, job, true)), ['GitHub'])
-  assert.deepEqual(titles(of.sparks), ['Jira', 'Netflix', 'Shop', 'Docs', 'Recipe'])
+  deleteView(of, job, true)
+  assert.deepEqual(titles(of.sparks), ['Netflix', 'Shop', 'Docs', 'Recipe'])
 })
 
-test('labels are free text, split by commas, each once whatever the case', () => {
-  assert.deepEqual(splitLabels(' Trip to  Rome, work,WORK ,, dev '), ['Trip to Rome', 'work', 'dev'])
-  assert.equal(labelProblem(''), 'A label needs a name')
-  assert.equal(labelProblem('a,b'), 'A label has no comma')
+test('a label is any text, whatever the characters, up to a length', () => {
+  assert.equal(labelProblem(''), 'Add a name')
+  for (const text of ['a, b', "'; DROP TABLE sparks; --", '<img src=x>', '__proto__', '+-', ',', '\\', '日本 🔥']) {
+    assert.equal(labelProblem(text), null, text)
+    assert.equal(toLabelName(text), text)
+  }
   assert.equal(labelProblem('x'.repeat(LIMITS.label)), null)
   assert.notEqual(labelProblem('x'.repeat(LIMITS.label + 1)), null)
 })
@@ -289,37 +309,68 @@ test('a new view sorts by name, by the address where a spark has no title, whate
   assert.deepEqual(titles(arrange(of, fresh)), ['', 'beta', 'Gamma'])
 })
 
-test('views move before or after another in the sidebar; unknown ids change nothing', () => {
+test.for(['manual', 'name'] as const)('views move before or after another in the sidebar; unknown ids change nothing (%s)', (sort) => {
   const doc = { ...emptyDoc(), sparks: [] }
+  doc.prefs.viewSort = sort
   const [a, b, c] = ['A', 'B', 'C'].map((title) => allocView(doc, title))
   assert.ok(a && b && c)
   const order = (): string[] => doc.views.map((each) => each.title)
   moveViews(doc, [c.id], a.id, false)
-  assert.deepEqual(order(), ['All', 'Unlabeled', 'Offline', 'C', 'A', 'B'])
+  assert.deepEqual(order(), ['All', 'C', 'A', 'B'])
   moveViews(doc, [c.id], b.id, true)
-  assert.deepEqual(order(), ['All', 'Unlabeled', 'Offline', 'A', 'B', 'C'])
+  assert.deepEqual(order(), ['All', 'A', 'B', 'C'])
   moveViews(doc, [a.id], ViewId.parse(0), false)
-  assert.deepEqual(order(), ['A', 'All', 'Unlabeled', 'Offline', 'B', 'C'])
+  const listed = (): string[] => arrangeViews(doc.views, 'manual').map((each) => each.title)
+  assert.deepEqual(listed(), ['All', 'A', 'B', 'C'], 'All stays first, wherever one is put')
   for (const [id, target] of [
     [a.id, a.id],
     [ViewId.parse(99), b.id],
     [b.id, ViewId.parse(99)]
   ] as const)
     moveViews(doc, [id], target, true)
-  assert.deepEqual(order(), ['A', 'All', 'Unlabeled', 'Offline', 'B', 'C'])
+  assert.deepEqual(listed(), ['All', 'A', 'B', 'C'])
 })
 
-test('marked views move together, in their order, wherever they were', () => {
+test.for(['manual', 'name'] as const)('marked views move together, in their order, wherever they were (%s)', (sort) => {
   const doc = { ...emptyDoc(), sparks: [] }
+  doc.prefs.viewSort = sort
   const [a, b, c, d] = ['A', 'B', 'C', 'D'].map((title) => allocView(doc, title))
   assert.ok(a && b && c && d)
   const order = (): string[] => doc.views.map((each) => each.title)
   moveViews(doc, [d.id, b.id], a.id, false)
-  assert.deepEqual(order(), ['All', 'Unlabeled', 'Offline', 'B', 'D', 'A', 'C'])
+  assert.deepEqual(order(), ['All', 'B', 'D', 'A', 'C'])
   moveViews(doc, [b.id, d.id], c.id, true)
-  assert.deepEqual(order(), ['All', 'Unlabeled', 'Offline', 'A', 'C', 'B', 'D'])
+  assert.deepEqual(order(), ['All', 'A', 'C', 'B', 'D'])
   moveViews(doc, [a.id, c.id], c.id, true)
-  assert.deepEqual(order(), ['All', 'Unlabeled', 'Offline', 'A', 'C', 'B', 'D'], 'onto a moving one: nothing')
+  assert.deepEqual(order(), ['All', 'A', 'C', 'B', 'D'], 'onto a moving one: nothing')
+})
+
+test('views sort by name or with the newest first, All always first', () => {
+  const doc = emptyDoc()
+  const made = ['View 10', 'beta', 'view 9', 'Alpha'].map((title) => allocView(doc, title))
+  const [ten] = made
+  const all = doc.views.find((each) => each.kind === 'all')
+  assert.ok(ten && all)
+  moveViews(doc, [all.id], ten.id, true)
+  const own = ['All', 'View 10', 'beta', 'view 9', 'Alpha']
+  const shown = (sort: ViewSort): string[] => arrangeViews(doc.views, sort).map((each) => each.title)
+  assert.deepEqual(shown('manual'), own)
+  assert.deepEqual(shown('name'), ['All', 'Alpha', 'beta', 'view 9', 'View 10'])
+  assert.deepEqual(shown('date'), ['All', 'Alpha', 'view 9', 'beta', 'View 10'])
+  assert.deepEqual(shown('manual'), own, 'the own order is kept')
+})
+
+test('a move in a sorted sidebar starts from what is shown, and the views keep their own order from then on', () => {
+  const doc = emptyDoc()
+  const [c, , a] = ['C', 'B', 'A'].map((title) => allocView(doc, title))
+  assert.ok(a && c)
+  doc.prefs.viewSort = 'name'
+  moveViews(doc, [c.id], a.id, false)
+  assert.equal(doc.prefs.viewSort, 'manual')
+  assert.deepEqual(
+    doc.views.map((each) => each.title),
+    ['All', 'C', 'A', 'B']
+  )
 })
 
 test('a move onto one of the moving sparks, or before the first one, changes nothing', () => {
@@ -365,37 +416,36 @@ test('a view in its own order stays so when dragged, and sorts by address withou
   assert.deepEqual(titles(arrange(of, work)), ['c', 'b', 'a'])
 })
 
-test('All and Unlabeled rename without touching labels; a merge keeps the other view', () => {
+test('All keeps its name; a view renames to its own title in another case', () => {
   const work = view('Work')
   const job = view('Job', { include: ['jira'] })
   const of = shelf(work, job)
   of.sparks.push(spark(6, 'Labeled All', ['All']))
   const [all] = of.views
   assert.ok(all)
-  assert.equal(renameView(of, all, 'Everything'), all)
-  assert.equal(all.title, 'Everything')
+  renameView(of, all, 'Everything')
+  assert.equal(all.title, 'All')
   assert.deepEqual(of.sparks[6]?.labels, ['All'], 'a label called All is just a label')
-  assert.equal(renameView(of, job, 'JOB'), job, 'its own title, another case')
-  assert.equal(job.title, 'JOB')
-  assert.throws(() => renameView(of, work, ' '), { message: 'A label needs a name' })
-  assert.throws(() => newView(of, ViewId.parse(98), 'job'), { message: 'There is a view called job already' })
+  renameView(of, job, 'JOB')
+  assert.equal(job.title, 'JOB', 'its own title, another case')
+  assert.throws(() => renameView(of, work, ' '), { message: 'Add a name' })
 })
 
-test('removing from All or Unlabeled takes nothing and counts every spark as still shown', () => {
+test('removing from All takes nothing and counts every spark as still shown', () => {
   const of = shelf()
   const [all] = of.views
   assert.ok(all)
   assert.deepEqual(removeFrom(all, of.sparks), { changed: 0, stillShown: 6 })
 })
 
-test('deleting a view takes only it; without its sparks it returns none', () => {
+test('deleting a view takes only it', () => {
   const work = view('Work')
   const fun = view('Fun')
   const of = shelf(work, fun)
-  assert.deepEqual(deleteView(of, work, false), [])
+  deleteView(of, work, false)
   assert.deepEqual(
     of.views.map((each) => each.title),
-    ['All', 'Unlabeled', 'Fun']
+    ['All', 'Fun']
   )
   assert.equal(of.sparks.length, 6)
 })
@@ -407,4 +457,12 @@ test('a spark over the label limit names it', () => {
     Array.from({ length: LIMITS.labelsPerSpark }, (_, index) => `l${index}`)
   )
   assert.throws(() => addTo([full], view('More')), { message: `A spark has at most ${LIMITS.labelsPerSpark} labels` })
+})
+
+test('removing from All takes no label away, not even one called like it', () => {
+  const of = shelf(view('Work'))
+  of.sparks.push(spark(6, 'Labeled', ['All']))
+  const all = makeView(ViewId.parse(99), 'all', name('All'))
+  assert.deepEqual(removeFrom(all, of.sparks.slice(-1)), { changed: 0, stillShown: 1 })
+  assert.deepEqual(of.sparks.at(-1)?.labels, ['All'])
 })
