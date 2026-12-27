@@ -26,17 +26,25 @@ html {
 }
 
 .PhoneTop h1 {
+  flex: 1;
+  min-width: 0;
   margin: 0;
 }
 
+/* on a narrow screen it makes room for the status */
 .PhoneTop .Logo {
-  width: 112px;
+  display: block;
+  width: 100%;
+  max-width: 112px;
 }
 
+/* always one line, with room for the longest, so nothing moves as it changes */
 .PhoneTop .SyncStatus {
-  flex: 1;
+  min-width: 9.4em;
+  flex-shrink: 0;
   font-size: 13px;
   text-align: right;
+  white-space: nowrap;
 }
 
 .PhoneTop .Button {

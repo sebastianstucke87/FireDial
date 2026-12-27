@@ -7,7 +7,7 @@ import type { Account, Keep } from './signin.ts'
 
 const HERE = 'https://firedial.org/mobile/'
 const NOW = 1_000_000_000
-const ACCOUNT: Account = { cloud: 'google-drive', email: 'me@example.com' }
+const ACCOUNT: Account = { cloud: 'google-drive', email: 'me@example.com', copy: 'one' }
 
 function keeper(items: Record<string, string> = {}): Keep & { data: Map<string, string> } {
   const data = new Map(Object.entries(items))
@@ -86,6 +86,7 @@ test('the account is kept; anything else there is none', () => {
   keepAccount(keep, ACCOUNT)
   assert.deepEqual(accountIn(keep), ACCOUNT)
   assert.equal(accountIn(keeper({ account: '{"cloud":"dropbox","email":""}' })), null)
+  assert.deepEqual(accountIn(keeper({ account: '{"cloud":"onedrive","email":""}' })), { cloud: 'onedrive', email: '', copy: 'copy' })
   assert.equal(accountIn(keeper({ account: 'not json' })), null)
 })
 

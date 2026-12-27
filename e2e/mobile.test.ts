@@ -276,11 +276,71 @@ test('signing out in one tab signs the other out too', async () => {
   await open()
   await tap('Sign out')
   await is('signed out', buttons, ['Sign in with Google Drive', 'Sign in with OneDrive'])
-  assert.deepEqual(await left(), [0, 0, 0, 0, 0])
+  await is('what is left', left, [0, 0, 0, 0, 0])
   await driver.close()
   await driver.switchTo().window(first)
   await is('signed out here', buttons, ['Sign in with Google Drive', 'Sign in with OneDrive'])
-  assert.deepEqual(await left(), [0, 0, 0, 0, 0])
+  await is('what is left', left, [0, 0, 0, 0, 0])
+})
+
+// A phone puts tabs in the background to sleep: they hear nothing, and keep the copy open.
+test('signing out and in again works while another tab sleeps', async () => {
+  await signIn()
+  const asleep = await driver.getWindowHandle()
+  await driver.sendDevToolsCommand('Page.setWebLifecycleState', { state: 'frozen' })
+  await driver.switchTo().newWindow('tab')
+  await open()
+  await is('synced', status, 'Synced just now')
+  await tap('Sign out')
+  await is('signed out', buttons, ['Sign in with Google Drive', 'Sign in with OneDrive'])
+  const kept = `return indexedDB.databases().then((all) => Promise.all(all.map(({ name }) => new Promise((resolve) => {
+    const request = indexedDB.open(name)
+    request.onsuccess = () => { request.result.transaction('copy').objectStore('copy').count().onsuccess = (event) => resolve(event.target.result) }
+    setTimeout(resolve, 500, 0) // being deleted
+  })))).then((counts) => counts.reduce((sum, count) => sum + count, 0))`
+  assert.equal(await js(kept), 0)
+  await tap('Sign in with Google Drive')
+  await is('synced again', status, 'Synced just now')
+  assert.deepEqual(await sparks(), ['Alpha', 'Beta', 'Gamma', 'Notes'])
+  await tap('Sign out')
+  await is('signed out again', buttons, ['Sign in with Google Drive', 'Sign in with OneDrive'])
+  await driver.close()
+  await driver.switchTo().window(asleep)
+  await driver.sendDevToolsCommand('Page.setWebLifecycleState', { state: 'active' })
+  await is('awake, signed out too', buttons, ['Sign in with Google Drive', 'Sign in with OneDrive'])
+  await is('what is left', left, [0, 0, 0, 0, 0])
+})
+
+// The first version of the page left phones with a database that never opens.
+test('a sign-in from before copies had names goes on, and the old copy goes', async () => {
+  await signIn()
+  await js(`const { cloud, email } = JSON.parse(localStorage.getItem('account'))
+    localStorage.setItem('account', JSON.stringify({ cloud, email }))
+    return new Promise((resolve) => { indexedDB.open('firedial', 1).onsuccess = ({ target }) => { target.result.close(); resolve() } })`)
+  await open()
+  await is('synced', status, 'Synced just now')
+  await is('the copies', () => js('return indexedDB.databases().then((all) => all.map(({ name }) => name))'), ['copy'])
+})
+
+test('the status is always one line, and nothing moves as it changes', async () => {
+  await signIn()
+  const logos = await js<number[][]>(`const status = document.querySelector('#status')
+    const line = parseFloat(getComputedStyle(status).fontSize) * 2
+    return [320, 360, 412].map((width) => {
+      document.querySelector('#signedIn').style.width = width + 'px'
+      return ['Synced just now', 'Synced 48 min ago', 'Synced 23 h ago', 'Offline'].map((text) => {
+        status.textContent = text
+        const top = document.querySelector('.PhoneTop')
+        const isIn = status.offsetHeight < line && status.scrollWidth <= status.offsetWidth && top.scrollWidth <= top.offsetWidth
+        return isIn ? Math.round(document.querySelector('.PhoneTop .Logo').getBoundingClientRect().width) : 0
+      })
+    })`)
+  for (const widths of logos) {
+    assert.ok(
+      widths.every((width) => width > 55 && width === widths[0]),
+      JSON.stringify(logos)
+    )
+  }
 })
 
 // axe-core's defaults, in each state, light and dark.

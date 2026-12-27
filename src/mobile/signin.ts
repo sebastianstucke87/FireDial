@@ -16,10 +16,11 @@ export type Keep = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 export interface Account {
   cloud: CloudId
   email: string // for a silent renewal; '' while it isn't known
+  copy: string // the name of its copy on the phone (shelf.ts)
 }
 
 function accountSchema() {
-  return z.object({ cloud: cloudSchema(), email: z.string() })
+  return z.object({ cloud: cloudSchema(), email: z.string(), copy: z._default(z.string(), 'copy') }) // signed in before copies had names
 }
 function tokenSchema() {
   return z.object({ value: z.string(), until: z.number() })
@@ -86,13 +87,13 @@ export function answerIn(keep: Keep, hash: string, now = Date.now()): Answer {
 // The token in hand, or one from a renewal without the user.
 export class PageAuth implements Auth {
   private readonly keep: Keep
-  private readonly account: Account
+  private readonly account: Pick<Account, 'cloud' | 'email'>
   private readonly redirect: string
   private readonly visit: (url: string) => Promise<string> // opens the URL out of sight; the hash it comes back with
   private readonly now: () => number
   private renewing: Promise<string> | null = null
 
-  constructor(keep: Keep, account: Account, redirect: string, visit: (url: string) => Promise<string>, now: () => number = Date.now) {
+  constructor(keep: Keep, account: Pick<Account, 'cloud' | 'email'>, redirect: string, visit: (url: string) => Promise<string>, now: () => number = Date.now) {
     this.keep = keep
     this.account = account
     this.redirect = redirect
