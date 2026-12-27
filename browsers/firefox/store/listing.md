@@ -24,12 +24,14 @@ Same as `description` in `browsers/firefox/manifest.json`.
 
 ## Description
 
+No longer than before, or the store folds it behind a click: at most 499 characters, in these five paragraphs.
+
 ```
-FireDial turns your new tab into a speed dial of your bookmarks, in views. Add any page with a right-click.
+FireDial makes your new tab a speed dial of your bookmarks, in your colors. Add pages with a right-click.
 
-Pick a shape, light or dark and a color. Search, undo, backups. Finds duplicates and offline sparks.
+Add labels, pick which to show or hide, keep it as a view. Merge duplicates, delete dead links.
 
-Optional Sync keeps FireDial the same in Firefox, Chrome and Edge, through your own Google Drive or OneDrive.
+Search, undo, backups. Optional Sync for Firefox, Chrome and Edge through your own Google Drive or OneDrive.
 
 No ads, no account, no tracking. Your sparks are Firefox bookmarks, so Firefox Sync carries them. Open source: https://github.com/sebastianstucke87/FireDial
 
@@ -70,7 +72,7 @@ FireDial collects no data. Optional Sync keeps your sparks in your own Google Dr
 
 ## Screenshots
 
-The same as in the README and on the Chrome Web Store: `browsers/shared/screenshots/`, 2560×1600 (1280×800 at 2×), made with `npm run build && node scripts/screenshots.local.ts` from the demo sparks.
+The same as in the README and on the Chrome Web Store: `browsers/shared/screenshots/`, 2560×1600 (1280×800 at 2×), made with `npm run build && node scripts/screenshots.ts`, nothing by hand.
 
 | File          | Caption                                  |
 | ------------- | ---------------------------------------- |
