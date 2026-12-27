@@ -66,7 +66,7 @@ interface Element {
 function parseHtml(source: string): Element {
   const top: Element = { tag: '', attributes: new Map(), children: [], text: '', line: 1 }
   const open = [top]
-  const token = /<!--[\s\S]*?-->|<![^>]*>|<\/?[a-z][^\s/>]*(?:\s+[^\s=>/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?)*\s*\/?>|[^<]+/gi
+  const token = /<!--[\s\S]*?-->|<![^>]*>|<\/?[a-z][^\s/>]*(?:\s+[^\s=>/"']+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>"']+))?)*\s*\/?>|[^<]+/gi
   let line = 1
   for (const [part] of source.matchAll(token)) {
     const parent = open.at(-1) ?? top

@@ -7,7 +7,7 @@
 // Each starts in a browser of its own, so none depends on another. The sites' icons are in screenshot-icons.json, as
 // they were when fetched: take one out to fetch it anew. OUT=folder puts everything there instead, to look at it first.
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { By, Key } from 'selenium-webdriver'
 import * as z from 'zod/mini'
 
@@ -32,7 +32,7 @@ const keys = (...typed: string[]): Promise<void> =>
     .actions()
     .sendKeys(...typed)
     .perform()
-const see = (what: string, code: string): Promise<unknown> => until(driver, what, () => js<boolean>(code))
+const see = (what: string, code: string, ...args: unknown[]): Promise<unknown> => until(driver, what, () => js<boolean>(code, ...args))
 const viewport = (width: number, height: number, scale: number): Promise<void> =>
   driver.sendDevToolsCommand('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile: false })
 
@@ -40,11 +40,9 @@ const isEditing = (): Promise<boolean> => js("return document.body.classList.con
 async function edit(on: boolean): Promise<void> {
   if (on !== (await isEditing())) await click('#editToggle')
 }
-const row = (name: string): string =>
-  `[...document.querySelectorAll('.Rail .Row')].find((each) => each.querySelector('.Name').textContent === ${JSON.stringify(name)})`
-const tiles = (name: string): string =>
-  `[...document.querySelectorAll('#sparks .Spark[data-id]')].filter((each) => each.querySelector('.Title').textContent === ${JSON.stringify(name)})`
-const open = (name: string): Promise<unknown> => js(`${row(name)}.click()`)
+// for code that runs in the page: the entry of the sidebar called so
+const ROW = "const row = (name) => [...document.querySelectorAll('.Rail .Row')].find((each) => each.querySelector('.Name').textContent === name)"
+const open = (name: string): Promise<unknown> => js(`${ROW}; row(arguments[0]).click()`, name)
 
 // These sparks a second time, each at another page of its site: as bookmarks in FireDial's folder.
 async function twice(names: string[]): Promise<void> {
@@ -61,7 +59,7 @@ async function twice(names: string[]): Promise<void> {
     })()`,
     names
   )
-  await see('the duplicates', `return ${row('Duplicates')}.querySelector('small').textContent === '${names.length}'`)
+  await see('the duplicates', `${ROW}; return row('Duplicates').querySelector('small').textContent === arguments[0]`, String(names.length))
 }
 
 interface Look {
@@ -93,7 +91,7 @@ async function look({ theme, color, shape, labels, previews, columns }: Look): P
 
 // The page stores one change after the other: this setting stored, all before it are as well.
 const stored = (pref: string, value: unknown): Promise<unknown> =>
-  see(`${pref} stored`, `return chrome.storage.local.get('prefs').then(({ prefs }) => prefs?.${pref} === ${JSON.stringify(value)})`)
+  see(`${pref} stored`, 'const [pref, value] = arguments; return chrome.storage.local.get("prefs").then(({ prefs }) => prefs?.[pref] === value)', pref, value)
 
 // The counts and the built-in views in the sidebar.
 async function extras(value: 'on' | 'off'): Promise<void> {
@@ -123,7 +121,7 @@ async function save(name: string): Promise<void> {
 async function siteIcons(): Promise<void> {
   const urls = await js<string[]>("return chrome.storage.local.get('sparks').then(({ sparks }) => sparks.map((spark) => spark.url))")
   const origins = [...new Set(urls.flatMap((url) => (/^https?:/.test(url) ? [new URL(url).origin] : [])))]
-  const icons = existsSync(ICONS) ? z.record(z.string(), z.string()).parse(JSON.parse(readFileSync(ICONS, 'utf8'))) : {}
+  const icons = z.record(z.string(), z.string()).parse(JSON.parse(readFileSync(ICONS, 'utf8')))
   const missing = origins.filter((origin) => !(origin in icons))
   if (missing.length) {
     const found = await loadIcons(missing, async (response) => {
@@ -193,7 +191,11 @@ const scenes: Record<string, () => Promise<void>> = {
     await click('[data-setting="color"] [data-value="custom"]') // closes the picker
     await twice(['Debian', 'GIMP', 'KDE', 'Linux Mint', 'Mastodon', 'OpenStreetMap', 'Wikipedia', 'Wiktionary'])
     await open('Duplicates')
-    for (const name of ['KDE', 'Mastodon']) await js(`${tiles(name)}.forEach((each) => each.click())`)
+    for (const name of ['KDE', 'Mastodon'])
+      await js(
+        "for (const each of document.querySelectorAll('#sparks .Spark[data-id]')) if (each.querySelector('.Title').textContent === arguments[0]) each.click()",
+        name
+      )
     await js(`for (let box = document.querySelector('[data-setting="theme"]'); box; box = box.parentElement) box.scrollTop = 0`)
     await js('document.activeElement?.blur()')
     await save('edit')
@@ -268,8 +270,10 @@ async function explain(): Promise<void> {
   // The sidebar lies on a card of the picture, as the filter's box does.
   await js("document.querySelector('.Rail').style.cssText = '--bg: #fff; background: #fff'")
   const rail = await js<Box>(
-    `const [first, last] = [document.querySelector('.Side'), ${row(VIEW)}].map((each) => each.getBoundingClientRect())
-    return [first.x, first.y, first.width, last.bottom - first.y]`
+    `${ROW}
+    const [first, last] = [document.querySelector('.Side'), row(arguments[0])].map((each) => each.getBoundingClientRect())
+    return [first.x, first.y, first.width, last.bottom - first.y]`,
+    VIEW
   )
   const view = { image: await picture(), boxes: await boxes() }
   await open('All')
@@ -367,8 +371,9 @@ async function tidy(): Promise<void> {
     await js("document.querySelector('#sparks').classList.toggle('Narrow', arguments[0])", name === 'Duplicates')
     // Frames with the icon of Offline, not the letters FireDial shows.
     if (name === 'Offline')
-      await js(`for (const thumb of document.querySelectorAll('#sparks .Spark[data-id] .Thumb')) {
-        const icon = ${row('Offline')}.querySelector('svg').cloneNode(true)
+      await js(`${ROW}
+      for (const thumb of document.querySelectorAll('#sparks .Spark[data-id] .Thumb')) {
+        const icon = row('Offline').querySelector('svg').cloneNode(true)
         icon.style.cssText = 'width: 36px; height: 36px; color: #c4c4cb'
         thumb.replaceChildren(icon)
         thumb.style.cssText = 'display: grid; place-items: center; background: none; box-shadow: inset 0 0 0 2px #c4c4cb'
@@ -379,8 +384,9 @@ async function tidy(): Promise<void> {
         host.insertAdjacentHTML('afterend', '<div class="Chips" style="display: flex"><span class="Chip">' + '\\u2003?\\u2003' + '</span></div>')`)
     await driver.sleep(700)
     const [rows, button, ...found] = await js<Box[]>(
-      `const boxOf = (each) => ${box}(each.getBoundingClientRect())
-      const [first, last] = [${row('Duplicates')}, ${row('Unlabeled')}].map((each) => each.getBoundingClientRect())
+      `${ROW}
+      const boxOf = (each) => ${box}(each.getBoundingClientRect())
+      const [first, last] = [row('Duplicates'), row('Unlabeled')].map((each) => each.getBoundingClientRect())
       const button = [...document.querySelectorAll('button')].find((each) => each.checkVisibility() && ['Merge duplicates', 'Check all', 'Label all'].includes(each.textContent.trim()))
       const groups = [...document.querySelectorAll('#sparks .Twins')]
       return [[first.x, first.y, first.width, last.bottom - first.y], boxOf(button), ...(groups.length ? groups : [...document.querySelectorAll('#sparks .Spark[data-id]')]).map(boxOf)]`
