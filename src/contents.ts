@@ -33,6 +33,20 @@ export function contentsOf(doc: Doc): Contents {
   }
 }
 
+export function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '')
+  } catch {
+    return ''
+  }
+}
+
+// Stands in for a spark's preview and icon while it has neither.
+export function letterOf(preview: { title: string; url: string }): string {
+  const host = preview.url.replace(/^[a-z]+:\/+(www\.)?/i, '')
+  return (preview.title.trim() || host).charAt(0)
+}
+
 // A URL as people read it. whole: all that may tell two duplicates apart, only https:// left out.
 export function shortUrl(url: string, whole = false): string {
   if (whole) return decoded(url.replace(/^https:\/\//, ''))

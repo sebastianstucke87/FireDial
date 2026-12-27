@@ -1,0 +1,342 @@
+// The phone page (firedial.org/mobile) in a real Chrome of a phone's size, with the clouds of clouds.ts:
+// the rules of spec/mobile.md, that it only ever reads, axe, and a large collection.
+
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { after, afterEach, before, beforeEach, test } from 'node:test'
+import { By } from 'selenium-webdriver'
+import type chromium from 'selenium-webdriver/chromium.js'
+import { cloud, resetCloud, save } from './clouds.ts'
+import { until as waitFor } from './chromium.ts'
+import { PHONE, site, startPhone, syncedIs } from './phone.ts'
+import type { Given, Phone } from './phone.ts'
+import { cellPhrases, rowsOf } from './spec.ts'
+
+const picture = (color: string, width = 320): string =>
+  `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${width / 2}"><rect width="100%" height="100%" fill="${color}"/></svg>`)}`
+
+const ROWS = rowsOf('mobile.md')
+const SPARKS: Given[] = ROWS.flatMap(({ Spark, Labels, URL: address }) =>
+  Spark === undefined ? [] : [{ title: Spark, labels: Labels ? [Labels] : [], preview: picture('#1d4ed8'), ...(address ? { url: address } : {}) }]
+)
+
+let phone: Phone
+let driver: chromium.ChromiumWebDriver
+before(async () => {
+  phone = await startPhone()
+  driver = phone.driver
+  await driver.sendDevToolsCommand('Browser.grantPermissions', {
+    origin: new URL(PHONE).origin,
+    permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite']
+  })
+})
+after(() => phone.quit())
+
+const js = <T>(code: string, ...values: unknown[]): Promise<T> => driver.executeScript<T>(code, ...values)
+const until = (what: string, check: () => Promise<boolean>): Promise<void> => waitFor(driver, what, check)
+async function is(what: string, read: () => Promise<unknown>, expected: unknown): Promise<void> {
+  let last: unknown
+  try {
+    await until(what, async () => JSON.stringify((last = await read())) === JSON.stringify(expected))
+  } catch {
+    assert.deepEqual(last, expected, what)
+  }
+}
+
+beforeEach(async () => {
+  await driver.get('about:blank')
+  await driver.sendDevToolsCommand('Storage.clearDataForOrigin', { origin: new URL(PHONE).origin, storageTypes: 'all' })
+  site.isDown = false
+  resetCloud()
+  syncedIs(SPARKS)
+  cloud.log.length = 0
+})
+
+// Read-only is a promise of this page: neither cloud has a permission that says so.
+afterEach(async () => {
+  const written = cloud.requests.filter((request) => !/^(GET|OPTIONS) /.test(request))
+  assert.deepEqual(written, [], 'the page sent something to a cloud')
+  const logged = await driver.manage().logs().get('browser')
+  const refused = logged.map((entry) => entry.message).filter((message) => /Content Security Policy|Uncaught/.test(message))
+  assert.deepEqual(refused, [])
+})
+
+// ---- What's on the page ----
+
+const shown = (selector: string): Promise<string[]> =>
+  js('return [...document.querySelectorAll(arguments[0])].filter((node) => node.checkVisibility()).map((node) => node.textContent.trim())', selector)
+const sparks = (): Promise<string[]> => shown('.Spark .Title')
+const status = async (): Promise<string> => (await shown('#status')).join()
+const buttons = (): Promise<string[]> => shown('button:not(.Spark, .Clear)')
+const said = (): Promise<string[]> =>
+  js(`const toasts = [...(document.querySelector('#firedial-toasts')?.children ?? [])].map((each) => JSON.parse(each.firedialKey)[0])
+    return [...document.querySelectorAll('#problem, #empty')].map((node) => node.textContent.trim()).concat(toasts).filter(Boolean)`)
+const settled = (): Promise<void> =>
+  until(
+    'nothing under way',
+    async () => (await status()) !== 'Syncing…' && ([await status(), ...(await said())].some(Boolean) || (await shown('[data-cloud]')).length > 0)
+  )
+
+async function tap(name: string): Promise<void> {
+  const [button] = await driver.findElements(By.xpath(`//button[normalize-space()='${name}' or @aria-label='${name}']`))
+  assert.ok(button, `no button ${name}`)
+  await button.click()
+}
+const open = async (hash = ''): Promise<void> => {
+  await driver.get('about:blank')
+  await driver.get(PHONE + hash)
+  await settled()
+}
+async function signIn(): Promise<void> {
+  await open()
+  await tap('Sign in with Google Drive')
+  await is('synced', status, 'Synced just now')
+  await until('the page kept for offline', () => js('return navigator.serviceWorker.ready.then((it) => it.active?.state === "activated")'))
+  await until('previews', previewsShown)
+  cloud.log.length = 0
+}
+const previewsShown = (): Promise<boolean> =>
+  js('const all = [...document.querySelectorAll(".Spark .Thumb")]; return all.length > 0 && all.every((box) => box.querySelector("img")?.complete)')
+const noToken = async (): Promise<void> => {
+  assert.equal(await driver.getCurrentUrl(), PHONE)
+}
+const left = (): Promise<unknown> =>
+  js(`return Promise.all([indexedDB.databases(), caches.keys(), navigator.serviceWorker.getRegistrations()])
+    .then((all) => [...all.map((each) => each.length), localStorage.length, sessionStorage.length])`)
+
+// ---- The rules ----
+
+type Phrase = readonly [pattern: string, run: (...names: string[]) => Promise<unknown>]
+const NAME = '`([^`]*)`'
+const NAMES = '(nothing|`[^`]*`(?:, `[^`]*`)*)'
+const namesIn = (names: string): string[] => [...names.matchAll(/`([^`]*)`/g)].map(([, name = '']) => name)
+const now = (run: () => void): (() => Promise<void>) => {
+  return () => {
+    run()
+    return Promise.resolve()
+  }
+}
+
+const DO: readonly Phrase[] = [
+  ['open the page', () => open()],
+  ['open the page with a made-up token', () => open('#state=1&access_token=made-up&expires_in=3600')],
+  [`tap ${NAME}`, (name = '') => tap(name)],
+  [
+    `tap the spark ${NAME}`,
+    async (name = '') => {
+      await driver.findElement(By.xpath(`//*[contains(@class, 'Title') and text()='${name}']`)).click()
+    }
+  ],
+  [`type ${NAME}`, async (text = '') => driver.findElement(By.css('#search')).sendKeys(text)],
+  [
+    'the connection is back',
+    async () => {
+      connection(true)
+      await js("window.dispatchEvent(new Event('online'))")
+    }
+  ]
+]
+const connection = (isThere: boolean): void => {
+  cloud.isDown = !isThere
+  site.isDown = !isThere
+}
+const GIVEN: readonly Phrase[] = [
+  ...DO,
+  ['the page is open', () => open()],
+  ['signed in', signIn],
+  [
+    'nothing is synced',
+    now(() => {
+      cloud.files.clear()
+    })
+  ],
+  [
+    `${NAME} is all that is synced`,
+    (name = '') => {
+      syncedIs([{ title: name }])
+      cloud.log.length = 0
+      return Promise.resolve()
+    }
+  ],
+  [
+    'there is no connection',
+    now(() => {
+      connection(false)
+    })
+  ],
+  [
+    'the access ran out',
+    now(() => {
+      cloud.token = 'another'
+    })
+  ],
+  [
+    'the cloud asks for a sign-in',
+    now(() => {
+      cloud.signedIn = false
+    })
+  ],
+  ["what is synced can't be read", now(() => void save('state.json', '{', { version: 'broken' }, 'sync'))]
+]
+const says = (text = ''): Promise<void> => until(`it says ${text}`, async () => (await said()).includes(text))
+const THEN: readonly Phrase[] = [
+  [`the sparks are ${NAMES}`, (names = '') => is('the sparks', sparks, namesIn(names))],
+  [`the buttons are ${NAMES}`, (names = '') => is('the buttons', buttons, namesIn(names))],
+  [`the status is ${NAME}`, (text) => is('the status', status, text)],
+  [`(?:the page|it) says ${NAME}`, says],
+  [`the tab goes to ${NAME}`, (url) => is('the tab', () => driver.getCurrentUrl(), url)],
+  ['the previews are there', () => until('the previews', previewsShown)],
+  ['the page is still there', noToken],
+  [`copied is ${NAME}`, (text) => is('the clipboard', () => js('return navigator.clipboard.readText()'), text)],
+  ["the page's URL holds no token", noToken],
+  [
+    'no cloud was asked',
+    now(() => {
+      assert.deepEqual(
+        cloud.requests.filter((request) => !request.includes(' firedial.org/') && /google|microsoft|1drv/.test(request) && /oauth2|drive|graph/.test(request)),
+        []
+      )
+    })
+  ],
+  [
+    'nobody was asked to sign in',
+    now(() => {
+      assert.deepEqual(
+        cloud.log.filter((line) => line.includes(' asking')),
+        []
+      )
+    })
+  ],
+  ['nothing is left on the phone', () => is('what is left', left, [0, 0, 0, 0, 0])],
+  [
+    'the access was not taken back at Google',
+    now(() => {
+      assert.ok(!cloud.log.includes('revoked'))
+    })
+  ]
+]
+
+async function say(cell: string | undefined, phrases: readonly Phrase[]): Promise<void> {
+  for (const phrase of cellPhrases(cell)) {
+    const found = phrases.flatMap(([pattern, run]) => {
+      const match = new RegExp(`^${pattern}$`).exec(phrase)
+      return match ? [{ run, names: match.slice(1) }] : []
+    })
+    const [first] = found
+    assert.ok(first, `nobody knows: ${phrase}`)
+    await first.run(...first.names)
+  }
+}
+
+for (const { Rule, Given, Do, Then } of ROWS)
+  if (Rule !== undefined)
+    test(`${Rule}: ${[Given, Do].filter(Boolean).join(' · ')}`, async () => {
+      await say(Given, GIVEN)
+      await say(Do, DO)
+      await say(Then, THEN)
+    })
+
+// ---- Beyond the rules ----
+
+test('a sign-in with another account leaves nothing of the one before', async () => {
+  await signIn()
+  cloud.token = 'another'
+  syncedIs([{ title: 'Delta' }])
+  await js("localStorage.setItem('account', JSON.stringify({ cloud: 'google-drive', email: 'another@example.com' }))")
+  cloud.signedIn = false
+  await open()
+  await is('paused', status, 'Paused')
+  await tap('Sign in again')
+  await is('synced', status, 'Synced just now')
+  assert.deepEqual(await sparks(), ['Delta'])
+  assert.match(await js<string>("return localStorage.getItem('account')"), /someone@example\.com/)
+})
+
+test('the synced settings: color, theme and icons for previews', async () => {
+  syncedIs(
+    [{ title: 'Alpha', preview: picture('#1d4ed8') }],
+    { theme: 'dark', color: 'custom', customColor: '#00aa88', showIcons: true },
+    {
+      'https://alpha.example': picture('#be123c', 64)
+    }
+  )
+  await signIn()
+  const look = (): Promise<unknown> =>
+    js(`const { theme, color } = document.documentElement.dataset
+      return [theme, color, getComputedStyle(document.documentElement).getPropertyValue('--accent').trim(), document.querySelector('meta[name=theme-color]').content.trim()]`)
+  assert.deepEqual(await look(), ['dark', 'custom', '#00aa88', '#17171a'])
+  assert.ok((await js<string>("return document.querySelector('.Thumb--small img').src")).includes('be123c'))
+  assert.ok(!cloud.requests.some((request) => request.includes('/files/file-') && request.includes('thumb')))
+})
+
+test('signing out in one tab signs the other out too', async () => {
+  await signIn()
+  const first = await driver.getWindowHandle()
+  await driver.switchTo().newWindow('tab')
+  await open()
+  await tap('Sign out')
+  await is('signed out', buttons, ['Sign in with Google Drive', 'Sign in with OneDrive'])
+  assert.deepEqual(await left(), [0, 0, 0, 0, 0])
+  await driver.close()
+  await driver.switchTo().window(first)
+  await is('signed out here', buttons, ['Sign in with Google Drive', 'Sign in with OneDrive'])
+  assert.deepEqual(await left(), [0, 0, 0, 0, 0])
+})
+
+// axe-core's defaults, in each state, light and dark.
+const AXE = readFileSync(new URL('../node_modules/axe-core/axe.min.js', import.meta.url), 'utf8')
+for (const theme of ['light', 'dark'])
+  test(`axe finds nothing to complain about, ${theme}`, async () => {
+    const check = async (state: string): Promise<void> => {
+      await driver.executeScript(`${AXE}\nwindow.axe = axe`)
+      const found = await driver.executeAsyncScript<string[]>(`const done = arguments[arguments.length - 1]
+        window.axe.run(document, { resultTypes: ['violations'] }).then((result) =>
+          done(result.violations.map((each) => each.id + ': ' + each.nodes.map((node) => node.html.slice(0, 120)).join(' | '))))`)
+      assert.deepEqual(found, [], state)
+      assert.ok(await js('return document.scrollingElement.scrollWidth <= innerWidth'), `${state}: wider than the screen`)
+    }
+    await driver.sendDevToolsCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] })
+    await open()
+    assert.equal(await js('return document.documentElement.dataset.theme'), theme)
+    await check('signed out')
+    await signIn()
+    await check('the sparks')
+    await driver.findElement(By.css('#search')).sendKeys('zzz')
+    await check('no matches')
+    Object.assign(cloud, { token: 'another', signedIn: false })
+    await open()
+    await is('paused', status, 'Paused')
+    await check('paused')
+  })
+
+test('5,000 sparks: shown at once, and only the previews near the screen are read', async () => {
+  const many = Array.from({ length: 5000 }, (_, at) => ({
+    title: `Spark ${String(at).padStart(4, '0')}`,
+    url: `https://s${at}.example/`,
+    preview: picture('#0f766e')
+  }))
+  syncedIs(many)
+  await signInToMany()
+  const read = (): number => cloud.requests.filter((request) => /^GET www\.googleapis\.com\/drive\/v3\/files\/./.test(request)).length
+  assert.ok(read() < 80, `${read()} files read`)
+  const took = await js<number>(`const start = performance.now()
+    const input = document.querySelector('#search')
+    input.value = '499'
+    input.dispatchEvent(new Event('input'))
+    document.body.offsetHeight
+    return performance.now() - start`)
+  assert.ok(took < 1000, `a search takes ${took} ms`)
+  assert.equal((await sparks()).length, 15)
+  await js(
+    "const input = document.querySelector('#search'); input.value = ''; input.dispatchEvent(new Event('input')); scrollTo(0, document.documentElement.scrollHeight)"
+  )
+  await until('the last preview', () => js("return document.querySelector('.Spark:last-child img')?.complete === true"))
+  assert.equal(await js("return document.querySelector('.Spark img') === document.querySelector('.Spark:first-child img')"), false) // given back
+  assert.ok(read() < 200, `${read()} files read`)
+})
+async function signInToMany(): Promise<void> {
+  await open()
+  await tap('Sign in with Google Drive')
+  await is('synced', status, 'Synced just now')
+  await until('the first preview', () => js("return document.querySelector('.Spark img')?.complete === true"))
+}

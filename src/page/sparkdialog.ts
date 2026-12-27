@@ -1,6 +1,7 @@
 // The dialog that adds or edits a spark.
 
 import { allSites } from '../browser/index.ts'
+import { hostOf } from '../contents.ts'
 import { originOf } from '../icons.ts'
 import { blobToDataUrl, isStoredImage, readImage, siteAccess } from '../images.ts'
 import { allocSpark, knownLabels, LabelName, labelProblem, LimitError, LIMITS, newThumbId, normalizeUrl, toLabel, toSparkUrl, viewsOfLabel } from '../model.ts'
@@ -17,7 +18,7 @@ import { change } from './changes.ts'
 import { tiles } from './marking.ts'
 import { chipStyle } from './sidebar.ts'
 import { urlProblem } from './sparks.ts'
-import { byLabel, hostOf, listing, notify, pageLabel, readFile, shrinkImage, sparkIdOf, store, thumbs } from './state.ts'
+import { byLabel, listing, notify, pageLabel, readFile, shrinkImage, sparkIdOf, store, thumbs } from './state.ts'
 import { loadThumbs, thumbBox, thumbOf } from './tiles.ts'
 import { labelCount } from './viewdialog.ts'
 

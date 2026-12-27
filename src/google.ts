@@ -1,6 +1,6 @@
 // Google sign-in for sync: a token for Drive's app folder and the files FireDial makes there.
 
-import type { Provider } from './oauth.ts'
+import type { Provider } from './auth-url.ts'
 import { forgetToken, storedToken } from './oauth.ts'
 import { GOOGLE_CLIENT_ID } from './sync-config.ts'
 

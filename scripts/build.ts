@@ -1,4 +1,5 @@
-// Builds the extension into dist/firefox, dist/chrome and dist/edge.
+// Builds the extension into dist/firefox, dist/chrome and dist/edge, and the phone page
+// (firedial.org/mobile) into dist/mobile.
 
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { build } from 'esbuild'
@@ -63,4 +64,28 @@ for (const target of targets) {
   cpSync('src/fonts', `${out}/fonts`, { recursive: true })
   writeFileSync(`${out}/LICENSES.txt`, licenses)
 }
+
+// The phone page: its icons in the page are newtab.html's.
+const MOBILE = 'dist/mobile'
+await build({
+  entryPoints: ['src/mobile/main.ts', 'src/mobile/paint.ts', 'src/mobile/worker.ts', 'src/mobile/mobile.css'],
+  outdir: MOBILE,
+  bundle: true,
+  minify: true,
+  format: 'esm',
+  external: ['*.woff2'],
+  target: ['chrome120', 'firefox121', 'safari16.4']
+})
+const symbols = [...readFileSync('src/newtab.html', 'utf8').matchAll(/<symbol id="i-(\w+)".*<\/symbol>/g)]
+const sprite = ['logo', 'search', 'x', 'empty'].map((name) => {
+  const symbol = symbols.find((each) => each[1] === name)
+  if (!symbol) throw new Error(`newtab.html has no symbol ${name}`)
+  return symbol[0]
+})
+const page = readFileSync('src/mobile/index.html', 'utf8')
+writeFileSync(`${MOBILE}/index.html`, page.replace('<!-- sprite -->', `<svg class="Sprite" aria-hidden="true">${sprite.join('')}</svg>`))
+cpSync('src/mobile/manifest.webmanifest', `${MOBILE}/manifest.webmanifest`)
+cpSync('src/mobile/icons', `${MOBILE}/icons`, { recursive: true })
+cpSync('src/fonts', `${MOBILE}/fonts`, { recursive: true })
+writeFileSync(`${MOBILE}/LICENSES.txt`, licenses)
 console.log(`FireDial ${version}`)

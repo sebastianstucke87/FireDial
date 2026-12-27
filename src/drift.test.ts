@@ -429,6 +429,7 @@ function keysWritten(): string[] {
   const dir = import.meta.dirname
   const sources = readdirSync(dir, { recursive: true, encoding: 'utf8' })
     .filter((file) => file.endsWith('.ts') && !file.endsWith('.test.ts'))
+    .filter((file) => !file.startsWith('mobile')) // the phone page keeps its own copy, on the phone
     .map((file) => readFileSync(join(dir, file), 'utf8').replace(/(^|\s)\/\/.*$/gm, ''))
   const all = sources.join('\n')
   const stores = [...new Set([...all.matchAll(/(\w+)\??: KeyValue\b/g)].map(([, name]) => name)), 'localStorage', 'sessionStorage', 'local', 'session']

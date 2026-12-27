@@ -1,10 +1,10 @@
 // The settings as the page shows them: colors, theme, shape, columns, spacing.
 
-import { markOn, readableOn, textOn } from '../color.ts'
 import { entryOf, isListedId } from '../lists.ts'
 import { accentOf, clamp, defaultPrefs, MAX_COLUMN_WIDTH, MAX_COLUMNS, MIN_COLUMN_WIDTH, MIN_COLUMNS } from '../model.ts'
 import type { Prefs } from '../model.ts'
 import { FRAME_KEY, THEME_KEY } from '../theme-key.ts'
+import { applyAccent } from '../ui/accent.ts'
 import { $$, html } from '../ui/dom.ts'
 import { Dropdown, part } from '../ui/dropdown.ts'
 import type { Choice } from '../ui/dropdown.ts'
@@ -30,18 +30,6 @@ function settingValue(prefs: Prefs, name: string | undefined): string {
   if (name === 'show-unlabeled') return prefs.showUnlabeled ? 'on' : 'off'
   if (name === 'duplicates') return prefs.mergeDuplicates ? 'merge' : 'allow'
   return prefs.layout
-}
-
-// Fills are the color itself. What's written on them and what's drawn on the page follow from it.
-function applyAccent(accent: string): void {
-  const root = document.documentElement
-  const page = getComputedStyle(root)
-  const onAccent = textOn(accent)
-  root.style.setProperty('--on-accent', onAccent)
-  root.style.setProperty('--off-accent', textOn(onAccent))
-  const backgrounds = ['--surface', '--surface-2', '--bg'].map((name) => page.getPropertyValue(name))
-  root.style.setProperty('--accent-mark', markOn(accent, backgrounds, 'var(--text)'))
-  root.style.setProperty('--accent-text', readableOn(accent, page.getPropertyValue('--surface-2')))
 }
 
 // The page's first paint happens before the store is read: theme.ts paints it in the last theme
