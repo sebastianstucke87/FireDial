@@ -131,6 +131,13 @@ function columnLimit(): number {
   return clamp(Math.floor((width + gap) / (tile + gap)), MIN_COLUMNS, MAX_COLUMNS)
 }
 
+// A slider at this value, its line filled up to there.
+function slide(slider: HTMLInputElement, value: number): void {
+  slider.value = String(value)
+  const [min, max] = [Number(slider.min), Number(slider.max)]
+  slider.style.setProperty('--filled', String(max > min ? (value - min) / (max - min) : 0))
+}
+
 // The saved count stays as it is: it comes back with a layout or window that fits it.
 export function applyColumns(columns: number): void {
   const limit = columnLimit()
@@ -139,7 +146,7 @@ export function applyColumns(columns: number): void {
   style.setProperty('--columns', String(columns))
   style.setProperty('--columns-shown', String(shown))
   columnsInput.max = String(limit)
-  columnsInput.value = String(shown)
+  slide(columnsInput, shown)
   // The most the window holds, short of the slider's own end: it says why it stops there.
   columnsOut.value = String(shown)
 }
@@ -147,7 +154,7 @@ export function applyColumns(columns: number): void {
 export function applyDensity(density: number): void {
   const [name, gap] = DENSITIES[clamp(density, 1, DENSITIES.length) - 1] ?? ['', 0]
   document.documentElement.style.setProperty('--gap', `${gap}px`)
-  densityInput.value = String(density)
+  slide(densityInput, density)
   densityOut.value = name
 }
 

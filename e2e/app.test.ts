@@ -843,6 +843,15 @@ test('the columns follow the window: a wide one fits more', async () => {
     input.dispatchEvent(new Event('input', { bubbles: true }))
     input.dispatchEvent(new Event('change', { bubbles: true }))`)
   await until('eight columns', async () => (await columns()) === 8)
+  // Dragged and read in one go: saving the eight may still draw the slider again.
+  const filled = await js<string[]>(`
+    const input = document.querySelector('#columns')
+    return [3, 8].map((value) => {
+      input.value = value
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      return input.style.getPropertyValue('--filled')
+    })`)
+  assert.deepEqual(filled, ['0', '1'], 'the line is filled up to the knob while dragging')
   await edit()
   await until('eight columns out of Edit too', async () => (await columns()) === 8)
   await driver.manage().window().setRect({ width: 1400, height: 900 })

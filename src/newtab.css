@@ -2660,7 +2660,69 @@ body:has(#trash:is(:hover, :focus-visible, .BarButton--over)) .Doomed {
 .Stepper input {
   flex: 1;
   min-width: 0;
-  accent-color: var(--focus); /* lighter in dark: beside a dark color, Chrome makes the rest of the line white */
+}
+
+/* Drawn here: beside a dark color, Chrome would make the rest of the line white. --filled: how much of it is, 0 to 1 */
+@media (forced-colors: none) {
+  .Stepper input {
+    --knob: 16px;
+    --line: linear-gradient(to right, var(--accent-mark) calc(var(--knob) / 2 + var(--filled) * (100% - var(--knob))), var(--border) 0);
+
+    appearance: none;
+    height: var(--knob);
+    margin: 2px;
+    border-radius: 999px;
+    background: none;
+    cursor: pointer;
+  }
+
+  /* around it, not on it */
+  .Stepper input:focus-visible {
+    outline-offset: 2px;
+  }
+
+  .Stepper input:disabled {
+    --line: var(--border);
+
+    cursor: default;
+  }
+
+  .Stepper input::-webkit-slider-runnable-track {
+    height: 8px;
+    border-radius: 4px;
+    background: var(--line);
+  }
+
+  .Stepper input::-moz-range-track {
+    height: 8px;
+    border-radius: 4px;
+    background: var(--line);
+  }
+
+  .Stepper input::-webkit-slider-thumb {
+    appearance: none;
+    width: var(--knob);
+    height: var(--knob);
+    margin-top: -4px;
+    border-radius: 50%;
+    background: var(--accent-mark);
+  }
+
+  .Stepper input::-moz-range-thumb {
+    width: var(--knob);
+    height: var(--knob);
+    border: 0;
+    border-radius: 50%;
+    background: var(--accent-mark);
+  }
+
+  .Stepper input:disabled::-webkit-slider-thumb {
+    background: var(--disabled);
+  }
+
+  .Stepper input:disabled::-moz-range-thumb {
+    background: var(--disabled);
+  }
 }
 
 .Stepper output {
