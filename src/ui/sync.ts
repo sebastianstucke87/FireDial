@@ -30,7 +30,7 @@ export const stopSync = (cloud: string): Question => ({
 
 export const deleteFromCloud = (cloud: string): Question => ({
   title: `Delete from ${cloud}`,
-  text: `Delete from ${cloud}. This will delete all FireDial sparks, views, labels and previews from your ${cloud} and stop sync. This browser keeps them, as do the backups in the FireDial folder in ${cloud}.`,
+  text: `Delete from ${cloud}. This will delete all FireDial sparks, views, labels and previews from your ${cloud} and stop sync. This browser keeps them, as do the backups in the FireDial folder in ${cloud}. Other browsers with sync on put them back: stop sync there first.`,
   button: `Delete from ${cloud}`
 })
 
