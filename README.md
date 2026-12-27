@@ -41,21 +41,9 @@ npm ci
 npm run build
 ```
 
-The builds are in `dist/chrome`, `dist/edge` and `dist/firefox`. `npm test` runs the checks and the tests in headless Chrome, Edge and Firefox.
-
-To load your build in Chrome:
-
-1. Open `chrome://extensions`
-2. Turn on `Developer mode`
-3. Click `Load unpacked` and pick `dist/chrome`
-
-The same in Edge: `edge://extensions`, `Developer mode`, `Load unpacked`, `dist/edge`.
-
-To load it until Firefox restarts:
-
-1. Open `about:debugging#/runtime/this-firefox`
-2. Click `Load Temporary Add-on...`
-3. Pick `dist/firefox/manifest.json`
+- Chrome: `chrome://extensions` → `Load unpacked` → `dist/chrome`
+- Edge: `edge://extensions` → `Load unpacked` → `dist/edge`
+- Firefox: `about:debugging#/runtime/this-firefox` → `Load Temporary Add-on...` → `dist/firefox/manifest.json`
 
 ## Trust
 
