@@ -25,7 +25,8 @@ const filesIn = (folder: string): string[] =>
     .map((file) => `${folder}/${file.replaceAll('\\', '/')}`)
     .filter((path) => /\.(ts|html)$/.test(path))
 
-const css = read(CSS).replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, ' '))
+// The phone page's own rules come after the new tab page's, as in its bundle.
+const css = `${read(CSS)}${read('src/mobile/mobile.css')}`.replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, ' '))
 
 const declarations: Declaration[] = []
 const classes = new Map<string, number>()

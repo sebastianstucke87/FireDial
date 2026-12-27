@@ -1,0 +1,190 @@
+// firedial.org/mobile: the sparks FireDial synced, on the phone, read-only.
+
+import '../jitless.ts'
+
+import { ago } from '../ago.ts'
+import { OfflineError, SignInError } from '../drive.ts'
+import type { CloudId } from '../drive.ts'
+import { accentOf } from '../model.ts'
+import { clearable } from '../ui/clearable.ts'
+import { $, $$, html } from '../ui/dom.ts'
+import { emptyPage } from '../ui/empty.ts'
+import { cloudOf } from './clouds.ts'
+import { Copy } from './copy.ts'
+import { handUp, visitInFrame } from './frame.ts'
+import { Grid } from './grid.ts'
+import { followSystemTheme, keepLook } from './look.ts'
+import { Reader } from './reader.ts'
+import type { Synced } from './reader.ts'
+import { PhoneShelf } from './shelf.ts'
+import { accountIn, answerIn, keepAccount, PageAuth, signInUrl } from './signin.ts'
+import type { Account } from './signin.ts'
+
+const REDIRECT = `${location.origin}/mobile/`
+const REFRESH_AFTER = 30_000 // ms: looked at again sooner, the page doesn't ask the cloud again
+const MINUTE = 60_000 // ms
+
+const shelf = new PhoneShelf()
+const copy = new Copy(shelf)
+
+function goToSignIn(cloud: CloudId, how: { silent?: boolean; hint?: string } = {}): void {
+  location.assign(signInUrl(localStorage, REDIRECT, cloud, how))
+}
+
+function showSignedOut(problem: string): void {
+  html('#signedOut').hidden = false
+  html('#problem').textContent = problem
+  for (const button of $$('[data-cloud]', HTMLButtonElement))
+    button.addEventListener('click', () => {
+      goToSignIn(button.dataset['cloud'] === 'onedrive' ? 'onedrive' : 'google-drive')
+    })
+}
+
+// All of it goes from the phone. FireDial's access at Google stays: Sync in the browsers uses it too.
+async function signOut(): Promise<void> {
+  if ('serviceWorker' in navigator) for (const worker of await navigator.serviceWorker.getRegistrations()) await worker.unregister()
+  for (const name of await caches.keys()) await caches.delete(name)
+  localStorage.clear() // other tabs hear it
+  await shelf.destroy()
+  localStorage.clear() // a renewal may have ended meanwhile
+  location.reload()
+}
+
+type Status = 'syncing' | 'synced' | 'offline' | 'paused' | 'failed'
+
+class Page {
+  private readonly reader: Reader
+  private readonly grid: Grid
+  private readonly search = $('#search', HTMLInputElement)
+  private readonly empty = html('#empty')
+  private status: Status = 'syncing'
+  private shown: Synced | null = null
+  private askedAt = 0
+  private busy = false
+
+  constructor(account: Account) {
+    const auth = new PageAuth(localStorage, account, REDIRECT, visitInFrame)
+    this.reader = new Reader(cloudOf(account.cloud).drive(auth), copy)
+    this.grid = new Grid((id) => this.reader.preview(id))
+    html('#grid').replaceWith(this.grid.node)
+    html('#signedIn').hidden = false
+    clearable(this.search)
+    this.search.addEventListener('input', () => {
+      this.find()
+      scrollTo({ top: 0 })
+    })
+    this.search.addEventListener('keydown', ({ key }) => {
+      if (key === 'Enter') this.search.blur() // the keyboard goes, the sparks found stay
+    })
+    html('#signOut').addEventListener('click', () => void signOut())
+    html('#signInAgain').addEventListener('click', () => {
+      goToSignIn(account.cloud, { silent: account.email !== '', hint: account.email })
+    })
+    const look = (): void => {
+      if (document.visibilityState === 'visible') void this.refresh()
+    }
+    document.addEventListener('visibilitychange', look)
+    window.addEventListener('focus', look)
+    // Signed out, or in with another account, in another tab. No key: all was cleared.
+    window.addEventListener('storage', ({ key }) => {
+      if (key === null || key === 'account') location.reload()
+    })
+    window.addEventListener('online', () => void this.refresh(true))
+    setInterval(() => {
+      this.showStatus()
+    }, MINUTE)
+  }
+
+  async open(): Promise<void> {
+    const kept = await this.reader.kept()
+    if (kept) this.show(kept)
+    await this.refresh(true)
+  }
+
+  private async refresh(now = false): Promise<void> {
+    if (this.busy || (!now && Date.now() - this.askedAt < REFRESH_AFTER)) return
+    this.busy = true
+    this.askedAt = Date.now()
+    this.showStatus('syncing')
+    try {
+      this.show(await this.reader.refresh())
+      this.grid.retry()
+      this.showStatus('synced')
+    } catch (error) {
+      if (!(error instanceof OfflineError)) console.warn('FireDial:', error)
+      this.showStatus(error instanceof SignInError ? 'paused' : error instanceof OfflineError ? 'offline' : 'failed')
+    } finally {
+      this.busy = false
+    }
+  }
+
+  // null: nothing is synced.
+  private show(synced: Synced | null): void {
+    this.shown = synced
+    html('#searchBox').hidden = !synced?.doc.sparks.length
+    if (synced) {
+      const { prefs } = synced.doc
+      keepLook({ theme: prefs.theme, color: prefs.color, custom: prefs.customColor, accent: accentOf(prefs) })
+      this.grid.show(synced)
+    }
+    this.grid.node.hidden = !synced
+    this.find()
+  }
+
+  private find(): void {
+    const found = this.grid.search(this.search.value)
+    const { shown } = this
+    const words = !shown ? 'Nothing synced yet: turn on Sync in FireDial on your computer' : shown.doc.sparks.length ? 'No matches' : 'No sparks'
+    if (shown && found) this.empty.replaceChildren()
+    else if (this.empty.textContent !== words) this.empty.replaceChildren(emptyPage(words))
+  }
+
+  private showStatus(status = this.status): void {
+    this.status = status
+    const texts: Readonly<Record<Status, string>> = {
+      syncing: 'Syncing…',
+      synced: this.shown ? `Synced ${ago(this.shown.at)}` : '',
+      offline: 'Offline',
+      paused: 'Paused',
+      failed: 'Sync failed'
+    }
+    html('#status').textContent = texts[status]
+    html('#signInAgain').hidden = status !== 'paused'
+  }
+}
+
+async function signedIn(cloud: CloudId): Promise<void> {
+  const before = accountIn(localStorage)
+  const auth = new PageAuth(localStorage, { cloud, email: '' }, REDIRECT, visitInFrame)
+  const email = await cloudOf(cloud)
+    .drive(auth)
+    .email()
+    .catch(() => (before?.cloud === cloud ? before.email : ''))
+  if (before && (before.cloud !== cloud || before.email !== email)) await copy.clear() // another account's sparks
+  keepAccount(localStorage, { cloud, email })
+}
+
+async function start(): Promise<void> {
+  const answer = answerIn(localStorage, location.hash.slice(1))
+  if (location.hash) history.replaceState(null, '', location.pathname) // the token leaves the URL at once
+  if (answer.kind === 'ask') {
+    goToSignIn(answer.cloud, { hint: accountIn(localStorage)?.email ?? '' })
+    return
+  }
+  followSystemTheme()
+  if (answer.kind === 'in') await signedIn(answer.cloud)
+  const account = accountIn(localStorage)
+  if (!account) {
+    showSignedOut(answer.kind === 'failed' ? 'Sign-in failed' : '')
+    return
+  }
+  if ('serviceWorker' in navigator)
+    navigator.serviceWorker.register('worker.js').catch((error: unknown) => {
+      console.warn('FireDial: not offline', error)
+    })
+  await new Page(account).open()
+}
+
+// Not in the browsers of older phones (iOS 17)
+if (!('parse' in URL)) Object.assign(URL, { parse: (url: string) => (URL.canParse(url) ? new URL(url) : null) })
+if (!handUp()) void start()

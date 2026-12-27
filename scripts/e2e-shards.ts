@@ -5,8 +5,8 @@
 import { spawnSync } from 'node:child_process'
 import { readdirSync, readFileSync } from 'node:fs'
 
-// Chrome and Edge share the last shard, the other files (Firefox) are spread over the ones before.
-const CHROMIUM = ['chrome.test.ts', 'edge.test.ts']
+// Chrome, Edge and the phone page (in Chrome) share the last shard, the other files (Firefox) are spread over the ones before.
+const CHROMIUM = ['chrome.test.ts', 'edge.test.ts', 'mobile.test.ts']
 const FIREFOX_SHARDS = 6
 const SHARDS = FIREFOX_SHARDS + 1
 

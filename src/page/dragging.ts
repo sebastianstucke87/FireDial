@@ -1,5 +1,6 @@
 // Dragging sparks, views and labels, and dropping them.
 
+import { hostOf } from '../contents.ts'
 import {
   afterHalf,
   droppedOn,
@@ -25,7 +26,7 @@ import { isRows } from './look.ts'
 import { clearMarks, heldPage, marks, renderBar, renderSelection, tiles } from './marking.ts'
 import { grid, listNav, newButton, renderViews, setSide, sideSwitch } from './sidebar.ts'
 import { addSparksTo, includeIn, mergeHeldSparks, reorderLabels, reorderSparks, reorderViews } from './sparks.ts'
-import { hostOf, isOnEntry, markedLabels, markedViews, searching, sparkIdOf, state, store, viewById, viewIdOf } from './state.ts'
+import { isOnEntry, markedLabels, markedViews, searching, sparkIdOf, state, store, viewById, viewIdOf } from './state.ts'
 import { askNewName, viewFromLabels } from './views.ts'
 
 // Held over the switch, what's dragged opens the other list, until it's dropped.

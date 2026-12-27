@@ -40,19 +40,8 @@ import type { Doc, LabelName, Prefs, ThumbId, ViewId, View } from './model.ts'
 import { keepSparkCommas, keepViewCommas, labelsLeft } from './older.ts'
 import { docItems, parseDoc } from './store.ts'
 import type { KeyValue, Store } from './store.ts'
+import { checksFile, iconsFile, remoteSchema, stateFile, StoredDoc, thumbName, thumbPrefix } from './remote.ts'
 
-function stateFile(): string {
-  return 'state.json'
-}
-function thumbPrefix(): string {
-  return 'thumb-'
-}
-function iconsFile(): string {
-  return 'icons.json'
-}
-function checksFile(): string {
-  return 'checks.json'
-}
 const ROUNDS = 5 // pull-then-push rounds before giving up until the next change
 const SHOWN_FROM = 10 // previews moving at once before the page shows how far it is
 // Drive requests at once: each image waits about a second for Google, not for the line. Reads can
@@ -106,11 +95,6 @@ export function parseSyncState(raw: unknown): SyncState {
   return syncStateSchema().parse(raw ?? {})
 }
 
-const StoredDoc = z.record(z.string(), z.unknown())
-function remoteSchema() {
-  return z.object({ version: z.number(), device: z.catch(z.string(), ''), savedAt: z.catch(z.number(), 0), doc: StoredDoc })
-}
-
 interface Remote {
   file: DriveFile
   version: number
@@ -125,9 +109,6 @@ function content(doc: Doc): string {
 }
 function same(a: Doc, b: Doc): boolean {
   return content(a) === content(b)
-}
-function thumbName(id: ThumbId): string {
-  return `${thumbPrefix()}${id}`
 }
 function thumbsOf(doc: Doc): Set<ThumbId> {
   return new Set(doc.sparks.flatMap((spark) => spark.thumb ?? []))

@@ -6,7 +6,7 @@ import { test } from 'vitest'
 
 import { emptyDoc, LabelName, makeView, SparkId, SparkUrl, toLabel, ViewId } from './model.ts'
 import type { Doc, Spark } from './model.ts'
-import { chipsThatFit, contentsOf, shortUrl } from './contents.ts'
+import { chipsThatFit, contentsOf, hostOf, letterOf, shortUrl } from './contents.ts'
 
 const name = (text: string): LabelName => LabelName.parse(text)
 
@@ -120,4 +120,17 @@ test('a chip wider than the room is cut short, not left out, while enough of it 
   assert.equal(chipsThatFit([500, 20], 20, 64), 1, '64 - 20 - 4 = 40')
   assert.equal(chipsThatFit([500, 20], 20, 63), 0)
   assert.equal(chipsThatFit([20, 500], 20, 100), 1, 'only the first is')
+})
+
+test('the host of a URL, without www', () => {
+  assert.equal(hostOf('https://www.example.com:8080/a'), 'example.com')
+  assert.equal(hostOf('https://awww.example.com/'), 'awww.example.com')
+  assert.equal(hostOf('https://a.www.example.com/'), 'a.www.example.com')
+  assert.equal(hostOf('not a URL'), '')
+})
+
+test('the letter of a spark: its name, else its host', () => {
+  assert.equal(letterOf({ title: ' News', url: 'https://example.com/' }), 'N')
+  for (const url of ['https://www.example.com/', 'HTTP://example.com', 'file:///example', 'example.com']) assert.equal(letterOf({ title: ' ', url }), 'e')
+  assert.equal(letterOf({ title: '', url: 'a-https://www.b' }), 'a')
 })

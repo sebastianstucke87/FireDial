@@ -132,7 +132,7 @@ jobs:
           npx vitest run
 
   # The browser tests, split over parallel jobs by scripts/e2e-shards.ts: Firefox in shards 1 to 6,
-  # Chrome and Edge in 7. They build what the release job builds.
+  # Chrome, Edge and the phone page in 7. They build what the release job builds.
   e2e:
     name: Browser tests ${{ matrix.shard }}
     runs-on: ubuntu-24.04

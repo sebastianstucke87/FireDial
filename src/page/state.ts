@@ -2,6 +2,7 @@
 // all of the page uses. It takes nothing from the other files here.
 
 import { currentBrowser } from '../browser/index.ts'
+import { hostOf } from '../contents.ts'
 import type { Drag } from '../drops.ts'
 import { entryOf, isListedId, Lists } from '../lists.ts'
 import type { EntryKind, Side } from '../lists.ts'
@@ -86,8 +87,7 @@ rememberNudges({
 })
 
 const THUMB_MAX_WIDTH = 640
-export const SMALL_IMAGE = 128 // px wide: an icon rather than a screenshot
-export const COLOR_SAMPLE = 32 // px: the size an image is read at for its main color
+
 export const COLOR_SAVE_DELAY = 1000 // ms
 export const REVEAL_TIME = 3000 // ms, as long as the animations of .Spark--reveal and .Reveal
 export const DENSITIES: readonly (readonly [string, number])[] = [
@@ -188,21 +188,8 @@ export function pageLabel(): LabelName | null {
   return view?.kind === 'normal' ? view.title : null
 }
 
-export function hostOf(url: string): string {
-  try {
-    return new URL(url).hostname.replace(/^www\./, '')
-  } catch {
-    return ''
-  }
-}
-
 export function titleFromUrl(url: string): string {
   return hostOf(url) || url.split(/[/\\]/).filter(Boolean).pop() || url
-}
-
-export function letterOf(preview: { title: string; url: string }): string {
-  const host = preview.url.replace(/^[a-z]+:\/+(www\.)?/i, '')
-  return (preview.title.trim() || host).charAt(0)
 }
 
 export function readFile(file: File): Promise<string> {

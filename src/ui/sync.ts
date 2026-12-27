@@ -3,6 +3,7 @@
 
 import * as z from 'zod/mini'
 
+import { ago } from '../ago.ts'
 import { currentBrowser } from '../browser/index.ts'
 import { cloudFor } from '../cloud.ts'
 import { cloudSchema } from '../drive.ts'
@@ -14,10 +15,6 @@ import type { SyncCommand, SyncState } from '../sync.ts'
 import type { Confirm, Question } from './confirm.ts'
 import { $, html } from './dom.ts'
 import { Modal } from './modal.ts'
-
-const MINUTE = 60_000 // ms
-const HOUR = 60 * MINUTE
-const DAY = 24 * HOUR
 
 // Easy to take back: both sides keep everything, so a plain question. cloud: Google Drive, OneDrive.
 export const stopSync = (cloud: string): Question => ({
@@ -33,14 +30,6 @@ export const deleteFromCloud = (cloud: string): Question => ({
   text: `Delete from ${cloud}. This will delete all FireDial sparks, views, labels and previews from your ${cloud} and stop sync. This browser keeps them, as do the backups in the FireDial folder in ${cloud}. Other browsers with sync on put them back: stop sync there first.`,
   button: `Delete from ${cloud}`
 })
-
-export function ago(at: number, now = Date.now()): string {
-  const passed = Math.max(0, now - at)
-  if (passed < MINUTE) return 'just now'
-  if (passed < HOUR) return `${Math.floor(passed / MINUTE)} min ago`
-  if (passed < DAY) return `${Math.floor(passed / HOUR)} h ago`
-  return `${Math.floor(passed / DAY)} d ago`
-}
 
 export function statusText(state: SyncState, now = Date.now()): string {
   if (state.status === 'offline') return 'Offline · retrying'
@@ -240,7 +229,7 @@ export function initSync(
   window.addEventListener('focus', pull)
   setInterval(() => {
     if (!on.hidden && document.visibilityState === 'visible') render() // "5 min ago" moves on
-  }, MINUTE)
+  }, 60_000)
   void refresh().then(pull)
   void showProgress()
 }

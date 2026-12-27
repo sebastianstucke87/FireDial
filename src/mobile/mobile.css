@@ -1,0 +1,136 @@
+/* FireDial on the phone (firedial.org/mobile): the new tab page's look, and what differs here */
+
+@import url('../newtab.css');
+
+/* the page itself scrolls, so the browser's bars go */
+html,
+body {
+  height: auto;
+  min-height: 100%;
+}
+
+html {
+  scrollbar-color: var(--border) var(--bg);
+  -webkit-text-size-adjust: 100%; /* stylelint-disable-line property-no-vendor-prefix -- iOS knows only this one */
+}
+
+#signedIn {
+  padding: 0 max(12px, env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+}
+
+.PhoneTop {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-top: max(8px, env(safe-area-inset-top));
+}
+
+.PhoneTop h1 {
+  margin: 0;
+}
+
+.PhoneTop .Logo {
+  width: 112px;
+}
+
+.PhoneTop .SyncStatus {
+  flex: 1;
+  font-size: 13px;
+  text-align: right;
+}
+
+.PhoneTop .Button {
+  height: 44px;
+  flex-shrink: 0;
+}
+
+.PhoneSearch {
+  --round: 24px;
+
+  position: sticky;
+  top: 0;
+  z-index: 1; /* over the sparks */
+  margin: 0 -12px;
+  padding: 8px 12px;
+  background: var(--bg);
+}
+
+.PhoneSearch .Clear {
+  width: 48px;
+}
+
+.Sparks {
+  --gap: 12px;
+
+  width: 100%;
+  padding-top: 4px;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+}
+
+/* one off the screen costs nothing, however many there are */
+.Spark {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 150px auto 130px;
+  font: 15px/1.4 var(--font);
+  text-align: center;
+  cursor: pointer;
+}
+
+/* a long name takes two lines, as there is no tooltip to read it in */
+.Title {
+  display: -webkit-box;
+  line-height: 1.32;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.Empty {
+  position: static;
+  padding: 15vh 16px 0;
+  line-height: 1.4;
+  text-align: center;
+}
+
+.SignInAgain {
+  position: fixed;
+  right: 12px;
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  left: 12px;
+  height: 48px;
+}
+
+/* the last sparks can be scrolled out from under it */
+#signedIn:has(> .SignInAgain:not([hidden])) {
+  padding-bottom: calc(76px + env(safe-area-inset-bottom));
+}
+
+.SignedOut {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 100dvh;
+  padding: 24px;
+}
+
+.SignedOut h1 {
+  margin: 0 0 20px;
+}
+
+.SignedOut h1 a {
+  color: var(--text);
+}
+
+.SignedOut .Button {
+  width: min(100%, 300px);
+  height: 48px;
+}
+
+.SignedOut p {
+  min-height: 1.4em; /* what went wrong moves nothing */
+  margin: 0;
+  color: var(--muted);
+}

@@ -1,7 +1,6 @@
 // The sparks on the page, as tiles or rows, and the views and labels shown as tiles.
 
-import { mainColor } from '../color.ts'
-import { shortUrl } from '../contents.ts'
+import { hostOf, letterOf, shortUrl } from '../contents.ts'
 import { SMALL_ICON } from '../icons.ts'
 import { isStoredImage } from '../images.ts'
 import { entryOf, isLabelId } from '../lists.ts'
@@ -13,6 +12,7 @@ import { ChipRuler } from '../ui/chipruler.ts'
 import { $$, el, html, icon } from '../ui/dom.ts'
 import { closedByKey } from '../ui/editable.ts'
 import { emptyPage } from '../ui/empty.ts'
+import { readColor, SMALL_IMAGE } from '../ui/preview.ts'
 import { clickDone } from '../ui/press.ts'
 import { urlField as openUrlField } from '../ui/urlfield.ts'
 import { plainText, userText } from '../ui/usertext.ts'
@@ -28,20 +28,16 @@ import { addSparkFromUrl, sparkReveal, urlProblem } from './sparks.ts'
 import {
   byLabel,
   checks,
-  COLOR_SAMPLE,
   COLOR_SAVE_DELAY,
   colors,
-  hostOf,
   isOnEntry,
   isTyping,
-  letterOf,
   listing,
   lists,
   narrow,
   pageLabel,
   searching,
   selection,
-  SMALL_IMAGE,
   state,
   store,
   thumbs,
@@ -189,17 +185,6 @@ function rememberColor(id: ThumbId, color: string): void {
   colors.set(id, color)
   clearTimeout(colorSave)
   colorSave = window.setTimeout(() => void store.saveColors(colors), COLOR_SAVE_DELAY)
-}
-
-function readColor(img: HTMLImageElement): string | null {
-  const context = el('canvas', { width: COLOR_SAMPLE, height: COLOR_SAMPLE }).getContext('2d', { willReadFrequently: true })
-  try {
-    context?.drawImage(img, 0, 0, COLOR_SAMPLE, COLOR_SAMPLE)
-    const pixels = context?.getImageData(0, 0, COLOR_SAMPLE, COLOR_SAMPLE)
-    return pixels ? mainColor(pixels.data, COLOR_SAMPLE, COLOR_SAMPLE) : null
-  } catch {
-    return null // images from other sites can't be read
-  }
 }
 
 // Small icons, upscaled once each in a worker of its own (js/upscaler.js), for as long as the tab is
