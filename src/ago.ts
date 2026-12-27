@@ -1,8 +1,8 @@
 // How long ago something was, as sync's status says it.
 
 const MINUTE = 60_000 // ms
-const HOUR = 60 * MINUTE
-const DAY = 24 * HOUR
+const HOUR = 3_600_000
+const DAY = 86_400_000
 
 export function ago(at: number, now = Date.now()): string {
   const passed = Math.max(0, now - at)
