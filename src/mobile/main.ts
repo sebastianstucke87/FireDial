@@ -16,16 +16,13 @@ import { Grid } from './grid.ts'
 import { followSystemTheme, keepLook } from './look.ts'
 import { Reader } from './reader.ts'
 import type { Synced } from './reader.ts'
-import { PhoneShelf } from './shelf.ts'
+import { dropOthers, PhoneShelf } from './shelf.ts'
 import { accountIn, answerIn, keepAccount, PageAuth, signInUrl } from './signin.ts'
 import type { Account } from './signin.ts'
 
 const REDIRECT = `${location.origin}/mobile/`
 const REFRESH_AFTER = 30_000 // ms: looked at again sooner, the page doesn't ask the cloud again
 const MINUTE = 60_000 // ms
-
-const shelf = new PhoneShelf()
-const copy = new Copy(shelf)
 
 function goToSignIn(cloud: CloudId, how: { silent?: boolean; hint?: string } = {}): void {
   location.assign(signInUrl(localStorage, REDIRECT, cloud, how))
@@ -41,11 +38,11 @@ function showSignedOut(problem: string): void {
 }
 
 // All of it goes from the phone. FireDial's access at Google stays: Sync in the browsers uses it too.
-async function signOut(): Promise<void> {
+async function signOut(shelf: PhoneShelf): Promise<void> {
   if ('serviceWorker' in navigator) for (const worker of await navigator.serviceWorker.getRegistrations()) await worker.unregister()
   for (const name of await caches.keys()) await caches.delete(name)
   localStorage.clear() // other tabs hear it
-  await shelf.destroy()
+  await shelf.destroy().catch(() => undefined) // didn't open: it goes when the page starts again
   localStorage.clear() // a renewal may have ended meanwhile
   location.reload()
 }
@@ -64,7 +61,8 @@ class Page {
 
   constructor(account: Account) {
     const auth = new PageAuth(localStorage, account, REDIRECT, visitInFrame)
-    this.reader = new Reader(cloudOf(account.cloud).drive(auth), copy)
+    const shelf = new PhoneShelf(account.copy)
+    this.reader = new Reader(cloudOf(account.cloud).drive(auth), new Copy(shelf))
     this.grid = new Grid((id) => this.reader.preview(id))
     html('#grid').replaceWith(this.grid.node)
     html('#signedIn').hidden = false
@@ -76,7 +74,7 @@ class Page {
     this.search.addEventListener('keydown', ({ key }) => {
       if (key === 'Enter') this.search.blur() // the keyboard goes, the sparks found stay
     })
-    html('#signOut').addEventListener('click', () => void signOut())
+    html('#signOut').addEventListener('click', () => void signOut(shelf))
     html('#signInAgain').addEventListener('click', () => {
       goToSignIn(account.cloud, { silent: account.email !== '', hint: account.email })
     })
@@ -160,8 +158,8 @@ async function signedIn(cloud: CloudId): Promise<void> {
     .drive(auth)
     .email()
     .catch(() => (before?.cloud === cloud ? before.email : ''))
-  if (before && (before.cloud !== cloud || before.email !== email)) await copy.clear() // another account's sparks
-  keepAccount(localStorage, { cloud, email })
+  const isSame = before?.cloud === cloud && before.email === email // another account gets a copy of its own
+  keepAccount(localStorage, { cloud, email, copy: isSame ? before.copy : crypto.randomUUID() })
 }
 
 async function start(): Promise<void> {
@@ -174,6 +172,7 @@ async function start(): Promise<void> {
   followSystemTheme()
   if (answer.kind === 'in') await signedIn(answer.cloud)
   const account = accountIn(localStorage)
+  void dropOthers(account?.copy ?? null)
   if (!account) {
     showSignedOut(answer.kind === 'failed' ? 'Sign-in failed' : '')
     return
