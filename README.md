@@ -35,9 +35,22 @@ npm ci
 npm run build
 ```
 
-- Chrome: `chrome://extensions` → `Load unpacked` → `dist/chrome`
-- Edge: `edge://extensions` → `Load unpacked` → `dist/edge`
-- Firefox: `about:debugging#/runtime/this-firefox` → `Load Temporary Add-on...` → `dist/firefox/manifest.json`
+Chrome:
+
+1. Open `chrome://extensions`
+2. Turn on `Developer mode`
+3. Click `Load unpacked` and pick `dist/chrome`
+
+Edge:
+
+1. Open `edge://extensions`
+2. Turn on `Developer mode`
+3. Click `Load unpacked` and pick `dist/edge`
+
+Firefox:
+
+1. Open `about:debugging#/runtime/this-firefox`
+2. Click `Load Temporary Add-on...` and pick `dist/firefox/manifest.json`
 
 ## Trust
 
