@@ -1,6 +1,9 @@
-<img height="150" src="browsers/shared/logo.png"/>
-
-# FireDial
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="browsers/shared/logo-dark.svg"/>
+    <img height="96" src="browsers/shared/logo-light.svg" alt="FireDial"/>
+  </picture>
+</h1>
 
 Minimal speed dial for your bookmarks in Firefox and Chrome! Completely free and open source: no ads, no account, no tracking, no BS.
 
