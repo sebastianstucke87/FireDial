@@ -8,6 +8,7 @@ import type { AddressInfo } from 'node:net'
 import { after, before, test } from 'node:test'
 import { By, Key } from 'selenium-webdriver'
 import type firefox from 'selenium-webdriver/firefox.js'
+import { lastNotice } from './checks.ts'
 import { installFireDial, NEWTAB, startFirefox, until as untilIn } from './firefox.ts'
 
 // What each page answers; a test changes it to bring a page back or take it away.
@@ -79,11 +80,7 @@ const store = (items: Record<string, unknown>): Promise<void> =>
   driver.executeAsyncScript('const [items, done] = arguments; browser.storage.local.set(items).then(() => done())', items)
 const hasAccess = (): Promise<boolean> => js('return browser.permissions.contains({ origins: ["<all_urls>"] })')
 
-async function notification(): Promise<string> {
-  await waitFor('a notification', () => js("return document.querySelector('#firedial-toasts') !== null"))
-  const host = await driver.findElement(By.css('#firedial-toasts > :last-child'))
-  return (await (await host.getShadowRoot()).findElement(By.css('span'))).getText()
-}
+const notification = (): Promise<string> => lastNotice(driver, waitFor)
 const clearNotifications = (): Promise<void> => js("document.querySelector('#firedial-toasts')?.remove()")
 
 async function addSpark(url: string): Promise<void> {

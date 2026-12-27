@@ -7,6 +7,7 @@ import type { AddressInfo } from 'node:net'
 import { after, before, test } from 'node:test'
 import { By } from 'selenium-webdriver'
 import type firefox from 'selenium-webdriver/firefox.js'
+import { noticeTexts } from './checks.ts'
 import { installFireDial, NEWTAB, startFirefox, until as untilIn } from './firefox.ts'
 
 // 2×2 orange pixels.
@@ -32,10 +33,7 @@ const until = (what: string, check: () => Promise<boolean>): Promise<void> => un
 const openDialogs = (): Promise<string[]> => js("return [...document.querySelectorAll('dialog[open]')].map((dialog) => dialog.getAttribute('aria-label'))")
 const viewNames = (): Promise<string[]> => js("return [...document.querySelectorAll(':is(#rows, #entries) .Row .Name')].map((name) => name.textContent)")
 
-async function notifications(): Promise<string[]> {
-  const hosts = await driver.findElements(By.css('#firedial-toasts > *'))
-  return Promise.all(hosts.map(async (host) => (await (await host.getShadowRoot()).findElement(By.css('span'))).getText()))
-}
+const notifications = (): Promise<string[]> => noticeTexts(driver)
 
 async function startImport(): Promise<void> {
   await js('document.querySelector(\'[data-action="import-bookmarks"]\').click()') // in the settings

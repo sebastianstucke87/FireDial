@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { By, Key } from 'selenium-webdriver'
-import { tallyText } from './checks.ts'
+import { lastNotice, tallyText } from './checks.ts'
 import {
   click,
   count,
@@ -50,11 +50,7 @@ async function entry(name: string, data: Seed): Promise<void> {
   await js("document.querySelector('#firedial-toasts')?.remove()")
 }
 
-const notificationText = async (): Promise<string> => {
-  await until('a notification', () => js("return document.querySelector('#firedial-toasts') !== null"))
-  const host = await driver.findElement(By.css('#firedial-toasts > :last-child'))
-  return (await (await host.getShadowRoot()).findElement(By.css('span'))).getText()
-}
+const notificationText = (): Promise<string> => lastNotice(driver, until)
 
 // A real click: the notification takes no other.
 async function followNotification(): Promise<void> {

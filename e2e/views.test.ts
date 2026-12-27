@@ -7,7 +7,7 @@ import { after, before, test } from 'node:test'
 import { By, Key } from 'selenium-webdriver'
 import type { WebElement } from 'selenium-webdriver'
 import type firefox from 'selenium-webdriver/firefox.js'
-import { armedButtons, checkViewChips, checkViewSort, tallyText } from './checks.ts'
+import { armedButtons, checkViewChips, checkViewSort, lastNotice, tallyText } from './checks.ts'
 import { installFireDial, NEWTAB, startFirefox, until as untilIn } from './firefox.ts'
 
 let driver: firefox.Driver
@@ -38,11 +38,7 @@ const viewNames = (): Promise<string[]> => js("return [...document.querySelector
 const stored = <T>(key: string): Promise<T> =>
   driver.executeAsyncScript<T>('const [key, done] = arguments; browser.storage.local.get(key).then((found) => done(found[key]))', key)
 
-async function notification(): Promise<string> {
-  await until('a notification', () => js("return document.querySelector('#firedial-toasts') !== null"))
-  const host = await driver.findElement(By.css('#firedial-toasts > :last-child'))
-  return (await (await host.getShadowRoot()).findElement(By.css('span'))).getText()
-}
+const notification = (): Promise<string> => lastNotice(driver, until)
 
 const clearNotifications = (): Promise<void> => js("document.querySelector('#firedial-toasts')?.remove()")
 // The labels a label list offers (the spark dialog, the Edit labels dialog, Edit view's filter), and the chips picked.

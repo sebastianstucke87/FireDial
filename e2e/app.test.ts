@@ -12,7 +12,7 @@ import { By, Key } from 'selenium-webdriver'
 import type { WebElement } from 'selenium-webdriver'
 import firefox from 'selenium-webdriver/firefox.js'
 import * as z from 'zod/mini'
-import { checkHighlightOutlivesRedraw, SHAPES, tallyText } from './checks.ts'
+import { checkHighlightOutlivesRedraw, lastNotice, noticeTexts, SHAPES, tallyText } from './checks.ts'
 import { installFireDial, NEWTAB, startFirefox, until as untilIn } from './firefox.ts'
 
 const OCEAN = 'rgb(29, 78, 216)'
@@ -59,14 +59,13 @@ async function inNotification(selector: string): Promise<WebElement> {
   return root.findElement(By.css(selector))
 }
 
-const notification = async (): Promise<string> => (await inNotification('span')).getText()
+const notification = (): Promise<string> => lastNotice(driver, until)
 
 const noNotification = (): Promise<boolean> => js("return document.querySelector('#firedial-toasts') === null")
 
 async function notifications(): Promise<string[]> {
   await until('a notification', () => js("return document.querySelector('#firedial-toasts') !== null"))
-  const hosts = await driver.findElements(By.css('#firedial-toasts > *'))
-  return Promise.all(hosts.map(async (host) => (await (await host.getShadowRoot()).findElement(By.css('span'))).getText()))
+  return noticeTexts(driver)
 }
 
 const home = async (): Promise<void> => {

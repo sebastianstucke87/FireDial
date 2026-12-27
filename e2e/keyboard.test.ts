@@ -3,7 +3,8 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { By, Key } from 'selenium-webdriver'
+import { Key } from 'selenium-webdriver'
+import { noticeTexts } from './checks.ts'
 import {
   click,
   closeTabs,
@@ -71,14 +72,7 @@ async function show(name: string): Promise<void> {
   await until(name, async () => (await openView()) === name)
 }
 
-async function toasts(): Promise<string[]> {
-  const found: string[] = []
-  for (const host of await driver.findElements(By.css('#firedial-toasts > *'))) {
-    const root = await host.getShadowRoot()
-    found.push(await (await root.findElement(By.css('span'))).getText())
-  }
-  return found
-}
+const toasts = (): Promise<string[]> => noticeTexts(driver)
 
 // Tabs forward until this has the focus.
 async function tabTo(what: string): Promise<void> {

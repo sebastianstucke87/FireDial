@@ -11,6 +11,29 @@ type Until = (what: string, check: () => Promise<boolean>) => Promise<void>
 
 export const ICON = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAF0lEQVR4nGO4o6ZGEmIY1TCqQW3YagAAE6ooEEB2dq0AAAAASUVORK5CYII='
 
+// What each notification says, the newest last. One may go or give way to the next while they're
+// read: then all are read again.
+export async function noticeTexts(driver: WebDriver): Promise<string[]> {
+  for (let tries = 1; ; tries++) {
+    try {
+      const hosts = await driver.findElements(By.css('#firedial-toasts > *'))
+      return await Promise.all(hosts.map(async (host) => (await (await host.getShadowRoot()).findElement(By.css('span'))).getText()))
+    } catch (error) {
+      if (tries === 20 || !(error instanceof Error && /ShadowRoot|StaleElement/.test(error.name))) throw error
+    }
+  }
+}
+
+// What the newest one says, once there is one.
+export async function lastNotice(driver: WebDriver, until: Until): Promise<string> {
+  let texts: string[] = []
+  await until('a notification', async () => {
+    texts = await noticeTexts(driver)
+    return texts.length > 0
+  })
+  return texts.at(-1) ?? ''
+}
+
 // The welcome is open and there are no bookmarks: importing says so and leads back to the welcome.
 export async function checkNoticeAboveWelcome(driver: WebDriver, until: Until): Promise<void> {
   await driver.findElement(By.css('#welcomeModal [value=bookmarks]')).click()
