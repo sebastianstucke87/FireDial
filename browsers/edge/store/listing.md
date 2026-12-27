@@ -41,19 +41,13 @@ https://firedial.org/privacy.html
 
 ### Description
 
-At least 250 characters.
-
-No longer than before, or the store folds it behind a click: at most 493 characters, in these five paragraphs.
+At least 250 characters. The store shows five lines, blank ones included, and folds the rest behind a click: five lines of at most 108 characters.
 
 ```
 FireDial makes your new tab a speed dial of your bookmarks, in your colors. Add pages with a right-click.
-
 Add labels, pick which to show or hide, keep it as a view. Merge duplicates, delete dead links.
-
 Search, undo, backups. Optional Sync for Chrome, Edge and Firefox through your own Google Drive or OneDrive.
-
-No ads, no account, no tracking. Your sparks are Edge bookmarks, so Edge sync carries them. Open source: https://github.com/sebastianstucke87/FireDial
-
+No ads, no account, no tracking. Your sparks are Edge bookmarks, so Edge sync carries them. Open source.
 Enjoy your new tab!
 ```
 
