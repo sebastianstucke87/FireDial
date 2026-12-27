@@ -438,6 +438,8 @@ async function labelAlpha(...labels: string[]): Promise<void> {
   for (const label of labels) await press(label, Key.ENTER)
   await click('#sparkSave')
   await until('the dialog to close', async () => (await openDialogs()).length === 0)
+  // The dialog closes before they are saved.
+  await until('its labels', async () => (await tileLabels()).some((shown) => labels.every((label) => shown.includes(label))))
 }
 
 const titlesAre = (what: string, ...titles: string[]): Promise<void> => until(what, async () => (await sparkTitles()).sort().join() === titles.join())
