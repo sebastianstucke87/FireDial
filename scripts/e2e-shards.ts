@@ -1,12 +1,13 @@
-// The browser tests of e2e/, split over parallel CI jobs (see release.yml).
+// The extension's browser tests in e2e/, split over parallel CI jobs (see release.yml).
 // node scripts/e2e-shards.ts plan          lists the shards and their files
 // node scripts/e2e-shards.ts run <shard>   runs the shard's files, one after another
 
 import { spawnSync } from 'node:child_process'
 import { readdirSync, readFileSync } from 'node:fs'
 
-// Chrome, Edge and the phone page (in Chrome) share the last shard, the other files (Firefox) are spread over the ones before.
-const CHROMIUM = ['chrome.test.ts', 'edge.test.ts', 'mobile.test.ts']
+const PHONE_PAGE = 'mobile.test.ts' // in a job of its own
+// Chrome and Edge share the last shard, the other files (Firefox) are spread over the ones before.
+const CHROMIUM = ['chrome.test.ts', 'edge.test.ts']
 const FIREFOX_SHARDS = 6
 const SHARDS = FIREFOX_SHARDS + 1
 
@@ -52,7 +53,7 @@ interface Shard {
 
 function testFiles(): string[] {
   return readdirSync('e2e')
-    .filter((name) => name.endsWith('.test.ts') && !name.includes('.local'))
+    .filter((name) => name.endsWith('.test.ts') && !name.includes('.local') && name !== PHONE_PAGE)
     .sort()
 }
 

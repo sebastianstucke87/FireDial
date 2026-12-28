@@ -3,6 +3,7 @@
 // node scripts/mutation-shards.ts config <shard>    writes reports/stryker-shard.json, the shard's Stryker config
 // node scripts/mutation-shards.ts merge <report>…   joins the shards' JSON reports into reports/mutation.{json,html}
 //                                                   and fails below the bar of stryker.config.json
+// node scripts/mutation-shards.ts phone             writes reports/stryker-phone.json: the phone page's files alone
 
 import { globSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -87,6 +88,20 @@ function config(number: number): void {
   mkdirSync('reports', { recursive: true })
   writeFileSync('reports/stryker-shard.json', JSON.stringify(shardConfig, null, 2))
   console.log(shard.files.join('\n'))
+}
+
+// Its bar is that of the whole run.
+function phone(): void {
+  const phoneConfig = {
+    ...readConfig(),
+    $schema: undefined,
+    mutate: mutated().filter((file) => file.startsWith('src/mobile/')),
+    reporters: ['clear-text', 'progress'],
+    incremental: false
+  }
+  mkdirSync('reports', { recursive: true })
+  writeFileSync('reports/stryker-phone.json', JSON.stringify(phoneConfig, null, 2))
+  console.log(phoneConfig.mutate.join('\n'))
 }
 
 // Each shard numbers its tests and mutants on its own: the joined report numbers them anew, a test
@@ -197,6 +212,7 @@ function check(files: Record<string, { mutants: Mutant[] }>): void {
 const [command, ...args] = process.argv.slice(2)
 if (command === 'config') config(Number(args[0]))
 else if (command === 'merge') merge(args)
+else if (command === 'phone') phone()
 else if (command === 'plan') {
   for (const [index, { files, seconds }] of plan().entries()) console.log(`${index + 1}  ${Math.round(seconds)} s  ${files.join(' ')}`)
-} else throw new Error('usage: mutation-shards.ts plan | config <shard> | merge <report>…')
+} else throw new Error('usage: mutation-shards.ts plan | config <shard> | merge <report>… | phone')
