@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { By, Key } from 'selenium-webdriver'
-import { SHAPES } from './checks.ts'
+import { rightClickOn, SHAPES } from './checks.ts'
 import { base, click, driver, edit, js, open, openView, press, row, seed, SPARKS, switchTo, tile, until, visible } from './seeded.ts'
 
 const LAWS = {
@@ -246,10 +246,7 @@ async function dialog(state: string, start: () => Promise<unknown>): Promise<voi
 }
 
 async function menu(state: string, element: string): Promise<void> {
-  await driver
-    .actions()
-    .contextClick(await js<never>(`return ${element}`))
-    .perform()
+  await rightClickOn(driver, element)
   await until('the menu', () => visible('.ContextMenu'))
   await look(state)
   await press(Key.ESCAPE)

@@ -2,15 +2,13 @@
 
 import assert from 'node:assert/strict'
 import { By, Key } from 'selenium-webdriver'
+import { rightClickOn } from './checks.ts'
 import { inDialog, NAME, NAMES, namesIn, runRules, show } from './rules.ts'
 import * as page from './seeded.ts'
 import { base, driver, is, js, press, row, tile, until } from './seeded.ts'
 
 const rightClick = async (element: string): Promise<void> => {
-  await driver
-    .actions()
-    .contextClick(await js<never>(`return ${element}`))
-    .perform()
+  await rightClickOn(driver, element)
   await until('the menu', () => page.visible('.ContextMenu'))
 }
 

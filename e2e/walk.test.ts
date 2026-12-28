@@ -8,6 +8,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { isDeepStrictEqual } from 'node:util'
 import { By, Key } from 'selenium-webdriver'
+import { rightClickOn } from './checks.ts'
 import { base, click, driver, drag, edit, home, js, list, press, row, rows, seed, stored, switchTo, tile, toasts, type, until, visible } from './seeded.ts'
 
 const WALK = Number(process.env['WALK'] ?? 1)
@@ -272,10 +273,7 @@ const menuOpen = (): Promise<boolean> => visible('.ContextMenu')
 async function rightClick(element: string): Promise<void> {
   await until('it', () => js(`return ${element} != null`))
   await js(`${element}.scrollIntoView({ block: 'center' })`)
-  await driver
-    .actions()
-    .contextClick(await js<never>(`return ${element}`))
-    .perform()
+  await rightClickOn(driver, element)
   await until('the menu', menuOpen)
 }
 const pick = (entry: string): Promise<void> =>

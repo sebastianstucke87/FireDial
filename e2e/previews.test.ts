@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { By, Key, until as becomes } from 'selenium-webdriver'
 import firefox from 'selenium-webdriver/firefox.js'
-import { ICON, restore } from './checks.ts'
+import { ICON, restore, rightClickOn } from './checks.ts'
 import { count, driver, edit, is, js, node, press, seed, stored, texts, tile, toasts, told, undo, until, visible } from './seeded.ts'
 
 const svg = (color: string): string => `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><rect width="320" height="200" fill="${color}"/></svg>`
@@ -103,10 +103,7 @@ const entry = async (name: string): Promise<void> => {
   assert.fail(`no ${name} in the menu`)
 }
 const menu = async (title: string, name: string): Promise<void> => {
-  await driver
-    .actions()
-    .contextClick(await driver.findElement(By.js(`return ${tile(title)}`)))
-    .perform()
+  await rightClickOn(driver, tile(title))
   await entry(name)
 }
 const dialog = (): Promise<string> => js("return document.querySelector('dialog[open]')?.textContent ?? ''")

@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { By, Key } from 'selenium-webdriver'
-import { lastNotice, tallyText } from './checks.ts'
+import { lastNotice, rightClickOn, tallyText } from './checks.ts'
 import {
   click,
   count,
@@ -306,10 +306,7 @@ test('outside Edit, Undo and what was done show after a change, until another vi
   await show('news')
   await show('All')
   assert.equal(await visible('#history'), false, 'nothing changed here')
-  await driver
-    .actions()
-    .contextClick(await driver.findElement(By.css('#sparks .Spark[data-id]')))
-    .perform()
+  await rightClickOn(driver, "document.querySelector('#sparks .Spark[data-id]')")
   await until('the menu', () => visible('.ContextMenu'))
   await js("[...document.querySelectorAll('.ContextMenu button')].find((each) => each.textContent.trim().startsWith('Delete')).click()")
   await is('what was done', tally, '1 deleted')
