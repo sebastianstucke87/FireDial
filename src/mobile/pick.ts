@@ -55,6 +55,11 @@ export class Picker {
     return [{ name: 'Views', choices: choicesOf(views) }, ...(labels.length ? [{ name: 'Labels' as const, choices: choicesOf(labels) }] : [])]
   }
 
+  // '' without any view.
+  nameOfOpen(doc: Doc): string {
+    return this.open(doc)?.title ?? ''
+  }
+
   pick(id: ViewId): void {
     this.picked = id
     this.keep.setItem('pick', JSON.stringify({ copy: this.copy, id }))

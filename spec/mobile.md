@@ -82,3 +82,23 @@ firedial.org/mobile shows what is synced, read-only.
 | P37  | signed in; there is no connection                           | open the account menu; tap `Sync now` | the sparks are `Alpha`, `Beta`, `Gamma`, `Notes`; the account menu says `Offline`                                                |
 | P38  | signed in; the access ran out; the cloud asks for a sign-in | open the account menu; tap `Sync now` | the account menu says `Paused`; the buttons are `Sync now`, `Sign out`, `Sign in again`; the page is still there                 |
 | P39  | signed in; what is synced can't be read                     | open the account menu; tap `Sync now` | the sparks are `Alpha`, `Beta`, `Gamma`, `Notes`; the account menu says `Sync failed`                                            |
+
+## Until the first sparks are there
+
+| Rule | Given                                                                                                         | Do                              | Then                                                                                                                          |
+| ---- | ------------------------------------------------------------------------------------------------------------- | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| P40  | the cloud doesn't answer yet; the page is open                                                                | tap `Sign in with Google Drive` | the skeletons are there; the sparks are nothing; the heading is nothing                                                       |
+| P41  | the cloud doesn't answer yet; the page is open; tap `Sign in with Google Drive`                               | the cloud answers               | the sparks are `Alpha`, `Beta`, `Gamma`, `Notes`; the skeletons are gone                                                      |
+| P42  | nothing is synced; the cloud doesn't answer yet; the page is open; tap `Sign in with Google Drive`            | the cloud answers               | the page says `Nothing synced yet: turn on Sync in FireDial on your computer`; the skeletons are gone; the heading is nothing |
+| P43  | what is synced can't be read; the cloud doesn't answer yet; the page is open; tap `Sign in with Google Drive` | the cloud answers               | the status is `Sync failed`; the skeletons are gone                                                                           |
+| P44  | the cloud doesn't answer yet; the page is open; tap `Sign in with Google Drive`                               | the connection is lost          | the status is `Offline`; the skeletons are gone                                                                               |
+| P45  | signed in; the cloud doesn't answer yet                                                                       | open the page                   | the sparks are `Alpha`, `Beta`, `Gamma`, `Notes`; the skeletons are gone                                                      |
+
+## The open view's name
+
+| Rule | Given                                      | Do                    | Then                   |
+| ---- | ------------------------------------------ | --------------------- | ---------------------- |
+| P46  | signed in                                  | open the page         | the heading is `All`   |
+| P47  | signed in                                  | pick the label `news` | the heading is `news`  |
+| P48  | signed in; pick the view `web`             | type `bet`            | the heading is nothing |
+| P49  | signed in; pick the view `web`; type `bet` | tap `Clear`           | the heading is `web`   |

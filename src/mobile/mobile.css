@@ -396,6 +396,72 @@ html {
   -webkit-line-clamp: 2;
 }
 
+/* the open view or label, above its sparks */
+.ViewName {
+  margin: 0;
+  overflow: hidden;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 32px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ViewName:empty {
+  display: none;
+}
+
+/* the first time, until the sparks are there: their tiles, without content */
+.PhoneSkeletons {
+  margin-top: 32px; /* .ViewName's line */
+  pointer-events: none;
+}
+
+.PhoneSkeletons:empty {
+  display: none;
+}
+
+html:has(.PhoneSkeleton) {
+  overflow: hidden; /* there are more than the screen holds */
+}
+
+.PhoneSkeleton .Thumb,
+.PhoneSkeleton .Text::before {
+  background: var(--border);
+  animation: pulse 1s ease-in-out infinite alternate;
+}
+
+/* a name of one line */
+.PhoneSkeleton .Text::before {
+  display: block;
+  width: 60%;
+  height: 10px;
+  margin: calc((1.32em - 10px) / 2) auto;
+  border-radius: 999px;
+  font-size: 13.5px;
+  content: '';
+}
+
+@keyframes pulse {
+  to {
+    background: color-mix(in srgb, var(--border) 50%, var(--surface));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .PhoneSkeleton .Thumb,
+  .PhoneSkeleton .Text::before {
+    animation: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .PhoneSkeleton .Thumb,
+  .PhoneSkeleton .Text::before {
+    border: 1px solid;
+  }
+}
+
 .Empty {
   position: static;
   padding: 15vh 16px 0;

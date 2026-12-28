@@ -8,7 +8,7 @@ import type { CloudId } from '../drive.ts'
 import { accentOf } from '../model.ts'
 import type { ViewId } from '../model.ts'
 import { clearable } from '../ui/clearable.ts'
-import { $, $$, html } from '../ui/dom.ts'
+import { $, $$, el, html } from '../ui/dom.ts'
 import { emptyPage } from '../ui/empty.ts'
 import { AccountMenu, ViewPick } from './bar.ts'
 import { cloudOf } from './clouds.ts'
@@ -50,6 +50,14 @@ function showSignedOut(problem: string): void {
     })
 }
 
+// The first time, until the cloud answers: tiles without content, more than any screen holds.
+function showSkeletons(node: HTMLElement): void {
+  html('#signedIn').hidden = false
+  if (node.hasChildNodes()) return // they pulse on
+  const skeleton = (): HTMLElement => el('div', { class: 'Spark PhoneSkeleton' }, el('div', { class: 'Thumb' }), el('div', { class: 'Text' }))
+  node.append(...Array.from({ length: Math.ceil(innerWidth / 150) * Math.ceil(innerHeight / 120) }, skeleton))
+}
+
 // All of it goes from the phone. FireDial's access at Google stays: Sync in the browsers uses it too.
 async function signOut(shelf: PhoneShelf): Promise<void> {
   if ('serviceWorker' in navigator) for (const worker of await navigator.serviceWorker.getRegistrations()) await worker.unregister()
@@ -72,6 +80,8 @@ class Page {
   private readonly menu = new AccountMenu()
   private readonly search = $('#search', HTMLInputElement)
   private readonly empty = html('#empty')
+  private readonly skeletons = html('#skeletons')
+  private readonly viewName = el('h2', { class: 'ViewName', id: 'viewName' })
   private status: Status = 'syncing'
   private shown: Synced | null = null
   private askedAt = 0
@@ -90,8 +100,9 @@ class Page {
     this.reader = new Reader(cloudOf(account.cloud).drive(auth), new Copy(shelf))
     this.grid = new Grid(this.reader)
     this.picker = new Picker(localStorage, account.copy)
-    html('#grid').replaceWith(this.grid.node)
+    html('#grid').replaceWith(this.viewName, this.grid.node)
     html('#signedIn').hidden = false
+    html('#accountBox').inert = false
     clearable(this.search)
     followKeyboard(html('#bottom'), this.search)
     this.search.addEventListener('input', () => {
@@ -134,6 +145,7 @@ class Page {
   async open(): Promise<void> {
     const kept = await this.reader.kept().catch(() => null) // no storage, no copy
     if (kept) this.show(kept)
+    else showSkeletons(this.skeletons)
     if (this.answer === 'paused') {
       this.askedAt = Date.now()
       this.showStatus('paused')
@@ -197,6 +209,7 @@ class Page {
   // null: nothing is synced.
   private show(synced: Synced | null): void {
     this.shown = synced
+    this.skeletons.remove()
     html('#bar').hidden = !synced?.doc.sparks.length
     if (synced) {
       const { prefs } = synced.doc
@@ -213,6 +226,7 @@ class Page {
     const text = this.search.value
     const found = shown ? this.picker.found(shown.doc, text) : []
     this.grid.list(found)
+    this.viewName.textContent = shown && !text ? this.picker.nameOfOpen(shown.doc) : ''
     const words = shown ? this.picker.emptyWords(shown.doc, text) : 'Nothing synced yet: turn on Sync in FireDial on your computer'
     if (found.length) this.empty.replaceChildren()
     else if (this.empty.textContent !== words) this.empty.replaceChildren(emptyPage(words))
@@ -220,6 +234,7 @@ class Page {
 
   private showStatus(status = this.status): void {
     this.status = status
+    if (status !== 'syncing') this.skeletons.remove()
     const texts: Readonly<Record<Status, string>> = {
       syncing: 'Syncing…',
       synced: this.shown ? `Synced ${ago(this.shown.at)}` : '',
@@ -252,7 +267,12 @@ async function start(): Promise<void> {
     return
   }
   followSystemTheme()
-  if (answer.kind === 'in') await signedIn(answer.cloud)
+  if (answer.kind === 'in') {
+    html('#accountBox').inert = true // its menu comes with the page
+    // Signed in there before, there may be a copy: the page looks for it first.
+    if (accountIn(localStorage)?.cloud !== answer.cloud) showSkeletons(html('#skeletons'))
+    await signedIn(answer.cloud)
+  }
   const account = accountIn(localStorage)
   void dropOthers(account?.copy ?? null)
   if (!account) {
