@@ -6,7 +6,7 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://www.googleapis.com https://graph.microsoft.com https://*.microsoftpersonalcontent.com https://*.1drv.com; frame-src 'self' https://accounts.google.com https://login.microsoftonline.com https://login.live.com; base-uri 'none'; form-action 'none'"
     />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="referrer" content="no-referrer" />
     <title>FireDial on your phone</title>
     <meta name="description" content="Your FireDial sparks on your phone, read from your own Google Drive or OneDrive." />
@@ -38,28 +38,41 @@
           <h1>
             <span class="VisuallyHidden">FireDial</span><svg class="Logo" aria-hidden="true" viewBox="0 0 207 63"><use href="#i-logo" /></svg>
           </h1>
-          <span id="status" class="SyncStatus" role="status"></span>
-          <button type="button" class="Button" id="signOut">Sign out</button>
-        </div>
-        <search id="searchBox" class="PhoneSearch" hidden>
-          <div class="Input Search">
-            <svg class="icon" aria-hidden="true"><use href="#i-search" /></svg>
-            <input
-              type="text"
-              id="search"
-              inputmode="search"
-              enterkeyhint="search"
-              aria-label="Search"
-              placeholder="Search"
-              autocomplete="off"
-              autocapitalize="off"
-              spellcheck="false"
-            />
+          <div class="Account" id="accountBox">
+            <button type="button" class="IconButton" id="account" aria-label="Sync" aria-expanded="false" aria-controls="accountMenu">
+              <svg class="icon" aria-hidden="true"><use href="#i-sync" /></svg>
+            </button>
+            <div class="AccountMenu" id="accountMenu" hidden>
+              <p id="status" class="SyncStatus" role="status"></p>
+              <button type="button" class="Dropdown__option" id="signOut">Sign out</button>
+            </div>
+            <span class="VisuallyHidden" id="statusSaid" role="status"></span>
           </div>
-        </search>
+        </div>
+        <div class="PhoneBottom" id="bottom">
+          <button type="button" class="Button Button--primary" id="signInAgain" hidden>Sign in again</button>
+          <div class="PhoneBar" id="bar" hidden>
+            <div class="PhonePick" id="viewPick"></div>
+            <search id="searchBox">
+              <div class="Input Search">
+                <svg class="icon" aria-hidden="true"><use href="#i-search" /></svg>
+                <input
+                  type="text"
+                  id="search"
+                  inputmode="search"
+                  enterkeyhint="search"
+                  aria-label="Search"
+                  placeholder="Search"
+                  autocomplete="off"
+                  autocapitalize="off"
+                  spellcheck="false"
+                />
+              </div>
+            </search>
+          </div>
+        </div>
         <div id="grid"></div>
         <div id="empty" role="status"></div>
-        <button type="button" class="Button Button--primary SignInAgain" id="signInAgain" hidden>Sign in again</button>
       </div>
     </main>
   </body>

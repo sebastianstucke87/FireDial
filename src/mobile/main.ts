@@ -6,14 +6,18 @@ import { ago } from '../ago.ts'
 import { OfflineError, SignInError } from '../drive.ts'
 import type { CloudId } from '../drive.ts'
 import { accentOf } from '../model.ts'
+import type { ViewId } from '../model.ts'
 import { clearable } from '../ui/clearable.ts'
 import { $, $$, html } from '../ui/dom.ts'
 import { emptyPage } from '../ui/empty.ts'
+import { AccountMenu, ViewPick } from './bar.ts'
 import { cloudOf } from './clouds.ts'
 import { Copy } from './copy.ts'
 import { handUp, visitInFrame } from './frame.ts'
 import { Grid } from './grid.ts'
+import { followKeyboard } from './keyboard.ts'
 import { followSystemTheme, keepLook } from './look.ts'
+import { Picker } from './pick.ts'
 import { Reader } from './reader.ts'
 import type { Synced } from './reader.ts'
 import { dropOthers, PhoneShelf } from './shelf.ts'
@@ -61,6 +65,11 @@ type Status = 'syncing' | 'synced' | 'offline' | 'paused' | 'failed'
 class Page {
   private readonly reader: Reader
   private readonly grid: Grid
+  private readonly picker: Picker
+  private readonly viewPick = new ViewPick((id) => {
+    this.pick(id)
+  })
+  private readonly menu = new AccountMenu()
   private readonly search = $('#search', HTMLInputElement)
   private readonly empty = html('#empty')
   private status: Status = 'syncing'
@@ -80,9 +89,11 @@ class Page {
     const shelf = new PhoneShelf(account.copy)
     this.reader = new Reader(cloudOf(account.cloud).drive(auth), new Copy(shelf))
     this.grid = new Grid(this.reader)
+    this.picker = new Picker(localStorage, account.copy)
     html('#grid').replaceWith(this.grid.node)
     html('#signedIn').hidden = false
     clearable(this.search)
+    followKeyboard(html('#bottom'), this.search)
     this.search.addEventListener('input', () => {
       this.find()
       scrollTo({ top: 0 })
@@ -123,6 +134,14 @@ class Page {
       this.askedAt = Date.now()
       this.showStatus('paused')
     } else await this.refresh(true)
+  }
+
+  // Opens a view or label as FireDial does: from its top, without a search.
+  pick(id: ViewId): void {
+    this.picker.pick(id)
+    if (this.shown) this.viewPick.show(this.picker.choices(this.shown.doc))
+    this.search.value = ''
+    this.search.dispatchEvent(new Event('input')) // its Clear button goes, and the page is drawn
   }
 
   // Leaving loses what was searched and how far the page was scrolled.
@@ -174,21 +193,24 @@ class Page {
   // null: nothing is synced.
   private show(synced: Synced | null): void {
     this.shown = synced
-    html('#searchBox').hidden = !synced?.doc.sparks.length
+    html('#bar').hidden = !synced?.doc.sparks.length
     if (synced) {
       const { prefs } = synced.doc
       keepLook({ theme: prefs.theme, color: prefs.color, custom: prefs.customColor, accent: accentOf(prefs) })
       this.grid.show(synced)
+      this.viewPick.show(this.picker.choices(synced.doc))
     }
     this.grid.node.hidden = !synced
     this.find()
   }
 
   private find(): void {
-    const found = this.grid.search(this.search.value)
     const { shown } = this
-    const words = !shown ? 'Nothing synced yet: turn on Sync in FireDial on your computer' : shown.doc.sparks.length ? 'No matches' : 'No sparks'
-    if (shown && found) this.empty.replaceChildren()
+    const text = this.search.value
+    const found = shown ? this.picker.found(shown.doc, text) : []
+    this.grid.list(found)
+    const words = shown ? this.picker.emptyWords(shown.doc, text) : 'Nothing synced yet: turn on Sync in FireDial on your computer'
+    if (found.length) this.empty.replaceChildren()
     else if (this.empty.textContent !== words) this.empty.replaceChildren(emptyPage(words))
   }
 
@@ -201,7 +223,8 @@ class Page {
       paused: 'Paused',
       failed: 'Sync failed'
     }
-    html('#status').textContent = texts[status]
+    const icons: Readonly<Record<Status, string>> = { syncing: 'sync', synced: 'sync', offline: 'globe-off', paused: 'lock', failed: 'alert' }
+    this.menu.show(icons[status], texts[status])
     html('#signInAgain').hidden = status !== 'paused'
   }
 }

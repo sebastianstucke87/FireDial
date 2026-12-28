@@ -98,8 +98,8 @@ await build({
   external: ['*.woff2'],
   target: PHONES
 })
-const symbols = [...newtab.matchAll(/<symbol id="i-(\w+)"[^]*?<\/symbol>/g)]
-const sprite = ['logo', 'search', 'x', 'empty'].map((name) => {
+const symbols = [...newtab.matchAll(/<symbol id="i-([\w-]+)"[^]*?<\/symbol>/g)]
+const sprite = ['logo', 'search', 'x', 'empty', 'grid', 'sidebar', 'tag', 'tag-off', 'sync', 'globe-off', 'lock', 'alert'].map((name) => {
   const symbol = symbols.find((each) => each[1] === name)
   if (!symbol) throw new Error(`newtab.html has no symbol ${name}`)
   return symbol[0]

@@ -9,6 +9,11 @@ firedial.org/mobile shows what is synced, read-only.
 | Gamma |        |                          |
 | Notes |        | file:///home/me/note.txt |
 
+| View  |
+| ----- |
+| web   |
+| Later |
+
 ## Signing in
 
 | Rule | Given                               | Do                                 | Then                                                                                                                                                    |
@@ -17,7 +22,7 @@ firedial.org/mobile shows what is synced, read-only.
 | P2   | the page is open                    | tap `Sign in with Google Drive`    | the sparks are `Alpha`, `Beta`, `Gamma`, `Notes`; the status is `Synced just now`; the page's URL holds no token                                        |
 | P3   | the page is open                    | tap `Sign in with OneDrive`        | the sparks are `Alpha`, `Beta`, `Gamma`, `Notes`; the status is `Synced just now`; the page's URL holds no token                                        |
 | P4   |                                     | open the page with a made-up token | the buttons are `Sign in with Google Drive`, `Sign in with OneDrive`; the page says `Sign-in failed`; no cloud was asked; the page's URL holds no token |
-| P5   | nothing is synced; the page is open | tap `Sign in with Google Drive`    | the page says `Nothing synced yet: turn on Sync in FireDial on your computer`; the buttons are `Sign out`                                               |
+| P5   | nothing is synced; the page is open | tap `Sign in with Google Drive`    | the page says `Nothing synced yet: turn on Sync in FireDial on your computer`; the buttons are nothing; the account menu offers `Sign out`              |
 
 ## The sparks
 
@@ -33,19 +38,43 @@ firedial.org/mobile shows what is synced, read-only.
 
 ## Staying up to date
 
-| Rule | Given                                                                      | Do                     | Then                                                                                                                  |
-| ---- | -------------------------------------------------------------------------- | ---------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| P13  | signed in; `Delta` is all that is synced                                   | open the page          | the sparks are `Delta`; the status is `Synced just now`; nobody was asked to sign in                                  |
-| P14  | signed in; there is no connection                                          | open the page          | the sparks are `Alpha`, `Beta`, `Gamma`, `Notes`; the status is `Offline`; the previews are there                     |
-| P15  | signed in; there is no connection; open the page                           | the connection is back | the status is `Synced just now`                                                                                       |
-| P16  | signed in; the access ran out                                              | open the page          | the status is `Synced just now`; nobody was asked to sign in                                                          |
-| P17  | signed in; the access ran out; the cloud asks for a sign-in                | open the page          | the sparks are `Alpha`, `Beta`, `Gamma`, `Notes`; the status is `Paused`; the buttons are `Sign out`, `Sign in again` |
-| P18  | signed in; the access ran out; the cloud asks for a sign-in; open the page | tap `Sign in again`    | the status is `Synced just now`; the buttons are `Sign out`                                                           |
-| P19  | signed in; what is synced can't be read                                    | open the page          | the sparks are `Alpha`, `Beta`, `Gamma`, `Notes`; the status is `Sync failed`                                         |
-| P20  | signed in; nothing is synced                                               | open the page          | the sparks are nothing; the page says `Nothing synced yet: turn on Sync in FireDial on your computer`                 |
+| Rule | Given                                                                      | Do                     | Then                                                                                                                                          |
+| ---- | -------------------------------------------------------------------------- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| P13  | signed in; `Delta` is all that is synced                                   | open the page          | the sparks are `Delta`; the status is `Synced just now`; nobody was asked to sign in                                                          |
+| P14  | signed in; there is no connection                                          | open the page          | the sparks are `Alpha`, `Beta`, `Gamma`, `Notes`; the status is `Offline`; the previews are there                                             |
+| P15  | signed in; there is no connection; open the page                           | the connection is back | the status is `Synced just now`                                                                                                               |
+| P16  | signed in; the access ran out                                              | open the page          | the status is `Synced just now`; nobody was asked to sign in                                                                                  |
+| P17  | signed in; the access ran out; the cloud asks for a sign-in                | open the page          | the sparks are `Alpha`, `Beta`, `Gamma`, `Notes`; the status is `Paused`; the buttons are `Sign in again`; the account menu offers `Sign out` |
+| P18  | signed in; the access ran out; the cloud asks for a sign-in; open the page | tap `Sign in again`    | the status is `Synced just now`; the buttons are nothing                                                                                      |
+| P19  | signed in; what is synced can't be read                                    | open the page          | the sparks are `Alpha`, `Beta`, `Gamma`, `Notes`; the status is `Sync failed`                                                                 |
+| P20  | signed in; nothing is synced                                               | open the page          | the sparks are nothing; the page says `Nothing synced yet: turn on Sync in FireDial on your computer`                                         |
 
 ## Signing out
 
-| Rule | Given     | Do             | Then                                                                                                                                        |
-| ---- | --------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| P21  | signed in | tap `Sign out` | the buttons are `Sign in with Google Drive`, `Sign in with OneDrive`; nothing is left on the phone; the access was not taken back at Google |
+| Rule | Given     | Do                                    | Then                                                                                                                                        |
+| ---- | --------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| P21  | signed in | open the account menu; tap `Sign out` | the buttons are `Sign in with Google Drive`, `Sign in with OneDrive`; nothing is left on the phone; the access was not taken back at Google |
+
+## Views and labels
+
+| Rule | Given                                                           | Do                                 | Then                                                                                                                   |
+| ---- | --------------------------------------------------------------- | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| P22  | signed in                                                       | open the view list                 | the views listed are `All`, `Unlabeled`, `web`, `Later`; the labels listed are `Later`, `news`, `web`; `All` is picked |
+| P23  | signed in                                                       | pick the label `news`              | the sparks are `Alpha`; the view button is `View: news`; the view list is closed                                       |
+| P24  | signed in                                                       | pick the view `Unlabeled`          | the sparks are `Gamma`, `Notes`; the view button is `View: Unlabeled`                                                  |
+| P25  | signed in                                                       | pick the view `web`                | the sparks are `Beta`; the view button is `View: web`                                                                  |
+| P26  | signed in                                                       | pick the view `Later`              | the sparks are nothing; the page says `No sparks`                                                                      |
+| P27  | signed in; pick the label `news`                                | type `bet`                         | the sparks are `Beta`                                                                                                  |
+| P28  | signed in; pick the label `news`                                | open the page                      | the sparks are `Alpha`; the view button is `View: news`                                                                |
+| P29  | signed in; pick the label `news`; `Delta` is all that is synced | open the page                      | the sparks are `Delta`; the view button is `View: All`                                                                 |
+| P30  | signed in                                                       | open the view list; tap outside    | the view list is closed                                                                                                |
+| P31  | signed in                                                       | open the view list; press `Escape` | the view list is closed                                                                                                |
+
+## The account menu
+
+| Rule | Given                             | Do                                    | Then                                                                                                                 |
+| ---- | --------------------------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| P32  | signed in                         | open the account menu                 | the account button is `Synced just now`; the account menu says `Synced just now`; the account menu offers `Sign out` |
+| P33  | signed in; there is no connection | open the page                         | the account button is `Offline`                                                                                      |
+| P34  | signed in                         | open the account menu; tap outside    | the account menu is closed                                                                                           |
+| P35  | signed in                         | open the account menu; press `Escape` | the account menu is closed                                                                                           |

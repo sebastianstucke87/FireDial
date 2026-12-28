@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
 
-import { entryOf, isLabelId, isListedId, Lists } from './lists.ts'
+import { entryOf, iconOfView, isLabelId, isListedId, Lists } from './lists.ts'
 import { allocSpark, allocView, emptyDoc, LabelName, SparkUrl, toLabel, ViewId } from './model.ts'
 import type { Doc, View } from './model.ts'
 
@@ -167,4 +167,44 @@ test('what is listed is worked out once for each doc', () => {
   assert.notEqual(lists.of(next), first)
   assert.deepEqual(lists.of(next).similar, [])
   assert.equal(lists.of(next), lists.of(next))
+})
+
+test('the sidebar lists All when it is shown, or when there is no other view', () => {
+  const lists = new Lists()
+  const doc = emptyDoc()
+  const built = (each: Doc): string[] => titles(lists.listing(each).builtIn)
+  const hidden = { ...doc, views: [...doc.views], prefs: { ...doc.prefs, showAll: false } }
+  assert.deepEqual(built(doc), ['All', 'Duplicates', 'Empty', 'Offline', 'Unlabeled'])
+  assert.deepEqual(built(hidden), built(doc))
+  allocView(hidden, label('Zoo'))
+  allocView(hidden, label('Attic'))
+  hidden.prefs.viewSort = 'name'
+  assert.deepEqual(built(hidden), ['Duplicates', 'Empty', 'Offline', 'Unlabeled'])
+  assert.deepEqual(titles(lists.listing(hidden).own), ['Attic', 'Zoo'])
+  assert.deepEqual(titles(lists.listing(hidden, doc.views).builtIn), built(doc), 'the views as given')
+})
+
+test('a view is arranged by its own sort, the labels by the one they share, an entry by name', () => {
+  const lists = new Lists()
+  const doc = sample()
+  const own = allocView(doc, label('web'))
+  own.sort = 'date'
+  doc.prefs.labelSort = 'address'
+  const arranged = (view: View): string =>
+    lists
+      .arranged(doc, view, new Set(['https://two.example/']))
+      .map((spark) => spark.title)
+      .join('')
+  assert.equal(arranged(own), 'aef')
+  assert.equal(arranged(lists.label(doc, 'web') ?? assert.fail()), 'efa')
+  assert.equal(arranged(entry(lists, doc, 'Offline')), 'af')
+  assert.equal(arranged(entry(lists, doc, 'Unlabeled')), 'bc')
+})
+
+test('every view has an icon', () => {
+  const lists = new Lists()
+  const doc = sample()
+  const own = allocView(doc, label('Mine'))
+  const { builtIn, labels } = lists.listing(doc)
+  assert.deepEqual([...builtIn, own, ...labels.slice(0, 1)].map(iconOfView), ['grid', 'copy', 'none', 'globe-off', 'tag-off', 'sidebar', 'tag'])
 })

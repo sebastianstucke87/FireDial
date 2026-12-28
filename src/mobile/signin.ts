@@ -29,7 +29,7 @@ function askedSchema() {
   return z.object({ cloud: cloudSchema(), state: z.string(), silent: z.boolean(), isTrip: z._default(z.boolean(), false) })
 }
 
-function parse<T>(keep: Keep, key: string, schema: { safeParse: (data: unknown) => { success: boolean; data?: T } }): T | null {
+export function parse<T>(keep: Keep, key: string, schema: { safeParse: (data: unknown) => { success: boolean; data?: T } }): T | null {
   try {
     return schema.safeParse(JSON.parse(keep.getItem(key) ?? 'null')).data ?? null
   } catch {
