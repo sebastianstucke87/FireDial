@@ -25,6 +25,23 @@ export class ViewPick {
 
   constructor(onPick: (id: ViewId) => void) {
     this.onPick = onPick
+    // A tap on the dimmed page only closes the list. The click comes when nothing is dimmed any more.
+    const bar = html('#bottom')
+    let isEaten = false
+    document.addEventListener('pointerdown', (event) => {
+      const target = targetOf(event)
+      isEaten = this.root.classList.contains('Dropdown--open') && !(target && bar.contains(target))
+    })
+    document.addEventListener(
+      'click',
+      (event) => {
+        if (!isEaten) return
+        isEaten = false
+        event.preventDefault()
+        event.stopPropagation()
+      },
+      true
+    )
     onTapOutside(this.root, () => {
       this.dropdown.close()
     })
