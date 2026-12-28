@@ -291,14 +291,22 @@ html {
 }
 
 .PhonePick .Dropdown__part + .Dropdown__part {
-  margin-top: 14px;
+  margin-top: 16px;
   border-top: 0;
+}
+
+/* a line as wide as the names */
+.PhonePick .Dropdown__part + .Dropdown__part::before {
+  margin: 0 16px 14px;
+  border-top: 1px solid var(--border);
+  content: '';
 }
 
 .PhonePick .Dropdown__head {
   padding: 10px 16px 6px;
-  font-size: 15px; /* as its entries */
-  font-weight: 600;
+  color: var(--accent-text);
+  font-size: 18px;
+  font-weight: 700;
   line-height: 1.4;
 }
 
@@ -386,6 +394,72 @@ html {
   white-space: normal;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
+}
+
+/* the open view or label, above its sparks */
+.ViewName {
+  margin: 0;
+  overflow: hidden;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 32px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ViewName:empty {
+  display: none;
+}
+
+/* the first time, until the sparks are there: their tiles, without content */
+.PhoneSkeletons {
+  margin-top: 32px; /* .ViewName's line */
+  pointer-events: none;
+}
+
+.PhoneSkeletons:empty {
+  display: none;
+}
+
+html:has(.PhoneSkeleton) {
+  overflow: hidden; /* there are more than the screen holds */
+}
+
+.PhoneSkeleton .Thumb,
+.PhoneSkeleton .Text::before {
+  background: var(--border);
+  animation: pulse 1s ease-in-out infinite alternate;
+}
+
+/* a name of one line */
+.PhoneSkeleton .Text::before {
+  display: block;
+  width: 60%;
+  height: 10px;
+  margin: calc((1.32em - 10px) / 2) auto;
+  border-radius: 999px;
+  font-size: 13.5px;
+  content: '';
+}
+
+@keyframes pulse {
+  to {
+    background: color-mix(in srgb, var(--border) 50%, var(--surface));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .PhoneSkeleton .Thumb,
+  .PhoneSkeleton .Text::before {
+    animation: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .PhoneSkeleton .Thumb,
+  .PhoneSkeleton .Text::before {
+    border: 1px solid;
+  }
 }
 
 .Empty {

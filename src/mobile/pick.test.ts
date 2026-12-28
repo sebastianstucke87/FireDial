@@ -77,6 +77,7 @@ test('a view shows its sparks in its own sort, the labels in the one they share'
   const found = (name: string, group = 0): string => {
     picker.pick(idOf(doc, name, group))
     assert.deepEqual(picked(picker, doc), [name])
+    assert.equal(picker.nameOfOpen(doc), name)
     return titles(picker.found(doc, ''))
   }
   assert.equal(titles(picker.found(doc, '')), 'cabd')
@@ -141,6 +142,7 @@ test('without any view, all sparks are there', () => {
   const picker = new Picker(keeper(), 'one')
   assert.deepEqual(names(picker, doc)[0], ['Views'])
   assert.equal(titles(picker.found(doc, '')), 'cabd')
+  assert.equal(picker.nameOfOpen(doc), '')
   assert.equal(picker.emptyWords(doc, ''), 'No sparks')
 })
 

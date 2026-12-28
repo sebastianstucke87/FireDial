@@ -34,6 +34,7 @@ interface Cloud {
   failsBackup: boolean
   closesWindow: boolean // the sign-in page waits for the user
   held: (() => void)[] | null // answers to written previews and deletes wait here
+  holdsAll: boolean // every other answer too
   log: string[]
   requests: string[] // method, host and path of each
 }
@@ -52,6 +53,7 @@ export const cloud: Cloud = {
   failsBackup: false,
   closesWindow: false,
   held: null,
+  holdsAll: false,
   log: [],
   requests: []
 }
@@ -62,7 +64,7 @@ export function resetCloud(): void {
   cloud.log.length = 0
   cloud.requests.length = 0
   Object.assign(cloud, { token: '', signedIn: true, noFrames: false, neverWorks: false, slowFrames: 0, slowTrips: 0 })
-  Object.assign(cloud, { isDown: false, busy: 0, failsBackup: false, closesWindow: false })
+  Object.assign(cloud, { isDown: false, busy: 0, failsBackup: false, closesWindow: false, holdsAll: false })
 }
 export function release(): void {
   const held = cloud.held ?? []
@@ -211,6 +213,7 @@ async function serve(request: IncomingMessage, response: ServerResponse): Promis
   if (url.host === 'firedial.org' && (await site(url, response))) return
   const isGoogle = url.host === 'www.googleapis.com'
   if (!isGoogle && url.host !== 'graph.microsoft.com') return answer(response, 404) // Firefox's own errands
+  if (cloud.holdsAll) await pass()
   if (cloud.isDown) return void request.socket.destroy()
   if (cloud.neverWorks || request.headers.authorization !== `Bearer ${cloud.token}`) return answer(response, 401)
   return (isGoogle ? googleDrive : oneDrive)(request, url, body, response)

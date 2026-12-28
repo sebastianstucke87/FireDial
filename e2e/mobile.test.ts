@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs'
 import { after, afterEach, before, beforeEach, test } from 'node:test'
 import { By, Key } from 'selenium-webdriver'
 import type chromium from 'selenium-webdriver/chromium.js'
-import { cloud, resetCloud, save } from './clouds.ts'
+import { cloud, release, resetCloud, save } from './clouds.ts'
 import { Lists } from '../src/lists.ts'
 import { LabelName } from '../src/model.ts'
 import { until as waitFor } from './chromium.ts'
@@ -77,6 +77,11 @@ const buttons = (): Promise<string[]> => shown('button:not(.Spark, .Clear, #acco
 const said = (): Promise<string[]> =>
   js(`const toasts = [...(document.querySelector('#firedial-toasts')?.children ?? [])].map((each) => JSON.parse(each.firedialKey)[0])
     return [...document.querySelectorAll('#problem, #empty')].map((node) => node.textContent.trim()).concat(toasts).filter(Boolean)`)
+const skeletons = (): Promise<number> => js("return [...document.querySelectorAll('.PhoneSkeleton')].filter((node) => node.checkVisibility()).length")
+const hold = (): void => {
+  Object.assign(cloud, { held: [], holdsAll: true })
+}
+const asksCloud = (): Promise<void> => until('the cloud is asked', () => Promise.resolve(cloud.held !== null && cloud.held.length > 0))
 const settled = (): Promise<void> =>
   until(
     'nothing under way',
@@ -91,7 +96,7 @@ async function tap(name: string): Promise<void> {
 const open = async (hash = ''): Promise<void> => {
   await driver.get('about:blank')
   await driver.get(PHONE + hash)
-  await settled()
+  if (!cloud.held) await settled()
 }
 async function signIn(): Promise<void> {
   await open()
@@ -195,6 +200,15 @@ const DO: readonly Phrase[] = [
   ['open the account menu', openAccount],
   ['tap outside', tapOutside],
   ['press `Escape`', () => driver.actions().sendKeys(Key.ESCAPE).perform()],
+  ['the cloud answers', () => asksCloud().then(release)],
+  [
+    'the connection is lost',
+    async () => {
+      await asksCloud()
+      connection(false)
+      release()
+    }
+  ],
   [
     'the connection is back',
     async () => {
@@ -210,6 +224,7 @@ const connection = (isThere: boolean): void => {
 const GIVEN: readonly Phrase[] = [
   ...DO,
   ['the page is open', () => open()],
+  ["the cloud doesn't answer yet", now(hold)],
   ['signed in', signIn],
   [
     'nothing is synced',
@@ -250,6 +265,9 @@ const THEN: readonly Phrase[] = [
   [`the sparks are ${NAMES}`, (names = '') => is('the sparks', sparks, namesIn(names))],
   [`the buttons are ${NAMES}`, (names = '') => is('the buttons', buttons, namesIn(names))],
   [`the status is ${NAME}`, (text) => is('the status', status, text)],
+  ['the skeletons are there', () => until('the skeletons', async () => (await skeletons()) > 0)],
+  ['the skeletons are gone', () => is('the skeletons', skeletons, 0)],
+  [`the heading is ${NAMES}`, (names = '') => is('the heading', () => shown('#viewName'), namesIn(names))],
   [`the views listed are ${NAMES}`, (names = '') => is('the views', () => entries('Views'), namesIn(names))],
   [`the labels listed are ${NAMES}`, (names = '') => is('the labels', () => entries('Labels'), namesIn(names))],
   [`${NAME} is picked`, (name) => is('picked', picked, [name])],
@@ -530,6 +548,22 @@ test('a trip that is slow to leave stops as the user scrolls', async () => {
   assert.equal(await js('return window.isSame'), true)
 })
 
+test('Sync now asks once however often it is tapped, keeps the focus, and never leaves the page', async () => {
+  await signIn()
+  Object.assign(cloud, { token: 'another', noFrames: true, slowFrames: 1000 })
+  await openAccount()
+  // As a screen reader does: no pointer, only the click.
+  await js("window.isSame = true; const button = document.querySelector('#syncNow'); button.focus(); button.click(); button.click()")
+  assert.equal(await status(), 'Syncing…')
+  await tap('Sync now')
+  await is('paused', status, 'Paused')
+  await driver.sleep(1500)
+  assert.equal(await status(), 'Paused')
+  assert.equal(cloud.log.filter((line) => line.includes('in a frame')).length, 1)
+  assert.deepEqual(trips(), [])
+  assert.deepEqual(await js("return [window.isSame, document.activeElement.id, document.querySelector('#accountMenu').hidden]"), [true, 'syncNow', false])
+})
+
 // The first version of the page left phones with a database that never opens.
 test('a sign-in from before copies had names goes on, and the old copy goes', async () => {
   await signIn()
@@ -560,13 +594,122 @@ test('the status is always one line, and nothing moves as it changes', async (t)
         if (lines() !== 1 || status.scrollWidth > status.offsetWidth) return text + ': not one line'
         if (menu.left < 0 || menu.right > innerWidth) return text + ': off the screen'
         const logo = box('#signedIn .Logo')
-        return JSON.stringify([box('#signOut').top, box('#account').left, box('#account').top, logo.width > 55, logo.width])
+        return JSON.stringify([box('#syncNow').top, box('#signOut').top, box('#account').left, box('#account').top, logo.width > 55, logo.width])
       })`)
     const [first = ''] = seen
     assert.ok(first.startsWith('['), `${width}: ${first}`)
     assert.deepEqual(seen, [first, first, first, first], String(width))
     assert.match(first, /true/, `${width}: the logo is squeezed`)
   }
+})
+
+// ---- Until the first sparks are there ----
+
+const SIZES = [
+  [390, 844],
+  [320, 568],
+  [844, 390],
+  [820, 1180]
+] as const
+
+test('the skeletons fill the screen, and the first sparks take their place exactly', async (t) => {
+  t.after(() => resize(360, 740))
+  for (const [width, height] of SIZES) {
+    await resize(width, height)
+    await driver.sendDevToolsCommand('Storage.clearDataForOrigin', { origin: new URL(PHONE).origin, storageTypes: 'all' })
+    syncedIs(sparksOf(60, false))
+    hold()
+    await open()
+    await tap('Sign in with Google Drive')
+    await asksCloud() // who signed in: the page has no account yet
+    await until('the skeletons', async () => (await skeletons()) > 0)
+    const boxes = (tile: string): Promise<number[][]> =>
+      js(
+        `return [...document.querySelectorAll(arguments[0])].filter((node) => node.getBoundingClientRect().top < innerHeight)
+          .flatMap((node) => [node, node.firstChild, node.lastChild]).map((node) => {
+            const { x, y, width, height } = node.getBoundingClientRect()
+            return [x, y, width, height].map((each) => Math.round(each * 10) / 10)
+          })`,
+        tile
+      )
+    const before = await boxes('.PhoneSkeleton')
+    assert.ok(
+      await js("return document.querySelector('.PhoneSkeleton:last-child').getBoundingClientRect().bottom >= innerHeight"),
+      `${width}: the screen isn't full`
+    )
+    assert.equal(await js("return document.querySelector('#account').closest('[inert]') !== null"), true, "its menu isn't there yet")
+
+    await js("window.first = document.querySelector('.PhoneSkeleton')")
+    for (const go of cloud.held?.splice(0) ?? []) go() // now what is synced
+    await is('syncing', status, 'Syncing…')
+    await asksCloud()
+    assert.equal(await js("return window.first === document.querySelector('.PhoneSkeleton')"), true, 'they pulse on')
+    assert.deepEqual(await boxes('.PhoneSkeleton'), before)
+    assert.equal(await js("return document.querySelector('#account').closest('[inert]')"), null)
+    release()
+    await is('synced', status, 'Synced just now')
+    assert.equal(await skeletons(), 0)
+    assert.deepEqual(await boxes('.Spark'), before, String(width))
+  }
+})
+
+test('the skeletons go when the page is paused, and stand still with reduced motion', async (t) => {
+  t.after(() => driver.sendDevToolsCommand('Emulation.setEmulatedMedia', { features: [] }))
+  const animated = (): Promise<string[]> =>
+    js(
+      "const tile = document.querySelector('.PhoneSkeleton'); return [getComputedStyle(tile.firstChild), getComputedStyle(tile.lastChild, '::before')].map((each) => each.animationName)"
+    )
+  hold()
+  await open()
+  await tap('Sign in with Google Drive')
+  await asksCloud()
+  await until('the skeletons', async () => (await skeletons()) > 0)
+  assert.deepEqual(await animated(), ['pulse', 'pulse'])
+  await driver.sendDevToolsCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+  assert.deepEqual(await animated(), ['none', 'none'])
+  Object.assign(cloud, { token: 'another', signedIn: false })
+  release()
+  await is('paused', status, 'Paused')
+  assert.equal(await skeletons(), 0)
+})
+
+test('with a copy on the phone, no skeleton shows up, also after a sign-in', async () => {
+  await signIn()
+  await driver.sendDevToolsCommand('Page.addScriptToEvaluateOnNewDocument', {
+    source: `window.seen = false
+      new MutationObserver(() => { window.seen ||= document.querySelector('.PhoneSkeleton') !== null }).observe(document, { childList: true, subtree: true })`
+  })
+  const seen = (): Promise<boolean> => js('return window.seen')
+  await open()
+  assert.equal(await seen(), false)
+  Object.assign(cloud, { token: 'another', signedIn: false })
+  await open()
+  await tap('Sign in again')
+  await is('synced', status, 'Synced just now')
+  assert.equal(await seen(), false)
+  await signOut()
+  await is('signed out', buttons, ['Sign in with Google Drive', 'Sign in with OneDrive'])
+  await tap('Sign in with Google Drive')
+  await is('synced', status, 'Synced just now')
+  assert.equal(await seen(), true) // the first time again
+})
+
+// ---- The open view's name ----
+
+test("a view's name is plain text on one line, on the tiles' left edge, and moves nothing", async () => {
+  const long = '<b>A label</b> with a name that is much too long for a phone'
+  syncedIs([...SPARKS, { title: 'Delta', labels: [long], preview: picture('#0f766e') }])
+  await signIn()
+  const places = (): Promise<number[]> =>
+    js(`const [name, tile] = ['#viewName', '.Spark'].map((each) => document.querySelector(each).getBoundingClientRect())
+      return [name.left - tile.left, name.height, tile.top]`)
+  const before = await places()
+  assert.deepEqual(before.slice(0, 2), [0, 32])
+  await pick('Labels', long)
+  await is('its sparks', sparks, ['Delta'])
+  assert.deepEqual(await shown('#viewName'), [long])
+  assert.deepEqual(await places(), before)
+  assert.equal(await js("const name = document.querySelector('#viewName'); return name.scrollWidth > name.clientWidth"), true)
 })
 
 // ---- The bar at the bottom ----
@@ -681,7 +824,7 @@ for (const height of [844, 480])
     await tapOutside()
     await listClosed()
     await openAccount()
-    await isBigEnough('#signOut')
+    await isBigEnough('#syncNow', '#signOut')
 
     syncedIs(sparksOf(40, true))
     await open()
@@ -736,15 +879,12 @@ for (const [width, height] of [
     const list = await boxOf(LIST)
     assert.equal(list.width, width)
     assert.ok(height - list.top <= 0.7 * height + 1, 'at most 70% of the screen')
-    assert.deepEqual(
-      await js(
-        `const all = [...document.querySelectorAll(arguments[0] + ' :is(.Dropdown__head, .Dropdown__option)')]
-        return [...new Set(all.map((node) => getComputedStyle(node).fontSize))]`,
-        LIST
-      ),
-      ['15px'],
-      'headings and entries are of one size'
-    )
+    const sizes = (part: string): Promise<number[]> =>
+      js('return [...new Set([...document.querySelectorAll(arguments[0])].map((node) => parseFloat(getComputedStyle(node).fontSize)))]', `${LIST} ${part}`)
+    const [heading = 0, ...otherHeadings] = await sizes('.Dropdown__head')
+    const [entry = 0, ...otherEntries] = await sizes('.Dropdown__option')
+    assert.deepEqual([...otherHeadings, ...otherEntries], [], 'headings are of one size, and so are entries')
+    assert.ok(entry > 0 && heading > entry, `headings are larger: ${heading} and ${entry}`)
     assert.equal(await isSeen('#viewPick .Scrollbar'), false)
 
     const x = Math.round(width / 4)
@@ -829,6 +969,15 @@ for (const theme of ['light', 'dark']) {
     await open()
     assert.equal(await js('return document.documentElement.dataset.theme'), theme)
     await axeFindsNothing('signed out')
+    hold()
+    await tap('Sign in with Google Drive')
+    await asksCloud()
+    await until('the skeletons', async () => (await skeletons()) > 0)
+    await axeFindsNothing('the skeletons')
+    release()
+    await is('synced', status, 'Synced just now')
+    await signOut()
+    await is('signed out', buttons, ['Sign in with Google Drive', 'Sign in with OneDrive'])
     await signIn()
     await axeFindsNothing('the sparks')
     await driver.findElement(By.css('#search')).sendKeys('zzz')

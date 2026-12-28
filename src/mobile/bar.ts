@@ -68,7 +68,7 @@ export class ViewPick {
   }
 }
 
-// The status and Sign out. It says the status by its icon and its name.
+// The status, Sync now and Sign out. It says the status by its icon and its name.
 export class AccountMenu {
   private readonly root = html('#accountBox')
   private readonly button = $('#account', HTMLButtonElement)
