@@ -603,9 +603,10 @@ const ENTRIES = `[...document.querySelectorAll('${GROUPS} *')]
   .filter((node) => node.textContent.trim() && ![...node.children].some((child) => child.textContent.trim()))
   .map((node) => node.closest('button, a, label, [tabindex], [role=option], [role=menuitemradio], [role=radio]') ?? node)`
 
-async function signInToSparks(count: number, labelled: boolean): Promise<void> {
-  const sparks = Array.from({ length: count }, (_, at) => ({ title: `Spark ${at}`, labels: labelled ? [`label ${at}`] : [] }))
-  syncedIs(sparks)
+const sparksOf = (count: number, labelled: boolean): Given[] =>
+  Array.from({ length: count }, (_, at) => ({ title: `Spark ${at}`, labels: labelled ? [`label ${at}`] : [] }))
+async function signInToSparks(count: number): Promise<void> {
+  syncedIs(sparksOf(count, false))
   await open()
   await tap('Sign in with Google Drive')
   await is('synced', status, 'Synced just now')
@@ -615,7 +616,7 @@ for (const height of [844, 480])
   test(`390 x ${height}: the bar is at the bottom, and a search has its whole width`, async (t) => {
     t.after(() => resize(360, 740))
     await resize(390, height)
-    await signInToSparks(40, false)
+    await signInToSparks(40)
     await atBottom(ROUND)
     await atBottom(FIELD)
     const [round, field] = [await boxOf(ROUND), await boxOf(FIELD)]
@@ -675,7 +676,9 @@ for (const height of [844, 480])
     await openAccount() // a tap outside the list
     await isBigEnough('#signOut')
 
-    await signInToSparks(40, true)
+    syncedIs(sparksOf(40, true))
+    await open()
+    await is('synced', status, 'Synced just now')
     await openList()
     await is(
       'a long list',
