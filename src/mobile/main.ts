@@ -17,15 +17,24 @@ import { followSystemTheme, keepLook } from './look.ts'
 import { Reader } from './reader.ts'
 import type { Synced } from './reader.ts'
 import { dropOthers, PhoneShelf } from './shelf.ts'
-import { accountIn, answerIn, keepAccount, PageAuth, signInUrl } from './signin.ts'
-import type { Account } from './signin.ts'
+import { accountIn, answerIn, keepAccount, Opening, PageAuth, signInUrl } from './signin.ts'
+import type { Account, Answer } from './signin.ts'
 
 const REDIRECT = `${location.origin}/mobile/`
 const REFRESH_AFTER = 30_000 // ms: looked at again sooner, the page doesn't ask the cloud again
 const MINUTE = 60_000 // ms
+const PATIENCE = 4000 // ms the hidden frame has while a trip can take over, and the connection to prove itself
 
 function goToSignIn(cloud: CloudId, how: { silent?: boolean; hint?: string } = {}): void {
   location.assign(signInUrl(localStorage, REDIRECT, cloud, how))
+}
+
+// A trip without a connection would end on the browser's error page. Outside /mobile/, the worker doesn't answer.
+function isConnected(): Promise<boolean> {
+  return fetch('/icon.svg', { cache: 'no-store', signal: AbortSignal.timeout(PATIENCE) }).then(
+    () => true,
+    () => false
+  )
 }
 
 function showSignedOut(problem: string): void {
@@ -58,9 +67,16 @@ class Page {
   private shown: Synced | null = null
   private askedAt = 0
   private busy = false
+  private leaving = false // for a trip
+  private readonly account: Account
+  private readonly answer: Answer['kind']
+  private readonly opening: Opening
 
-  constructor(account: Account) {
-    const auth = new PageAuth(localStorage, account, REDIRECT, visitInFrame)
+  constructor(account: Account, answer: Answer['kind']) {
+    this.account = account
+    this.answer = answer
+    this.opening = new Opening(answer, Date.now())
+    const auth = new PageAuth(localStorage, account, REDIRECT, (url) => visitInFrame(url, this.mayLeave() ? PATIENCE : undefined))
     const shelf = new PhoneShelf(account.copy)
     this.reader = new Reader(cloudOf(account.cloud).drive(auth), new Copy(shelf))
     this.grid = new Grid(this.reader)
@@ -81,7 +97,14 @@ class Page {
     const look = (): void => {
       if (document.visibilityState === 'visible') void this.refresh()
     }
-    document.addEventListener('visibilitychange', look)
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') this.opening.again(Date.now())
+      look()
+    })
+    const stay = (): void => {
+      this.stay()
+    }
+    for (const type of ['pointerdown', 'keydown', 'input', 'scroll']) document.addEventListener(type, stay, { capture: true, passive: true })
     window.addEventListener('focus', look)
     // Signed out, or in with another account, in another tab. No key: all was cleared.
     window.addEventListener('storage', ({ key }) => {
@@ -96,7 +119,38 @@ class Page {
   async open(): Promise<void> {
     const kept = await this.reader.kept().catch(() => null) // no storage, no copy
     if (kept) this.show(kept)
-    await this.refresh(true)
+    if (this.answer === 'paused') {
+      this.askedAt = Date.now()
+      this.showStatus('paused')
+    } else await this.refresh(true)
+  }
+
+  // Leaving loses what was searched and how far the page was scrolled.
+  private mayLeave(): boolean {
+    const isUntouched = this.opening.isOn(Date.now()) && this.search.value === '' && scrollY === 0
+    return isUntouched && this.account.email !== '' && navigator.onLine && document.visibilityState === 'visible'
+  }
+
+  // The user does something: a trip under way stops.
+  private stay(): void {
+    this.opening.end()
+    if (!this.leaving) return
+    this.leaving = false
+    stop()
+    this.showStatus('paused')
+  }
+
+  // The hidden frame got no token: the page itself goes, where the cloud sees its own cookies.
+  // The status if it stays; null: it leaves.
+  private async trip(): Promise<Status | null> {
+    if (!this.mayLeave()) return 'paused'
+    if (!(await isConnected())) return 'offline'
+    if (!this.mayLeave()) return 'paused'
+    this.opening.end()
+    this.leaving = true
+    // In place of this page, so Back doesn't lead to it.
+    location.replace(signInUrl(localStorage, REDIRECT, this.account.cloud, { silent: true, hint: this.account.email, isTrip: true }))
+    return null
   }
 
   private async refresh(now = false): Promise<void> {
@@ -110,7 +164,8 @@ class Page {
       this.showStatus('synced')
     } catch (error) {
       if (!(error instanceof OfflineError)) console.warn('FireDial:', error)
-      this.showStatus(error instanceof SignInError ? 'paused' : error instanceof OfflineError ? 'offline' : 'failed')
+      const status = error instanceof SignInError ? await this.trip() : error instanceof OfflineError ? 'offline' : 'failed'
+      if (status) this.showStatus(status)
     } finally {
       this.busy = false
     }
@@ -181,7 +236,7 @@ async function start(): Promise<void> {
     navigator.serviceWorker.register('worker.js').catch((error: unknown) => {
       console.warn('FireDial: not offline', error)
     })
-  await new Page(account).open()
+  await new Page(account, answer.kind).open()
 }
 
 // Not in the browsers of older phones (iOS 17)

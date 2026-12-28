@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { afterEach, test, vi } from 'vitest'
 
 import { OfflineError, SignInError } from '../drive.ts'
-import { accountIn, answerIn, keepAccount, PageAuth, signInUrl } from './signin.ts'
+import { accountIn, answerIn, keepAccount, Opening, PageAuth, signInUrl } from './signin.ts'
 import type { Account, Keep } from './signin.ts'
 
 const HERE = 'https://firedial.org/mobile/'
@@ -71,13 +71,44 @@ test('an answer nobody here asked for signs nobody in', () => {
 })
 
 test('without a token: the user is asked, changed their mind, or it failed', () => {
-  const answer = (silent: boolean, error: string): unknown => {
+  const answer = (silent: boolean, error: string, isTrip = false): unknown => {
     const keep = keeper()
-    return answerIn(keep, `state=${stateOf(signInUrl(keep, HERE, 'google-drive', { silent }))}&error=${error}`)
+    return answerIn(keep, `state=${stateOf(signInUrl(keep, HERE, 'google-drive', { silent, ...(isTrip && { isTrip }) }))}&error=${error}`)
   }
+  assert.deepEqual(answer(true, 'interaction_required', true), { kind: 'paused' })
   assert.deepEqual(answer(true, 'interaction_required'), { kind: 'ask', cloud: 'google-drive' })
   assert.deepEqual(answer(false, 'access_denied'), { kind: 'canceled' })
   assert.deepEqual(answer(false, 'server_error'), { kind: 'failed' })
+})
+
+test('back from a trip: signed in as after a tap; a wrong state counts for nothing', () => {
+  const keep = keeper()
+  const trip = (): string => stateOf(signInUrl(keep, HERE, 'onedrive', { silent: true, isTrip: true }))
+  trip()
+  assert.deepEqual(answerIn(keep, 'state=other&error=login_required'), { kind: 'failed' })
+  assert.deepEqual(answerIn(keep, `state=${trip()}&access_token=t`), { kind: 'in', cloud: 'onedrive' })
+  assert.deepEqual(answerIn(keeper({ asked: '{"cloud":"onedrive","state":"s","silent":true}' }), 'state=s&error=x'), { kind: 'ask', cloud: 'onedrive' })
+})
+
+test('the page may leave for a trip only just after it was opened, and not once more when back', () => {
+  const opened = new Opening('none', NOW)
+  assert.equal(opened.isOn(NOW), true)
+  assert.equal(opened.isOn(NOW + 14_999), true)
+  assert.equal(opened.isOn(NOW + 15_000), false)
+  opened.again(NOW + 20_000)
+  assert.equal(opened.isOn(NOW + 20_000), true)
+  opened.end()
+  assert.equal(opened.isOn(NOW + 20_000), false)
+
+  const back = new Opening('in', NOW)
+  assert.equal(back.isOn(NOW), false)
+  back.again(NOW)
+  assert.equal(back.isOn(NOW), true)
+
+  const refused = new Opening('paused', NOW)
+  assert.equal(refused.isOn(NOW), false)
+  refused.again(NOW)
+  assert.equal(refused.isOn(NOW), false)
 })
 
 test('the account is kept; anything else there is none', () => {
