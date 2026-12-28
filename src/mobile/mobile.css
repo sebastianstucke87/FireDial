@@ -291,14 +291,22 @@ html {
 }
 
 .PhonePick .Dropdown__part + .Dropdown__part {
-  margin-top: 14px;
+  margin-top: 16px;
   border-top: 0;
+}
+
+/* a line as wide as the names */
+.PhonePick .Dropdown__part + .Dropdown__part::before {
+  margin: 0 16px 14px;
+  border-top: 1px solid var(--border);
+  content: '';
 }
 
 .PhonePick .Dropdown__head {
   padding: 10px 16px 6px;
-  font-size: 15px; /* as its entries */
-  font-weight: 600;
+  color: var(--accent-text);
+  font-size: 18px;
+  font-weight: 700;
   line-height: 1.4;
 }
 

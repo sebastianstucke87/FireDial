@@ -101,6 +101,10 @@ class Page {
     this.search.addEventListener('keydown', ({ key }) => {
       if (key === 'Enter') this.search.blur() // the keyboard goes, the sparks found stay
     })
+    html('#syncNow').addEventListener('click', () => {
+      this.stay() // a screen reader's tap may send nothing but the click
+      void this.refresh(true)
+    })
     html('#signOut').addEventListener('click', () => void signOut(shelf))
     html('#signInAgain').addEventListener('click', () => {
       goToSignIn(account.cloud, { silent: account.email !== '', hint: account.email })

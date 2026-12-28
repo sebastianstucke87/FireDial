@@ -530,6 +530,22 @@ test('a trip that is slow to leave stops as the user scrolls', async () => {
   assert.equal(await js('return window.isSame'), true)
 })
 
+test('Sync now asks once however often it is tapped, keeps the focus, and never leaves the page', async () => {
+  await signIn()
+  Object.assign(cloud, { token: 'another', noFrames: true, slowFrames: 1000 })
+  await openAccount()
+  // As a screen reader does: no pointer, only the click.
+  await js("window.isSame = true; const button = document.querySelector('#syncNow'); button.focus(); button.click(); button.click()")
+  assert.equal(await status(), 'Syncing…')
+  await tap('Sync now')
+  await is('paused', status, 'Paused')
+  await driver.sleep(1500)
+  assert.equal(await status(), 'Paused')
+  assert.equal(cloud.log.filter((line) => line.includes('in a frame')).length, 1)
+  assert.deepEqual(trips(), [])
+  assert.deepEqual(await js("return [window.isSame, document.activeElement.id, document.querySelector('#accountMenu').hidden]"), [true, 'syncNow', false])
+})
+
 // The first version of the page left phones with a database that never opens.
 test('a sign-in from before copies had names goes on, and the old copy goes', async () => {
   await signIn()
@@ -560,7 +576,7 @@ test('the status is always one line, and nothing moves as it changes', async (t)
         if (lines() !== 1 || status.scrollWidth > status.offsetWidth) return text + ': not one line'
         if (menu.left < 0 || menu.right > innerWidth) return text + ': off the screen'
         const logo = box('#signedIn .Logo')
-        return JSON.stringify([box('#signOut').top, box('#account').left, box('#account').top, logo.width > 55, logo.width])
+        return JSON.stringify([box('#syncNow').top, box('#signOut').top, box('#account').left, box('#account').top, logo.width > 55, logo.width])
       })`)
     const [first = ''] = seen
     assert.ok(first.startsWith('['), `${width}: ${first}`)
@@ -681,7 +697,7 @@ for (const height of [844, 480])
     await tapOutside()
     await listClosed()
     await openAccount()
-    await isBigEnough('#signOut')
+    await isBigEnough('#syncNow', '#signOut')
 
     syncedIs(sparksOf(40, true))
     await open()
@@ -736,15 +752,12 @@ for (const [width, height] of [
     const list = await boxOf(LIST)
     assert.equal(list.width, width)
     assert.ok(height - list.top <= 0.7 * height + 1, 'at most 70% of the screen')
-    assert.deepEqual(
-      await js(
-        `const all = [...document.querySelectorAll(arguments[0] + ' :is(.Dropdown__head, .Dropdown__option)')]
-        return [...new Set(all.map((node) => getComputedStyle(node).fontSize))]`,
-        LIST
-      ),
-      ['15px'],
-      'headings and entries are of one size'
-    )
+    const sizes = (part: string): Promise<number[]> =>
+      js('return [...new Set([...document.querySelectorAll(arguments[0])].map((node) => parseFloat(getComputedStyle(node).fontSize)))]', `${LIST} ${part}`)
+    const [heading = 0, ...otherHeadings] = await sizes('.Dropdown__head')
+    const [entry = 0, ...otherEntries] = await sizes('.Dropdown__option')
+    assert.deepEqual([...otherHeadings, ...otherEntries], [], 'headings are of one size, and so are entries')
+    assert.ok(entry > 0 && heading > entry, `headings are larger: ${heading} and ${entry}`)
     assert.equal(await isSeen('#viewPick .Scrollbar'), false)
 
     const x = Math.round(width / 4)
