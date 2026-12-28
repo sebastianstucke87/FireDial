@@ -35,17 +35,39 @@ rmSync('dist', { recursive: true, force: true })
 
 // FireDial's license, then those of what it bundles: zod in js/, the Onest font in fonts/.
 const license = (title: string, file: string): string => `${title}\n\n${readFileSync(file, 'utf8').trimEnd()}\n`
-const licenses = [license('FireDial', 'LICENSE'), license('zod', 'node_modules/zod/LICENSE'), license('Onest font', 'src/fonts/OFL.txt')].join(
+const licenses = [license('FireDial', 'LICENSE'), license('zod', 'node_modules/zod/LICENSE'), license('Onest font', 'shared/fonts/OFL.txt')].join(
   `\n\n${'='.repeat(80)}\n\n` // a line where one license ends and the next begins
 )
+
+// The logo and its flame, drawn once in shared/logo.svg. In the pages the flame has the text's color, as an icon.
+const [logo] = /<symbol id="i-logo"[^]*<\/symbol>/.exec(readFileSync('shared/logo.svg', 'utf8')) ?? []
+const [flame] = /<path class="Logo__flame"[^>]*>/.exec(logo ?? '') ?? []
+if (!logo || !flame) throw new Error('shared/logo.svg has no logo or no flame')
+const flameIcon = flame.replaceAll(/ (class|transform)="[^"]*"/g, '')
+const flameSymbol = `<symbol id="i-flame" viewBox="0 0 24 24">${flameIcon.replace(/ stroke="[^"]*"/, ' stroke="currentColor"')}</symbol>`
+
+// The page with something put where its comment says.
+function pageWith(file: string, comment: string, content: string): string {
+  const page = readFileSync(file, 'utf8')
+  if (!page.includes(comment)) throw new Error(`${file} has no ${comment}`)
+  return page.replace(comment, content)
+}
+const newtab = pageWith('src/newtab.html', '<!-- logo -->', `${flameSymbol}${logo}`)
 
 for (const target of targets) {
   const out = `dist/${target.browser}`
   await build({
-    entryPoints: ['src/background.ts', 'src/newtab.ts', 'src/theme.ts', 'src/upscaler.ts'],
-    outdir: `${out}/js`,
+    entryPoints: {
+      'js/background': 'src/background.ts',
+      'js/newtab': 'src/newtab.ts',
+      'js/theme': 'src/theme.ts',
+      'js/upscaler': 'src/upscaler.ts',
+      newtab: 'src/newtab.css' // with shared/ in it: one stylesheet, nothing flashes
+    },
+    outdir: out,
     bundle: true,
     format: 'esm',
+    external: ['*.woff2'],
     target: target.esbuild
   })
   const file = `browsers/${target.browser}/manifest.json`
@@ -58,14 +80,14 @@ for (const target of targets) {
 `
   )
   cpSync(target.icons, `${out}/icons`, { recursive: true })
-  cpSync('src/newtab.html', `${out}/newtab.html`)
-  cpSync('src/newtab.css', `${out}/newtab.css`)
+  writeFileSync(`${out}/newtab.html`, newtab)
   cpSync('src/defaults.json', `${out}/defaults.json`)
-  cpSync('src/fonts', `${out}/fonts`, { recursive: true })
+  cpSync('shared/fonts', `${out}/fonts`, { recursive: true })
   writeFileSync(`${out}/LICENSES.txt`, licenses)
 }
 
 // The phone page: its icons in the page are newtab.html's.
+const PHONES = ['chrome120', 'firefox121', 'safari16.4']
 const MOBILE = 'dist/mobile'
 await build({
   entryPoints: ['src/mobile/main.ts', 'src/mobile/paint.ts', 'src/mobile/worker.ts', 'src/mobile/mobile.css'],
@@ -74,21 +96,26 @@ await build({
   minify: true,
   format: 'esm',
   external: ['*.woff2'],
-  target: ['chrome120', 'firefox121', 'safari16.4']
+  target: PHONES
 })
-const symbols = [...readFileSync('src/newtab.html', 'utf8').matchAll(/<symbol id="i-(\w+)".*<\/symbol>/g)]
+const symbols = [...newtab.matchAll(/<symbol id="i-(\w+)"[^]*?<\/symbol>/g)]
 const sprite = ['logo', 'search', 'x', 'empty'].map((name) => {
   const symbol = symbols.find((each) => each[1] === name)
   if (!symbol) throw new Error(`newtab.html has no symbol ${name}`)
   return symbol[0]
 })
-const page = readFileSync('src/mobile/index.html', 'utf8')
-writeFileSync(`${MOBILE}/index.html`, page.replace('<!-- sprite -->', `<svg class="Sprite" aria-hidden="true">${sprite.join('')}</svg>`))
+writeFileSync(`${MOBILE}/index.html`, pageWith('src/mobile/index.html', '<!-- sprite -->', `<svg class="Sprite" aria-hidden="true">${sprite.join('')}</svg>`))
 cpSync('src/mobile/manifest.webmanifest', `${MOBILE}/manifest.webmanifest`)
 cpSync('src/mobile/icons', `${MOBILE}/icons`, { recursive: true })
-cpSync('src/fonts', `${MOBILE}/fonts`, { recursive: true })
+cpSync('shared/fonts', `${MOBILE}/fonts`, { recursive: true })
 writeFileSync(`${MOBILE}/LICENSES.txt`, licenses)
 
-cpSync('site', 'dist/site', { recursive: true })
-cpSync(MOBILE, 'dist/site/mobile', { recursive: true })
+// The website. The phone page has its own copy of the fonts: its worker keeps only what's under mobile/.
+const SITE = 'dist/site'
+cpSync('site', SITE, { recursive: true })
+await build({ entryPoints: ['site/style.css'], outdir: SITE, bundle: true, minify: true, external: ['*.woff2'], target: PHONES, allowOverwrite: true })
+cpSync('shared/fonts', `${SITE}/fonts`, { recursive: true })
+cpSync('shared/logo.svg', `${SITE}/logo.svg`)
+writeFileSync(`${SITE}/icon.svg`, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">${flameIcon}</svg>\n`)
+cpSync(MOBILE, `${SITE}/mobile`, { recursive: true })
 console.log(`FireDial ${version}`)

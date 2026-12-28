@@ -1,0 +1,14 @@
+/* The dark values of tokens.css. The extension and the phone page set data-theme to light or dark.
+   The website never does: it imports this file for prefers-color-scheme: dark only. */
+
+:root:not([data-theme='light']) {
+  color-scheme: dark;
+
+  --bg: #17171a;
+  --surface: #222226;
+  --surface-2: #2c2c31;
+  --text: #f4f4f5;
+  --muted: #a8a8b2;
+  --border: #36363d;
+  --danger: #f87171;
+}

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'vitest'
 
 import {
@@ -220,9 +221,14 @@ test('the default settings, and the accent of each color', () => {
     mergeDuplicates: true
   })
   assert.deepEqual(emptyDoc().prefs, defaultPrefs())
-  const accents = (['firedial', 'rose', 'berry', 'violet', 'ocean', 'teal', 'forest', 'custom'] as const).map((color) => accentOf({ ...defaultPrefs(), color }))
-  assert.deepEqual(accents, ['#c2410c', '#be123c', '#a3307a', '#6d28d9', '#1d4ed8', '#0f766e', '#166534', '#3f3f46'])
+  assert.equal(accentOf({ ...defaultPrefs(), color: 'custom' }), '#3f3f46')
   assert.deepEqual([normalizePrefs({ showTitle: 'x' }).showTitle, normalizePrefs({ showCounts: 'x' }).showCounts], [true, true])
+})
+
+test('the named colors are those of the stylesheet', () => {
+  const tokens = readFileSync('shared/tokens.css', 'utf8')
+  for (const color of ['firedial', 'rose', 'berry', 'violet', 'ocean', 'teal', 'forest'] as const)
+    assert.ok(tokens.includes(`  --${color}: ${accentOf({ ...defaultPrefs(), color })};`), color)
 })
 
 test('settings from before merging duplicates came keep duplicates', () => {

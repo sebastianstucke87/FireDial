@@ -25,8 +25,12 @@ const filesIn = (folder: string): string[] =>
     .map((file) => `${folder}/${file.replaceAll('\\', '/')}`)
     .filter((path) => /\.(ts|html)$/.test(path))
 
-// The phone page's own rules come after the new tab page's, as in its bundle.
-const css = `${read(CSS)}${read('src/mobile/mobile.css')}`.replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, ' '))
+// The phone page's own rules come after the new tab page's, as in its bundle, and the shared ones last, so a line of
+// newtab.css has its number.
+const css = [CSS, 'src/mobile/mobile.css', 'shared/tokens.css', 'shared/dark.css']
+  .map(read)
+  .join('')
+  .replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, ' '))
 
 const declarations: Declaration[] = []
 const classes = new Map<string, number>()
@@ -57,7 +61,7 @@ for (const { 0: sign, index } of css.matchAll(/[{};]/g)) {
 const sources = filesIn('src')
   .filter((path) => !path.endsWith('.test.ts'))
   .map((path) => ({ path, text: read(path) }))
-const code = sources.map((source) => source.text).join('\n')
+const code = [...sources.map((source) => source.text), read('shared/logo.svg')].join('\n')
 const tests = filesIn('e2e').map(read).join('\n')
 
 // classes

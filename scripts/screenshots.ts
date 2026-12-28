@@ -303,9 +303,14 @@ function piece(image: string, from: Record<string, Box>, name: string): string {
 }
 const card = (content: string): string => `<div class="card">${content}</div>`
 
+// The shared colors and fonts, for a page of its own: the fonts within, as it has no address to load them from.
+const tokens = readFileSync('shared/tokens.css', 'utf8').replaceAll(
+  /url\('(fonts\/[^']+)'\)/g,
+  (_, file: string) => `url(data:font/woff2;base64,${readFileSync(`shared/${file}`).toString('base64')})`
+)
+
 // Three columns, each a title, a line and pieces of the pictures, on a page of its own.
 async function columns(images: Record<string, string>, parts: [title: string, line: string, pieces: string][]): Promise<void> {
-  const font = readFileSync('src/fonts/onest-latin.woff2').toString('base64')
   await viewport(1280, 800, 2)
   await driver.get('about:blank')
   await driver.executeAsyncScript(
@@ -313,12 +318,12 @@ async function columns(images: Record<string, string>, parts: [title: string, li
     document.body.innerHTML = html
     Promise.all([document.fonts.load('700 32px Onest'), document.fonts.load('400 19px Onest')]).then(() => done())`,
     `<style>
-      @font-face { font-family: Onest; font-weight: 100 900; src: url(data:font/woff2;base64,${font}) }
+      ${tokens}
       * { box-sizing: border-box }
-      body { margin: 0; height: 800px; overflow: hidden; display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 32px; padding: 56px 40px 0; background: #f4f4f5; color: #18181b; font-family: Onest }
+      body { margin: 0; height: 800px; overflow: hidden; display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 32px; padding: 56px 40px 0; background: var(--bg); color: var(--text); font-family: Onest }
       section { display: flex; flex-direction: column; align-items: center; gap: 14px }
       h2 { margin: 0; font-size: 32px; font-weight: 700; letter-spacing: -0.02em }
-      p { margin: -6px 0 20px; font-size: 19px; color: #5f5f68; white-space: nowrap }
+      p { margin: -6px 0 20px; font-size: 19px; color: var(--muted); white-space: nowrap }
       div { flex: none; box-shadow: 0 1px 3px #0001, 0 6px 20px #0000000f }
       .card { width: ${WIDE}px; padding: ${PAD}px; border-radius: 16px; background: #fff }
       ${Object.entries(images)
@@ -409,8 +414,7 @@ async function tidy(): Promise<void> {
 
 // The logo, what FireDial is, and tiles in the app's shape: on the brand's orange, as the store asks for a solid color.
 async function promoTile(): Promise<void> {
-  const symbol = /<symbol id="i-logo"[\s\S]*?<\/symbol>/.exec(readFileSync('src/newtab.html', 'utf8'))?.[0] ?? ''
-  const font = readFileSync('src/fonts/onest-latin.woff2').toString('base64')
+  const symbol = /<symbol id="i-logo"[\s\S]*?<\/symbol>/.exec(readFileSync('shared/logo.svg', 'utf8'))?.[0] ?? ''
   const tileOf = (name: string, color: string, drawing = ''): string =>
     `<div><i style="background:${color}"><svg viewBox="0 0 24 24">${drawing}</svg></i>${name}</div>`
   const three = [
@@ -425,12 +429,12 @@ async function promoTile(): Promise<void> {
   )
   const travel = tileOf('Travel', '#7db4fc', '<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0z"/><circle cx="12" cy="10" r="3"/>')
   const [blue, violet] = [tileOf('', '#2563eb'), tileOf('', '#7c3aed')] // cut off at the sides
-  await promoOf('small', 440, 1, [blue, ...three, violet], symbol, font)
-  await promoOf('large', 700, 2, [blue, games, ...three, travel, violet], symbol, font)
+  await promoOf('small', 440, 1, [blue, ...three, violet], symbol)
+  await promoOf('large', 700, 2, [blue, games, ...three, travel, violet], symbol)
 }
 
 // width: at a height of 280; scale: how much larger the picture is.
-async function promoOf(size: 'small' | 'large', width: number, scale: number, cards: string[], symbol: string, font: string): Promise<void> {
+async function promoOf(size: 'small' | 'large', width: number, scale: number, cards: string[], symbol: string): Promise<void> {
   await viewport(width, 280, scale)
   await driver.get('about:blank')
   await driver.executeAsyncScript(
@@ -438,16 +442,16 @@ async function promoOf(size: 'small' | 'large', width: number, scale: number, ca
     document.body.innerHTML = html
     document.fonts.load('600 25px Onest').then(() => done())`,
     `<style>
-      @font-face { font-family: Onest; font-weight: 100 900; src: url(data:font/woff2;base64,${font}) }
+      ${tokens}
       * { box-sizing: border-box }
-      body { margin: 0; height: 280px; overflow: hidden; display: flex; flex-direction: column; align-items: center; padding-top: 28px; background: #c2410c; color: #fff; font-family: Onest }
+      body { margin: 0; height: 280px; overflow: hidden; display: flex; flex-direction: column; align-items: center; padding-top: 28px; background: var(--firedial); color: var(--on-accent); font-family: Onest }
       .Logo { width: 250px; flex: none }
       .Logo__flame { fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }
       p { margin: 16px 0 24px; font-size: 25px; font-weight: 600; letter-spacing: -0.01em; white-space: nowrap }
       section { display: flex; gap: 12px }
-      div { width: ${width > 440 ? 120 : 126}px; height: 91px; flex: none; border-radius: 12px; padding: 4px; background: #fff; color: #18181b; font: 500 12px/17px Onest; text-align: center }
+      div { width: ${width > 440 ? 120 : 126}px; height: 91px; flex: none; border-radius: 12px; padding: 4px; background: #fff; color: var(--text); font: 500 12px/17px Onest; text-align: center }
       i { display: grid; place-items: center; height: 66px; border-radius: 9px }
-      i svg { width: 32px; fill: none; stroke: #18181b; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }
+      i svg { width: 32px; fill: none; stroke: var(--text); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }
     </style>
     <svg width="0" height="0" style="position:absolute">${symbol}</svg>
     <svg class="Logo" viewBox="0 0 207 63" overflow="visible"><use href="#i-logo"/></svg>

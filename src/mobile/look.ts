@@ -28,17 +28,21 @@ export function keepLook(look: Look): void {
   showLook(look)
 }
 
-const DEFAULT: Look = { theme: 'system', color: 'firedial', custom: '#c2410c', accent: '#c2410c' }
+// Until something is synced: FireDial's own color, as the stylesheet has it
+function defaultLook(): Look {
+  const accent = getComputedStyle(document.documentElement).getPropertyValue('--firedial').trim()
+  return { theme: 'system', color: 'firedial', custom: accent, accent }
+}
 
 export function keptLook(): Look {
   try {
     const kept: unknown = JSON.parse(localStorage.getItem(KEY) ?? 'null')
-    if (typeof kept !== 'object' || kept === null) return DEFAULT
-    const { theme, color, custom, accent } = { ...DEFAULT, ...kept }
+    if (typeof kept !== 'object' || kept === null) return defaultLook()
+    const { theme, color, custom, accent } = { ...defaultLook(), ...kept }
     const isColor = [custom, accent].every((each) => /^#[0-9a-f]{6}$/i.test(each))
-    return isColor && /^[a-z]+$/.test(color) ? { theme, color, custom, accent } : DEFAULT
+    return isColor && /^[a-z]+$/.test(color) ? { theme, color, custom, accent } : defaultLook()
   } catch {
-    return DEFAULT
+    return defaultLook()
   }
 }
 

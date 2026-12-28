@@ -1,37 +1,11 @@
 /* FireDial new tab page */
 
-/* Onest, shipped with the extension (SIL Open Font License, fonts/OFL.txt). Other scripts use the
-   system font. It's read from disk at once, so no swap: that would flash another font on each new tab */
-@font-face {
-  font-family: Onest;
-  font-weight: 100 900;
-  font-display: block;
-  src: url('fonts/onest-latin.woff2') format('woff2');
-  unicode-range:
-    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2212, U+2215, U+FEFF, U+FFFD;
-}
+@import url('../shared/tokens.css');
+@import url('../shared/dark.css');
 
-@font-face {
-  font-family: Onest;
-  font-weight: 100 900;
-  font-display: block;
-  src: url('fonts/onest-latin-ext.woff2') format('woff2');
-  unicode-range:
-    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113,
-    U+2C60-2C7F, U+A720-A7FF;
-}
-
-/* ---------- neutral base + one accent per color ---------- */
+/* ---------- what follows from the shared colors, and the sizes ---------- */
 :root {
-  --bg: #f4f4f5;
-  --surface: #fff;
-  --surface-2: #ececee;
-  --text: #18181b;
-  --muted: #5f5f68;
   --disabled: color-mix(in srgb, var(--text) 35%, var(--surface)); /* solid: nothing is see-through */
-  --border: #e0e0e5;
-  --danger: #c81e1e; /* a field that can't be saved, always with words and the alert sign */
-  --on-accent: #fff;
   --off-accent: #000;
   --accent-mark: var(--accent);
   --focus: var(--accent-mark);
@@ -42,14 +16,6 @@
   --shade-deep: rgb(0 0 0 / 22%); /* under dialogs, and what's held */
   --backdrop: rgb(10 10 14 / 38%);
   --dimmed: 0.4; /* what's held, and what Delete or Merge would take; nothing else is see-through */
-  --firedial: #c2410c;
-  --rose: #be123c;
-  --berry: #a3307a;
-  --violet: #6d28d9;
-  --ocean: #1d4ed8;
-  --teal: #0f766e;
-  --forest: #166534;
-  --font: 'Onest', system-ui, 'Segoe UI', roboto, sans-serif;
   --firedial-toast-font: var(--font);
   --thumb-bg: #fff; /* behind previews that don't fill the tile */
   --accent-soft: color-mix(in srgb, var(--accent-mark) 13%, var(--surface));
@@ -69,15 +35,6 @@
 }
 
 [data-theme='dark'] {
-  color-scheme: dark;
-
-  --bg: #17171a;
-  --surface: #222226;
-  --surface-2: #2c2c31;
-  --text: #f4f4f5;
-  --muted: #a8a8b2;
-  --border: #36363d;
-  --danger: #f87171;
   --thumb-bg: var(--surface-2);
   --shadow: 0 1px 2px rgb(0 0 0 / 30%), 0 6px 18px rgb(0 0 0 / 25%);
   --edge-shade: rgb(0 0 0 / 55%);
@@ -301,11 +258,7 @@ html:has(.App--options, .History:not([hidden])) {
 }
 
 .Logo__flame {
-  fill: none;
-  stroke: var(--accent-mark);
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+  stroke: var(--accent-mark); /* instead of the drawing's own orange */
 }
 
 /* ---------- groups ---------- */

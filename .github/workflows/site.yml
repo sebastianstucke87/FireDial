@@ -1,4 +1,4 @@
-# The website firedial.org: site/ and the phone page (src/mobile), published to GitHub Pages. By itself
+# The website firedial.org: site/ with shared/ and the phone page (src/mobile), published to GitHub Pages. By itself
 # after a merge that touches them; from any branch by hand:
 # gh workflow run site.yml --ref <branch>
 
@@ -7,9 +7,9 @@ name: Site
 on:
   push:
     branches: [main]
-    paths: ['site/**', 'src/**', 'scripts/build.ts', 'package-lock.json', '.github/workflows/site.yml']
+    paths: ['site/**', 'shared/**', 'src/**', 'scripts/build.ts', 'package-lock.json', '.github/workflows/site.yml']
   pull_request:
-    paths: ['site/**', 'scripts/build.ts', '.github/workflows/site.yml']
+    paths: ['site/**', 'shared/**', 'scripts/build.ts', '.github/workflows/site.yml']
   workflow_dispatch:
 
 permissions:
