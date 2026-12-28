@@ -83,9 +83,14 @@ export class Reader {
     return next
   }
 
+  // A spark's preview as far as the phone has it, else ''.
+  keptPreview(id: ThumbId): Promise<string> {
+    return this.copy.preview(id).catch(() => '') // no storage, no copy
+  }
+
   // A spark's preview, from the phone or else the cloud; '' when neither has it.
   async preview(id: ThumbId): Promise<string> {
-    const kept = await this.copy.preview(id)
+    const kept = await this.keptPreview(id)
     const file = this.files.get(thumbName(id))
     if (kept || !file) return kept
     const src = await this.drive.read(file.id)

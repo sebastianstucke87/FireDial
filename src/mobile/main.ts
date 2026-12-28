@@ -63,7 +63,7 @@ class Page {
     const auth = new PageAuth(localStorage, account, REDIRECT, visitInFrame)
     const shelf = new PhoneShelf(account.copy)
     this.reader = new Reader(cloudOf(account.cloud).drive(auth), new Copy(shelf))
-    this.grid = new Grid((id) => this.reader.preview(id))
+    this.grid = new Grid(this.reader)
     html('#grid').replaceWith(this.grid.node)
     html('#signedIn').hidden = false
     clearable(this.search)

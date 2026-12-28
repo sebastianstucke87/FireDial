@@ -369,6 +369,25 @@ for (const theme of ['light', 'dark'])
     await check('paused')
   })
 
+for (const name of ['Google Drive', 'OneDrive'])
+  test(`too many requests leave no preview empty, ${name}`, async () => {
+    cloud.busy = 6
+    await open()
+    await tap(`Sign in with ${name}`)
+    await is('synced', status, 'Synced just now')
+    await until('previews', previewsShown)
+    assert.equal(cloud.busy, 0)
+  })
+
+test('OneDrive: a preview takes one request, to the URL of the file', async () => {
+  await open()
+  await tap('Sign in with OneDrive')
+  await until('previews', previewsShown)
+  const asked = cloud.requests.filter((request) => request.includes('graph.microsoft.com') && request.includes('/items/'))
+  assert.deepEqual(asked, [])
+  assert.equal(cloud.requests.filter((request) => request.startsWith('GET my.microsoftpersonalcontent.com/')).length, SPARKS.length + 1) // and the state
+})
+
 test('5,000 sparks: shown at once, and only the previews near the screen are read', async () => {
   const many = Array.from({ length: 5000 }, (_, at) => ({
     title: `Spark ${String(at).padStart(4, '0')}`,

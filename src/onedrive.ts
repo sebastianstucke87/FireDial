@@ -20,8 +20,19 @@ function syncFolder(): string {
   return 'Sync'
 }
 
+// A file's own URL, good for a while and without a token: what /content would redirect to.
+function link(): string {
+  return '@microsoft.graph.downloadUrl'
+}
+
 function itemSchema() {
-  return z.object({ id: z.string(), name: z.catch(z.string(), ''), description: z.catch(z.string(), ''), file: z.optional(z.unknown()) })
+  return z.object({
+    id: z.string(),
+    name: z.catch(z.string(), ''),
+    description: z.catch(z.string(), ''),
+    file: z.optional(z.unknown()),
+    '@microsoft.graph.downloadUrl': z.catch(z.string(), '')
+  })
 }
 type Item = z.infer<ReturnType<typeof itemSchema>>
 
@@ -64,9 +75,15 @@ export class OneDrive implements Drive {
   private readonly auth: Auth
   private readonly fetch: typeof fetch // called as a method, so not the browser's own fetch: that needs its window
 
-  constructor(auth: Auth, fetcher: typeof fetch = (input, init) => fetch(input, init)) {
+  // The phone page is a web page: Microsoft says it can't follow the redirect of /content with a token,
+  // so it reads from the files' own URLs, which also takes one request instead of three.
+  private readonly isPage: boolean
+  private readonly links = new Map<string, string>() // id → URL, as last listed
+
+  constructor(auth: Auth, fetcher: typeof fetch = (input, init) => fetch(input, init), isPage = false) {
     this.auth = auth
     this.fetch = fetcher
+    this.isPage = isPage
   }
 
   private async send(url: string, init: RequestInit = {}, headers: Record<string, string> = {}): Promise<Response> {
@@ -92,7 +109,7 @@ export class OneDrive implements Drive {
   // Only files: the Sync folder holds nothing else, but a folder made there is none of sync's.
   async list(): Promise<DriveFile[]> {
     const files: DriveFile[] = []
-    let url = `${appFolder()}:/${syncFolder()}:/children?${new URLSearchParams({ $select: 'id,name,description,file', $top: '1000' })}`
+    let url = `${appFolder()}:/${syncFolder()}:/children?${new URLSearchParams({ $select: `id,name,description,file${this.isPage ? `,${link()}` : ''}`, $top: '1000' })}`
     while (url) {
       let response: Response
       try {
@@ -102,14 +119,43 @@ export class OneDrive implements Drive {
         throw error
       }
       const page = pageSchema().parse(await response.json())
-      files.push(...page.value.filter((each) => each.file !== undefined).map(toFile))
+      const found = page.value.filter((each) => each.file !== undefined)
+      for (const each of found) if (each['@microsoft.graph.downloadUrl']) this.links.set(each.id, each['@microsoft.graph.downloadUrl'])
+      files.push(...found.map(toFile))
       url = page['@odata.nextLink']
     }
     return files
   }
 
   async read(id: string): Promise<string> {
+    if (this.isPage) {
+      const listed = this.links.get(id)
+      const text = listed === undefined ? null : await this.download(id, listed)
+      if (text !== null) return text
+      // None listed, or it ran out: the item has a fresh one.
+      const fresh = itemSchema().parse(await (await this.send(`${item(id)}?$select=id,${link()}`)).json())[`@microsoft.graph.downloadUrl`]
+      if (fresh) {
+        const again = await this.download(id, fresh)
+        if (again === null) throw new Error('OneDrive: the download URL does not work')
+        return again
+      }
+    }
     return (await this.send(`${item(id)}/content`)).text()
+  }
+
+  // null: the URL doesn't work any more. Without the token: the URL holds its own.
+  private async download(id: string, url: string): Promise<string | null> {
+    let response: Response
+    try {
+      response = await this.fetch(url)
+    } catch (error) {
+      this.links.delete(id) // an old URL may fail like this too: the next try asks for a new one
+      throw new OfflineError('No connection to OneDrive', { cause: error })
+    }
+    if (response.ok) return response.text()
+    if (response.status === 429 || response.status >= 500) throw new OfflineError(`OneDrive: ${response.status}`)
+    this.links.delete(id)
+    return null
   }
 
   private async describe(id: string, props: Record<string, string>): Promise<void> {
