@@ -1,5 +1,5 @@
-// Builds the extension into dist/firefox, dist/chrome and dist/edge, and the phone page
-// (firedial.org/mobile) into dist/mobile.
+// Builds the extension into dist/firefox, dist/chrome and dist/edge, the phone page
+// (firedial.org/mobile) into dist/mobile, and the website with the phone page in it into dist/site.
 
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { build } from 'esbuild'
@@ -88,4 +88,7 @@ cpSync('src/mobile/manifest.webmanifest', `${MOBILE}/manifest.webmanifest`)
 cpSync('src/mobile/icons', `${MOBILE}/icons`, { recursive: true })
 cpSync('src/fonts', `${MOBILE}/fonts`, { recursive: true })
 writeFileSync(`${MOBILE}/LICENSES.txt`, licenses)
+
+cpSync('site', 'dist/site', { recursive: true })
+cpSync(MOBILE, 'dist/site/mobile', { recursive: true })
 console.log(`FireDial ${version}`)

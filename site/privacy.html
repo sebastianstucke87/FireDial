@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FireDial privacy policy</title>
+<link rel="canonical" href="https://firedial.org/privacy.html">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<a class="back" href="./"><svg class="logo" role="img" aria-label="FireDial" viewBox="0 0 207 63"><use href="logo.svg#logo"/></svg></a>
+
+<h1>FireDial privacy policy</h1>
+
+<p>FireDial collects no data. It has no servers, no accounts, no analytics and no ads. Nothing is sold, shared or sent to anyone. Everything FireDial handles stays on your device, except bookmarks your browser syncs, if sync is on, and what you sync to your own Google Drive or OneDrive, if you turn on Sync.</p>
+
+<h2>What FireDial handles</h2>
+
+<div class="table">
+<table>
+<thead>
+<tr><th>Data</th><th>Why</th><th>Where it stays</th></tr>
+</thead>
+<tbody>
+<tr><td>Bookmarks in the FireDial folder</td><td data-label="Why">They are your sparks, and keep your labels and views</td><td data-label="Where it stays">The browser's bookmarks; your browser's sync, if on</td></tr>
+<tr><td>Your browser's other bookmarks</td><td data-label="Why">Bookmark import, when you choose it</td><td data-label="Where it stays">Read only; the ones you import become sparks</td></tr>
+<tr><td>Website content: previews of pages you add</td><td data-label="Why">The spark's preview</td><td data-label="Where it stays">Extension storage on your device</td></tr>
+<tr><td>Website content: site icons</td><td data-label="Why">The spark's icon</td><td data-label="Where it stays">Extension storage on your device</td></tr>
+<tr><td>Offline checks: per URL, when it was checked and whether it is offline</td><td data-label="Why">The Offline view</td><td data-label="Where it stays">Extension storage on your device; backups; your Google Drive or OneDrive, only with Sync on</td></tr>
+<tr><td>Labels, views, settings and undo history</td><td data-label="Why">Filters, look, undoing changes</td><td data-label="Where it stays">Extension storage on your device</td></tr>
+<tr><td>Backups</td><td data-label="Why">Saving your sparks to a file</td><td data-label="Where it stays">A file in your downloads folder: when you export one, and automatically before changes that replace or delete a lot, such as Restore or Delete all</td></tr>
+<tr><td>Sparks, views, labels, settings, previews and site icons, with the name of the browser that saved them (e.g. Firefox on Windows)</td><td data-label="Why">Sync between your browsers; the first sync shows where the synced sparks come from</td><td data-label="Where it stays">Your Google Drive or OneDrive, only if you turn on Sync</td></tr>
+<tr><td>Automatic backups</td><td data-label="Why">A copy before changes that replace or delete a lot, such as Restore or Delete all</td><td data-label="Where it stays">A FireDial folder in your Google Drive or OneDrive, only with Sync on</td></tr>
+<tr><td>Your Google or Microsoft account's email address</td><td data-label="Why">Signing in to Sync again with the same account</td><td data-label="Where it stays">Extension storage on your device</td></tr>
+<tr><td>Google or Microsoft sign-in token</td><td data-label="Why">Sync's access to your Drive or OneDrive</td><td data-label="Where it stays">Browser memory, gone when the browser closes</td></tr>
+<tr><td>On <a href="mobile/">firedial.org/mobile</a>, once you sign in there: a copy of your synced sparks, views, labels, settings, previews and site icons, your account's email address and a sign-in token</td><td data-label="Why">Showing your sparks on your phone, also without a connection</td><td data-label="Where it stays">Browser storage on your phone, until you sign out there</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>FireDial handles no other data.</p>
+
+<h2>Network connections</h2>
+
+<ul>
+<li><p><strong>Search:</strong> text you search the web for goes to your browser's default search engine, or to another of its search engines you pick by keyword, through the browser, as any search from the address bar would.</p></li>
+<li><p><strong>Site icons:</strong> sparks without a preview, or all sparks with Previews set to Icon, show their site's icon. FireDial uses the icon your browser already has first. Only if you allow access to all sites, it loads the site's own home page and icon files to find a better one, without your cookies. No other service is contacted. FireDial asks for that access when you import bookmarks or restore a backup, set Previews to Icon, clear or refresh a preview, click "Check all" in the Offline view, turn on Sync, or click "Allow site access" in Settings → Permissions. It keeps that access until you remove it in your browser's add-on settings.</p></li>
+<li><p><strong>Refresh preview:</strong> only when you choose it and allow access to all sites, FireDial opens the page in a tab, takes a new preview and closes the tab. If the browser doesn't tell whether the page is there, FireDial sends it one request, without your cookies. Sparks left without a preview get their site's icon.</p></li>
+<li><p><strong>Offline view:</strong> only if you allow access to all sites. When you click "Check all", FireDial sends one request to each spark's URL, without your cookies, and stops reading once the site answers; a URL that fails is asked once more. There is no timer and no checking in the background. Requests go only to the sites you bookmarked, never to FireDial or anyone else. FireDial keeps, per URL, when it was checked and whether it is offline; backups include them, and with Sync on they go to a <code>checks.json</code> file in your Google Drive or OneDrive app folder.</p></li>
+<li><p><strong>Image from a web page:</strong> only when you click "Load image from …" and allow access to that site, FireDial loads that image once and keeps it on your device. FireDial keeps that access until you close the browser.</p></li>
+<li><p><strong>Sync:</strong> only if you click "Sync with Google Drive" and sign in to Google. FireDial then keeps your sparks, views, labels, settings, previews and site icons in a hidden FireDial folder in your own Google Drive (Google's app data folder), and reads them from there in your other browsers. With Sync on, each automatic backup also goes to a "FireDial" folder in your Drive, where you can see, download and delete it. FireDial can't see any other file in your Drive. The data goes from your browser to Google and back; it never passes through anyone else. Google's privacy policy applies to what's stored there. FireDial's use and transfer of information received from Google APIs adheres to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements.</p></li>
+<li><p><strong>Sync with OneDrive:</strong> only if you click "Sync with OneDrive" and sign in with a personal Microsoft account. FireDial then keeps the same data in its own app folder in your OneDrive, which OneDrive shows as Apps → FireDial: the synced data in its "Sync" folder, the backups next to it, where you can see, download and delete them. FireDial can't see any other file in your OneDrive. The data goes from your browser to Microsoft and back; it never passes through anyone else. Microsoft's privacy statement applies to what's stored there.</p></li>
+<li><p><strong>On your phone:</strong> only if you open <a href="mobile/">firedial.org/mobile</a> and sign in to Google or Microsoft there. The page then reads what FireDial synced, straight from your Google Drive (<code>accounts.google.com</code>, <code>www.googleapis.com</code>) or OneDrive (<code>graph.microsoft.com</code> and Microsoft's sign-in and download servers), and reads it again when you come back to the page. It never changes anything there. With Google it asks for access to FireDial's hidden folder only. GitHub hosts firedial.org, so it sees that the page was opened, as with any website, but never your sparks or your account.</p></li>
+</ul>
+
+<p>FireDial makes no other connections.</p>
+
+<h2>Third-party code</h2>
+
+<p>FireDial contains no third-party tracking or data collection. The libraries it bundles are the <code>dependencies</code> in <a href="https://github.com/sebastianstucke87/FireDial/blob/main/package.json">package.json</a>; none of them collects data.</p>
+
+<h2>Removing your data</h2>
+
+<p>Uninstalling FireDial deletes its extension storage. Your browser bookmarks and downloaded backup files stay until you delete them from your device.</p>
+
+<p>If you used Sync, "Delete from Google Drive" in FireDial's settings deletes the sparks, views, labels, settings, previews, site icons and offline checks FireDial synced to your Google Drive and removes FireDial's access to it. Other browsers with sync on put the data back: stop sync there first. Backups in the "FireDial" folder stay until you delete them in Google Drive. You can also remove it in Google Drive under Settings → Manage apps → FireDial → Delete hidden app data.</p>
+
+<p>With OneDrive, "Delete from OneDrive" deletes what FireDial synced to the "Sync" folder in Apps → FireDial. Other browsers with sync on put the data back: stop sync there first. Backups next to it stay until you delete them in OneDrive. Microsoft lets only you take back FireDial's access: at <a href="https://account.live.com/consent/Manage">account.live.com/consent/Manage</a>.</p>
+
+<p>On your phone, "Sign out" on firedial.org/mobile deletes everything the page kept there. It leaves your Google Drive or OneDrive, and FireDial's access to it, as they are: Sync in your browsers uses them too.</p>
+
+<h2>Official</h2>
+
+<p><a href="https://firedial.org/">firedial.org</a>, <a href="https://github.com/sebastianstucke87/FireDial">GitHub</a>, <a href="https://chromewebstore.google.com/detail/khflkpkeicdbceieebokdclnedonmphk">Chrome Web Store</a>, <a href="https://microsoftedge.microsoft.com/addons/detail/kfabobigmlkcmdjogbplkagckegkfoce">Edge Add-ons</a> and <a href="https://addons.mozilla.org/firefox/addon/firedial">Firefox Add-ons</a>. Anything else called FireDial is fake.</p>
+
+<p>FireDial takes no money and is not for sale. Anyone asking for money in its name is a scam.</p>
+
+<h2>Contact</h2>
+
+<p><a href="https://github.com/sebastianstucke87/FireDial/issues">Open an issue</a> or <a href="https://github.com/sebastianstucke87/FireDial/security/advisories/new">report a vulnerability</a>.</p>
+</main>
+</body>
+</html>
