@@ -174,25 +174,165 @@ html {
   display: none;
 }
 
-/* dropdown.ts makes it as wide as the button: here it's as wide as its names, up to the screen */
+/* the open list: the bar grows. dropdown.ts sets a place at the button, here it's on the whole bar */
 .PhonePick .Dropdown__list {
-  min-width: 240px;
-  max-width: calc(100vw - 24px);
-  width: max-content !important;
-  margin-bottom: 10px;
-  padding: 8px var(--scrollbar) 8px 6px;
+  position: absolute;
+  inset: auto 0 100% !important;
+  gap: 0;
+  width: auto !important;
+  max-height: calc(70dvh - var(--bar)) !important;
+  padding: 0 max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left));
   overscroll-behavior: contain;
-  border: 2px solid var(--accent-mark);
-  border-radius: 22px;
-  box-shadow: 0 0 40px var(--shade);
-  clip-path: none;
+  scroll-padding-block: 40px; /* past the fades */
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 22px 22px 0 0;
+  background: var(--bg);
+  box-shadow: none;
+  clip-path: inset(0 round 22px 22px 0 0);
+  transition:
+    clip-path 0.2s cubic-bezier(0.2, 0.8, 0.2, 1),
+    display 0.2s allow-discrete;
+
+  @starting-style {
+    clip-path: inset(100% 0 0 round 22px 22px 0 0);
+  }
+}
+
+.PhonePick .Dropdown__list[hidden] {
+  clip-path: inset(100% 0 0 round 22px 22px 0 0);
+  pointer-events: none;
+}
+
+/* the page behind, its top included */
+#signedIn::before {
+  position: fixed;
+  inset: 0;
+  z-index: 3; /* the bar comes later, so it's above */
+  background: var(--backdrop);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  content: '';
+  transition:
+    opacity 0.2s,
+    visibility 0.2s;
+}
+
+#signedIn:has(.PhonePick.Dropdown--open)::before {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+
+/* a finger on the list or the bar doesn't scroll the page (a mouse's page would lose its scrollbar) */
+@media (pointer: coarse) {
+  .PhonePick .Dropdown__list {
+    scrollbar-width: auto;
+  }
+
+  html:has(.PhonePick.Dropdown--open) {
+    overflow: hidden;
+  }
+}
+
+/* the names fade out at an edge where there are more */
+@supports (animation-timeline: scroll()) {
+  .PhonePick .Dropdown__list::before,
+  .PhonePick .Dropdown__list::after {
+    position: sticky;
+    z-index: 1;
+    flex: none;
+    height: 36px;
+    opacity: 0;
+    pointer-events: none;
+    content: '';
+    animation: more linear both;
+    animation-timeline: scroll();
+  }
+
+  .PhonePick .Dropdown__list::before {
+    top: 0;
+    margin-bottom: -36px;
+    background: linear-gradient(var(--bg), transparent);
+    animation-range: 0 36px;
+  }
+
+  .PhonePick .Dropdown__list::after {
+    bottom: 0;
+    margin-top: -36px;
+    background: linear-gradient(transparent, var(--bg));
+    animation-direction: reverse;
+    animation-range: calc(100% - 36px) 100%;
+  }
+}
+
+@keyframes more {
+  to {
+    opacity: 1;
+  }
+}
+
+/* it always shows: a phone's own hides by itself */
+.PhonePick .Scrollbar {
+  display: none;
+}
+
+.PhonePick .Dropdown__part {
+  gap: 0;
+}
+
+.PhonePick .Dropdown__part:first-child {
+  padding-top: 12px;
+}
+
+.PhonePick .Dropdown__part:last-child {
+  padding-bottom: 2px;
+}
+
+.PhonePick .Dropdown__part + .Dropdown__part {
+  margin-top: 14px;
+  border-top: 0;
+}
+
+.PhonePick .Dropdown__head {
+  padding: 10px 16px 6px;
+  font-size: 15px; /* as its entries */
+  font-weight: 600;
+  line-height: 1.4;
 }
 
 .PhonePick .Dropdown__option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   min-height: 44px;
-  padding-block: 8px;
+  padding: 10px 16px;
+  line-height: 1.4;
   overflow-wrap: anywhere;
   white-space: normal; /* one wider than the screen */
+}
+
+.PhonePick .Dropdown__option[aria-selected='true'] {
+  --toward: var(--text);
+
+  background: var(--accent-soft);
+  box-shadow: none;
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* a check mark */
+.PhonePick .Dropdown__option[aria-selected='true']::after {
+  flex: none;
+  width: 6px;
+  height: 11px;
+  margin: -4px 5px 0 0;
+  border: solid var(--accent-mark);
+  border-width: 0 2px 2px 0;
+  content: '';
+  transform: rotate(45deg);
 }
 
 /* a phone on its side */
@@ -209,8 +349,15 @@ html {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .PhonePick {
+  .PhonePick,
+  .PhonePick .Dropdown__list,
+  #signedIn::before {
     transition: none;
+  }
+
+  .PhonePick .Dropdown__list::before,
+  .PhonePick .Dropdown__list::after {
+    animation: none;
   }
 }
 

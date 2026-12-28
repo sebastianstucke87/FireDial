@@ -678,7 +678,9 @@ for (const height of [844, 480])
     await signIn()
     await openList()
     await is('a short list', faults, [])
-    await openAccount() // a tap outside the list
+    await tapOutside()
+    await listClosed()
+    await openAccount()
     await isBigEnough('#signOut')
 
     syncedIs(sparksOf(40, true))
@@ -706,6 +708,81 @@ for (const height of [844, 480])
         return isHit(entries.at(-1)) ? 'fits' : 'the last is out of reach'`),
       'fits'
     )
+  })
+
+// A finger.
+const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x = 0, y = 0): Promise<void> =>
+  driver.sendDevToolsCommand('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] })
+
+for (const [width, height] of [
+  [390, 844],
+  [390, 480],
+  [844, 390]
+] as const)
+  test(`${width} x ${height}: the bar grows into the view list, and the page behind waits`, async (t) => {
+    t.after(() => resize(360, 740))
+    await resize(width, height)
+    syncedIs(sparksOf(40, true))
+    await open()
+    await tap('Sign in with Google Drive')
+    await is('synced', status, 'Synced just now')
+    await js('scrollTo(0, 100)')
+    await driver.sleep(100) // its scroll event comes later, and closes a list
+    const controls = async (): Promise<Box[]> => [await boxOf(ROUND), await boxOf(FIELD)]
+    const closed = await controls()
+    await openList()
+    assert.deepEqual(await controls(), closed, 'the button and the search stay where they are')
+    const LIST = '#viewPick [role=listbox]'
+    const list = await boxOf(LIST)
+    assert.equal(list.width, width)
+    assert.ok(height - list.top <= 0.7 * height + 1, 'at most 70% of the screen')
+    assert.deepEqual(
+      await js(
+        `const all = [...document.querySelectorAll(arguments[0] + ' :is(.Dropdown__head, .Dropdown__option)')]
+        return [...new Set(all.map((node) => getComputedStyle(node).fontSize))]`,
+        LIST
+      ),
+      ['15px'],
+      'headings and entries are of one size'
+    )
+    assert.equal(await isSeen('#viewPick .Scrollbar'), false)
+
+    const x = Math.round(width / 4)
+    const swipe = async (): Promise<void> => {
+      const from = Math.round(list.bottom) - 20
+      await touch('touchStart', x, from)
+      for (let at = 1; at <= 8; at += 1) await touch('touchMove', x, from - at * 15)
+      await touch('touchEnd')
+    }
+    const scrolled = (): Promise<number> => js('return document.querySelector(arguments[0]).scrollTop', LIST)
+    await driver.sleep(300) // it has opened
+    await swipe()
+    await until('the list scrolls', async () => (await scrolled()) > 0)
+    await js('const list = document.querySelector(arguments[0]); list.scrollTop = list.scrollHeight', LIST)
+    await swipe() // beyond its end
+    assert.equal(await js('return scrollY'), 100, 'the page scrolled with the list')
+    assert.ok(await isSeen(GROUPS))
+
+    const y = await js<number>(
+      `const [x, end] = arguments
+      return Array.from({ length: end }, (_, at) => end - at).find((y) => document.elementsFromPoint(x, y).some((node) => node.closest('.Spark')))`,
+      x,
+      Math.floor(list.top) - 5
+    )
+    const tapPage = (): Promise<void> => touch('touchStart', x, y).then(() => touch('touchEnd'))
+    await tapPage()
+    await listClosed()
+    await driver.sleep(300)
+    await noToken() // the spark's page would be another URL
+
+    await openList()
+    await driver.findElement(By.css('#search')).click()
+    await listClosed()
+    assert.equal(await js('return document.activeElement.id'), 'search')
+    await js('document.activeElement.blur()')
+    await until('the button back', () => isSeen(ROUND))
+    await tapPage()
+    await until('the spark opens', async () => (await driver.getCurrentUrl()) !== PHONE)
   })
 
 test('another view or label brings no preview from the cloud a second time', async () => {
@@ -767,6 +844,8 @@ for (const theme of ['light', 'dark']) {
     await signIn()
     await openList()
     await axeFindsNothing('the view list')
+    await tapOutside()
+    await listClosed()
     await openAccount()
     await axeFindsNothing('the account menu')
   })
