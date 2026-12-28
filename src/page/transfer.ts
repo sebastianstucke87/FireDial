@@ -17,7 +17,7 @@ import { clearMarks } from './marking.ts'
 import { IMPORT } from './questions.ts'
 import { askIconAccess } from './siteicons.ts'
 import { confirm } from './start.ts'
-import { colors, errorText, notify, shrinkImage, store, thumbs } from './state.ts'
+import { errorText, fills, notify, shrinkImage, store, thumbs } from './state.ts'
 
 export const importModal = new Modal($('#importModal', HTMLDialogElement), 'Importing', false)
 const importProgress = $('#importProgress', HTMLProgressElement)
@@ -80,7 +80,7 @@ export async function exportData(): Promise<void> {
 export async function replaceData(data: ImportedData): Promise<void> {
   swapView(await store.replaceAll(data))
   thumbs.clear()
-  colors.clear()
+  fills.clear()
   clearMarks()
 }
 

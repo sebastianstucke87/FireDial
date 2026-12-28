@@ -15,7 +15,7 @@ import { askThen } from './questions.ts'
 import { loadEngines, searchInput } from './searchbox.ts'
 import { ListScroll } from './sidebar.ts'
 import { revealSpark } from './sparks.ts'
-import { colors, firstViewId, isListed, isTyping, notify, state, store } from './state.ts'
+import { fills, firstViewId, isListed, isTyping, notify, state, store } from './state.ts'
 import { render } from './tiles.ts'
 import { importModal, openWork, showImport } from './transfer.ts'
 import { welcome } from './welcome.ts'
@@ -55,7 +55,7 @@ async function start(): Promise<void> {
   const [, { activeView: last, reveal, side: lastSide, listScroll: lastScroll }, stored] = await Promise.all([
     store.load(),
     browserKeyValue.get(['activeView', 'reveal', 'side', 'listScroll']),
-    store.colors()
+    store.fills()
   ])
   state.revealing = isSparkId(reveal) ? reveal : null
   // Back from a site: this tab's own view, not the one last opened anywhere.
@@ -71,7 +71,7 @@ async function start(): Promise<void> {
   state.savedScroll = JSON.stringify(state.listScroll)
   state.seenViews = store.doc.views
   keepEntry()
-  for (const [id, color] of stored) colors.set(id, color)
+  for (const [id, fill] of stored) fills.set(id, fill)
 }
 
 // Shows the stored data once it's read, however long that takes. No timeout, no automatic

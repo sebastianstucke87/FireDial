@@ -25,6 +25,7 @@ interface Cloud {
   token: string // the one that counts; another gets a 401
   signedIn: boolean // the account answers without asking the user
   isDown: boolean // no connection
+  busy: number // so many downloads of previews get a 429
   failsBackup: boolean
   closesWindow: boolean // the sign-in page waits for the user
   held: (() => void)[] | null // answers to written previews and deletes wait here
@@ -38,6 +39,7 @@ export const cloud: Cloud = {
   token: '',
   signedIn: true,
   isDown: false,
+  busy: 0,
   failsBackup: false,
   closesWindow: false,
   held: null,
@@ -50,7 +52,7 @@ export function resetCloud(): void {
   cloud.files.clear()
   cloud.log.length = 0
   cloud.requests.length = 0
-  Object.assign(cloud, { token: '', signedIn: true, isDown: false, failsBackup: false, closesWindow: false })
+  Object.assign(cloud, { token: '', signedIn: true, isDown: false, busy: 0, failsBackup: false, closesWindow: false })
 }
 export function release(): void {
   const held = cloud.held ?? []
@@ -114,6 +116,12 @@ function signInPage(url: URL, response: ServerResponse): void {
   return answer(response, 302, '', { location: back.href })
 }
 
+function isBusy(file: CloudFile | undefined): boolean {
+  if (!cloud.busy || !file?.name.startsWith('thumb-')) return false
+  cloud.busy -= 1
+  return true
+}
+
 async function googleDrive(request: IncomingMessage, url: URL, body: string, response: ServerResponse): Promise<void> {
   const id = decodeURIComponent(/\/files\/([^/]+)$/.exec(url.pathname)?.[1] ?? '')
   const shown = (file: CloudFile): Json => ({ id: file.id, name: file.name, appProperties: file.props })
@@ -138,6 +146,7 @@ async function googleDrive(request: IncomingMessage, url: URL, body: string, res
     if (file.name.startsWith('thumb-')) await pass()
     return answer(response, 200, shown(file))
   }
+  if (id && isBusy(cloud.files.get(id))) return answer(response, 429)
   if (id) return answer(response, 200, cloud.files.get(id)?.content ?? '')
   if (request.method === 'POST') return answer(response, 200, { id: 'folder', name: 'FireDial' })
   if (url.searchParams.get('spaces') === 'drive') return answer(response, 200, { files: [] })
@@ -166,7 +175,7 @@ async function oneDrive(request: IncomingMessage, url: URL, body: string, respon
   }
   const file = cloud.files.get(/\/items\/([^/]+)/.exec(path)?.[1] ?? '')
   if (!file) return answer(response, 404)
-  if (request.method === 'GET') return answer(response, 200, file.content)
+  if (request.method === 'GET') return isBusy(file) ? answer(response, 429) : answer(response, 200, file.content)
   if (request.method === 'PUT') save(file.name, body, {}, 'sync')
   else file.props = propsOf(parse(String(parse(body)['description'])))
   return answer(response, 200, shown(file))

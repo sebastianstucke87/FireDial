@@ -398,10 +398,10 @@ test('colors are kept per image, and go with the image', async () => {
     },
     { thumbs: { [kept]: 'data:kept', [dropped]: 'data:dropped' } }
   )
-  await store.saveColors(
+  await store.saveFills(
     new Map([
-      [kept, '#112233'],
-      [dropped, '#445566']
+      [kept, { wide: '#112233', square: '' }],
+      [dropped, { wide: '#445566', square: '#445566' }]
     ])
   )
   await store.commit((doc) => {
@@ -412,7 +412,7 @@ test('colors are kept per image, and go with the image', async () => {
   await kv.set({ history: { first: 0, cursor: 0, end: 0 } })
   await store.load()
   await store.collectGarbage()
-  assert.deepEqual([...(await store.colors())], [[kept, '#112233']])
+  assert.deepEqual([...(await store.fills())], [[kept, { wide: '#112233', square: '' }]])
   assert.deepEqual([...(await store.thumbIds())], [kept], 'the dropped image is no longer listed')
 })
 
@@ -628,7 +628,7 @@ test('other tabs hear about changes, not about colors, and refresh tells whether
   assert.equal(await a.refresh(), false)
   await add(b, 'x')
   assert.equal(heard, 1)
-  await b.saveColors(new Map())
+  await b.saveFills(new Map())
   assert.equal(heard, 1)
   assert.equal(await a.refresh(), true)
   assert.deepEqual(titles(a), ['x'])
@@ -648,7 +648,7 @@ for (const merge of STATES) {
       },
       { thumbs: { [old]: 'data:old' } }
     )
-    await store.saveColors(new Map([[old, '#000000']]))
+    await store.saveFills(new Map([[old, { wide: '#000000', square: '#000000' }]]))
     const many = 450
     const rule = { all: false, include: [], exclude: [], words: [], order: [] }
     const one = LabelName.parse('One')
@@ -697,7 +697,7 @@ for (const merge of STATES) {
     assert.equal(images.get(ids.at(-1) ?? newThumbId()), `data:${many - 1}`)
     assert.deepEqual(kv.data.get('thumbIndex'), ids, 'merged: only the image that stays is stored')
     assert.ok(!kv.data.has(thumbKey(old)))
-    assert.ok(!kv.data.has('thumbColors'))
+    assert.ok(!kv.data.has('thumbFills'))
     assert.equal(store.doc.sparks.length, merge ? 2 : many + 2)
   })
 }
@@ -765,12 +765,23 @@ for (const merge of STATES) {
   })
 }
 
-test('only image ids count as colors', async () => {
+test('only fills of image ids count', async () => {
   const kv = memory()
   const [store] = await tabs(1, kv)
   assert.ok(store)
-  kv.data.set('thumbColors', { '': '#ffffff', a: '#000000' })
-  assert.deepEqual([...(await store.colors())], [['a', '#000000']])
+  const fill = { wide: '#000000', square: '#ffffff' }
+  kv.data.set('thumbFills', { '': fill, a: fill, b: '#000000', c: { wide: '#000000' } })
+  assert.deepEqual([...(await store.fills())], [['a', fill]])
+})
+
+test('the one color older versions kept for each preview goes once fills are saved', async () => {
+  const kv = memory()
+  const [store] = await tabs(1, kv)
+  assert.ok(store)
+  kv.data.set('thumbColors', { a: '#000000' })
+  assert.equal((await store.fills()).size, 0)
+  await store.saveFills(new Map())
+  assert.ok(!kv.data.has('thumbColors'))
 })
 
 test('collectGarbage with nothing to drop writes nothing, and steps it cannot read do not stop it', async () => {

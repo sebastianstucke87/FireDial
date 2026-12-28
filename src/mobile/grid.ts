@@ -5,15 +5,17 @@ import { hostOf, letterOf } from '../contents.ts'
 import { originOf } from '../icons.ts'
 import { isStoredImage } from '../images.ts'
 import { accentOf, arrange, isBlocked } from '../model.ts'
-import type { Doc, Prefs, Spark, ThumbId } from '../model.ts'
+import type { Doc, Prefs, Spark } from '../model.ts'
 import { finds, noSearch } from '../search.ts'
 import { textOn } from '../color.ts'
 import { el } from '../ui/dom.ts'
-import { readColor, SMALL_IMAGE } from '../ui/preview.ts'
+import { readFill, showFill, SMALL_IMAGE } from '../ui/preview.ts'
 import { showToast } from '../ui/toast.ts'
-import type { Synced } from './reader.ts'
+import { Queue } from './queue.ts'
+import type { Reader, Synced } from './reader.ts'
 
-const AT_ONCE = 6 // previews read at the same time
+type Previews = Pick<Reader, 'keptPreview' | 'preview'>
+
 const TOAST_TIME = 6000 // ms
 
 interface Tile {
@@ -28,20 +30,25 @@ interface Tile {
 
 export class Grid {
   readonly node = el('div', { class: 'Sparks' })
-  private readonly read: (id: ThumbId) => Promise<string>
+  private readonly previews: Previews
   private tiles: Tile[] = []
   private readonly byBox = new Map<Element, Tile>()
-  private readonly queue: Tile[] = []
-  private busy = 0
+  private readonly queue = new Queue<Tile>({
+    read: (tile) => this.load(tile),
+    isWanted: (tile) => tile.isNear && !tile.isFilled,
+    isFirst: (tile) => isOnScreen(tile.node)
+  })
   private readonly watcher = new IntersectionObserver(
     (entries) => {
-      for (const { target, isIntersecting } of entries) this.moved(target, isIntersecting)
+      // those on the screen are asked for first
+      const sorted = entries.toSorted((a, b) => Number(isOnScreen(b.target)) - Number(isOnScreen(a.target)))
+      for (const { target, isIntersecting } of sorted) this.moved(target, isIntersecting)
     },
     { rootMargin: '100% 0px' } // a screen ahead and one behind
   )
 
-  constructor(read: (id: ThumbId) => Promise<string>) {
-    this.read = read
+  constructor(previews: Previews) {
+    this.previews = previews
   }
 
   // What's the same as before keeps its tile, and with it its preview and place.
@@ -57,7 +64,9 @@ export class Grid {
       same.spark = shown // its labels may be others
       return same
     })
-    for (const { node } of before.values()) {
+    for (const tile of before.values()) {
+      const { node } = tile
+      tile.isNear = false // not read any more
       this.watcher.unobserve(node)
       this.byBox.delete(node)
     }
@@ -101,28 +110,28 @@ export class Grid {
     }
   }
 
+  // What the phone has doesn't wait in line behind what the cloud has to send.
   private ask(tile: Tile): void {
-    if (tile.spark.thumb === null) {
+    const { thumb } = tile.spark
+    if (thumb === null) {
       this.fill(tile, '')
       return
     }
-    if (!this.queue.includes(tile)) this.queue.push(tile)
-    this.next()
+    void this.previews.keptPreview(thumb).then((src) => {
+      if (!tile.isNear) return
+      if (src) this.fill(tile, src)
+      else this.queue.add(tile)
+    })
   }
 
-  private next(): void {
-    while (this.busy < AT_ONCE) {
-      const tile = this.queue.shift()
-      if (!tile) return
-      if (!tile.isNear || tile.isFilled || tile.spark.thumb === null) continue // scrolled past meanwhile
-      this.busy += 1
-      void this.read(tile.spark.thumb)
-        .catch(() => '') // no connection: the page's status says so
-        .then((src) => {
-          this.busy -= 1
-          if (tile.isNear) this.fill(tile, src)
-          this.next()
-        })
+  // Failed, the icon or letter stands in; the page's status says why.
+  private async load(tile: Tile): Promise<void> {
+    const { thumb } = tile.spark
+    let src = ''
+    try {
+      if (thumb !== null) src = await this.previews.preview(thumb)
+    } finally {
+      if (tile.isNear) this.fill(tile, src)
     }
   }
 
@@ -130,6 +139,11 @@ export class Grid {
     tile.isFilled = tile.spark.thumb === null || src !== ''
     showImage(tile.box, src || tile.icon, tile.spark)
   }
+}
+
+function isOnScreen(node: Element): boolean {
+  const { top, bottom } = node.getBoundingClientRect()
+  return bottom > 0 && top < innerHeight
 }
 
 function inOrder(doc: Doc): Spark[] {
@@ -150,8 +164,8 @@ function showImage(box: HTMLElement, src: string, spark: Spark): void {
   })
   img.addEventListener('load', () => {
     box.classList.toggle('Thumb--small', img.naturalWidth < SMALL_IMAGE)
-    const color = readColor(img)
-    if (color) box.style.setProperty('--thumb-color', color)
+    const fill = readFill(img)
+    if (fill) showFill(box, fill)
   })
   box.replaceChildren(img)
 }

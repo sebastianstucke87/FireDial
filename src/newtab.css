@@ -1099,7 +1099,7 @@ input::placeholder {
   aspect-ratio: 16 / 9;
   border-radius: 12px;
   overflow: hidden;
-  background: var(--thumb-color, var(--thumb-bg));
+  background: var(--fill-wide, var(--thumb-bg));
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1443,6 +1443,7 @@ body.editing .Sparks .AddSpark,
 
 [data-layout='square'] .Sparks .Thumb {
   aspect-ratio: 1;
+  background: var(--fill-square, var(--thumb-bg));
 }
 
 /* Panel: text-friendly, about 4:1 */
@@ -1509,6 +1510,7 @@ body.editing .Sparks .AddSpark,
   width: 32px;
   height: 32px;
   aspect-ratio: 1;
+  background: var(--fill-square, var(--thumb-bg));
   border-radius: 8px;
 }
 

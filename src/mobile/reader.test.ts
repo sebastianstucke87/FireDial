@@ -169,6 +169,16 @@ test('a preview comes from the cloud once, then from the phone', async () => {
   assert.equal(await reader.preview(id('gone')), '')
 })
 
+test('what the phone has of a preview, without asking the cloud', async () => {
+  const { cloud, shelf, reader } = setUp()
+  assert.equal(await reader.keptPreview(id('t')), '')
+  shelf.data.set('preview:t', IMAGE)
+  assert.equal(await reader.keptPreview(id('t')), IMAGE)
+  assert.deepEqual(cloud.reads, [])
+  shelf.get = () => Promise.reject(new Error('no storage'))
+  assert.equal(await reader.keptPreview(id('t')), '')
+})
+
 test('a preview the phone has no room for is shown all the same', async () => {
   const { cloud, shelf, reader } = setUp()
   cloud.synced(['a'], '1', 't')

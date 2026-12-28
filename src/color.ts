@@ -17,6 +17,9 @@ interface Bucket {
 function hex(value: number): string {
   return Math.round(value).toString(16).padStart(2, '0')
 }
+export function toHex(red: number, green: number, blue: number): string {
+  return `#${hex(red)}${hex(green)}${hex(blue)}`
+}
 function shade(value: number, target: number): number {
   return value + (target - value) * LOGO_MIX
 }
@@ -47,9 +50,9 @@ export function mainColor(pixels: ArrayLike<number>, width: number, height: numb
   const top = [...buckets.values()].reduce<Bucket | null>((best, bucket) => (!best || bucket.weight > best.weight ? bucket : best), null)
   if (!top) return null
   const [red, green, blue] = [top.red / top.weight, top.green / top.weight, top.blue / top.weight]
-  if (seeThrough / (width * height) < LOGO_TRANSPARENCY) return `#${hex(red)}${hex(green)}${hex(blue)}`
+  if (seeThrough / (width * height) < LOGO_TRANSPARENCY) return toHex(red, green, blue)
   const target = 0.299 * red + 0.587 * green + 0.114 * blue > LIGHT_LOGO ? 0 : 255
-  return `#${hex(shade(red, target))}${hex(shade(green, target))}${hex(shade(blue, target))}`
+  return toHex(shade(red, target), shade(green, target), shade(blue, target))
 }
 
 // Red, green and blue, 0-255, of #rgb or #rrggbb, as CSS custom properties hand them over: the

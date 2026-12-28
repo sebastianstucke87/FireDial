@@ -1,6 +1,7 @@
 // The sparks on the page, as tiles or rows, and the views and labels shown as tiles.
 
 import { hostOf, letterOf, shortUrl } from '../contents.ts'
+import type { Fill } from '../fill.ts'
 import { SMALL_ICON } from '../icons.ts'
 import { isStoredImage } from '../images.ts'
 import { entryOf, isLabelId } from '../lists.ts'
@@ -12,7 +13,7 @@ import { ChipRuler } from '../ui/chipruler.ts'
 import { $$, el, html, icon } from '../ui/dom.ts'
 import { closedByKey } from '../ui/editable.ts'
 import { emptyPage } from '../ui/empty.ts'
-import { readColor, SMALL_IMAGE } from '../ui/preview.ts'
+import { readFill, showFill, SMALL_IMAGE } from '../ui/preview.ts'
 import { clickDone } from '../ui/press.ts'
 import { urlField as openUrlField } from '../ui/urlfield.ts'
 import { plainText, userText } from '../ui/usertext.ts'
@@ -28,8 +29,8 @@ import { addSparkFromUrl, sparkReveal, urlProblem } from './sparks.ts'
 import {
   byLabel,
   checks,
-  COLOR_SAVE_DELAY,
-  colors,
+  FILL_SAVE_DELAY,
+  fills,
   isOnEntry,
   isTyping,
   listing,
@@ -179,12 +180,12 @@ function emptyMain(): HTMLElement | null {
   return narrow.matches ? emptyPage('No sparks') : null
 }
 
-let colorSave = 0
+let fillSave = 0
 
-function rememberColor(id: ThumbId, color: string): void {
-  colors.set(id, color)
-  clearTimeout(colorSave)
-  colorSave = window.setTimeout(() => void store.saveColors(colors), COLOR_SAVE_DELAY)
+function rememberFill(id: ThumbId, fill: Fill): void {
+  fills.set(id, fill)
+  clearTimeout(fillSave)
+  fillSave = window.setTimeout(() => void store.saveFills(fills), FILL_SAVE_DELAY)
 }
 
 // Small icons, upscaled once each in a worker of its own (js/upscaler.js), for as long as the tab is
@@ -235,7 +236,7 @@ function upscaledOf(src: string, img: HTMLImageElement): Promise<string> {
 // thumb: the image's id, null for one that isn't stored yet.
 export function thumbBox(preview: { title: string; url: string }, src: string, thumb: ThumbId | null): HTMLElement {
   const box = el('div', { class: 'Thumb' })
-  const known = thumb ? colors.get(thumb) : undefined
+  const known = thumb ? fills.get(thumb) : undefined
   const letter = (): HTMLElement => el('span', { class: 'Letter', 'aria-hidden': 'true' }, letterOf(preview))
   // A web address (from older versions or a backup) would be loaded from its site: the letter instead.
   if (!isStoredImage(src)) {
@@ -256,9 +257,9 @@ export function thumbBox(preview: { title: string; url: string }, src: string, t
     () => {
       box.classList.toggle('Thumb--small', !!big || img.naturalWidth < SMALL_IMAGE)
       if (known === undefined) {
-        const color = readColor(img)
-        if (color) box.style.setProperty('--thumb-color', color)
-        if (thumb) rememberColor(thumb, color ?? '')
+        const fill = readFill(img) ?? { wide: '', square: '' }
+        showFill(box, fill)
+        if (thumb) rememberFill(thumb, fill)
       }
       if (big === undefined && img.naturalWidth <= SMALL_ICON) {
         void upscaledOf(src, img).then((url) => {
@@ -268,7 +269,7 @@ export function thumbBox(preview: { title: string; url: string }, src: string, t
     },
     { once: true }
   )
-  if (known) box.style.setProperty('--thumb-color', known)
+  if (known) showFill(box, known)
   box.append(img)
   return box
 }

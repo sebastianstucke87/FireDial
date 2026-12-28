@@ -10,7 +10,7 @@ import { after, before, test } from 'node:test'
 import { By, Key, until as becomes } from 'selenium-webdriver'
 import firefox from 'selenium-webdriver/firefox.js'
 import { ICON, restore, rightClickOn } from './checks.ts'
-import { count, driver, edit, is, js, node, press, seed, stored, texts, tile, toasts, told, undo, until, visible } from './seeded.ts'
+import { count, driver, edit, home, is, js, node, press, seed, stored, texts, tile, toasts, told, undo, until, visible } from './seeded.ts'
 
 const svg = (color: string): string => `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><rect width="320" height="200" fill="${color}"/></svg>`
 const dataUrl = (color: string): string => `data:image/svg+xml;base64,${Buffer.from(svg(color)).toString('base64')}`
@@ -437,4 +437,61 @@ test('while the sites’ icons are looked up, a card says how far it is', async 
   await is('one of two', progress, 'Finding icons 50%')
   letGoIcons('localhost')
   await is('the card gone', progress, '')
+})
+
+// A picture of two colors, red above and blue below, and what a tile shows beside or around it.
+const twoColors = (width: number, height: number): string =>
+  `data:image/svg+xml;base64,${Buffer.from(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><linearGradient id="g" x2="0" y2="1"><stop stop-color="#c02020"/><stop offset="1" stop-color="#2020c0"/></linearGradient><rect width="100%" height="100%" fill="url(#g)"/></svg>`
+  ).toString('base64')}`
+async function seedPictures(pictures: [title: string, src: string][], prefs: object = {}): Promise<void> {
+  await seed()
+  await restore(driver, until, {
+    prefs: { mergeDuplicates: false, ...prefs },
+    views: [],
+    labels: [],
+    sparks: pictures.map(([title, thumb], id) => ({ id, title, url: `${site}/${title}`, labels: [], thumb }))
+  })
+}
+const background = (title: string, property: 'backgroundImage' | 'backgroundPosition'): Promise<string> =>
+  js(
+    `const box = ${tile(title)}?.querySelector('.Thumb') // '' while the sparks aren't drawn
+    return box ? getComputedStyle(box)[arguments[0]] : ''`,
+    property
+  )
+const filled = (title: string): Promise<void> => until(`${title} filled`, async () => (await background(title, 'backgroundImage')).includes('linear-gradient'))
+const SIDES = '0% 50%, 100% 50%'
+const ABOVE_AND_BELOW = '50% 0%, 50% 100%'
+
+test('beside a preview its edges carry on, above and below a wide one; kept for the next load, the old colors go', async () => {
+  await home()
+  await driver.executeAsyncScript("browser.storage.local.set({ thumbColors: { old: '#000000' } }).then(arguments[0])")
+  await seedPictures([
+    ['Square', twoColors(200, 200)],
+    ['Wide', twoColors(320, 100)]
+  ])
+  await filled('Square')
+  await filled('Wide')
+  assert.equal(await background('Square', 'backgroundPosition'), SIDES)
+  assert.equal(await background('Wide', 'backgroundPosition'), ABOVE_AND_BELOW)
+  await is('both fills stored', async () => Object.keys((await stored<object | undefined>('thumbFills')) ?? {}).length, 2)
+  await is('the old colors gone', () => stored<object | null>('thumbColors'), null) // null: not there
+  // a fill only storage knows: shown after the reload, so it isn't worked out again
+  await driver.executeAsyncScript(`const done = arguments[0]
+    browser.storage.local.get('thumbFills').then(({ thumbFills }) => {
+      for (const fill of Object.values(thumbFills)) fill.wide = 'linear-gradient(rgb(1, 2, 3), rgb(4, 5, 6))'
+      return browser.storage.local.set({ thumbFills })
+    }).then(done)`)
+  await driver.navigate().refresh()
+  await is('the stored fill', () => background('Square', 'backgroundImage'), 'linear-gradient(rgb(1, 2, 3), rgb(4, 5, 6))')
+})
+
+test('a square box has its own fill: in the square layout', async () => {
+  // Narrower than 16:9 and wider than a square: at the sides in the one, above and below in the other.
+  await seedPictures([['Between', twoColors(280, 200)]])
+  await filled('Between')
+  assert.equal(await background('Between', 'backgroundPosition'), SIDES)
+  await seedPictures([['Between', twoColors(280, 200)]], { layout: 'square' })
+  await filled('Between')
+  assert.equal(await background('Between', 'backgroundPosition'), ABOVE_AND_BELOW)
 })

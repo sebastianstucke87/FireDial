@@ -4,6 +4,7 @@
 import { currentBrowser } from '../browser/index.ts'
 import { hostOf } from '../contents.ts'
 import type { Drag } from '../drops.ts'
+import type { Fill } from '../fill.ts'
 import { entryOf, isListedId, Lists } from '../lists.ts'
 import type { EntryKind, Side } from '../lists.ts'
 import type { Marks } from '../marks.ts'
@@ -88,7 +89,7 @@ rememberNudges({
 
 const THUMB_MAX_WIDTH = 640
 
-export const COLOR_SAVE_DELAY = 1000 // ms
+export const FILL_SAVE_DELAY = 1000 // ms
 export const REVEAL_TIME = 3000 // ms, as long as the animations of .Spark--reveal and .Reveal
 export const DENSITIES: readonly (readonly [string, number])[] = [
   ['Tight', 6],
@@ -104,7 +105,7 @@ export const narrow = matchMedia('(max-width: 700px)') // read-only view; the sa
 
 export const store = new Store(browserKeyValue, webLock)
 export const thumbs = new Map<ThumbId, string>() // images never change, so this never goes stale
-export const colors = new Map<ThumbId, string>()
+export const fills = new Map<ThumbId, Fill>()
 export const lists = new Lists()
 
 export const selection = new Set<SparkId>()
