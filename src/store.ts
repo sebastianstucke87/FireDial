@@ -149,7 +149,6 @@ function listSchema() {
   return z.catch(z.array(z.unknown()), [])
 }
 const Fills = z.catch(z.record(z.string(), z.unknown()), {})
-const StoredFill = z.object({ wide: z.string(), square: z.string() })
 
 export function parseDoc(data: Record<string, unknown>): Doc {
   return stateReader()(data).doc
@@ -463,8 +462,9 @@ export class Store {
   async fills(): Promise<Map<ThumbId, Fill>> {
     const { thumbFills } = await this.kv.get('thumbFills')
     const fills = new Map<ThumbId, Fill>()
+    const schema = z.object({ wide: z.string(), square: z.string() })
     for (const [id, stored] of Object.entries(Fills.parse(thumbFills))) {
-      const fill = StoredFill.safeParse(stored)
+      const fill = schema.safeParse(stored)
       if (isThumbId(id) && fill.success) fills.set(id, fill.data)
     }
     return fills

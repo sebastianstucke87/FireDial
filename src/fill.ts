@@ -12,8 +12,6 @@ const PLAIN = 0.9 // this share of an edge near one color: an edge of that color
 const GROUND = 0.6 // with both corners in it too, this share will do: something only touches the edge
 const STEP = 150 // the most a gradient's color may differ from the next: beyond, it looks like bars
 
-const WIDE = 16 / 9
-
 // By the shape of the box a preview is in, 16:9 or a square; '' for an image that can't be read.
 export interface Fill {
   wide: string
@@ -69,8 +67,12 @@ function edgeOf({ data, width, height }: Pixels, sides: boolean, atEnd: boolean)
   return edge
 }
 
-const reachOf = (edge: Edge): number => Math.max(2, Math.round(edge.length * REACH))
-const around = (edge: Edge, at: number): Color => median(edge.slice(Math.max(0, at - reachOf(edge)), at + reachOf(edge) + 1).flat())
+function reachOf(edge: Edge): number {
+  return Math.max(2, Math.round(edge.length * REACH))
+}
+function around(edge: Edge, at: number): Color {
+  return median(edge.slice(Math.max(0, at - reachOf(edge)), at + reachOf(edge) + 1).flat())
+}
 
 // null when it would look like bars.
 function gradientOf(edge: Edge): Color[] | null {
@@ -106,5 +108,5 @@ function edgeFill(pixels: Pixels, sides: boolean): string | null {
 export function fillOf(pixels: Pixels, main: string): Fill {
   const shape = pixels.width / pixels.height
   const fill = (box: number): string => edgeFill(pixels, shape < box) ?? main
-  return { wide: fill(WIDE), square: fill(1) }
+  return { wide: fill(16 / 9), square: fill(1) }
 }
