@@ -42,7 +42,8 @@ import {
   state,
   store,
   thumbs,
-  viewIdOf
+  viewIdOf,
+  thisBrowser
 } from './state.ts'
 
 export async function loadThumbs(sparks: readonly Spark[]): Promise<void> {
@@ -233,6 +234,19 @@ function upscaledOf(src: string, img: HTMLImageElement): Promise<string> {
   return result
 }
 
+// Marks the images drawn smaller than they are, by the screen's pixels, for the style to sharpen.
+let sizes: ResizeObserver | null = null
+function watchShrunk(img: HTMLImageElement): void {
+  sizes ??= new ResizeObserver((entries) => {
+    for (const { target, devicePixelContentBoxSize } of entries) {
+      const box = devicePixelContentBoxSize[0]
+      if (target instanceof HTMLImageElement && box)
+        target.classList.toggle('Shrunk', target.naturalWidth > box.inlineSize || target.naturalHeight > box.blockSize)
+    }
+  })
+  sizes.observe(img, { box: 'device-pixel-content-box' })
+}
+
 // thumb: the image's id, null for one that isn't stored yet.
 export function thumbBox(preview: { title: string; url: string }, src: string, thumb: ThumbId | null): HTMLElement {
   const box = el('div', { class: 'Thumb' })
@@ -256,6 +270,7 @@ export function thumbBox(preview: { title: string; url: string }, src: string, t
     'load',
     () => {
       box.classList.toggle('Thumb--small', !!big || img.naturalWidth < SMALL_IMAGE)
+      if (thisBrowser.sharpensPreviews) watchShrunk(img)
       if (known === undefined) {
         const fill = readFill(img) ?? { wide: '', square: '' }
         showFill(box, fill)

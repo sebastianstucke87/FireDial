@@ -30,6 +30,8 @@ export function firefox(): Browser {
     // Firefox gives the tab's icon itself, and keeps no copies to ask for.
     keepsIcons: false,
     iconOf: () => Promise.resolve(''),
+    // Firefox draws shrunk images sharp as they are.
+    sharpensPreviews: false,
     // Firefox captures a tab in the background, so FireDial and its card stay in front.
     previewInFront: false,
     capture: (tab) => browser.tabs.captureTab(tab.id ?? browser.tabs.TAB_ID_NONE, { format: 'jpeg', quality: 85 }),

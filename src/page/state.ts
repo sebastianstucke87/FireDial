@@ -220,9 +220,19 @@ export async function shrinkImage(src: string): Promise<string> {
     return src
   }
   if (img.naturalWidth <= THUMB_MAX_WIDTH) return src
-  const canvas = el('canvas', { width: THUMB_MAX_WIDTH, height: Math.round((img.naturalHeight * THUMB_MAX_WIDTH) / img.naturalWidth) })
-  canvas.getContext('2d')?.drawImage(img, 0, 0, canvas.width, canvas.height)
-  return canvas.toDataURL('image/webp', 0.85)
+  const drawn = (from: CanvasImageSource, width: number, height: number): HTMLCanvasElement => {
+    const canvas = el('canvas', { width, height })
+    canvas.getContext('2d')?.drawImage(from, 0, 0, width, height)
+    return canvas
+  }
+  // Halved down to under twice the width first: drawn in one go, text gets jagged.
+  let from: CanvasImageSource = img
+  for (let width = img.naturalWidth, height = img.naturalHeight; width > THUMB_MAX_WIDTH * 2;) {
+    width = Math.round(width / 2)
+    height = Math.round(height / 2)
+    from = drawn(from, width, height)
+  }
+  return drawn(from, THUMB_MAX_WIDTH, Math.round((img.naturalHeight * THUMB_MAX_WIDTH) / img.naturalWidth)).toDataURL('image/webp', 0.85)
 }
 
 // to: where a click on it leads, in this tab.

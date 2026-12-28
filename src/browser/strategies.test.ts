@@ -52,6 +52,9 @@ function take(): [string, ...unknown[]][] {
 
 test('Firefox captures the tab itself, in the background, and stays where it is', async () => {
   assert.equal(firefox().previewInFront, false)
+  assert.equal(firefox().sharpensPreviews, false)
+  assert.equal(chrome().sharpensPreviews, true)
+  assert.equal(edge().sharpensPreviews, true)
   await firefox().capture(tab)
   let shown = false
   await firefox().noteOnPage(() => {

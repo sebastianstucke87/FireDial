@@ -57,6 +57,8 @@ export interface Browser {
   readonly keepsIcons: boolean
   // The browser's own copy of a page's icon, as an image; '' without one.
   iconOf(pageUrl: string): Promise<string>
+  // Whether previews shrunk for their tile are sharpened: the browser draws them soft.
+  readonly sharpensPreviews: boolean
   // Whether a page opens in front to have its preview taken.
   readonly previewInFront: boolean
   // A preview of the page in the tab, as a JPEG data address. Throws when the page can't be captured.

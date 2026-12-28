@@ -1117,6 +1117,11 @@ input::placeholder {
   width: auto;
   height: var(--icon, 46%);
 } /* an icon: blurry at full size */
+
+.Spark .Thumb:not(.Thumb--small) img.Shrunk {
+  filter: url('#sharpen');
+}
+
 .Letter {
   display: flex;
   align-items: center;
