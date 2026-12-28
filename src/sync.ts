@@ -599,7 +599,8 @@ export class Sync {
         pull = false // what's left is pushing what was made again on top
         continue
       }
-      if (!changed) {
+      if (!changed && file) {
+        // no file: deleted from another browser, so all of it goes back
         await this.syncIcons(local, files)
         await this.syncChecks(local, files)
         return this.update({ status: 'ok', lastPull: this.now() })
