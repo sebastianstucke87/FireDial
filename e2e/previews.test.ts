@@ -322,6 +322,37 @@ test('Upload sets a preview, stored with the spark on Save', async () => {
   await saveAndUndo(dataUrl('#111'))
 })
 
+test('a large picture is stored smaller in steps: a fine pattern turns even grey, and no preview is filtered', async () => {
+  await openDialog()
+  // Lines one pixel wide, black and white, four times as wide as a preview is stored.
+  await drop(`const canvas = Object.assign(document.createElement('canvas'), { width: 2600, height: 400 })
+    const paint = canvas.getContext('2d')
+    for (let x = 0; x < canvas.width; x += 2) paint.fillRect(x, 0, 1, canvas.height)
+    paint.globalCompositeOperation = 'destination-over'
+    paint.fillStyle = '#fff'
+    paint.fillRect(0, 0, canvas.width, canvas.height)
+    const bytes = Uint8Array.from(atob(canvas.toDataURL().split(',')[1]), (char) => char.charCodeAt(0))
+    data.items.add(new File([bytes], 'lines.png', { type: 'image/png' }))`)
+  await until('the picture', async () => (await shown()).startsWith('data:image/webp'))
+  const [darkest, lightest] = await driver.executeAsyncScript<[number, number]>(
+    `const [src, done] = arguments
+    const img = new Image()
+    img.onload = () => {
+      const canvas = Object.assign(document.createElement('canvas'), { width: img.naturalWidth, height: img.naturalHeight })
+      const paint = canvas.getContext('2d')
+      paint.drawImage(img, 0, 0)
+      const reds = paint.getImageData(0, 0, canvas.width, canvas.height).data.filter((_, at) => at % 4 === 0)
+      done([reds.reduce((low, red) => Math.min(low, red)), reds.reduce((high, red) => Math.max(high, red))])
+    }
+    img.src = src`,
+    await shown()
+  )
+  assert.ok(darkest > 96 && lightest < 160, `grey from ${darkest} to ${lightest}`)
+  await real('#sparkSave')
+  await until('the tile', () => js(`return ${node('#sparks .Spark[data-id] .Thumb img')}?.naturalWidth === 640`))
+  assert.equal(await js<string>(`return getComputedStyle(${node('#sparks .Spark[data-id] .Thumb img')}).filter`), 'none')
+})
+
 test('an image file dropped onto the preview', async () => {
   await openDialog()
   await drop(aFile('#222'))

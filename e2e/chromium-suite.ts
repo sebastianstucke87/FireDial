@@ -12,7 +12,16 @@ import { By, Key } from 'selenium-webdriver'
 import type chromium from 'selenium-webdriver/chromium.js'
 import * as z from 'zod/mini'
 
-import { checkDrops, checkHighlightOutlivesRedraw, checkNoticeAboveWelcome, checkPreviews, checkSidebar, checkViewChips, checkViewSort } from './checks.ts'
+import {
+  checkDrops,
+  checkHighlightOutlivesRedraw,
+  checkNoticeAboveWelcome,
+  checkPreviews,
+  checkSidebar,
+  checkViewChips,
+  checkViewSort,
+  restore
+} from './checks.ts'
 import { startChromium, until as untilIn } from './chromium.ts'
 import type { Chromium } from './chromium.ts'
 
@@ -171,6 +180,33 @@ export function chromiumTests(browser: Chromium, name: string): void {
   test(`in ${name}, drops add to a view's filter, make views of sparks and labels, and Match all refuses a label`, () => withOwn(checkDrops))
 
   test(`in ${name}, Refresh takes a page's picture, and none of an error page`, () => withOwn(checkPreviews))
+
+  test(`in ${name}, a preview shrunk for its tile is sharpened, a small icon not`, () =>
+    withOwn(async (own, shown, site) => {
+      const drawn = (width: number, height: number): Promise<string> =>
+        own.executeScript(
+          "const canvas = Object.assign(document.createElement('canvas'), { width: arguments[0], height: arguments[1] }); canvas.getContext('2d').fillRect(0, 0, 10, 10); return canvas.toDataURL()",
+          width,
+          height
+        )
+      await restore(own, shown, {
+        prefs: { mergeDuplicates: false },
+        views: [],
+        labels: [],
+        sparks: [
+          { id: 0, title: 'Preview', url: `${site}/preview`, labels: [], thumb: await drawn(640, 360) },
+          { id: 1, title: 'Icon', url: `${site}/icon`, labels: [], thumb: await drawn(16, 16) }
+        ]
+      })
+      const filter = (title: string): Promise<string> =>
+        own.executeScript(
+          "const spark = [...document.querySelectorAll('#sparks .Spark[data-id]')].find((each) => each.querySelector('.Title').textContent === arguments[0]); const img = spark?.querySelector('.Thumb img'); return img?.complete ? getComputedStyle(img).filter : ''",
+          title
+        )
+      await shown('the filter', async () => (await filter('Preview')).includes('#sharpen'))
+      await shown('the icon', async () => (await filter('Icon')) !== '')
+      assert.equal(await filter('Icon'), 'none')
+    }))
 
   // Runs code in the extension's background worker, over the DevTools protocol: WebDriver can't.
   async function inBackground(expression: string): Promise<unknown> {

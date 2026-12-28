@@ -40,6 +40,7 @@ export function chromeFor(product: string): Browser {
         return ''
       }
     },
+    sharpensPreviews: true,
     // Chrome only captures the tab in front: the page shows, with the note once it's captured.
     previewInFront: true,
     capture: (tab) => browser.tabs.captureVisibleTab(tab.windowId ?? browser.windows.WINDOW_ID_CURRENT, { format: 'jpeg', quality: 85 }),
