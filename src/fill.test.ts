@@ -10,6 +10,8 @@ const WHITE: Pixel = [255, 255, 255]
 const DARK: Pixel = [32, 48, 64]
 const RED: Pixel = [200, 0, 0]
 const BLUE: Pixel = [0, 0, 200]
+const LIGHT: Pixel = [200, 200, 200]
+const GREY: Pixel = [130, 130, 130]
 
 const paint = (width: number, height: number, at: (x: number, y: number) => Pixel): Pixels => ({
   width,
@@ -23,14 +25,14 @@ const paint = (width: number, height: number, at: (x: number, y: number) => Pixe
 const at = (background: string, layer: number): string[] => [...(background.split('no-repeat')[layer] ?? '').matchAll(/#[0-9a-f]{6}/g)].map(([color]) => color)
 const reds = (colors: readonly string[]): number[] => colors.map((color) => Number.parseInt(color.slice(1, 3), 16))
 
-test('each side of a square image goes on in its own color, in a square there is nothing to fill beside it', () => {
+test('each side of a square image goes on in its own color', () => {
   const { wide, square } = fillOf(
-    paint(40, 40, (x) => (x < 20 ? RED : BLUE)),
+    paint(40, 40, (x) => (x < 20 ? LIGHT : GREY)),
     MAIN
   )
   assert.equal(
     wide,
-    'linear-gradient(to bottom, #c80000, #c80000) left / 50% 100% no-repeat, linear-gradient(to bottom, #0000c8, #0000c8) right / 50% 100% no-repeat'
+    'linear-gradient(to bottom, #c8c8c8, #c8c8c8) left / 50% 100% no-repeat, linear-gradient(to bottom, #828282, #828282) right / 50% 100% no-repeat'
   )
   assert.match(square, /^linear-gradient\(to right, .* top \/ 100% 50% no-repeat, linear-gradient\(to right, .* bottom \/ 100% 50% no-repeat$/)
 })
@@ -95,9 +97,6 @@ test('a circle that touches the edge leaves the ground its color', () => {
   )
   for (const fill of [wide, square]) assert.deepEqual([...at(fill, 0), ...at(fill, 1)], ['#ffffff', '#ffffff', '#ffffff', '#ffffff'])
 })
-
-const LIGHT: Pixel = [200, 200, 200]
-const GREY: Pixel = [130, 130, 130]
 
 // The colors at the left side of an image 100 places high, whose places have the color given.
 const leftOf = (color: (y: number) => Pixel): string[] =>
