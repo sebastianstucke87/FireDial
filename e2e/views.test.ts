@@ -7,7 +7,7 @@ import { after, before, test } from 'node:test'
 import { By, Key } from 'selenium-webdriver'
 import type { WebElement } from 'selenium-webdriver'
 import type firefox from 'selenium-webdriver/firefox.js'
-import { armedButtons, checkViewChips, checkViewSort, lastNotice, tallyText } from './checks.ts'
+import { armedButtons, checkViewChips, checkViewSort, lastNotice, rightClickOn, tallyText } from './checks.ts'
 import { installFireDial, NEWTAB, startFirefox, until as untilIn } from './firefox.ts'
 
 let driver: firefox.Driver
@@ -71,8 +71,7 @@ const showView = async (name: string): Promise<void> => {
 }
 
 async function contextMenu(selector: string, entry: string): Promise<void> {
-  const element: WebElement = await driver.findElement(By.css(selector))
-  await driver.actions().contextClick(element).perform()
+  await rightClickOn(driver, `document.querySelector(${JSON.stringify(selector)})`)
   await js("[...document.querySelectorAll('.ContextMenu__item')].find((item) => item.textContent === arguments[0]).click()", entry)
 }
 

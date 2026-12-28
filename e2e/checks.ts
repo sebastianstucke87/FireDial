@@ -11,6 +11,20 @@ type Until = (what: string, check: () => Promise<boolean>) => Promise<void>
 
 export const ICON = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAF0lEQVR4nGO4o6ZGEmIY1TCqQW3YagAAE6ooEEB2dq0AAAAASUVORK5CYII='
 
+// Right-clicks what the code finds. A tile may be drawn anew (its icon came late) between finding and
+// clicking it: then it is found again.
+export async function rightClickOn(driver: WebDriver, element: string): Promise<void> {
+  for (let tries = 1; ; tries++) {
+    try {
+      const node = await driver.executeScript<never>(`return ${element}`)
+      await driver.actions().contextClick(node).perform()
+      return
+    } catch (error) {
+      if (tries === 20 || !(error instanceof Error && error.name === 'StaleElementReferenceError')) throw error
+    }
+  }
+}
+
 // What each notification says, the newest last. One may go or give way to the next while they're
 // read: then all are read again.
 export async function noticeTexts(driver: WebDriver): Promise<string[]> {

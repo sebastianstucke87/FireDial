@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict'
 import { By, Key } from 'selenium-webdriver'
-import { armedButtons, tallyText } from './checks.ts'
+import { armedButtons, tallyText, rightClickOn } from './checks.ts'
 import { NEWTAB } from './firefox.ts'
 import { inDialog, NAME, NAMES, namesIn, runRules } from './rules.ts'
 import * as page from './seeded.ts'
@@ -53,10 +53,7 @@ async function newTab(): Promise<string> {
 
 // In Edit view, from the menu of the view.
 async function alsoFilters(name: string, text: string): Promise<void> {
-  await driver
-    .actions()
-    .contextClick(await js<never>(`return ${page.row(name)}`))
-    .perform()
+  await rightClickOn(driver, page.row(name))
   await until('Edit view in the menu', () =>
     js(
       `const item = [...document.querySelectorAll('.ContextMenu__item')].find((each) => each.textContent.trim() === 'Edit view')

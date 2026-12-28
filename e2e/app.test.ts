@@ -12,7 +12,7 @@ import { By, Key } from 'selenium-webdriver'
 import type { WebElement } from 'selenium-webdriver'
 import firefox from 'selenium-webdriver/firefox.js'
 import * as z from 'zod/mini'
-import { checkHighlightOutlivesRedraw, lastNotice, noticeTexts, SHAPES, tallyText } from './checks.ts'
+import { checkHighlightOutlivesRedraw, lastNotice, noticeTexts, rightClickOn, SHAPES, tallyText } from './checks.ts'
 import { installFireDial, NEWTAB, startFirefox, until as untilIn } from './firefox.ts'
 
 const OCEAN = 'rgb(29, 78, 216)'
@@ -696,10 +696,7 @@ test('what the context menu does out of sight gets a notification', async () => 
   await js("document.querySelector('#rows .Row:not(.Row--fixed)').click()")
   await until('one spark', async () => (await sparkCount()) === 1)
   const menu = async (selector: string, label: string): Promise<void> => {
-    await driver
-      .actions()
-      .contextClick(driver.findElement(By.css(selector)))
-      .perform()
+    await rightClickOn(driver, `document.querySelector(${JSON.stringify(selector)})`)
     await js("[...document.querySelectorAll('.ContextMenu__item')].find((item) => item.textContent === arguments[0]).click()", label)
   }
   await menu('#sparks .Spark[data-id]', 'Copy URL')

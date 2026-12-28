@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { By, Key } from 'selenium-webdriver'
-import { tallyText } from './checks.ts'
+import { rightClickOn, tallyText } from './checks.ts'
 import * as page from './seeded.ts'
 import { click, driver, is, js, mouse, press, tile, until } from './seeded.ts'
 import { cellPhrases, rowsOf } from './spec.ts'
@@ -40,10 +40,7 @@ async function pressButton(name: string): Promise<void> {
   )
 }
 async function menuOf(element: string, entry: string): Promise<void> {
-  await driver
-    .actions()
-    .contextClick(await js<never>(`return ${element}`))
-    .perform()
+  await rightClickOn(driver, element)
   await until('the menu', () => page.visible('.ContextMenu'))
   const has = await js<boolean>(
     `const item = [...document.querySelectorAll('.ContextMenu__item')].find((each) => each.textContent.trim() === arguments[0] && !each.disabled)

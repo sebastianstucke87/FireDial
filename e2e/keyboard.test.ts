@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Key } from 'selenium-webdriver'
-import { noticeTexts } from './checks.ts'
+import { noticeTexts, rightClickOn } from './checks.ts'
 import {
   click,
   closeTabs,
@@ -50,8 +50,7 @@ const focus = (element: string): Promise<void> => js(`${element}.focus()`)
 const mark = (title: string): Promise<void> => js(`${tile(title)}.click()`)
 
 async function rightClick(element: string): Promise<void> {
-  const node = await js<never>(`return ${element}`)
-  await driver.actions().contextClick(node).perform()
+  await rightClickOn(driver, element)
   await until('the menu', menuShown)
 }
 // What the menu key and Shift+F10 send: a contextmenu event of no mouse button. WebDriver's keys
@@ -409,10 +408,7 @@ test('everything the keyboard reaches shows that it is there', async () => {
   await until('the list', () => visible('#viewSort .Dropdown__option'))
   assert.deepEqual(await plain('#viewSort .Dropdown__list'), [])
   await press(Key.ESCAPE)
-  await driver
-    .actions()
-    .contextClick(await js(`return ${tile('Alpha')}`))
-    .perform()
+  await rightClickOn(driver, tile('Alpha'))
   await until('the menu', () => visible('.ContextMenu__item'))
   assert.deepEqual(await plain('.ContextMenu'), [])
 })

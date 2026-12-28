@@ -2,6 +2,7 @@
 
 import assert from 'node:assert/strict'
 import { By, Key } from 'selenium-webdriver'
+import { rightClickOn } from './checks.ts'
 import { inDialog, NAME, NAMES, namesIn, runRules, show } from './rules.ts'
 import type { Phrase } from './rules.ts'
 import { click, driver, is, js, mouse, press, row, type as typeName, until } from './seeded.ts'
@@ -17,10 +18,7 @@ async function openAt(name: string, at: string): Promise<void> {
 }
 
 async function menuEntry(element: string, entry: string): Promise<void> {
-  await driver
-    .actions()
-    .contextClick(await js<never>(`return ${element}`))
-    .perform()
+  await rightClickOn(driver, element)
   await until(`${entry} in the menu`, () =>
     js(
       `const item = [...document.querySelectorAll('.ContextMenu__item')].find((each) => each.textContent.trim() === arguments[0])
