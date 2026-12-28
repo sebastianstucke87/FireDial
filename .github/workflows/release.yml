@@ -22,6 +22,35 @@ env:
   ZIZMOR_VERSION: 1.33.1
 
 jobs:
+  # Says whether the phone page alone changed (the website may have, too): then the browser tests and the mutation
+  # run of the extension are left out. A tag and a run by hand test everything.
+  scope:
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    outputs:
+      phone: ${{ steps.files.outputs.phone }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: files
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          case "$GITHUB_EVENT_NAME $GITHUB_REF" in
+            pull_request*) base='HEAD^1' ;; # HEAD merges the pull request into its base
+            'push refs/heads/main') base=$BEFORE ;;
+            *) echo 'Everything is tested.'; exit 0 ;;
+          esac
+          files=$(git diff --name-only --no-renames "$base" HEAD)
+          echo "$files"
+          others=$(grep -vE '^(site/|src/mobile/|e2e/(mobile\.test|phone)\.ts$|spec/mobile\.md$)' <<<"$files" || true)
+          if [ -n "$files" ] && [ -z "$others" ]; then
+            echo 'Only the phone page changed.'
+            echo 'phone=true' >> "$GITHUB_OUTPUT"
+          fi
+
   # actions.lock must match the workflows and every locked pin must still verify upstream.
   # After changing a `uses:` line, run `gh actions-lock` and commit the lockfile.
   lockfile:
@@ -134,10 +163,49 @@ jobs:
           npx web-ext lint --source-dir dist/firefox
           npx vitest run
 
-  # The browser tests, split over parallel jobs by scripts/e2e-shards.ts: Firefox in shards 1 to 6,
-  # Chrome, Edge and the phone page in 7. They build what the release job builds.
+  # The phone page's browser tests. Always, as it shares code with the extension.
+  phone-page:
+    name: Browser tests phone page
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run build
+      - run: node --test e2e/mobile.test.ts
+
+  # The mutation run of the phone page's files, when the whole one is left out.
+  phone-mutation:
+    name: Mutation phone page
+    needs: [scope]
+    if: needs.scope.outputs.phone == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - run: npm ci
+      - run: |
+          node scripts/mutation-shards.ts phone
+          npx stryker run reports/stryker-phone.json
+
+  # The extension's browser tests, split over parallel jobs by scripts/e2e-shards.ts: Firefox in shards 1 to 6,
+  # Chrome and Edge in 7. They build what the release job builds.
   e2e:
     name: Browser tests ${{ matrix.shard }}
+    needs: [scope]
+    if: needs.scope.outputs.phone != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
@@ -169,6 +237,8 @@ jobs:
   # run again. A tag runs everything once more before it is released.
   mutation-shard:
     name: Mutation shard ${{ matrix.shard }}
+    needs: [scope]
+    if: needs.scope.outputs.phone != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
