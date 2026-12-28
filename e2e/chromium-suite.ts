@@ -204,8 +204,7 @@ export function chromiumTests(browser: Chromium, name: string): void {
           title
         )
       await shown('the filter', async () => (await filter('Preview')).includes('#sharpen'))
-      await shown('the icon', async () => (await filter('Icon')) !== '')
-      assert.equal(await filter('Icon'), 'none')
+      await shown('the icon without a filter', async () => (await filter('Icon')) === 'none') // one look: a tile may be drawn anew
     }))
 
   // Runs code in the extension's background worker, over the DevTools protocol: WebDriver can't.
