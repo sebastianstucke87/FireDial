@@ -1,4 +1,4 @@
-<h1><img height="96" src="browsers/shared/logo-name.svg" alt="FireDial"/></h1>
+<h1><img height="96" src="shared/logo.svg" alt="FireDial"/></h1>
 
 Minimal speed dial for your bookmarks in Chrome, Edge and Firefox! Completely free and open source: no ads, no account, no tracking, no BS.
 
@@ -55,6 +55,8 @@ Firefox:
 2. Click `Load Temporary Add-on...` and pick `dist/firefox/manifest.json`
 
 Website: its pages are in `site`, the build puts them together with the phone page in `dist/site`.
+
+The colors, the font and the logo of all of them are in `shared`.
 
 ## Trust
 

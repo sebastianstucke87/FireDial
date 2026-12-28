@@ -327,7 +327,7 @@ export function defaultPrefs(): Prefs {
 
 export function accentOf(prefs: Prefs): string {
   if (prefs.color === 'custom') return prefs.customColor
-  // The same colors as data-color in newtab.css: the background script has no stylesheet.
+  // The same colors as in shared/tokens.css, which model.test.ts makes sure of: the background script has no stylesheet.
   const values: Readonly<Record<Exclude<Color, 'custom'>, string>> = {
     firedial: '#c2410c',
     rose: '#be123c',
