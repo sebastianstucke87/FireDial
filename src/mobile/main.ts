@@ -10,10 +10,12 @@ import type { ViewId } from '../model.ts'
 import { clearable } from '../ui/clearable.ts'
 import { $, $$, html } from '../ui/dom.ts'
 import { emptyPage } from '../ui/empty.ts'
+import { AccountMenu, ViewPick } from './bar.ts'
 import { cloudOf } from './clouds.ts'
 import { Copy } from './copy.ts'
 import { handUp, visitInFrame } from './frame.ts'
 import { Grid } from './grid.ts'
+import { followKeyboard } from './keyboard.ts'
 import { followSystemTheme, keepLook } from './look.ts'
 import { Picker } from './pick.ts'
 import { Reader } from './reader.ts'
@@ -64,6 +66,10 @@ class Page {
   private readonly reader: Reader
   private readonly grid: Grid
   private readonly picker: Picker
+  private readonly viewPick = new ViewPick((id) => {
+    this.pick(id)
+  })
+  private readonly menu = new AccountMenu()
   private readonly search = $('#search', HTMLInputElement)
   private readonly empty = html('#empty')
   private status: Status = 'syncing'
@@ -87,6 +93,7 @@ class Page {
     html('#grid').replaceWith(this.grid.node)
     html('#signedIn').hidden = false
     clearable(this.search)
+    followKeyboard(html('#bottom'), this.search)
     this.search.addEventListener('input', () => {
       this.find()
       scrollTo({ top: 0 })
@@ -132,6 +139,7 @@ class Page {
   // Opens a view or label as FireDial does: from its top, without a search.
   pick(id: ViewId): void {
     this.picker.pick(id)
+    if (this.shown) this.viewPick.show(this.picker.choices(this.shown.doc))
     this.search.value = ''
     this.search.dispatchEvent(new Event('input')) // its Clear button goes, and the page is drawn
   }
@@ -185,11 +193,12 @@ class Page {
   // null: nothing is synced.
   private show(synced: Synced | null): void {
     this.shown = synced
-    html('#searchBox').hidden = !synced?.doc.sparks.length
+    html('#bar').hidden = !synced?.doc.sparks.length
     if (synced) {
       const { prefs } = synced.doc
       keepLook({ theme: prefs.theme, color: prefs.color, custom: prefs.customColor, accent: accentOf(prefs) })
       this.grid.show(synced)
+      this.viewPick.show(this.picker.choices(synced.doc))
     }
     this.grid.node.hidden = !synced
     this.find()
@@ -214,7 +223,8 @@ class Page {
       paused: 'Paused',
       failed: 'Sync failed'
     }
-    html('#status').textContent = texts[status]
+    const icons: Readonly<Record<Status, string>> = { syncing: 'sync', synced: 'sync', offline: 'globe-off', paused: 'lock', failed: 'alert' }
+    this.menu.show(icons[status], texts[status])
     html('#signInAgain').hidden = status !== 'paused'
   }
 }

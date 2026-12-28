@@ -14,57 +14,204 @@ html {
   -webkit-text-size-adjust: 100%; /* stylelint-disable-line property-no-vendor-prefix -- iOS knows only this one */
 }
 
+/* --bar, --lift and --covered: keyboard.ts */
+:root {
+  --bar: 65px; /* how high the bar at the bottom is */
+  --lift: 0px; /* how far a keyboard lifts it */
+  --covered: 0px; /* how much of the page's end lies under the keyboard */
+  --firedial-toast-bottom: calc(var(--bar) + var(--lift) + 12px);
+
+  scroll-padding-bottom: calc(var(--bar) + var(--covered) + 12px);
+}
+
+/* the last sparks can be scrolled out from under the bar */
 #signedIn {
-  padding: 0 max(12px, env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  padding: 0 max(12px, env(safe-area-inset-right)) calc(var(--bar) + var(--covered) + 12px) max(12px, env(safe-area-inset-left));
 }
 
 .PhoneTop {
+  position: relative;
+  z-index: 2; /* its menu lies over the sparks */
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 10px;
-  padding-top: max(8px, env(safe-area-inset-top));
+  padding: max(8px, env(safe-area-inset-top)) 0 4px;
 }
 
 .PhoneTop h1 {
-  flex: 1;
-  min-width: 0;
   margin: 0;
 }
 
-/* on a narrow screen it makes room for the status */
 .PhoneTop .Logo {
-  display: block;
-  width: 100%;
-  max-width: 112px;
+  width: 112px;
 }
 
-/* always one line, with room for the longest, so nothing moves as it changes */
-.PhoneTop .SyncStatus {
-  min-width: 9.4em;
-  flex-shrink: 0;
-  font-size: 13px;
-  text-align: right;
-  white-space: nowrap;
+.Account {
+  position: relative;
 }
 
-.PhoneTop .Button {
+.Account .IconButton {
+  width: 44px;
   height: 44px;
-  flex-shrink: 0;
+  border: 1px solid var(--border);
+  background-color: var(--surface);
 }
 
-.PhoneSearch {
-  --round: 24px;
+.AccountMenu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  width: 190px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: 0 16px 40px var(--shade);
+}
 
-  position: sticky;
-  top: 0;
-  z-index: 1; /* over the sparks */
-  margin: 0 -12px;
+.AccountMenu .SyncStatus {
+  margin: 0;
   padding: 8px 12px;
+  font-size: 13px;
+}
+
+.AccountMenu .SyncStatus:empty {
+  display: none;
+}
+
+.AccountMenu .Dropdown__option {
+  min-height: 44px;
+}
+
+.PhoneBottom {
+  position: fixed;
+  right: 0;
+  bottom: var(--lift);
+  left: 0;
+  z-index: 3; /* over the sparks and the menu at the top */
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px max(12px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  border-top: 1px solid var(--border);
   background: var(--bg);
 }
 
-.PhoneSearch .Clear {
+.PhoneBottom:not(:has(> :not([hidden]))) {
+  display: none;
+}
+
+.PhoneBottom > .Button {
+  height: 48px;
+}
+
+/* the keyboard covers what the phone keeps free at its edge */
+.Keyboard .PhoneBottom {
+  padding-bottom: 8px;
+}
+
+.PhoneBar {
+  display: flex;
+}
+
+.PhoneBar search {
+  flex: 1;
+  min-width: 0;
+}
+
+.PhoneBar .Search {
+  --round: 24px;
+
+  height: 48px;
+  padding-left: 12px;
+  box-shadow: none;
+}
+
+.PhoneBar .Search:focus-within {
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.PhoneBar .Search input {
+  padding: 0 0 0 6px;
+}
+
+.PhonePick {
+  flex: none;
   width: 48px;
+  margin-right: 8px;
+  transition:
+    width 0.2s,
+    margin 0.2s,
+    visibility 0.2s;
+}
+
+/* the search has the whole line while it's used */
+.PhoneBar:has(#search:focus, #search[data-typed]) .PhonePick {
+  width: 0;
+  margin-right: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+
+/* a round button with the open view's icon: its name is said, and marked in the list */
+.PhonePick .Dropdown__button,
+.PhonePick.Dropdown--open .Dropdown__button {
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border-color: var(--accent-mark);
+  border-radius: 24px;
+}
+
+.PhonePick .Dropdown__lead {
+  color: var(--text);
+}
+
+.PhonePick .Dropdown__button span,
+.PhonePick .Dropdown__chevron {
+  display: none;
+}
+
+/* dropdown.ts makes it as wide as the button: here it's as wide as its names, up to the screen */
+.PhonePick .Dropdown__list {
+  min-width: 240px;
+  max-width: calc(100vw - 24px);
+  width: max-content !important;
+  margin-bottom: 10px;
+  padding: 8px var(--scrollbar) 8px 6px;
+  overscroll-behavior: contain;
+  border: 2px solid var(--accent-mark);
+  border-radius: 22px;
+  box-shadow: 0 0 40px var(--shade);
+  clip-path: none;
+}
+
+.PhonePick .Dropdown__option {
+  min-height: 44px;
+  padding-block: 8px;
+  overflow-wrap: anywhere;
+  white-space: normal; /* one wider than the screen */
+}
+
+/* a phone on its side */
+@media (height <= 400px) {
+  .PhoneBottom,
+  .Keyboard .PhoneBottom {
+    padding-top: 4px;
+    padding-bottom: max(4px, env(safe-area-inset-bottom));
+  }
+
+  .Keyboard .PhoneBottom > .Button {
+    display: none; /* there is no room for it above the keyboard */
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .PhonePick {
+    transition: none;
+  }
 }
 
 .Sparks {
@@ -99,19 +246,6 @@ html {
   padding: 15vh 16px 0;
   line-height: 1.4;
   text-align: center;
-}
-
-.SignInAgain {
-  position: fixed;
-  right: 12px;
-  bottom: calc(12px + env(safe-area-inset-bottom));
-  left: 12px;
-  height: 48px;
-}
-
-/* the last sparks can be scrolled out from under it */
-#signedIn:has(> .SignInAgain:not([hidden])) {
-  padding-bottom: calc(76px + env(safe-area-inset-bottom));
 }
 
 .SignedOut {
