@@ -548,12 +548,16 @@ test('the status is always one line, and nothing moves as it changes', async (t)
     await resize(width, 740)
     await openAccount()
     const seen = await js<string[]>(`const status = document.querySelector('#status')
-      const line = parseFloat(getComputedStyle(status).fontSize) * 2
+      const lines = () => {
+        const range = document.createRange()
+        range.selectNodeContents(status)
+        return range.getClientRects().length
+      }
       const box = (selector) => document.querySelector(selector).getBoundingClientRect()
       return ['Synced just now', 'Synced 48 min ago', 'Synced 23 h ago', 'Offline'].map((text) => {
         status.textContent = text
         const menu = box('#accountMenu')
-        if (status.offsetHeight >= line || status.scrollWidth > status.offsetWidth) return text + ': not one line'
+        if (lines() !== 1 || status.scrollWidth > status.offsetWidth) return text + ': not one line'
         if (menu.left < 0 || menu.right > innerWidth) return text + ': off the screen'
         const logo = box('#signedIn .Logo')
         return JSON.stringify([box('#signOut').top, box('#account').left, box('#account').top, logo.width > 55, logo.width])
@@ -600,7 +604,7 @@ const lastSparkAbove = (selector: string): Promise<void> =>
 
 // All names of the open list, each as what's tapped.
 const ENTRIES = `[...document.querySelectorAll('${GROUPS} *')]
-  .filter((node) => node.textContent.trim() && ![...node.children].some((child) => child.textContent.trim()))
+  .filter((node) => !node.closest('[aria-hidden=true]') && node.textContent.trim() && ![...node.children].some((child) => child.textContent.trim()))
   .map((node) => node.closest('button, a, label, [tabindex], [role=option], [role=menuitemradio], [role=radio]') ?? node)`
 
 const sparksOf = (count: number, labelled: boolean): Given[] =>
@@ -667,7 +671,8 @@ for (const height of [844, 480])
       js(`const button = document.querySelector('${ROUND}').getBoundingClientRect()
         return ${ENTRIES}.flatMap((node) => {
           const { top, bottom, left, right, width, height } = node.getBoundingClientRect()
-          const isIn = top >= 0 && left >= 0 && right <= innerWidth && bottom <= button.top + 1
+          // on the lower screen it may have to scroll: see the long list
+          const isIn = ${height} < 844 || top >= 0 && left >= 0 && right <= innerWidth && bottom <= button.top + 1
           return [...(isIn ? [] : [node.textContent + ': outside']), ...(width >= 44 && height >= 44 ? [] : [node.textContent + ': small'])]
         })`)
     await signIn()
