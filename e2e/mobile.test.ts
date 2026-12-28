@@ -7,6 +7,8 @@ import { after, afterEach, before, beforeEach, test } from 'node:test'
 import { By } from 'selenium-webdriver'
 import type chromium from 'selenium-webdriver/chromium.js'
 import { cloud, resetCloud, save } from './clouds.ts'
+import { Lists } from '../src/lists.ts'
+import { LabelName } from '../src/model.ts'
 import { until as waitFor } from './chromium.ts'
 import { PHONE, site, startPhone, syncedIs } from './phone.ts'
 import type { Given, Phone } from './phone.ts'
@@ -250,6 +252,37 @@ test('a sign-in with another account leaves nothing of the one before', async ()
   await is('synced', status, 'Synced just now')
   assert.deepEqual(await sparks(), ['Delta'])
   assert.match(await js<string>("return localStorage.getItem('account')"), /someone@example\.com/)
+})
+
+// As kept on the phone.
+const pickLabel = (name: string): Promise<void> =>
+  js("localStorage.setItem('pick', JSON.stringify({ copy: JSON.parse(localStorage.getItem('account')).copy, id: arguments[0] }))", idOfLabel(name))
+const idOfLabel = (name: string): number => new Lists().idOf(LabelName.parse(name))
+
+test('the label picked stays open after an update, and a search looks beyond it', async () => {
+  await signIn()
+  await pickLabel('news')
+  syncedIs([...SPARKS, { title: 'Delta', labels: ['news'] }])
+  await open()
+  await is('the label', sparks, ['Alpha', 'Delta'])
+  await driver.findElement(By.css('#search')).sendKeys('bet')
+  await is('the search', sparks, ['Beta'])
+  await tap('Clear')
+  await is('the label again', sparks, ['Alpha', 'Delta'])
+  syncedIs([{ title: 'Beta', labels: ['web'] }])
+  await open()
+  await is('the label is gone', sparks, ['Beta'])
+})
+
+test('a spark that stays on the page keeps its preview', async () => {
+  await signIn()
+  await js("window.kept = document.querySelectorAll('.Spark img')[1]")
+  await driver.findElement(By.css('#search')).sendKeys('bet')
+  await is('the search', sparks, ['Beta'])
+  await tap('Clear')
+  await is('all', sparks, ['Alpha', 'Beta', 'Gamma', 'Notes'])
+  await until('previews', previewsShown)
+  assert.equal(await js("return document.querySelectorAll('.Spark img')[1] === window.kept"), true)
 })
 
 test('the synced settings: color, theme and icons for previews', async () => {

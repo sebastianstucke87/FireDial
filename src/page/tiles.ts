@@ -4,7 +4,7 @@ import { hostOf, letterOf, shortUrl } from '../contents.ts'
 import type { Fill } from '../fill.ts'
 import { SMALL_ICON } from '../icons.ts'
 import { isStoredImage } from '../images.ts'
-import { entryOf, isLabelId } from '../lists.ts'
+import { entryOf, iconOfView, isLabelId } from '../lists.ts'
 import type { Side } from '../lists.ts'
 import { isBlocked, knownLabels, LabelName, plural } from '../model.ts'
 import type { Spark, ThumbId, View } from '../model.ts'
@@ -353,7 +353,7 @@ function viewTile(view: View): HTMLElement {
       'aria-label': plainText([userText(view.title), `, ${isLabelId(view.id) ? 'label' : 'view'}`]),
       'aria-description': isMarked ? 'Selected' : ''
     },
-    el('div', { class: 'Thumb' }, icon(isLabelId(view.id) ? 'tag' : 'sidebar')),
+    el('div', { class: 'Thumb' }, icon(iconOfView(view))),
     el('div', { class: 'Text' }, el('div', { class: 'Title' }, view.title), searching() && el('div', { class: 'Host' }, plural(sparksIn(view).length, 'spark')))
   )
 }

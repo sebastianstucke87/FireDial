@@ -4,9 +4,8 @@
 import { hostOf, letterOf } from '../contents.ts'
 import { originOf } from '../icons.ts'
 import { isStoredImage } from '../images.ts'
-import { accentOf, arrange, isBlocked } from '../model.ts'
-import type { Doc, Prefs, Spark } from '../model.ts'
-import { finds, noSearch } from '../search.ts'
+import { accentOf, isBlocked } from '../model.ts'
+import type { Prefs, Spark, SparkId } from '../model.ts'
 import { textOn } from '../color.ts'
 import { el } from '../ui/dom.ts'
 import { readFill, showFill, SMALL_IMAGE } from '../ui/preview.ts'
@@ -31,7 +30,7 @@ interface Tile {
 export class Grid {
   readonly node = el('div', { class: 'Sparks' })
   private readonly previews: Previews
-  private tiles: Tile[] = []
+  private tiles = new Map<SparkId, Tile>() // of every spark, on the page or not
   private readonly byBox = new Map<Element, Tile>()
   private readonly queue = new Queue<Tile>({
     read: (tile) => this.load(tile),
@@ -51,10 +50,10 @@ export class Grid {
     this.previews = previews
   }
 
-  // What's the same as before keeps its tile, and with it its preview and place.
+  // The sparks there are. What's the same as before keeps its tile, and with it its preview.
   show({ doc, icons }: Synced): void {
-    const before = new Map(this.tiles.map((tile) => [tile.key, tile]))
-    this.tiles = inOrder(doc).map((spark) => {
+    const before = new Map([...this.tiles.values()].map((tile) => [tile.key, tile]))
+    const tileOf = (spark: Spark): Tile => {
       const icon = icons.get(originOf(spark.url) ?? '') ?? ''
       const shown = doc.prefs.showIcons ? { ...spark, thumb: null } : spark
       const key = JSON.stringify([shown.id, shown.title, shown.url, shown.thumb, icon.length])
@@ -63,30 +62,28 @@ export class Grid {
       if (!same) return this.tile(shown, icon, key, doc.prefs)
       same.spark = shown // its labels may be others
       return same
-    })
+    }
+    this.tiles = new Map(doc.sparks.map((spark) => [spark.id, tileOf(spark)]))
     for (const tile of before.values()) {
       const { node } = tile
       tile.isNear = false // not read any more
       this.watcher.unobserve(node)
       this.byBox.delete(node)
     }
-    this.node.replaceChildren(...this.tiles.map(({ node }) => node))
   }
 
-  // How many sparks have the text in their name, URL or labels; only those stay.
-  search(text: string): number {
-    const search = { ...noSearch(), text }
-    let found = 0
-    for (const { spark, node } of this.tiles) {
-      node.hidden = !finds(search, spark)
-      if (!node.hidden) found += 1
-    }
-    return found
+  // Only these are on the page, in this order. One that was there before keeps its preview; the
+  // watcher sees the others leave, and they give theirs back.
+  list(sparks: readonly Spark[]): void {
+    const nodes = sparks.flatMap(({ id }) => this.tiles.get(id)?.node ?? [])
+    const { children } = this.node
+    if (nodes.length === children.length && nodes.every((node, at) => node === children[at])) return // the focus stays
+    this.node.replaceChildren(...nodes)
   }
 
   // Previews that couldn't be read before, now that the cloud answers again.
   retry(): void {
-    for (const tile of this.tiles) if (tile.isNear && !tile.isFilled) this.ask(tile)
+    for (const tile of this.tiles.values()) if (tile.isNear && !tile.isFilled) this.ask(tile)
   }
 
   private tile(spark: Spark, icon: string, key: string, prefs: Prefs): Tile {
@@ -144,11 +141,6 @@ export class Grid {
 function isOnScreen(node: Element): boolean {
   const { top, bottom } = node.getBoundingClientRect()
   return bottom > 0 && top < innerHeight
-}
-
-function inOrder(doc: Doc): Spark[] {
-  const all = doc.views.find((view) => view.kind === 'all')
-  return all ? arrange(doc, all) : doc.sparks
 }
 
 // Without an image, the first letter stands in, as in FireDial.

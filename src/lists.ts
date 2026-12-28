@@ -4,7 +4,7 @@
 
 import { contentsOf } from './contents.ts'
 import type { Contents } from './contents.ts'
-import { arrangeLabels, labelKey, LabelName, labelOrder, makeView, membersOf, sameLabel, ViewId } from './model.ts'
+import { arrange, arrangeLabels, arrangeViews, labelKey, LabelName, labelOrder, makeView, membersOf, normalViews, sameLabel, ViewId } from './model.ts'
 import type { Doc, Prefs, Spark, View } from './model.ts'
 
 // The two lists the sidebar switches between.
@@ -36,6 +36,15 @@ export function entryOf(id: ViewId): EntryKind | undefined {
   return ENTRIES[id - FIRST_ENTRY]
 }
 
+// The name of the icon that stands for a view, an entry or a label.
+export function iconOfView(view: View): string {
+  const icons: Readonly<Record<EntryKind, string>> = { duplicates: 'copy', empty: 'none', offline: 'globe-off', unlabeled: 'tag-off' }
+  const entry = entryOf(view.id)
+  if (entry) return icons[entry]
+  if (view.kind === 'all') return 'grid'
+  return isLabelId(view.id) ? 'tag' : 'sidebar'
+}
+
 function nameOfEntry(entry: EntryKind): LabelName {
   return LabelName.parse(entry.slice(0, 1).toUpperCase() + entry.slice(1))
 }
@@ -49,6 +58,14 @@ function shownEntries({ showDuplicates, showEmpty, showOffline, showUnlabeled }:
 interface Listed extends Contents {
   entries: View[]
   labels: View[] // sorted as the sidebar lists them
+}
+
+// What the sidebar lists: the built-in entries, All also when there's no view of the user's own; below
+// them the user's own views, or the labels.
+interface Listing {
+  builtIn: View[]
+  own: View[]
+  labels: View[]
 }
 
 export class Lists {
@@ -66,6 +83,14 @@ export class Lists {
     }
     this.last = { doc, listed }
     return listed
+  }
+
+  listing(doc: Doc, views: readonly View[] = doc.views): Listing {
+    const { showAll, viewSort } = doc.prefs
+    const arranged = arrangeViews(views, viewSort)
+    const { entries, labels } = this.of(doc)
+    const own = normalViews(arranged)
+    return { builtIn: [...arranged.filter((view) => view.kind === 'all' && (showAll || !own.length)), ...entries], own, labels }
   }
 
   view(doc: Doc, id: ViewId): View | undefined {
@@ -91,6 +116,12 @@ export class Lists {
     const own = views.filter((view) => view.kind === 'normal' && !membersOf(doc, view).length)
     const unused = labels.filter((view) => !byLabel.has(labelKey(view.title)))
     return [own, unused].flatMap((views) => views.sort((a, b) => order(a.title, b.title)))
+  }
+
+  // As the page shows them: a view in its own sort, the labels all in the one they share.
+  arranged(doc: Doc, view: View, offline: ReadonlySet<string>): Spark[] {
+    if (isLabelId(view.id)) return arrange(doc, { ...view, sort: doc.prefs.labelSort })
+    return isListedId(view.id) ? this.sparks(doc, view, offline) : arrange(doc, view)
   }
 
   // By name; duplicates group by group. Empty has none.

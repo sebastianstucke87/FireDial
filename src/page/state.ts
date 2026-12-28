@@ -8,7 +8,7 @@ import type { Fill } from '../fill.ts'
 import { entryOf, isListedId, Lists } from '../lists.ts'
 import type { EntryKind, Side } from '../lists.ts'
 import type { Marks } from '../marks.ts'
-import { arrangeViews, isSparkId, isViewId, LabelName, labelOrder, normalViews, ViewId } from '../model.ts'
+import { isSparkId, isViewId, LabelName, labelOrder, ViewId } from '../model.ts'
 import type { Filter, Spark, SparkId, ThumbId, View } from '../model.ts'
 import { Checks } from '../offline.ts'
 import { isSearching, noSearch } from '../search.ts'
@@ -152,21 +152,7 @@ export function errorText(error: unknown): string {
   console.warn('FireDial:', error)
   return plain
 }
-// What the sidebar lists: the built-in entries, All also when there's no view of the user's own; below
-// them the user's own views, or the labels.
-interface Listing {
-  builtIn: View[]
-  own: View[]
-  labels: View[]
-}
-
-export function listing(views: readonly View[]): Listing {
-  const { showAll, viewSort } = store.doc.prefs
-  const arranged = arrangeViews(views, viewSort)
-  const { entries, labels } = lists.of(store.doc)
-  const own = normalViews(arranged)
-  return { builtIn: [...arranged.filter((view) => view.kind === 'all' && (showAll || !own.length)), ...entries], own, labels }
-}
+export const listing = (views: readonly View[]): ReturnType<Lists['listing']> => lists.listing(store.doc, views)
 // A view of the user's own.
 export const isOwn = (view: View | undefined): boolean => view?.kind === 'normal' && !isListedId(view.id)
 // What may be open: also what the side not shown lists.

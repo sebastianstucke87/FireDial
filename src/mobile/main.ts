@@ -6,6 +6,7 @@ import { ago } from '../ago.ts'
 import { OfflineError, SignInError } from '../drive.ts'
 import type { CloudId } from '../drive.ts'
 import { accentOf } from '../model.ts'
+import type { ViewId } from '../model.ts'
 import { clearable } from '../ui/clearable.ts'
 import { $, $$, html } from '../ui/dom.ts'
 import { emptyPage } from '../ui/empty.ts'
@@ -14,6 +15,7 @@ import { Copy } from './copy.ts'
 import { handUp, visitInFrame } from './frame.ts'
 import { Grid } from './grid.ts'
 import { followSystemTheme, keepLook } from './look.ts'
+import { Picker } from './pick.ts'
 import { Reader } from './reader.ts'
 import type { Synced } from './reader.ts'
 import { dropOthers, PhoneShelf } from './shelf.ts'
@@ -61,6 +63,7 @@ type Status = 'syncing' | 'synced' | 'offline' | 'paused' | 'failed'
 class Page {
   private readonly reader: Reader
   private readonly grid: Grid
+  private readonly picker: Picker
   private readonly search = $('#search', HTMLInputElement)
   private readonly empty = html('#empty')
   private status: Status = 'syncing'
@@ -80,6 +83,7 @@ class Page {
     const shelf = new PhoneShelf(account.copy)
     this.reader = new Reader(cloudOf(account.cloud).drive(auth), new Copy(shelf))
     this.grid = new Grid(this.reader)
+    this.picker = new Picker(localStorage, account.copy)
     html('#grid').replaceWith(this.grid.node)
     html('#signedIn').hidden = false
     clearable(this.search)
@@ -123,6 +127,13 @@ class Page {
       this.askedAt = Date.now()
       this.showStatus('paused')
     } else await this.refresh(true)
+  }
+
+  // Opens a view or label as FireDial does: from its top, without a search.
+  pick(id: ViewId): void {
+    this.picker.pick(id)
+    this.search.value = ''
+    this.search.dispatchEvent(new Event('input')) // its Clear button goes, and the page is drawn
   }
 
   // Leaving loses what was searched and how far the page was scrolled.
@@ -185,10 +196,12 @@ class Page {
   }
 
   private find(): void {
-    const found = this.grid.search(this.search.value)
     const { shown } = this
-    const words = !shown ? 'Nothing synced yet: turn on Sync in FireDial on your computer' : shown.doc.sparks.length ? 'No matches' : 'No sparks'
-    if (shown && found) this.empty.replaceChildren()
+    const text = this.search.value
+    const found = shown ? this.picker.found(shown.doc, text) : []
+    this.grid.list(found)
+    const words = shown ? this.picker.emptyWords(shown.doc, text) : 'Nothing synced yet: turn on Sync in FireDial on your computer'
+    if (found.length) this.empty.replaceChildren()
     else if (this.empty.textContent !== words) this.empty.replaceChildren(emptyPage(words))
   }
 

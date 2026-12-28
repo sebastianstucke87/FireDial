@@ -1,8 +1,8 @@
 // The sidebar: the views or labels, the switch between the two, their counts and order.
 
 import { labelColor, textOn } from '../color.ts'
-import { entryOf, isLabelId, isListedId } from '../lists.ts'
-import type { EntryKind, Side } from '../lists.ts'
+import { entryOf, iconOfView, isLabelId, isListedId } from '../lists.ts'
+import type { Side } from '../lists.ts'
 import { accentOf, arrange, knownLabels, LabelName, membersOf, sameLabel, ViewId, viewTitled } from '../model.ts'
 import type { LabelSort, Sort, Spark, View, ViewSort } from '../model.ts'
 import { finds, meant } from '../search.ts'
@@ -29,8 +29,7 @@ const LABEL_SORT_CHOICES: Choice<LabelSort>[] = [
   { value: 'address', label: 'URL' }
 ]
 const SORT_CHOICES: Choice<Sort>[] = [{ value: 'manual', label: 'Custom' }, ...LABEL_SORT_CHOICES]
-export const sparksOf = (view: View): Spark[] =>
-  isLabelId(view.id) ? arrange(store.doc, { ...view, sort: store.doc.prefs.labelSort }) : lists.sparks(store.doc, view, state.offline.urls)
+export const sparksOf = (view: View): Spark[] => lists.arranged(store.doc, view, state.offline.urls)
 
 // Of the views in the sidebar, and of the labels.
 const LIST_SORT_CHOICES: Choice<ViewSort>[] = [
@@ -108,13 +107,6 @@ export function chipStyle(label: LabelName): string {
 }
 
 export const labelChip = (label: LabelName): HTMLElement => el('span', { class: 'Chip', 'data-label': label, style: chipStyle(label), title: label }, label)
-
-// The icons of what's built in; views of the user's own and labels have none.
-const ENTRY_ICONS: Readonly<Record<EntryKind, string>> = { duplicates: 'copy', empty: 'none', offline: 'globe-off', unlabeled: 'tag-off' }
-function iconOfView(view: View): string {
-  const entry = entryOf(view.id)
-  return entry ? ENTRY_ICONS[entry] : 'grid'
-}
 
 // Not a link, so Firefox's context menu shows no link items for views. The name is the row's button;
 // the row itself is no button, as it holds the field to rename the view in Edit.
