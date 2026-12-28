@@ -390,6 +390,23 @@ test('stop keeps everything; Delete from Drive empties it', async () => {
   assert.equal((await a.sync.state()).on, false)
 })
 
+test('Delete from Drive in one browser: another one with sync on puts all of it back, also with nothing changed there', async () => {
+  const drive = new FakeDrive()
+  const a = await synced(drive, 'a', 'b')
+  await add(a.store, 'c', 'data:image/png;base64,AAAA')
+  await a.sync.run(false)
+  const b = await browserWith(drive)
+  await b.sync.start('B')
+  const before = drive.names().toSorted()
+  await a.sync.deleteFromDrive()
+  await b.sync.run(true)
+  assert.deepEqual(drive.names().toSorted(), before)
+  assert.equal((await b.sync.state()).status, 'ok')
+  const c = await browserWith(drive)
+  await c.sync.start('C')
+  assert.deepEqual(titles(c.store), titles(b.store))
+})
+
 test('rebase gives new ids to sparks made on both sides', () => {
   const base: Doc = emptyDoc()
   const local = structuredClone(base)
