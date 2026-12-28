@@ -1,6 +1,6 @@
 // Signing in on the phone page: the page itself goes to Google or Microsoft and comes back with the
 // token in its URL. A token that ran out is renewed in a hidden frame; where the browser prevents that,
-// one tap goes there and back.
+// the page itself goes there and back as it is opened (a trip), or else with one tap.
 
 import * as z from 'zod/mini'
 
@@ -26,7 +26,7 @@ function tokenSchema() {
   return z.object({ value: z.string(), until: z.number() })
 }
 function askedSchema() {
-  return z.object({ cloud: cloudSchema(), state: z.string(), silent: z.boolean() })
+  return z.object({ cloud: cloudSchema(), state: z.string(), silent: z.boolean(), isTrip: z._default(z.boolean(), false) })
 }
 
 function parse<T>(keep: Keep, key: string, schema: { safeParse: (data: unknown) => { success: boolean; data?: T } }): T | null {
@@ -52,10 +52,10 @@ export function keepAccount(keep: Keep, account: Account): void {
   keep.setItem('account', JSON.stringify(account))
 }
 
-// Where to go to sign in. silent: straight back if the account is still signed in there.
-export function signInUrl(keep: Keep, redirect: string, cloud: CloudId, { silent = false, hint = '' } = {}): string {
+// Where to go to sign in. silent: straight back if the account is still signed in there. isTrip: silent, and nobody tapped.
+export function signInUrl(keep: Keep, redirect: string, cloud: CloudId, { silent = false, hint = '', isTrip = false } = {}): string {
   const state = crypto.randomUUID()
-  keep.setItem('asked', JSON.stringify({ cloud, state, silent }))
+  keep.setItem('asked', JSON.stringify({ cloud, state, silent, isTrip }))
   return authUrl(cloudOf(cloud).provider, { redirect, state, silent, hint })
 }
 
@@ -63,6 +63,7 @@ export type Answer =
   | { kind: 'none' } // the page was opened, not come back to
   | { kind: 'in'; cloud: CloudId }
   | { kind: 'ask'; cloud: CloudId } // not without the user
+  | { kind: 'paused' } // the same, but nobody tapped: the page waits for that
   | { kind: 'canceled' }
   | { kind: 'failed' }
 
@@ -73,14 +74,43 @@ export function answerIn(keep: Keep, hash: string, now = Date.now()): Answer {
   const asked = parse(keep, 'asked', askedSchema())
   keep.removeItem('asked') // an answer counts once
   if (!asked) return { kind: 'failed' }
-  const { cloud, state, silent } = asked
+  const { cloud, state, silent, isTrip } = asked
   try {
     keepToken(keep, tokenIn(cloudOf(cloud).provider, hash, state), now)
     return { kind: 'in', cloud }
   } catch {
     if (answer.get('state') !== state) return { kind: 'failed' }
+    if (isTrip) return { kind: 'paused' }
     if (silent) return { kind: 'ask', cloud }
     return { kind: answer.get('error') === 'access_denied' ? 'canceled' : 'failed' }
+  }
+}
+
+function justOpened(): number {
+  return 15_000 // ms
+}
+
+// When the page may leave for a trip: just opened, and the user hasn't done anything yet. Back from one, it
+// doesn't leave again (no loop) until it is opened anew; once refused, not at all.
+export class Opening {
+  private at: number // -Infinity: it's over
+  private readonly isRefused: boolean
+
+  constructor(answer: Answer['kind'], now: number) {
+    this.at = answer === 'none' ? now : -Infinity
+    this.isRefused = answer === 'paused'
+  }
+
+  again(now: number): void {
+    if (!this.isRefused) this.at = now
+  }
+
+  end(): void {
+    this.at = -Infinity
+  }
+
+  isOn(now: number): boolean {
+    return now - this.at < justOpened()
   }
 }
 

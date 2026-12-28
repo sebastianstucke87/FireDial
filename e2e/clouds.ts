@@ -8,6 +8,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { createServer as createSecure } from 'node:https'
 import type { Server as SecureServer } from 'node:https'
 import type { Duplex } from 'node:stream'
+import { setTimeout } from 'node:timers/promises'
 
 export const EMAIL = 'someone@example.com'
 
@@ -24,6 +25,10 @@ interface Cloud {
   nextId: number
   token: string // the one that counts; another gets a 401
   signedIn: boolean // the account answers without asking the user
+  noFrames: boolean // the browser keeps the account's cookies from a hidden frame
+  neverWorks: boolean // no token counts
+  slowFrames: number // ms a sign-in in a hidden frame takes
+  slowTrips: number // ms one without a tap takes in the page itself
   isDown: boolean // no connection
   busy: number // so many downloads of previews get a 429
   failsBackup: boolean
@@ -38,6 +43,10 @@ export const cloud: Cloud = {
   nextId: 1,
   token: '',
   signedIn: true,
+  noFrames: false,
+  neverWorks: false,
+  slowFrames: 0,
+  slowTrips: 0,
   isDown: false,
   busy: 0,
   failsBackup: false,
@@ -52,7 +61,8 @@ export function resetCloud(): void {
   cloud.files.clear()
   cloud.log.length = 0
   cloud.requests.length = 0
-  Object.assign(cloud, { token: '', signedIn: true, isDown: false, busy: 0, failsBackup: false, closesWindow: false })
+  Object.assign(cloud, { token: '', signedIn: true, noFrames: false, neverWorks: false, slowFrames: 0, slowTrips: 0 })
+  Object.assign(cloud, { isDown: false, busy: 0, failsBackup: false, closesWindow: false })
 }
 export function release(): void {
   const held = cloud.held ?? []
@@ -101,13 +111,14 @@ const answer = (response: ServerResponse, status: number, body: unknown = {}, he
 }
 
 // The sign-in page: straight back with a token, as for an account that's signed in and has agreed.
-function signInPage(url: URL, response: ServerResponse): void {
+async function signInPage(url: URL, response: ServerResponse, isFrame: boolean): Promise<void> {
   const isAsking = url.searchParams.get('prompt') !== 'none'
-  cloud.log.push(`sign-in ${url.host} ${isAsking ? 'asking' : 'silent'} ${url.searchParams.get('login_hint') ?? ''}`.trim())
+  cloud.log.push(`sign-in ${url.host} ${isAsking ? 'asking' : 'silent'} ${url.searchParams.get('login_hint') ?? ''}${isFrame ? ' in a frame' : ''}`.trim())
   if (isAsking && cloud.closesWindow) return answer(response, 200, '<!doctype html><title>Sign in</title>', { 'content-type': 'text/html' })
   const back = new URL(url.searchParams.get('redirect_uri') ?? '')
+  if (!isAsking) await setTimeout(isFrame ? cloud.slowFrames : cloud.slowTrips)
   const hash = new URLSearchParams({ state: url.searchParams.get('state') ?? '' })
-  if (isAsking || cloud.signedIn) {
+  if (isAsking || (cloud.signedIn && !(isFrame && cloud.noFrames))) {
     cloud.signedIn = true
     cloud.token = randomBytes(8).toString('hex')
     hash.set('access_token', cloud.token)
@@ -191,7 +202,8 @@ async function serve(request: IncomingMessage, response: ServerResponse): Promis
   const body = Buffer.concat(chunks).toString('utf8')
   cloud.requests.push(`${request.method ?? ''} ${url.host}${url.pathname}`)
   if (request.method === 'OPTIONS') return answer(response, 204, '')
-  if (url.host === 'accounts.google.com' || url.host === 'login.microsoftonline.com') return signInPage(url, response)
+  if (url.host === 'accounts.google.com' || url.host === 'login.microsoftonline.com')
+    return signInPage(url, response, request.headers['sec-fetch-dest'] === 'iframe')
   if (url.host === 'oauth2.googleapis.com') {
     cloud.log.push('revoked')
     return answer(response, 200)
@@ -200,7 +212,7 @@ async function serve(request: IncomingMessage, response: ServerResponse): Promis
   const isGoogle = url.host === 'www.googleapis.com'
   if (!isGoogle && url.host !== 'graph.microsoft.com') return answer(response, 404) // Firefox's own errands
   if (cloud.isDown) return void request.socket.destroy()
-  if (request.headers.authorization !== `Bearer ${cloud.token}`) return answer(response, 401)
+  if (cloud.neverWorks || request.headers.authorization !== `Bearer ${cloud.token}`) return answer(response, 401)
   return (isGoogle ? googleDrive : oneDrive)(request, url, body, response)
 }
 

@@ -48,7 +48,8 @@ export async function startPhone({ width = 360, height = 740 } = {}): Promise<Ph
     `--user-data-dir=${profile}`,
     `--proxy-server=http://127.0.0.1:${port}`,
     '--ignore-certificate-errors', // the proxy's own
-    '--no-first-run'
+    '--no-first-run',
+    '--disable-component-update' // Chrome's own errands
   )
   if (process.platform === 'linux') options.addArguments('--no-sandbox') // see chromium.ts
   process.env['SE_FORCE_BROWSER_DOWNLOAD'] = 'true'

@@ -3,7 +3,7 @@
 
 const TIMEOUT = 10_000 // ms: no answer means the browser keeps the frame from signing in
 
-export function visitInFrame(url: string): Promise<string> {
+export function visitInFrame(url: string, timeout = TIMEOUT): Promise<string> {
   const frame = document.createElement('iframe')
   frame.hidden = true
   return new Promise<string>((resolve, reject) => {
@@ -15,7 +15,7 @@ export function visitInFrame(url: string): Promise<string> {
     const timer = setTimeout(() => {
       finish()
       reject(new Error('No answer from the hidden frame'))
-    }, TIMEOUT)
+    }, timeout)
     const finish = (): void => {
       clearTimeout(timer)
       removeEventListener('message', listener)

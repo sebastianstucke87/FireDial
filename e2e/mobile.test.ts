@@ -311,6 +311,112 @@ test('signing out and in again works while another tab sleeps', async () => {
   await is('what is left', left, [0, 0, 0, 0, 0])
 })
 
+// ---- The access ran out, and the hidden frame can't renew it: a trip ----
+
+const trips = (): string[] => cloud.log.filter((line) => line.includes(' silent ') && !line.includes('in a frame'))
+const asked = (): string[] => cloud.log.filter((line) => line.includes(' asking'))
+const back = async (): Promise<void> => {
+  await driver.get('about:blank')
+  await driver.get(PHONE)
+}
+
+const lookAgain = (): Promise<void> => js("const now = Date.now; Date.now = () => now() + 3_600_000; document.dispatchEvent(new Event('visibilitychange'))")
+
+for (const name of ['Google Drive', 'OneDrive'])
+  test(`opened with the access run out, the page updates by itself, ${name}`, async () => {
+    await open()
+    await tap(`Sign in with ${name}`)
+    await is('synced', status, 'Synced just now')
+    Object.assign(cloud, { token: 'another', noFrames: true })
+    cloud.log.length = 0
+    syncedIs([{ title: 'Delta' }])
+    await back()
+    await is('updated', sparks, ['Delta'])
+    await is('synced', status, 'Synced just now')
+    assert.equal(trips().length, 1)
+    assert.match(trips().join(), /someone@example\.com$/)
+    assert.deepEqual(asked(), [])
+    await noToken()
+    assert.equal(await js('return navigation.entries().length'), 1) // the trip adds none for Back
+  })
+
+test('looked at again an hour later, the page updates by itself; scrolled, it stays', async () => {
+  await signIn()
+  Object.assign(cloud, { token: 'another', noFrames: true })
+  syncedIs([{ title: 'Delta' }])
+  await lookAgain()
+  await is('updated', sparks, ['Delta'])
+  assert.equal(trips().length, 1)
+  syncedIs(Array.from({ length: 60 }, (_, at) => ({ title: `Spark ${at}` })))
+  await open()
+  await is('synced', status, 'Synced just now')
+  await js('scrollTo(0, 300)')
+  cloud.token = 'yet another'
+  await lookAgain()
+  await is('paused', status, 'Paused')
+  assert.equal(trips().length, 1)
+})
+
+test('refused, the page is paused after one trip, also when it is looked at again', async () => {
+  await signIn()
+  Object.assign(cloud, { token: 'another', noFrames: true, signedIn: false })
+  await back()
+  await is('paused', status, 'Paused')
+  await until('back from the trip', () => Promise.resolve(trips().length === 1))
+  await is('paused', status, 'Paused')
+  assert.deepEqual(await sparks(), ['Alpha', 'Beta', 'Gamma', 'Notes'])
+  await lookAgain()
+  await driver.sleep(1500)
+  await is('still paused', status, 'Paused')
+  assert.equal(trips().length, 1)
+  assert.deepEqual(asked(), [])
+})
+
+test('a token that never works brings no second trip', async () => {
+  await signIn()
+  Object.assign(cloud, { token: 'another', noFrames: true, neverWorks: true })
+  await back()
+  await until('back from the trip', () => Promise.resolve(trips().length === 1))
+  await is('paused', status, 'Paused')
+  await driver.sleep(1500)
+  assert.equal(trips().length, 1)
+})
+
+test('without a connection, no trip', async () => {
+  await signIn()
+  cloud.noFrames = true
+  await js("localStorage.removeItem('token')")
+  connection(false)
+  await back()
+  await is('offline', status, 'Offline')
+  assert.deepEqual(await sparks(), ['Alpha', 'Beta', 'Gamma', 'Notes'])
+  assert.deepEqual(trips(), [])
+  await noToken()
+})
+
+test('no trip while the user searches', async () => {
+  await signIn()
+  Object.assign(cloud, { token: 'another', noFrames: true, slowFrames: 1500 })
+  await back()
+  await driver.findElement(By.css('#search')).sendKeys('bet')
+  await is('paused', status, 'Paused')
+  await driver.sleep(500)
+  assert.deepEqual(await sparks(), ['Beta'])
+  assert.deepEqual(trips(), [])
+})
+
+test('a trip that is slow to leave stops as the user scrolls', async () => {
+  await signIn()
+  Object.assign(cloud, { token: 'another', noFrames: true, slowFrames: 700, slowTrips: 3000 })
+  await back()
+  // By a timer: the driver itself waits for a page under way.
+  await js("window.isSame = true; setTimeout(() => document.dispatchEvent(new Event('scroll')), 1700)")
+  await until('on its way', () => Promise.resolve(trips().length === 1))
+  await is('paused', status, 'Paused')
+  await driver.sleep(3000)
+  assert.equal(await js('return window.isSame'), true)
+})
+
 // The first version of the page left phones with a database that never opens.
 test('a sign-in from before copies had names goes on, and the old copy goes', async () => {
   await signIn()
