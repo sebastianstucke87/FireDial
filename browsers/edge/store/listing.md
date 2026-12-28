@@ -31,7 +31,7 @@ No, I am not using remote code.
 
 ### Data usage
 
-Nothing collected by the developer. Sync is optional: it sends the user's sparks, settings, previews and offline checks to their own Google Drive app folder (scope `drive.appdata`) and the backups to a FireDial folder in their Drive (scope `drive.file`), or both to FireDial's app folder in their OneDrive (scope `Files.ReadWrite.AppFolder`), nowhere else. Tick "Website content" (previews) and the certifications.
+Nothing collected by the developer. Sync is optional: it sends the user's sparks, settings, previews and offline checks to their own Google Drive app folder (scope `drive.appdata`) and the backups to a FireDial folder in their Drive (scope `drive.file`), or both to FireDial's app folder in their OneDrive (scope `Files.ReadWrite.AppFolder`), nowhere else. Tick no kind of data, only the certifications: any tick makes the store say that FireDial collects personal data.
 
 ### Privacy policy URL
 
