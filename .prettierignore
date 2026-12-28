@@ -1,5 +1,7 @@
 package-lock.json
 # Hand-formatted: Prettier would add whitespace inside text that the page and tests rely on.
 src/newtab.html
+# The website, written by hand line by line
+site
 # Impeccable's local design reports, never committed
 .impeccable

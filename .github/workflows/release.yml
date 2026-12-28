@@ -3,10 +3,13 @@
 name: Release
 
 on:
+  # The website alone changes nothing in the add-on: site.yml checks and publishes it. A tag always runs.
   push:
     branches: [main]
     tags: ['v[0-9]*']
+    paths-ignore: ['site/**']
   pull_request:
+    paths-ignore: ['site/**']
   # Started by dependabot.yml on main after a merge and on a tag: its merges and tag pushes alone start nothing.
   workflow_dispatch:
 

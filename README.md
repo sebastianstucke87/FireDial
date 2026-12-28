@@ -54,6 +54,8 @@ Firefox:
 1. Open `about:debugging#/runtime/this-firefox`
 2. Click `Load Temporary Add-on...` and pick `dist/firefox/manifest.json`
 
+Website: its pages are in `site`, the build puts them together with the phone page in `dist/site`.
+
 ## Trust
 
 FireDial collects no data, takes no money and is not for sale.

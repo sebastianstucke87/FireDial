@@ -1,0 +1,56 @@
+# The website firedial.org: site/ and the phone page (src/mobile), published to GitHub Pages. By itself
+# after a merge that touches them; from any branch by hand:
+# gh workflow run site.yml --ref <branch>
+
+name: Site
+
+on:
+  push:
+    branches: [main]
+    paths: ['site/**', 'src/**', 'scripts/build.ts', 'package-lock.json', '.github/workflows/site.yml']
+  pull_request:
+    paths: ['site/**', 'scripts/build.ts', '.github/workflows/site.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# The newest one is what counts, but none is stopped halfway through publishing.
+concurrency:
+  group: site-${{ github.event_name == 'pull_request' && github.ref || 'live' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run lint:site
+      - run: npm run build
+      - uses: actions/upload-pages-artifact@v5.0.1
+        if: github.event_name != 'pull_request'
+        with:
+          path: dist/site
+          include-hidden-files: true # .well-known: Microsoft's proof that the domain is FireDial's
+
+  publish:
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v5.0.1
