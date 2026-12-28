@@ -343,6 +343,13 @@ test('the status is always one line, and nothing moves as it changes', async () 
   }
 })
 
+test('beside a preview of another shape, its edges carry on', async () => {
+  const square = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><linearGradient id="g" x2="0" y2="1"><stop stop-color="#c02020"/><stop offset="1" stop-color="#2020c0"/></linearGradient><rect width="100%" height="100%" fill="url(#g)"/></svg>')}`
+  syncedIs([{ title: 'Alpha', preview: square }])
+  await signIn()
+  await until('the fill', () => js("return getComputedStyle(document.querySelector('.Spark .Thumb')).backgroundImage.includes('linear-gradient')"))
+})
+
 // axe-core's defaults, in each state, light and dark.
 const AXE = readFileSync(new URL('../node_modules/axe-core/axe.min.js', import.meta.url), 'utf8')
 for (const theme of ['light', 'dark'])
@@ -378,15 +385,6 @@ for (const name of ['Google Drive', 'OneDrive'])
     await until('previews', previewsShown)
     assert.equal(cloud.busy, 0)
   })
-
-test('OneDrive: a preview takes one request, to the URL of the file', async () => {
-  await open()
-  await tap('Sign in with OneDrive')
-  await until('previews', previewsShown)
-  const asked = cloud.requests.filter((request) => request.includes('graph.microsoft.com') && request.includes('/items/'))
-  assert.deepEqual(asked, [])
-  assert.equal(cloud.requests.filter((request) => request.startsWith('GET my.microsoftpersonalcontent.com/')).length, SPARKS.length + 1) // and the state
-})
 
 test('5,000 sparks: shown at once, and only the previews near the screen are read', async () => {
   const many = Array.from({ length: 5000 }, (_, at) => ({

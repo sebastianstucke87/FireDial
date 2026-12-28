@@ -40,7 +40,7 @@ function mean(colors: readonly Color[]): Color {
 
 // Of each channel: unlike the mean, one odd pixel doesn't move it.
 function median(colors: readonly Color[]): Color {
-  const middle = (channel: 0 | 1 | 2): number => colors.map((color) => color[channel]).toSorted((a, b) => a - b)[colors.length >> 1] ?? 0
+  const middle = (channel: 0 | 1 | 2): number => Uint8Array.from(colors, (color) => color[channel]).toSorted()[colors.length >> 1] ?? 0
   return [middle(0), middle(1), middle(2)]
 }
 
@@ -75,7 +75,7 @@ const around = (edge: Edge, at: number): Color => median(edge.slice(Math.max(0, 
 // null when it would look like bars.
 function gradientOf(edge: Edge): Color[] | null {
   const colors = Array.from({ length: STOPS }, (_, stop) => around(edge, Math.round((stop * (edge.length - 1)) / (STOPS - 1))))
-  return colors.every((color, at) => distance(color, colors[at + 1] ?? color) <= STEP) ? colors : null
+  return colors.slice(1).every((color, at) => distance(color, colors[at] ?? color) <= STEP) ? colors : null
 }
 
 // The edge's one color, null when it has several.

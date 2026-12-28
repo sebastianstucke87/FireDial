@@ -99,8 +99,7 @@ interface State {
   newViews: boolean // All wasn't stored yet: the next change stores it, so it keeps its id
 }
 
-// A view from outside: its order by the sparks' keys. Keys are the old ids,
-// Infinity where there's none.
+// A view from outside: its order by the sparks' keys. Keys are the old ids, Infinity where there's none.
 export interface ImportedView {
   key: number
   kind: View['kind']
@@ -420,8 +419,7 @@ export class Store {
     })
   }
 
-  // While the doc merges duplicates, those it has become one. Only their previews are read, for
-  // their sharpness: new ones from fresh, the others from storage.
+  // While the doc merges duplicates, those become one. Previews are read for sharpness: new ones from fresh.
   private async merge(doc: Doc, fresh: Readonly<Record<ThumbId, string>>, keep?: SparkId): Promise<void> {
     if (!doc.prefs.mergeDuplicates) return
     const stored = await this.thumbs(duplicateGroups(doc.sparks).flatMap((group) => group.map((spark) => spark.thumb).filter(isThumbId)))
@@ -461,8 +459,7 @@ export class Store {
     return new Map(ids.map((id) => [id, text.parse(stored[thumbKey(id)])]))
   }
 
-  // What fills the space around the images. Worked out where an image is shown: an image never
-  // changes, so neither does its fill, and losing an entry only costs a new look.
+  // What fills the space around the images. An image never changes, so losing one only costs a new look.
   async fills(): Promise<Map<ThumbId, Fill>> {
     const { thumbFills } = await this.kv.get('thumbFills')
     const fills = new Map<ThumbId, Fill>()

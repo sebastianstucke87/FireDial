@@ -122,9 +122,6 @@ function isBusy(file: CloudFile | undefined): boolean {
   return true
 }
 
-// Where OneDrive's files are read without a token.
-const FILES = 'my.microsoftpersonalcontent.com'
-
 async function googleDrive(request: IncomingMessage, url: URL, body: string, response: ServerResponse): Promise<void> {
   const id = decodeURIComponent(/\/files\/([^/]+)$/.exec(url.pathname)?.[1] ?? '')
   const shown = (file: CloudFile): Json => ({ id: file.id, name: file.name, appProperties: file.props })
@@ -158,13 +155,7 @@ async function googleDrive(request: IncomingMessage, url: URL, body: string, res
 
 async function oneDrive(request: IncomingMessage, url: URL, body: string, response: ServerResponse): Promise<void> {
   const path = decodeURIComponent(url.pathname)
-  const shown = (file: CloudFile): Json => ({
-    id: file.id,
-    name: file.name,
-    file: {},
-    description: JSON.stringify(file.props).replaceAll('"', '&quot;'),
-    '@microsoft.graph.downloadUrl': `https://${FILES}/${file.id}`
-  })
+  const shown = (file: CloudFile): Json => ({ id: file.id, name: file.name, file: {}, description: JSON.stringify(file.props).replaceAll('"', '&quot;') })
   if (path.endsWith('/me')) return answer(response, 200, { mail: EMAIL })
   if (path.endsWith('/$batch')) {
     const { requests } = parse(body)
@@ -184,7 +175,7 @@ async function oneDrive(request: IncomingMessage, url: URL, body: string, respon
   }
   const file = cloud.files.get(/\/items\/([^/]+)/.exec(path)?.[1] ?? '')
   if (!file) return answer(response, 404)
-  if (request.method === 'GET') return answer(response, 200, path.endsWith('/content') ? file.content : shown(file))
+  if (request.method === 'GET') return isBusy(file) ? answer(response, 429) : answer(response, 200, file.content)
   if (request.method === 'PUT') save(file.name, body, {}, 'sync')
   else file.props = propsOf(parse(String(parse(body)['description'])))
   return answer(response, 200, shown(file))
@@ -206,11 +197,6 @@ async function serve(request: IncomingMessage, response: ServerResponse): Promis
     return answer(response, 200)
   }
   if (url.host === 'firedial.org' && (await site(url, response))) return
-  if (url.host === FILES && !cloud.isDown) {
-    const file = cloud.files.get(url.pathname.slice(1))
-    if (isBusy(file)) return answer(response, 429)
-    return answer(response, file ? 200 : 404, file?.content ?? '')
-  }
   const isGoogle = url.host === 'www.googleapis.com'
   if (!isGoogle && url.host !== 'graph.microsoft.com') return answer(response, 404) // Firefox's own errands
   if (cloud.isDown) return void request.socket.destroy()

@@ -168,3 +168,26 @@ test('an image see-through at an edge has the main color around it', () => {
   const thirdIn = paint(100, 100, (x) => (x === 3 || x === 96 ? [0, 0, 0, 0] : RED))
   assert.notEqual(fillOf(thirdIn, MAIN).wide, MAIN)
 })
+
+test('a color just near enough to the largest group counts into the edge color', () => {
+  assert.deepEqual(
+    leftOf((y) => (y < 30 ? [124, 100, 100] : [100, 100, 100])),
+    ['#6b6464', '#6b6464']
+  )
+})
+
+test('a corner just near enough to the edge color is in it', () => {
+  const places = (y: number): number => (y < 50 ? 100 : y < 60 ? 112 : y < 65 ? 200 : 126)
+  assert.deepEqual(
+    leftOf((y) => [places(y), 100, 100]),
+    ['#666464', '#666464']
+  )
+})
+
+test('of two groups of one size, the first is the edge color', () => {
+  const places = (y: number): number => (y < 20 || y >= 80 ? 100 : y < 60 ? 200 : 116)
+  assert.deepEqual(
+    leftOf((y) => [places(y), 100, 100]),
+    ['#696464', '#696464']
+  )
+})
