@@ -7,6 +7,7 @@
 
 import * as z from 'zod/mini'
 
+import type { Fill } from './fill.ts'
 import { applySide, diff, stepKey, stepSchema, stepThumbs } from './history.ts'
 import type { Step } from './history.ts'
 import {
@@ -148,7 +149,8 @@ function nextIdsSchema() {
 function listSchema() {
   return z.catch(z.array(z.unknown()), [])
 }
-const Colors = z.catch(z.record(z.string(), z.unknown()), {})
+const Fills = z.catch(z.record(z.string(), z.unknown()), {})
+const StoredFill = z.object({ wide: z.string(), square: z.string() })
 
 export function parseDoc(data: Record<string, unknown>): Doc {
   return stateReader()(data).doc
@@ -412,7 +414,7 @@ export class Store {
       for (const part of inChunks(entries, THUMB_CHUNK)) await this.kv.set(Object.fromEntries(part.map(([id, src]) => [thumbKey(id), src])))
       const history = { first: 0, cursor: 0, end: 0 }
       await this.kv.set({ ...docItems(doc), rev: state.rev + 1, history, thumbIndex: [...thumbs.keys()] })
-      await this.kv.remove(['thumbColors', ...stepKeys(state.history.first, state.history.end), ...oldThumbs.filter((id) => !thumbs.has(id)).map(thumbKey)])
+      await this.kv.remove(['thumbFills', ...stepKeys(state.history.first, state.history.end), ...oldThumbs.filter((id) => !thumbs.has(id)).map(thumbKey)])
       this.adopt({ doc, rev: state.rev + 1, history })
       return doc.views.find((view) => view.kind === 'all')?.id ?? ViewId.parse(0)
     })
@@ -459,20 +461,21 @@ export class Store {
     return new Map(ids.map((id) => [id, text.parse(stored[thumbKey(id)])]))
   }
 
-  // Main colors of the images, '' for an image without one. Worked out where an image is shown:
-  // an image never changes, so neither does its color, and losing an entry only costs a new look.
-  async colors(): Promise<Map<ThumbId, string>> {
-    const { thumbColors } = await this.kv.get('thumbColors')
-    const colors = new Map<ThumbId, string>()
-    const text = textSchema()
-    for (const [id, color] of Object.entries(Colors.parse(thumbColors))) {
-      if (isThumbId(id)) colors.set(id, text.parse(color))
+  // What fills the space around the images. Worked out where an image is shown: an image never
+  // changes, so neither does its fill, and losing an entry only costs a new look.
+  async fills(): Promise<Map<ThumbId, Fill>> {
+    const { thumbFills } = await this.kv.get('thumbFills')
+    const fills = new Map<ThumbId, Fill>()
+    for (const [id, stored] of Object.entries(Fills.parse(thumbFills))) {
+      const fill = StoredFill.safeParse(stored)
+      if (isThumbId(id) && fill.success) fills.set(id, fill.data)
     }
-    return colors
+    return fills
   }
 
-  saveColors(colors: ReadonlyMap<ThumbId, string>): Promise<void> {
-    return this.kv.set({ thumbColors: Object.fromEntries(colors) })
+  async saveFills(fills: ReadonlyMap<ThumbId, Fill>): Promise<void> {
+    await this.kv.set({ thumbFills: Object.fromEntries(fills) })
+    await this.kv.remove('thumbColors') // where versions before 2026-12-29 had one color for each
   }
 
   // Removes images that neither the doc nor the undo history can reach any more.
@@ -492,9 +495,9 @@ export class Store {
       if (dead.length) {
         await this.kv.set({ thumbIndex: index.filter((id) => live.has(id)) })
         await this.kv.remove(dead.map(thumbKey))
-        const colors = await this.colors()
-        dead.forEach((id) => colors.delete(id))
-        await this.saveColors(colors)
+        const fills = await this.fills()
+        dead.forEach((id) => fills.delete(id))
+        await this.saveFills(fills)
       }
       return dead.length
     })

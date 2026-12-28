@@ -111,7 +111,7 @@ const HERE_ONLY: Readonly<Record<string, string>> = {
   history: 'undo goes back over what happened here',
   'step:*': 'undo goes back over what happened here',
   thumbIndex: 'lists the thumb keys',
-  thumbColors: 'worked out from the previews',
+  thumbFills: 'worked out from the previews',
   activeView: 'the view last shown here',
   side: 'which list the sidebar shows here',
   listScroll: 'how far its lists are scrolled here',

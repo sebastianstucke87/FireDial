@@ -9,7 +9,7 @@ import type { Doc, Prefs, Spark } from '../model.ts'
 import { finds, noSearch } from '../search.ts'
 import { textOn } from '../color.ts'
 import { el } from '../ui/dom.ts'
-import { readColor, SMALL_IMAGE } from '../ui/preview.ts'
+import { readFill, showFill, SMALL_IMAGE } from '../ui/preview.ts'
 import { showToast } from '../ui/toast.ts'
 import { Queue } from './queue.ts'
 import type { Reader, Synced } from './reader.ts'
@@ -164,8 +164,8 @@ function showImage(box: HTMLElement, src: string, spark: Spark): void {
   })
   img.addEventListener('load', () => {
     box.classList.toggle('Thumb--small', img.naturalWidth < SMALL_IMAGE)
-    const color = readColor(img)
-    if (color) box.style.setProperty('--thumb-color', color)
+    const fill = readFill(img)
+    if (fill) showFill(box, fill)
   })
   box.replaceChildren(img)
 }
