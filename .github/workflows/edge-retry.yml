@@ -1,0 +1,35 @@
+# Edge refuses a submission while it still reviews an earlier one. Every 6 hours, this re-runs the
+# Edge Add-ons job of the newest tag's Release run if it failed for that. The keys stay with the tag:
+# the job here only re-runs, see scripts/edge-retry.ts.
+
+name: Edge retry
+
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency: edge-retry
+
+jobs:
+  retry:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - run: npm ci --omit=dev --ignore-scripts
+      - run: node scripts/edge-retry.ts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EDGE_ADD_ONS_UPLOAD: ${{ vars.EDGE_ADD_ONS_UPLOAD }}
