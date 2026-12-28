@@ -74,13 +74,25 @@ export interface Given {
 let version = 0
 
 // What FireDial on a computer synced: these sparks and settings.
-export function syncedIs(sparks: readonly Given[], prefs: Record<string, unknown> = {}, icons: Record<string, string> = {}): void {
+// views: the names of the user's own views, each of its own label.
+export function syncedIs(
+  sparks: readonly Given[],
+  prefs: Record<string, unknown> = {},
+  icons: Record<string, string> = {},
+  views: readonly string[] = []
+): void {
   version += 1
   const items = sparks.map(({ title, url = `https://${title.toLowerCase()}.example/`, labels = [], preview }, id) => {
     if (preview) save(`thumb-t${id}`, preview, {}, 'sync')
     return { id, title, url, labels, thumb: preview ? `t${id}` : null }
   })
-  const doc = { views: [], sparks: items, prefs, nextIds: { view: 1, spark: sparks.length } }
+  const own = views.map((title, at) => ({ id: at + 1, kind: 'normal', title }))
+  const doc = {
+    views: own.length ? [{ id: 0, kind: 'all', title: 'All' }, ...own] : [],
+    sparks: items,
+    prefs,
+    nextIds: { view: own.length + 1, spark: sparks.length }
+  }
   save('state.json', JSON.stringify({ version, device: 'Firefox on Windows', savedAt: Date.now(), doc }), { version: String(version) }, 'sync')
   if (Object.keys(icons).length) save('icons.json', JSON.stringify(icons), { stamp: `s${version}` }, 'sync')
 }

@@ -1,10 +1,10 @@
 // The phone page (firedial.org/mobile) in a real Chrome of a phone's size, with the clouds of clouds.ts:
-// the rules of spec/mobile.md, that it only ever reads, axe, and a large collection.
+// the rules of spec/mobile.md, that it only ever reads, the bar at the bottom, axe, and a large collection.
 
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { after, afterEach, before, beforeEach, test } from 'node:test'
-import { By } from 'selenium-webdriver'
+import { By, Key } from 'selenium-webdriver'
 import type chromium from 'selenium-webdriver/chromium.js'
 import { cloud, resetCloud, save } from './clouds.ts'
 import { Lists } from '../src/lists.ts'
@@ -21,6 +21,7 @@ const ROWS = rowsOf('mobile.md')
 const SPARKS: Given[] = ROWS.flatMap(({ Spark, Labels, URL: address }) =>
   Spark === undefined ? [] : [{ title: Spark, labels: Labels ? [Labels] : [], preview: picture('#1d4ed8'), ...(address ? { url: address } : {}) }]
 )
+const VIEWS = ROWS.flatMap(({ View }) => (View === undefined ? [] : [View]))
 
 let phone: Phone
 let driver: chromium.ChromiumWebDriver
@@ -50,7 +51,7 @@ beforeEach(async () => {
   await driver.sendDevToolsCommand('Storage.clearDataForOrigin', { origin: new URL(PHONE).origin, storageTypes: 'all' })
   site.isDown = false
   resetCloud()
-  syncedIs(SPARKS)
+  syncedIs(SPARKS, {}, {}, VIEWS)
   cloud.log.length = 0
 })
 
@@ -68,8 +69,11 @@ afterEach(async () => {
 const shown = (selector: string): Promise<string[]> =>
   js('return [...document.querySelectorAll(arguments[0])].filter((node) => node.checkVisibility()).map((node) => node.textContent.trim())', selector)
 const sparks = (): Promise<string[]> => shown('.Spark .Title')
-const status = async (): Promise<string> => (await shown('#status')).join()
-const buttons = (): Promise<string[]> => shown('button:not(.Spark, .Clear)')
+// Also while the menu it is in is closed.
+const status = (): Promise<string> =>
+  js("return document.querySelector('#signedIn').checkVisibility() ? document.querySelector('#status').textContent.trim() : ''")
+// Those with words: the two round ones have an icon.
+const buttons = (): Promise<string[]> => shown('button:not(.Spark, .Clear, #account, #viewPick *)')
 const said = (): Promise<string[]> =>
   js(`const toasts = [...(document.querySelector('#firedial-toasts')?.children ?? [])].map((each) => JSON.parse(each.firedialKey)[0])
     return [...document.querySelectorAll('#problem, #empty')].map((node) => node.textContent.trim()).concat(toasts).filter(Boolean)`)
@@ -106,6 +110,61 @@ const left = (): Promise<unknown> =>
   js(`return Promise.all([indexedDB.databases(), caches.keys(), navigator.serviceWorker.getRegistrations()])
     .then((all) => [...all.map((each) => each.length), localStorage.length, sessionStorage.length])`)
 
+// ---- The view list and the account menu ----
+
+const GROUPS = '[role=group][aria-label=Views], [role=group][aria-label=Labels]'
+const isSeen = (selector: string): Promise<boolean> =>
+  js('return [...document.querySelectorAll(arguments[0])].some((node) => node.checkVisibility({ visibilityProperty: true }))', selector)
+const nameOf = (selector: string): Promise<string> => driver.findElement(By.css(selector)).getAccessibleName()
+const expanded = (): Promise<string | null> => driver.findElement(By.css('#account')).getAttribute('aria-expanded')
+
+async function openList(): Promise<void> {
+  await driver.findElement(By.css('#viewPick button')).click()
+  await until('the view list', () => isSeen(GROUPS))
+}
+async function pick(group: 'Views' | 'Labels', name: string): Promise<void> {
+  await openList()
+  const found = await driver.findElements(By.xpath(`//*[@role='group' and @aria-label='${group}']//*[normalize-space()='${name}']`))
+  const entry = found.at(-1) // the innermost
+  assert.ok(entry, `${group} has no ${name}`)
+  await entry.click()
+}
+// The names in one of the list's two parts, as far as it's seen.
+const entries = (group: string): Promise<string[]> =>
+  js(
+    `const group = document.querySelector('[role=group][aria-label=' + arguments[0] + ']')
+    if (!group?.checkVisibility()) return []
+    const names = [...group.querySelectorAll('*')].filter((node) => ![...node.children].some((child) => child.textContent.trim()))
+    return names.map((node) => node.textContent.trim()).filter((name) => name && name !== arguments[0])`,
+    group
+  )
+const picked = (): Promise<string[]> =>
+  js(`return [...document.querySelectorAll('[role=group] :is([aria-selected=true], [aria-checked=true], [aria-current=true])')]
+    .map((node) => node.textContent.trim())`)
+const listClosed = (): Promise<void> => until('the view list closed', async () => !(await isSeen(GROUPS)))
+
+async function openAccount(): Promise<void> {
+  if (!(await isSeen('#accountMenu'))) await driver.findElement(By.css('#account')).click()
+  await until('the account menu', () => isSeen('#accountMenu'))
+  assert.equal(await expanded(), 'true')
+}
+const accountClosed = (): Promise<void> => until('the account menu closed', async () => !(await isSeen('#accountMenu')) && (await expanded()) === 'false')
+async function signOut(): Promise<void> {
+  await openAccount()
+  await tap('Sign out')
+}
+// On the logo: nothing to press there.
+async function tapOutside(): Promise<void> {
+  const [x = 0, y = 0] = await js<number[]>(
+    "const box = document.querySelector('#signedIn .Logo').getBoundingClientRect(); return [box.x + box.width / 2, box.y + box.height / 2]"
+  )
+  await driver
+    .actions()
+    .move({ x: Math.round(x), y: Math.round(y) })
+    .click()
+    .perform()
+}
+
 // ---- The rules ----
 
 type Phrase = readonly [pattern: string, run: (...names: string[]) => Promise<unknown>]
@@ -130,6 +189,12 @@ const DO: readonly Phrase[] = [
     }
   ],
   [`type ${NAME}`, async (text = '') => driver.findElement(By.css('#search')).sendKeys(text)],
+  ['open the view list', openList],
+  [`pick the view ${NAME}`, (name = '') => pick('Views', name)],
+  [`pick the label ${NAME}`, (name = '') => pick('Labels', name)],
+  ['open the account menu', openAccount],
+  ['tap outside', tapOutside],
+  ['press `Escape`', () => driver.actions().sendKeys(Key.ESCAPE).perform()],
   [
     'the connection is back',
     async () => {
@@ -185,6 +250,21 @@ const THEN: readonly Phrase[] = [
   [`the sparks are ${NAMES}`, (names = '') => is('the sparks', sparks, namesIn(names))],
   [`the buttons are ${NAMES}`, (names = '') => is('the buttons', buttons, namesIn(names))],
   [`the status is ${NAME}`, (text) => is('the status', status, text)],
+  [`the views listed are ${NAMES}`, (names = '') => is('the views', () => entries('Views'), namesIn(names))],
+  [`the labels listed are ${NAMES}`, (names = '') => is('the labels', () => entries('Labels'), namesIn(names))],
+  [`${NAME} is picked`, (name) => is('picked', picked, [name])],
+  [`the view button is ${NAME}`, (name) => is('the view button', () => nameOf('#viewPick button'), name)],
+  ['the view list is closed', listClosed],
+  [`the account button is ${NAME}`, (name) => is('the account button', () => nameOf('#account'), name)],
+  [`the account menu says ${NAME}`, (text) => is('in the menu', () => shown('#accountMenu #status'), [text])],
+  [
+    `the account menu offers ${NAMES}`,
+    async (names = '') => {
+      await openAccount()
+      await is('in the menu', () => shown('#accountMenu button'), namesIn(names))
+    }
+  ],
+  ['the account menu is closed', accountClosed],
   [`(?:the page|it) says ${NAME}`, says],
   [`the tab goes to ${NAME}`, (url) => is('the tab', () => driver.getCurrentUrl(), url)],
   ['the previews are there', () => until('the previews', previewsShown)],
@@ -307,7 +387,7 @@ test('signing out in one tab signs the other out too', async () => {
   const first = await driver.getWindowHandle()
   await driver.switchTo().newWindow('tab')
   await open()
-  await tap('Sign out')
+  await signOut()
   await is('signed out', buttons, ['Sign in with Google Drive', 'Sign in with OneDrive'])
   await is('what is left', left, [0, 0, 0, 0, 0])
   await driver.close()
@@ -324,7 +404,7 @@ test('signing out and in again works while another tab sleeps', async () => {
   await driver.switchTo().newWindow('tab')
   await open()
   await is('synced', status, 'Synced just now')
-  await tap('Sign out')
+  await signOut()
   await is('signed out', buttons, ['Sign in with Google Drive', 'Sign in with OneDrive'])
   const kept = `return indexedDB.databases().then((all) => Promise.all(all.map(({ name }) => new Promise((resolve) => {
     const request = indexedDB.open(name)
@@ -335,7 +415,7 @@ test('signing out and in again works while another tab sleeps', async () => {
   await tap('Sign in with Google Drive')
   await is('synced again', status, 'Synced just now')
   assert.deepEqual(await sparks(), ['Alpha', 'Beta', 'Gamma', 'Notes'])
-  await tap('Sign out')
+  await signOut()
   await is('signed out again', buttons, ['Sign in with Google Drive', 'Sign in with OneDrive'])
   await driver.close()
   await driver.switchTo().window(asleep)
@@ -461,25 +541,181 @@ test('a sign-in from before copies had names goes on, and the old copy goes', as
   await is('the copies', () => js('return indexedDB.databases().then((all) => all.map(({ name }) => name))'), ['copy'])
 })
 
-test('the status is always one line, and nothing moves as it changes', async () => {
+test('the status is always one line, and nothing moves as it changes', async (t) => {
+  t.after(() => resize(360, 740))
   await signIn()
-  const logos = await js<number[][]>(`const status = document.querySelector('#status')
-    const line = parseFloat(getComputedStyle(status).fontSize) * 2
-    return [320, 360, 412].map((width) => {
-      document.querySelector('#signedIn').style.width = width + 'px'
+  for (const width of [320, 360, 412]) {
+    await resize(width, 740)
+    await openAccount()
+    const seen = await js<string[]>(`const status = document.querySelector('#status')
+      const line = parseFloat(getComputedStyle(status).fontSize) * 2
+      const box = (selector) => document.querySelector(selector).getBoundingClientRect()
       return ['Synced just now', 'Synced 48 min ago', 'Synced 23 h ago', 'Offline'].map((text) => {
         status.textContent = text
-        const top = document.querySelector('.PhoneTop')
-        const isIn = status.offsetHeight < line && status.scrollWidth <= status.offsetWidth && top.scrollWidth <= top.offsetWidth
-        return isIn ? Math.round(document.querySelector('.PhoneTop .Logo').getBoundingClientRect().width) : 0
-      })
-    })`)
-  for (const widths of logos) {
-    assert.ok(
-      widths.every((width) => width > 55 && width === widths[0]),
-      JSON.stringify(logos)
-    )
+        const menu = box('#accountMenu')
+        if (status.offsetHeight >= line || status.scrollWidth > status.offsetWidth) return text + ': not one line'
+        if (menu.left < 0 || menu.right > innerWidth) return text + ': off the screen'
+        const logo = box('#signedIn .Logo')
+        return JSON.stringify([box('#signOut').top, box('#account').left, box('#account').top, logo.width > 55, logo.width])
+      })`)
+    const [first = ''] = seen
+    assert.ok(first.startsWith('['), `${width}: ${first}`)
+    assert.deepEqual(seen, [first, first, first, first], String(width))
+    assert.match(first, /true/, `${width}: the logo is squeezed`)
   }
+})
+
+// ---- The bar at the bottom ----
+
+// As the keyboard does, a lower screen.
+const resize = (width: number, height: number): Promise<void> =>
+  driver.sendDevToolsCommand('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: true })
+
+const ROUND = '#viewPick button'
+const FIELD = ':has(> #search)'
+interface Box {
+  top: number
+  bottom: number
+  width: number
+  height: number
+}
+const boxOf = (selector: string): Promise<Box> => js('return document.querySelector(arguments[0]).getBoundingClientRect().toJSON()', selector)
+async function isBigEnough(...selectors: string[]): Promise<void> {
+  for (const selector of selectors) {
+    const { width, height } = await boxOf(selector)
+    assert.ok(width >= 44 && height >= 44, `${selector} is ${width} x ${height}`)
+  }
+}
+// Its lower edge at the lower edge of what's seen, with a little room at most.
+const atBottom = (selector: string): Promise<void> =>
+  until(`${selector} at the bottom`, async () => {
+    const gap = (await js<number>('return visualViewport.height')) - (await boxOf(selector)).bottom
+    return gap > -1 && gap <= 16
+  })
+const lastSparkAbove = (selector: string): Promise<void> =>
+  until(`the last spark above ${selector}`, async () => {
+    await js('scrollTo(0, document.documentElement.scrollHeight)')
+    return (await boxOf('.Spark:last-child')).bottom <= (await boxOf(selector)).top
+  })
+
+// All names of the open list, each as what's tapped.
+const ENTRIES = `[...document.querySelectorAll('${GROUPS} *')]
+  .filter((node) => node.textContent.trim() && ![...node.children].some((child) => child.textContent.trim()))
+  .map((node) => node.closest('button, a, label, [tabindex], [role=option], [role=menuitemradio], [role=radio]') ?? node)`
+
+async function signInToSparks(count: number, labelled: boolean): Promise<void> {
+  const sparks = Array.from({ length: count }, (_, at) => ({ title: `Spark ${at}`, labels: labelled ? [`label ${at}`] : [] }))
+  syncedIs(sparks)
+  await open()
+  await tap('Sign in with Google Drive')
+  await is('synced', status, 'Synced just now')
+}
+
+for (const height of [844, 480])
+  test(`390 x ${height}: the bar is at the bottom, and a search has its whole width`, async (t) => {
+    t.after(() => resize(360, 740))
+    await resize(390, height)
+    await signInToSparks(40, false)
+    await atBottom(ROUND)
+    await atBottom(FIELD)
+    const [round, field] = [await boxOf(ROUND), await boxOf(FIELD)]
+    assert.ok(Math.abs(round.top + round.height / 2 - field.top - field.height / 2) <= 2, 'the button and the field share a line')
+    await isBigEnough('#account', ROUND, FIELD)
+    await lastSparkAbove(ROUND)
+    await lastSparkAbove(FIELD)
+    await atBottom(ROUND)
+
+    await driver.findElement(By.css('#search')).click()
+    await until('the whole width', async () => !(await isSeen(ROUND)) && (await boxOf(FIELD)).width >= 0.85 * 390)
+    await driver.findElement(By.css('#search')).sendKeys('abcdefghij klmnopqrst uvwxyzab')
+    await atBottom(FIELD)
+    await isBigEnough(FIELD, '#searchBox .Clear')
+    const cut = await js<string[]>(`const input = document.querySelector('#search')
+      const { left, right, top, height } = input.getBoundingClientRect()
+      const { paddingLeft, paddingRight } = getComputedStyle(input)
+      const from = left + parseFloat(paddingLeft) + 1
+      const to = right - parseFloat(paddingRight) - 1
+      const covered = Array.from({ length: 21 }, (_, at) => from + ((to - from) * at) / 20)
+        .filter((x) => document.elementFromPoint(x, top + height / 2) !== input)
+        .map((x) => 'covered at ' + Math.round(x))
+      return input.scrollWidth > input.clientWidth ? [...covered, 'the text is cut'] : covered`)
+    assert.deepEqual(cut, [])
+
+    await driver.findElement(By.css('#search')).sendKeys(Key.ENTER) // the keyboard goes
+    assert.equal(await isSeen(ROUND), false, 'a search left with text keeps the width')
+    await tap('Clear')
+    await js("document.querySelector('#search').blur()")
+    await until('the button back', () => isSeen(ROUND))
+
+    Object.assign(cloud, { token: 'another', signedIn: false })
+    await open()
+    await is('paused', status, 'Paused')
+    await until('Sign in again just above the bar', async () => {
+      const gap = (await boxOf(ROUND)).top - (await boxOf('#signInAgain')).bottom
+      return gap >= 0 && gap <= 24
+    })
+    await isBigEnough('#signInAgain')
+    await lastSparkAbove('#signInAgain')
+  })
+
+for (const height of [844, 480])
+  test(`390 x ${height}: the view list opens upward, inside the screen, and scrolls`, async (t) => {
+    t.after(() => resize(360, 740))
+    await resize(390, height)
+    const faults = (): Promise<string[]> =>
+      js(`const button = document.querySelector('${ROUND}').getBoundingClientRect()
+        return ${ENTRIES}.flatMap((node) => {
+          const { top, bottom, left, right, width, height } = node.getBoundingClientRect()
+          const isIn = top >= 0 && left >= 0 && right <= innerWidth && bottom <= button.top + 1
+          return [...(isIn ? [] : [node.textContent + ': outside']), ...(width >= 44 && height >= 44 ? [] : [node.textContent + ': small'])]
+        })`)
+    await signIn()
+    await openList()
+    await is('a short list', faults, [])
+    await openAccount() // a tap outside the list
+    await isBigEnough('#signOut')
+
+    await signInToSparks(40, true)
+    await openList()
+    await is(
+      'a long list',
+      () =>
+        js(`const button = document.querySelector('${ROUND}').getBoundingClientRect()
+        let list = document.querySelector('[role=group][aria-label=Labels]')
+        while (list && !(list.scrollHeight > list.clientHeight && /auto|scroll/.test(getComputedStyle(list).overflowY))) list = list.parentElement
+        if (!list) return 'does not scroll'
+        const { top, bottom, left, right } = list.getBoundingClientRect()
+        if (top < 0 || left < 0 || right > innerWidth || bottom > button.top + 1) return 'outside: ' + [top, bottom, left, right].join()
+        const entries = ${ENTRIES}
+        const isHit = (node) => {
+          const box = node.getBoundingClientRect()
+          return node.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
+        }
+        if (entries.some((node) => node.getBoundingClientRect().height < 44)) return 'an entry is small'
+        list.scrollTop = 0
+        if (!isHit(entries[0])) return 'the first is out of reach'
+        list.scrollTop = list.scrollHeight
+        return isHit(entries.at(-1)) ? 'fits' : 'the last is out of reach'`),
+      'fits'
+    )
+  })
+
+test('another view or label brings no preview from the cloud a second time', async () => {
+  await signIn()
+  for (const [group, name, expected] of [
+    ['Labels', 'news', ['Alpha']],
+    ['Views', 'Unlabeled', ['Gamma', 'Notes']],
+    ['Views', 'All', ['Alpha', 'Beta', 'Gamma', 'Notes']],
+    ['Views', 'web', ['Beta']],
+    ['Views', 'All', ['Alpha', 'Beta', 'Gamma', 'Notes']]
+  ] as const) {
+    await pick(group, name)
+    await is(name, sparks, expected)
+    await until('previews', previewsShown)
+  }
+  const previews = [...cloud.files.values()].filter((file) => file.name.startsWith('thumb-'))
+  const reads = previews.map(({ id }) => cloud.requests.filter((request) => request === `GET www.googleapis.com/drive/v3/files/${id}`).length)
+  assert.deepEqual(reads, [1, 1, 1, 1])
 })
 
 test('beside a preview of another shape, its edges carry on', async () => {
@@ -491,29 +727,42 @@ test('beside a preview of another shape, its edges carry on', async () => {
 
 // axe-core's defaults, in each state, light and dark.
 const AXE = readFileSync(new URL('../node_modules/axe-core/axe.min.js', import.meta.url), 'utf8')
-for (const theme of ['light', 'dark'])
+async function axeFindsNothing(state: string): Promise<void> {
+  await driver.executeScript(`${AXE}\nwindow.axe = axe`)
+  const found = await driver.executeAsyncScript<string[]>(`const done = arguments[arguments.length - 1]
+    window.axe.run(document, { resultTypes: ['violations'] }).then((result) =>
+      done(result.violations.map((each) => each.id + ': ' + each.nodes.map((node) => node.html.slice(0, 120)).join(' | '))))`)
+  assert.deepEqual(found, [], state)
+  assert.ok(await js('return document.scrollingElement.scrollWidth <= innerWidth'), `${state}: wider than the screen`)
+}
+const prefer = (theme: string): Promise<void> =>
+  driver.sendDevToolsCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] })
+
+for (const theme of ['light', 'dark']) {
   test(`axe finds nothing to complain about, ${theme}`, async () => {
-    const check = async (state: string): Promise<void> => {
-      await driver.executeScript(`${AXE}\nwindow.axe = axe`)
-      const found = await driver.executeAsyncScript<string[]>(`const done = arguments[arguments.length - 1]
-        window.axe.run(document, { resultTypes: ['violations'] }).then((result) =>
-          done(result.violations.map((each) => each.id + ': ' + each.nodes.map((node) => node.html.slice(0, 120)).join(' | '))))`)
-      assert.deepEqual(found, [], state)
-      assert.ok(await js('return document.scrollingElement.scrollWidth <= innerWidth'), `${state}: wider than the screen`)
-    }
-    await driver.sendDevToolsCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] })
+    await prefer(theme)
     await open()
     assert.equal(await js('return document.documentElement.dataset.theme'), theme)
-    await check('signed out')
+    await axeFindsNothing('signed out')
     await signIn()
-    await check('the sparks')
+    await axeFindsNothing('the sparks')
     await driver.findElement(By.css('#search')).sendKeys('zzz')
-    await check('no matches')
+    await axeFindsNothing('no matches')
     Object.assign(cloud, { token: 'another', signedIn: false })
     await open()
     await is('paused', status, 'Paused')
-    await check('paused')
+    await axeFindsNothing('paused')
   })
+
+  test(`axe finds nothing in the view list and the account menu, ${theme}`, async () => {
+    await prefer(theme)
+    await signIn()
+    await openList()
+    await axeFindsNothing('the view list')
+    await openAccount()
+    await axeFindsNothing('the account menu')
+  })
+}
 
 for (const name of ['Google Drive', 'OneDrive'])
   test(`too many requests leave no preview empty, ${name}`, async () => {
