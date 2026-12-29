@@ -2,7 +2,8 @@
 // in to the same account has the same FireDial. Drive holds state.json (the doc and a version that counts up with each change) and
 // one file per image, named by its id: images never change, so only missing ones move. The sites'
 // icons go together in icons.json, read again only when another browser changed it; so do the
-// offline checks in checks.json.
+// offline checks in checks.json. The previews are there a second time for the phone, small and 25 to a
+// file (small.ts): written once the sync is done, and never read here.
 //
 // Each browser keeps the doc as it last synced it (the base). A change here is pushed when the
 // version on Drive is still the one the base came from; otherwise the newer doc is pulled first
@@ -40,6 +41,8 @@ import type { Doc, LabelName, Prefs, ThumbId, ViewId, View } from './model.ts'
 import { keepSparkCommas, keepViewCommas, labelsLeft } from './older.ts'
 import { docItems, parseDoc } from './store.ts'
 import type { KeyValue, Store } from './store.ts'
+import { SmallPreviews } from './small.ts'
+import type { Shrink } from './small.ts'
 import { checksFile, iconsFile, remoteSchema, stateFile, StoredDoc, thumbName, thumbPrefix } from './remote.ts'
 
 const ROUNDS = 5 // pull-then-push rounds before giving up until the next change
@@ -271,14 +274,17 @@ export class Sync {
   private readonly drive: Drive
   private readonly now: () => number
   private readonly keep: Keep | undefined
+  private readonly small: SmallPreviews
   private queue: Promise<unknown> = Promise.resolve()
+  private waiting = 0 // tasks in the queue behind the one that runs
 
-  constructor(store: Store, kv: KeyValue, drive: Drive, now: () => number = Date.now, keep?: Keep) {
+  constructor(store: Store, kv: KeyValue, drive: Drive, now: () => number = Date.now, keep?: Keep, shrink?: Shrink) {
     this.store = store
     this.kv = kv
     this.drive = drive
     this.now = now
     this.keep = keep
+    this.small = new SmallPreviews(store, drive, shrink)
   }
 
   async state(): Promise<SyncState> {
@@ -294,12 +300,22 @@ export class Sync {
     return base.success ? parseDoc(base.data) : null
   }
 
+  // What this browser remembers of the cloud, and what it still had to write there.
+  private async forget(): Promise<void> {
+    this.small.forget()
+    await this.kv.remove(['syncBase', 'syncIcons', 'syncChecks'])
+  }
+
   // One thing at a time; network trouble ends up in the status rather than thrown.
   private serial(task: () => Promise<void>): Promise<void> {
+    this.waiting += 1
     const run = this.queue.then(async () => {
+      this.waiting -= 1
       try {
         await task()
+        await this.small.write(() => this.waiting > 0) // the sync itself is done: ok is what the page shows
       } catch (error) {
+        this.small.forget()
         if (!(await this.state()).on) return
         if (error instanceof SignInError) await this.update({ status: 'signin', problem: String(error) })
         else {
@@ -316,7 +332,7 @@ export class Sync {
   // Turns sync on. Drive empty: this browser's sparks go up. Sparks on both sides: the user picks.
   start(device: string, cloud: CloudId = 'google-drive'): Promise<void> {
     return this.serial(async () => {
-      await this.kv.remove(['syncBase', 'syncIcons', 'syncChecks'])
+      await this.forget()
       await this.kv.set({ sync: { ...parseSyncState({}), on: true, status: 'syncing', device, cloud } })
       await this.update({ email: await this.drive.email() })
       const remote = await this.fetchRemote(await this.drive.list())
@@ -345,7 +361,7 @@ export class Sync {
         if (replaced) await this.keep?.(backupName(new Date(this.now()), true), replaced)
       } catch (error) {
         console.warn('FireDial sync: no backup, so not started', error)
-        await this.kv.remove(['syncBase', 'syncIcons', 'syncChecks'])
+        await this.forget()
         await this.kv.set({ sync: { ...parseSyncState({}), problem: 'Sync not started: the backup failed' } })
         return
       }
@@ -392,7 +408,7 @@ export class Sync {
 
   stop(): Promise<void> {
     return this.serial(async () => {
-      await this.kv.remove(['syncBase', 'syncIcons', 'syncChecks'])
+      await this.forget()
       await this.kv.set({ sync: parseSyncState({}) })
     })
   }
@@ -416,7 +432,7 @@ export class Sync {
       } finally {
         await this.kv.remove('syncProgress')
       }
-      await this.kv.remove(['syncBase', 'syncIcons', 'syncChecks'])
+      await this.forget()
       await this.kv.set({ sync: parseSyncState({}) })
     })
   }
@@ -465,6 +481,7 @@ export class Sync {
     await this.syncIcons(remote.doc, remote.files)
     await this.syncChecks(remote.doc, remote.files)
     await this.update({ status: 'ok', version: remote.version, last: remote.stamp, lastPull: this.now() })
+    this.small.plan(remote.doc.sparks, remote.files, true)
   }
 
   private async iconsOnDrive(file: string, sites: ReadonlySet<string>): Promise<Map<string, string>> {
@@ -603,7 +620,8 @@ export class Sync {
         // no file: deleted from another browser, so all of it goes back
         await this.syncIcons(local, files)
         await this.syncChecks(local, files)
-        return this.update({ status: 'ok', lastPull: this.now() })
+        await this.update({ status: 'ok', lastPull: this.now() })
+        return this.small.plan(local.sparks, files)
       }
       return this.push(local, files, state)
     }
@@ -636,5 +654,6 @@ export class Sync {
     const keep = new Set([...wanted].map(thumbName))
     const unused = files.filter(({ name }) => name.startsWith(thumbPrefix()) && !keep.has(name))
     await this.drive.remove(unused.map((file) => file.id))
+    this.small.plan(local.sparks, files)
   }
 }

@@ -8,6 +8,7 @@ import firefox from 'selenium-webdriver/firefox.js'
 import { backups, cloud, EMAIL, inCloud, inSync, release, resetCloud, save, startClouds, stopClouds, titlesIn } from './clouds.ts'
 import { click, driver, edit, is, js, press, ready, seed, stored, texts, tiles, toasts, told, undo, until, visible } from './seeded.ts'
 import type { Seed } from './seeded.ts'
+import { checkSmallPreviews, smallFiles } from './small.ts'
 
 // ---- What the tests share ----
 
@@ -138,7 +139,15 @@ test('the first sync of many previews shows how far it is', async () => {
   await synced()
   await until('the card gone', async () => !(await visible('#syncCard')))
   assert.equal(inSync().filter((file) => file.name.startsWith('thumb-')).length, 12)
+  await until('the small previews', () => Promise.resolve(smallFiles().length === 1)) // written after the sync: not into the next test
 })
+
+for (const { name, id } of [
+  { name: 'Google Drive', id: 'google-drive' },
+  { name: 'OneDrive', id: 'onedrive' }
+] as const) {
+  test(`small previews for the phone go to ${name}, also where there were none yet`, () => checkSmallPreviews(driver, until, id))
+}
 
 // ---- Both sides have sparks ----
 

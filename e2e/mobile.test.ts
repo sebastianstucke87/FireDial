@@ -1035,6 +1035,66 @@ test('5,000 sparks: shown at once, and only the previews near the screen are rea
   assert.equal(await js("return document.querySelector('.Spark img') === document.querySelector('.Spark:first-child img')"), false) // given back
   assert.ok(read() < 200, `${read()} files read`)
 })
+// Files of small previews as FireDial on a computer writes them.
+function smallPreviewsOf(count: number): void {
+  for (let start = 0; start < count; start += 25) {
+    const ids = Array.from({ length: Math.min(25, count - start) }, (_, at) => `t${start + at}`)
+    save(`small-${start / 25}.json`, JSON.stringify(Object.fromEntries(ids.map((id) => [id, picture('#be123c')]))), {}, 'sync')
+  }
+}
+const readsOf = (prefix: string): string[] =>
+  cloud.requests.flatMap((request) => {
+    const name = cloud.files.get(/^GET .*\/(?:files|items)\/([^/]+)/.exec(request)?.[1] ?? '')?.name ?? ''
+    return name.startsWith(prefix) ? name : []
+  })
+const allFilled = (): Promise<boolean> =>
+  js(`const seen = [...document.querySelectorAll('.Spark')].filter((node) => { const { top, bottom } = node.getBoundingClientRect(); return bottom > 0 && top < innerHeight })
+    return seen.length > 0 && seen.every((node) => node.querySelector('img')?.complete)`)
+const toEnd = async (): Promise<void> => {
+  const end = await js<number>('return document.documentElement.scrollHeight')
+  for (let at = 0; at <= end; at += 600) {
+    await js('scrollTo(0, arguments[0])', at)
+    await until(`previews at ${at}`, allFilled)
+  }
+}
+const manySynced = (count: number): void => {
+  syncedIs(Array.from({ length: count }, (_, at) => ({ title: `Spark ${at}`, preview: picture('#0f766e') })))
+}
+
+for (const name of ['Google Drive', 'OneDrive'])
+  test(`previews further down come 25 at once, and are there offline, ${name}`, async () => {
+    manySynced(100)
+    smallPreviewsOf(100)
+    cloud.wait = 100 // else the first screen's come one after another
+    await open()
+    await tap(`Sign in with ${name}`)
+    await is('synced', status, 'Synced just now')
+    await until('the first screen', allFilled)
+    await toEnd()
+    assert.deepEqual(readsOf('small-').toSorted(), ['small-0.json', 'small-1.json', 'small-2.json', 'small-3.json'])
+    const singles = readsOf('thumb-')
+    assert.ok(singles.length > 0 && singles.length <= 14, `${singles.length} read by themselves`)
+    connection(false)
+    await open()
+    await is('offline', status, 'Offline')
+    await toEnd()
+  })
+
+test('files of small previews that are missing, broken or incomplete, or too many requests, leave no preview empty', async () => {
+  manySynced(100)
+  smallPreviewsOf(100)
+  save('small-1.json', '{', {}, 'sync')
+  save('small-2.json', JSON.stringify({ t50: picture('#be123c'), t51: 'data:text/html,x' }), {}, 'sync')
+  for (const { id, name } of cloud.files.values()) if (name === 'small-3.json') cloud.files.delete(id)
+  cloud.busy = 14
+  await open()
+  await tap('Sign in with Google Drive')
+  await is('synced', status, 'Synced just now')
+  await toEnd()
+  assert.equal(new Set(readsOf('small-')).size, 3)
+  assert.equal(cloud.busy, 0)
+})
+
 async function signInToMany(): Promise<void> {
   await open()
   await tap('Sign in with Google Drive')

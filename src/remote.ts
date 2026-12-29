@@ -2,7 +2,7 @@
 
 import * as z from 'zod/mini'
 
-import type { ThumbId } from './model.ts'
+import type { SparkId, ThumbId } from './model.ts'
 
 export function stateFile(): string {
   return 'state.json'
@@ -18,6 +18,13 @@ export function checksFile(): string {
 }
 export function thumbName(id: ThumbId): string {
   return `${thumbPrefix()}${id}`
+}
+export function smallPrefix(): string {
+  return 'small-'
+}
+// The previews once more, small ones for the phone, 25 sparks to a file: each file takes the cloud about a second.
+export function smallName(id: SparkId): string {
+  return `${smallPrefix()}${Math.floor(id / 25)}.json`
 }
 
 export const StoredDoc = z.record(z.string(), z.unknown())

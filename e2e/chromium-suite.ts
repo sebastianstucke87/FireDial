@@ -23,7 +23,9 @@ import {
   restore
 } from './checks.ts'
 import { startChromium, until as untilIn } from './chromium.ts'
+import { startClouds, stopClouds } from './clouds.ts'
 import type { Chromium } from './chromium.ts'
+import { checkSmallPreviews } from './small.ts'
 
 // name: the browser as the test titles call it.
 export function chromiumTests(browser: Chromium, name: string): void {
@@ -162,8 +164,8 @@ export function chromiumTests(browser: Chromium, name: string): void {
   })
 
   // A browser of its own, with site access, for a check that restores its own sparks.
-  async function withOwn(check: typeof checkSidebar): Promise<void> {
-    const own = await startChromium(browser, { access: true })
+  async function withOwn(check: typeof checkSidebar, proxy = 0): Promise<void> {
+    const own = await startChromium(browser, { access: true, proxy })
     try {
       await own.driver.manage().window().setRect({ width: 1400, height: 900 })
       await own.driver.get(own.newtab)
@@ -206,6 +208,18 @@ export function chromiumTests(browser: Chromium, name: string): void {
       await shown('the filter', async () => (await filter('Preview')).includes('#sharpen'))
       await shown('the icon without a filter', async () => (await filter('Icon')) === 'none') // one look: a tile may be drawn anew
     }))
+
+  test(`${name} writes small previews for the phone, to Google Drive and to OneDrive`, async () => {
+    const port = await startClouds()
+    try {
+      await withOwn(async (own, shown) => {
+        await checkSmallPreviews(own, shown, 'google-drive')
+        await checkSmallPreviews(own, shown, 'onedrive')
+      }, port)
+    } finally {
+      stopClouds()
+    }
+  })
 
   // Runs code in the extension's background worker, over the DevTools protocol: WebDriver can't.
   async function inBackground(expression: string): Promise<unknown> {
