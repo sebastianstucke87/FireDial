@@ -29,6 +29,18 @@ export async function readImage(response: Response, max: number = LIMITS.imageBy
   return new Blob(chunks, { type: (response.headers.get('Content-Type') ?? '').replace(/;.*/, '').trim() })
 }
 
+// The sizes to draw an image in, one from the other, until it's max wide. Halved down to under twice
+// the width first: drawn in one go, text gets jagged. A narrower one is drawn once, as large as it is.
+export function shrinkSizes(width: number, height: number, max: number): { width: number; height: number }[] {
+  const sizes: { width: number; height: number }[] = []
+  for (let half = { width, height }; half.width > max * 2;) {
+    half = { width: Math.round(half.width / 2), height: Math.round(half.height / 2) }
+    sizes.push(half)
+  }
+  const last = Math.min(width, max)
+  return [...sizes, { width: last, height: Math.round((height * last) / width) }]
+}
+
 // Workers have no FileReader everywhere, so by hand. In chunks: spreading a whole image overflows the stack.
 export async function blobToDataUrl(blob: Blob): Promise<string> {
   const bytes = new Uint8Array(await blob.arrayBuffer())
