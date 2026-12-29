@@ -15,11 +15,13 @@ function setUp(): {
   asked: number[]
   unwanted: Set<number>
   first: Set<number>
+  coming: Set<number>
   end: (item: number, error?: Error) => Promise<unknown>
 } {
   const asked: number[] = []
   const unwanted = new Set<number>()
   const first = new Set<number>()
+  const coming = new Set<number>()
   const open = new Map<number, (error?: Error) => void>()
   const queue = new Queue<number>({
     read: (item) => {
@@ -32,13 +34,14 @@ function setUp(): {
       })
     },
     isWanted: (item) => !unwanted.has(item),
-    isFirst: (item) => first.has(item)
+    isFirst: (item) => first.has(item),
+    isComing: (item) => coming.has(item)
   })
   const end = (item: number, error?: Error): Promise<unknown> => {
     ;(open.get(item) ?? assert.fail(`${item} isn't being read`))(error)
     return tick()
   }
-  return { queue, asked, unwanted, first, end }
+  return { queue, asked, unwanted, first, coming, end }
 }
 const full = Array.from({ length: AT_ONCE }, (_, at) => at)
 
@@ -61,6 +64,19 @@ test('one that waits or is being read is not asked twice; one scrolled past is n
   unwanted.clear()
   queue.add(0)
   assert.equal(asked.at(-1), 0)
+})
+
+test('one that comes with another waits without taking a place, also on the screen', async () => {
+  const { queue, asked, first, coming, end } = setUp()
+  first.add(100)
+  coming.add(100).add(101)
+  for (const item of [100, 101, 102]) queue.add(item)
+  assert.deepEqual(asked, [102])
+  await end(102)
+  assert.deepEqual(asked, [102])
+  coming.clear()
+  queue.next()
+  assert.deepEqual(asked, [102, 100, 101])
 })
 
 test('too many requests or no connection: asked again after a pause, longer each time', async () => {

@@ -5,7 +5,8 @@ import { hostOf, letterOf } from '../contents.ts'
 import { originOf } from '../icons.ts'
 import { isStoredImage } from '../images.ts'
 import { accentOf, isBlocked } from '../model.ts'
-import type { Prefs, Spark, SparkId } from '../model.ts'
+import type { Prefs, Spark, SparkId, ThumbId } from '../model.ts'
+import { smallName } from '../remote.ts'
 import { textOn } from '../color.ts'
 import { el } from '../ui/dom.ts'
 import { readFill, showFill, SMALL_IMAGE } from '../ui/preview.ts'
@@ -13,9 +14,10 @@ import { showToast } from '../ui/toast.ts'
 import { Queue } from './queue.ts'
 import type { Reader, Synced } from './reader.ts'
 
-type Previews = Pick<Reader, 'keptPreview' | 'preview'>
+type Previews = Pick<Reader, 'keptPreview' | 'preview' | 'hasSmall' | 'readSmall' | 'isReadingSmall'>
 
 const TOAST_TIME = 6000 // ms
+const ENOUGH = 4 // previews wanted of one file, so that reading all 25 pays off: a view may have its sparks from anywhere
 
 interface Tile {
   spark: Spark
@@ -32,18 +34,32 @@ export class Grid {
   private readonly previews: Previews
   private tiles = new Map<SparkId, Tile>() // of every spark, on the page or not
   private readonly byBox = new Map<Element, Tile>()
+  private readonly ahead = new Set<Tile>() // those the user may soon scroll to: files of small previews are read for them
+  private asked: Promise<unknown> = Promise.resolve() // what the phone has was looked up for all tiles so far
   private readonly queue = new Queue<Tile>({
     read: (tile) => this.load(tile),
-    isWanted: (tile) => tile.isNear && !tile.isFilled,
-    isFirst: (tile) => isOnScreen(tile.node)
+    isWanted: (tile) => (tile.isNear ? !tile.isFilled : this.isSmallWorth(tile)),
+    isFirst: (tile) => isOnScreen(tile.node),
+    isComing: (tile) => this.previews.isReadingSmall(tile.spark.id)
   })
   private readonly watcher = new IntersectionObserver(
     (entries) => {
-      // those on the screen are asked for first
-      const sorted = entries.toSorted((a, b) => Number(isOnScreen(b.target)) - Number(isOnScreen(a.target)))
-      for (const { target, isIntersecting } of sorted) this.moved(target, isIntersecting)
+      this.ask(entries.flatMap(({ target, isIntersecting }) => this.moved(target, isIntersecting) ?? []))
     },
     { rootMargin: '100% 0px' } // a screen ahead and one behind
+  )
+  private readonly farWatcher = new IntersectionObserver(
+    (entries) => {
+      const tiles = entries.flatMap(({ target, isIntersecting }) => {
+        const tile = this.byBox.get(target)
+        if (tile && isIntersecting) return tile
+        if (tile) this.ahead.delete(tile)
+        return []
+      })
+      for (const tile of tiles) this.ahead.add(tile)
+      this.ask(tiles.filter((tile) => !tile.isNear && this.isSmallWorth(tile)))
+    },
+    { rootMargin: '500% 0px' } // a file takes about a second, and a quick finger 4 screens in it
   )
 
   constructor(previews: Previews) {
@@ -67,7 +83,9 @@ export class Grid {
     for (const tile of before.values()) {
       const { node } = tile
       tile.isNear = false // not read any more
+      this.ahead.delete(tile)
       this.watcher.unobserve(node)
+      this.farWatcher.unobserve(node)
       this.byBox.delete(node)
     }
   }
@@ -83,7 +101,7 @@ export class Grid {
 
   // Previews that couldn't be read before, now that the cloud answers again.
   retry(): void {
-    for (const tile of this.tiles.values()) if (tile.isNear && !tile.isFilled) this.ask(tile)
+    this.ask([...this.ahead].filter((tile) => !tile.isFilled))
   }
 
   private tile(spark: Spark, icon: string, key: string, prefs: Prefs): Tile {
@@ -93,40 +111,72 @@ export class Grid {
     const tile: Tile = { spark, node, box, key, icon, isNear: false, isFilled: false }
     this.byBox.set(node, tile)
     this.watcher.observe(node)
+    this.farWatcher.observe(node)
     return tile
   }
 
-  private moved(target: Element, isNear: boolean): void {
+  // The tile, if it needs its preview now.
+  private moved(target: Element, isNear: boolean): Tile | undefined {
     const tile = this.byBox.get(target)
-    if (!tile) return
+    if (!tile) return undefined
     tile.isNear = isNear
-    if (isNear) this.ask(tile)
-    else {
-      tile.isFilled = false
-      tile.box.replaceChildren()
-    }
+    if (isNear) return tile
+    tile.isFilled = false
+    tile.box.replaceChildren()
+    return undefined
   }
 
   // What the phone has doesn't wait in line behind what the cloud has to send.
-  private ask(tile: Tile): void {
-    const { thumb } = tile.spark
-    if (thumb === null) {
-      this.fill(tile, '')
-      return
-    }
-    void this.previews.keptPreview(thumb).then((src) => {
-      if (!tile.isNear) return
-      if (src) this.fill(tile, src)
-      else this.queue.add(tile)
+  // The others line up, those on the screen first: else a file would be read before them. The phone, and the two
+  // watchers, answer in any order.
+  private ask(asked: readonly Tile[]): void {
+    const tiles = asked.toSorted((a, b) => Number(isOnScreen(b.node)) - Number(isOnScreen(a.node)))
+    const kept = Promise.all(tiles.map((tile) => this.fillKept(tile)))
+    this.asked = this.asked.then(async () => {
+      const isKept = await kept
+      for (const [at, tile] of tiles.entries()) if (!isKept[at]) this.queue.add(tile)
     })
   }
 
+  // false: the phone doesn't have its preview.
+  private async fillKept(tile: Tile): Promise<boolean> {
+    const { thumb } = tile.spark
+    const src = thumb === null ? '' : await this.previews.keptPreview(thumb)
+    if (thumb !== null && !src) return false
+    if (tile.isNear) this.fill(tile, src)
+    return true
+  }
+
+  // The tiles whose small previews are in the same file.
+  private sharing({ spark }: Tile): Tile[] {
+    const name = smallName(spark.id)
+    return [...this.ahead].filter((other) => other.spark.thumb !== null && smallName(other.spark.id) === name)
+  }
+
+  private isSmallWorth(tile: Tile): boolean {
+    return this.previews.hasSmall(tile.spark.id) && this.sharing(tile).length >= ENOUGH
+  }
+
+  private async loadSmall(tile: Tile, thumb: ThumbId): Promise<void> {
+    try {
+      await this.previews.readSmall(tile.spark.id, thumb)
+      this.queue.next()
+    } catch (error) {
+      for (const other of this.sharing(tile)) if (other.isNear && !other.isFilled) this.fill(other, '') // they waited for it too
+      throw error
+    }
+  }
+
+  // On the screen already, a preview is read by itself, the fastest way to one; else with those of its file.
   // Failed, the icon or letter stands in; the page's status says why.
   private async load(tile: Tile): Promise<void> {
     const { thumb } = tile.spark
     let src = ''
     try {
-      if (thumb !== null) src = await this.previews.preview(thumb)
+      if (thumb !== null) {
+        if (!isOnScreen(tile.node) && this.isSmallWorth(tile)) await this.loadSmall(tile, thumb)
+        if (tile.isNear) src = await this.previews.preview(thumb)
+      }
     } finally {
       if (tile.isNear) this.fill(tile, src)
     }
