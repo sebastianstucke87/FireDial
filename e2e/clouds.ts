@@ -23,6 +23,7 @@ interface CloudFile {
 interface Cloud {
   files: Map<string, CloudFile>
   nextId: number
+  email: string // of the account signed in to
   token: string // the one that counts; another gets a 401
   signedIn: boolean // the account answers without asking the user
   noFrames: boolean // the browser keeps the account's cookies from a hidden frame
@@ -45,6 +46,7 @@ export const cloud: Cloud = {
   files: new Map<string, CloudFile>(),
   nextId: 1,
   token: '',
+  email: EMAIL,
   signedIn: true,
   noFrames: false,
   neverWorks: false,
@@ -67,7 +69,7 @@ export function resetCloud(): void {
   cloud.files.clear()
   cloud.log.length = 0
   cloud.requests.length = 0
-  Object.assign(cloud, { token: '', signedIn: true, noFrames: false, neverWorks: false, slowFrames: 0, slowTrips: 0 })
+  Object.assign(cloud, { token: '', email: EMAIL, signedIn: true, noFrames: false, neverWorks: false, slowFrames: 0, slowTrips: 0 })
   Object.assign(cloud, { isDown: false, wait: 0, line: 0, busy: 0, failsBackup: false, closesWindow: false, holdsAll: false })
 }
 export function release(): void {
@@ -160,7 +162,7 @@ function isBusy(file: CloudFile | undefined): boolean {
 async function googleDrive(request: IncomingMessage, url: URL, body: string, response: ServerResponse): Promise<void> {
   const id = decodeURIComponent(/\/files\/([^/]+)$/.exec(url.pathname)?.[1] ?? '')
   const shown = (file: CloudFile): Json => ({ id: file.id, name: file.name, appProperties: file.props })
-  if (url.pathname.endsWith('/about')) return answer(response, 200, { user: { emailAddress: EMAIL } })
+  if (url.pathname.endsWith('/about')) return answer(response, 200, { user: { emailAddress: cloud.email } })
   if (url.pathname.startsWith('/batch/')) {
     const ids = [...body.matchAll(/^DELETE \/drive\/v3\/files\/(\S+)/gm)].map((match) => decodeURIComponent(match[1] ?? ''))
     await pass()
@@ -191,7 +193,7 @@ async function googleDrive(request: IncomingMessage, url: URL, body: string, res
 async function oneDrive(request: IncomingMessage, url: URL, body: string, response: ServerResponse): Promise<void> {
   const path = decodeURIComponent(url.pathname)
   const shown = (file: CloudFile): Json => ({ id: file.id, name: file.name, file: {}, description: JSON.stringify(file.props).replaceAll('"', '&quot;') })
-  if (path.endsWith('/me')) return answer(response, 200, { mail: EMAIL })
+  if (path.endsWith('/me')) return answer(response, 200, { mail: cloud.email })
   if (path.endsWith('/$batch')) {
     const { requests } = parse(body)
     assert.ok(Array.isArray(requests))
