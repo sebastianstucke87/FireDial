@@ -6,10 +6,11 @@
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { SyntaxKind } from 'typescript/unstable/ast'
-import type { Expression, Node, SourceFile } from 'typescript/unstable/ast'
-import * as is from 'typescript/unstable/ast/is'
-import { API } from 'typescript/unstable/sync'
+import { SyntaxKind } from 'typescript/ast'
+import type { Expression, Node, SourceFile } from 'typescript/ast'
+import * as is from 'typescript/ast/is'
+import { serverFS } from 'typescript/fs'
+import { API } from 'typescript/sync'
 
 const root = process.cwd().replaceAll('\\', '/')
 const folder = process.argv[2] ?? 'src'
@@ -144,13 +145,20 @@ const api = new API({
   fs: {
     readFile: (file) => {
       const path = file.replaceAll('\\', '/')
-      if (!path.toLowerCase().startsWith(`${root.toLowerCase()}/src/`)) return undefined
+      if (!path.toLowerCase().startsWith(`${root.toLowerCase()}/src/`)) return serverFS.useOS
       const other = resolve(folder, path.slice(root.length + 5))
-      return existsSync(other) ? readFileSync(other, 'utf8') : undefined
-    }
+      return existsSync(other) ? readFileSync(other, 'utf8') : serverFS.useOS
+    },
+    directoryExists: serverFS.useOS,
+    fileExists: serverFS.useOS,
+    getAccessibleEntries: serverFS.useOS,
+    realpath: serverFS.useOS,
+    stat: serverFS.useOS,
+    writeFile: serverFS.error,
+    removeFile: serverFS.error
   }
 })
-const project = api.updateSnapshot({ openProjects: ['tsconfig.json'] }).getProjects()[0]
+const project = api.createSnapshot({ openProjects: ['tsconfig.json'] }).getProjects()[0]
 if (!project) throw new Error('no project')
 const files = sources.map((name) => {
   const file = project.program.getSourceFile(`${root}/src/${name}`)
@@ -330,15 +338,9 @@ function isOwn(node: Node): boolean {
   return false
 }
 
-const typeOf = (node: Node): string => {
-  const type = project.checker.getTypeAtLocation(node)
-  return type === undefined ? '' : project.checker.typeToString(type)
-}
+const typeOf = (node: Node): string => project.checker.typeToString(project.checker.getTypeAtLocation(node))
 
-const isCount = (node: Node): boolean => {
-  const type = project.checker.getTypeAtLocation(node)
-  return type !== undefined && /^(number|boolean|\d+|"[^"]*")( \| (number|boolean|\d+|"[^"]*"))*$/.test(project.checker.typeToString(type))
-}
+const isCount = (node: Node): boolean => /^(number|boolean|\d+|"[^"]*")( \| (number|boolean|\d+|"[^"]*"))*$/.test(typeOf(node))
 
 // What notifications say, and what a finished step says.
 const notices: Expression[] = []
