@@ -3,7 +3,7 @@ import { beforeEach, test } from 'vitest'
 
 import { cloudFor, currentDrive, deviceName } from './cloud.ts'
 import type { CloudId } from './drive.ts'
-import { GoogleDrive } from './drive.ts'
+import { GoogleDrive, OfflineError, SignInError } from './drive.ts'
 import { OneDrive } from './onedrive.ts'
 
 // The requests made, and what the browser's sign-in window was asked.
@@ -11,11 +11,17 @@ const requests: { url: string; method: string }[] = []
 const signIns: string[] = []
 let stored: Record<string, unknown> = {}
 let os = 'win'
+let email = 'a@example.com' // of the account signed in to
+let isDown = false
+let expired = '' // a token that no longer counts
 
 beforeEach(() => {
   requests.length = 0
   signIns.length = 0
   stored = { syncToken: 'tok' }
+  email = 'a@example.com'
+  isDown = false
+  expired = ''
 })
 
 Object.defineProperty(navigator, 'onLine', { value: true, configurable: true })
@@ -47,8 +53,11 @@ Object.assign(globalThis, {
   fetch: (input: string | URL | Request, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
     requests.push({ url, method: init?.method ?? 'GET' })
+    if (isDown) return Promise.reject(new TypeError('no connection'))
+    if (expired && new Headers(init?.headers).get('Authorization') === `Bearer ${expired}`) return Promise.resolve(new Response('', { status: 401 }))
     if (url.endsWith('$batch')) return Promise.resolve(new Response(JSON.stringify({ responses: [{ id: '0', status: 204 }] })))
-    if (url.includes('/me?')) return Promise.resolve(new Response(JSON.stringify({ mail: 'a@example.com' })))
+    if (url.includes('/me?')) return Promise.resolve(new Response(JSON.stringify({ mail: email })))
+    if (url.includes('/about?')) return Promise.resolve(new Response(JSON.stringify({ user: { emailAddress: email } })))
     return Promise.resolve(new Response(JSON.stringify({ id: 'x', name: 'n', value: [], files: [] })))
   }
 })
@@ -76,6 +85,42 @@ test('signing in goes to the sign-in of each cloud, with the account as a hint',
   assert.equal(google.searchParams.get('login_hint'), null)
   assert.equal(stored['syncToken'], 'new')
 })
+
+for (const id of ['google-drive', 'onedrive'] satisfies CloudId[]) {
+  test(`${id}: signing in again keeps the token only for the account sync uses`, async () => {
+    email = 'other@example.com'
+    await assert.rejects(cloudFor(id).signIn(true, 'a@example.com'), SignInError)
+    assert.equal(stored['syncToken'], 'tok', 'of another account')
+    isDown = true
+    await assert.rejects(cloudFor(id).signIn(true, 'a@example.com'), OfflineError)
+    assert.equal(stored['syncToken'], 'tok', 'whose it is stays open')
+    isDown = false
+    expired = 'new'
+    await assert.rejects(cloudFor(id).signIn(true, 'a@example.com'), SignInError)
+    assert.equal(stored['syncToken'], 'tok', 'the cloud refuses it')
+    expired = ''
+    email = 'A@Example.com'
+    assert.equal(await cloudFor(id).signIn(true, 'a@example.com'), 'new')
+    assert.equal(stored['syncToken'], 'new', 'the same, written another way')
+  })
+
+  test(`${id}: the first sign-in takes any account`, async () => {
+    email = 'other@example.com'
+    assert.equal(await cloudFor(id).signIn(true), 'new')
+    assert.deepEqual(requests, [])
+  })
+
+  test(`${id}: a token renewed for another account reads and writes nothing`, async () => {
+    expired = 'tok'
+    email = 'other@example.com'
+    const drive = cloudFor(id).drive(() => Promise.resolve('a@example.com'))
+    await assert.rejects(drive.list(), SignInError)
+    await assert.rejects(drive.create('c', 'body'), SignInError)
+    const tried = requests.filter(({ url }) => !/\/me\?|\/about\?/.test(url))
+    assert.equal(tried.length, 2, 'once each, with the token that ran out')
+    assert.equal(stored['syncToken'], 'tok')
+  })
+}
 
 test('OneDrive access is only forgotten; Google takes it back too', async () => {
   await cloudFor('onedrive').revokeAccess()

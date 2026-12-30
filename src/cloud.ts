@@ -7,6 +7,7 @@ import { GoogleDrive } from './drive.ts'
 import { GOOGLE, revokeGoogle } from './google.ts'
 import { MICROSOFT } from './microsoft.ts'
 import { forgetToken, signIn, tokenAuth } from './oauth.ts'
+import type { Account } from './oauth.ts'
 import { OneDrive } from './onedrive.ts'
 
 export interface Cloud {
@@ -20,19 +21,21 @@ export interface Cloud {
 
 export function cloudFor(id: CloudId): Cloud {
   if (id === 'onedrive') {
+    const account: Account = { provider: MICROSOFT, drive: (auth) => new OneDrive(auth) }
     return {
       id,
       name: 'OneDrive',
-      drive: (hint) => new OneDrive(tokenAuth(MICROSOFT, hint)),
-      signIn: (interactive, hint) => signIn(MICROSOFT, interactive, hint),
+      drive: (hint) => new OneDrive(tokenAuth(account, hint)),
+      signIn: (interactive, hint) => signIn(account, interactive, hint),
       revokeAccess: forgetToken // the user takes it back at Microsoft: see microsoft.ts
     }
   }
+  const account: Account = { provider: GOOGLE, drive: (auth) => new GoogleDrive(auth) }
   return {
     id,
     name: 'Google Drive',
-    drive: (hint) => new GoogleDrive(tokenAuth(GOOGLE, hint)),
-    signIn: (interactive, hint) => signIn(GOOGLE, interactive, hint),
+    drive: (hint) => new GoogleDrive(tokenAuth(account, hint)),
+    signIn: (interactive, hint) => signIn(account, interactive, hint),
     revokeAccess: revokeGoogle
   }
 }
