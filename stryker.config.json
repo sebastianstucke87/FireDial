@@ -5,6 +5,8 @@
   "mutate": [
     "src/*.ts",
     "!src/*.test.ts",
+    "src/sync/*.ts",
+    "!src/sync/*.test.ts",
     "src/browser/*.ts",
     "!src/browser/*.test.ts",
     "src/mobile/{copy,pick,queue,reader,signin}.ts",
