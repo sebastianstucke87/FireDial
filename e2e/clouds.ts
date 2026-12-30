@@ -30,6 +30,8 @@ interface Cloud {
   slowFrames: number // ms a sign-in in a hidden frame takes
   slowTrips: number // ms one without a tap takes in the page itself
   isDown: boolean // no connection
+  wait: number // ms until a download begins
+  line: number // bytes a second for all downloads together; 0: no limit
   busy: number // so many downloads of previews get a 429
   failsBackup: boolean
   closesWindow: boolean // the sign-in page waits for the user
@@ -49,6 +51,8 @@ export const cloud: Cloud = {
   slowFrames: 0,
   slowTrips: 0,
   isDown: false,
+  wait: 0,
+  line: 0,
   busy: 0,
   failsBackup: false,
   closesWindow: false,
@@ -64,7 +68,7 @@ export function resetCloud(): void {
   cloud.log.length = 0
   cloud.requests.length = 0
   Object.assign(cloud, { token: '', signedIn: true, noFrames: false, neverWorks: false, slowFrames: 0, slowTrips: 0 })
-  Object.assign(cloud, { isDown: false, busy: 0, failsBackup: false, closesWindow: false, holdsAll: false })
+  Object.assign(cloud, { isDown: false, wait: 0, line: 0, busy: 0, failsBackup: false, closesWindow: false, holdsAll: false })
 }
 export function release(): void {
   const held = cloud.held ?? []
@@ -129,8 +133,26 @@ async function signInPage(url: URL, response: ServerResponse, isFrame: boolean):
   return answer(response, 302, '', { location: back.href })
 }
 
+// A file's content after cloud.wait, over a line all downloads share: a piece of each in turn.
+const LATE = 30 // ms a timer may come late, made up for by the next piece
+let lineFree = 0 // when it has sent all it was given
+async function download(response: ServerResponse, content: string): Promise<void> {
+  await setTimeout(cloud.wait)
+  if (!cloud.line) return answer(response, 200, content)
+  response.writeHead(200, { 'access-control-allow-origin': '*' })
+  const bytes = Buffer.from(content)
+  for (let at = 0; at < bytes.length; at += 8192) {
+    const piece = bytes.subarray(at, at + 8192)
+    lineFree = Math.max(lineFree, performance.now() - LATE) + (piece.length / cloud.line) * 1000
+    const ahead = lineFree - performance.now()
+    if (ahead > 0) await setTimeout(ahead)
+    response.write(piece)
+  }
+  response.end()
+}
+
 function isBusy(file: CloudFile | undefined): boolean {
-  if (!cloud.busy || !file?.name.startsWith('thumb-')) return false
+  if (!cloud.busy || !/^(thumb|small)-/.test(file?.name ?? '')) return false
   cloud.busy -= 1
   return true
 }
@@ -160,7 +182,7 @@ async function googleDrive(request: IncomingMessage, url: URL, body: string, res
     return answer(response, 200, shown(file))
   }
   if (id && isBusy(cloud.files.get(id))) return answer(response, 429)
-  if (id) return answer(response, 200, cloud.files.get(id)?.content ?? '')
+  if (id) return download(response, cloud.files.get(id)?.content ?? '')
   if (request.method === 'POST') return answer(response, 200, { id: 'folder', name: 'FireDial' })
   if (url.searchParams.get('spaces') === 'drive') return answer(response, 200, { files: [] })
   return answer(response, 200, { files: inSync().map(shown) })
@@ -188,7 +210,7 @@ async function oneDrive(request: IncomingMessage, url: URL, body: string, respon
   }
   const file = cloud.files.get(/\/items\/([^/]+)/.exec(path)?.[1] ?? '')
   if (!file) return answer(response, 404)
-  if (request.method === 'GET') return isBusy(file) ? answer(response, 429) : answer(response, 200, file.content)
+  if (request.method === 'GET') return isBusy(file) ? answer(response, 429) : download(response, file.content)
   if (request.method === 'PUT') save(file.name, body, {}, 'sync')
   else file.props = propsOf(parse(String(parse(body)['description'])))
   return answer(response, 200, shown(file))

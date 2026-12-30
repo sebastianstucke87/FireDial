@@ -1,9 +1,11 @@
 // Reads what FireDial synced from the user's cloud into the phone's copy.
 
+import { OfflineError, SignInError } from '../drive.ts'
 import { iconsFrom, sitesOf } from '../icons.ts'
 import { isStoredImage } from '../images.ts'
-import type { Doc, ThumbId } from '../model.ts'
-import { iconsFile, remoteSchema, stateFile, thumbName } from '../remote.ts'
+import { isThumbId } from '../model.ts'
+import type { Doc, SparkId, ThumbId } from '../model.ts'
+import { iconsFile, remoteSchema, smallName, stateFile, thumbName } from '../remote.ts'
 import { parseDoc } from '../store.ts'
 import type { DriveFile } from '../drive.ts'
 import type { ReadOnlyDrive } from './clouds.ts'
@@ -24,7 +26,10 @@ export class Reader {
   private readonly drive: ReadOnlyDrive
   private readonly copy: Copy
   private readonly now: () => number
-  private files: ReadonlyMap<string, DriveFile> = new Map() // by name, as of the last refresh
+  private files = new Map<string, DriveFile>() // by name, as of the last refresh
+  private used: ReadonlySet<ThumbId> = new Set() // the previews sparks have, as of then
+  private readonly smallOnes = new Map<string, Promise<void>>() // files of small previews being read, by name
+  private readonly smallRead = new Set<string>() // those read since the page opened
 
   constructor(drive: ReadOnlyDrive, copy: Copy, now: () => number = Date.now) {
     this.drive = drive
@@ -51,7 +56,8 @@ export class Reader {
     const state = await this.state(file)
     const result = synced(state, await this.icons())
     await this.copy.saveState(state)
-    await this.copy.keepPreviews(new Set(result.doc.sparks.flatMap(({ thumb }) => thumb ?? [])))
+    this.used = new Set(result.doc.sparks.flatMap(({ thumb }) => thumb ?? []))
+    await this.copy.keepPreviews(this.used)
     return result
   }
 
@@ -97,6 +103,47 @@ export class Reader {
     if (!isStoredImage(src)) return ''
     await this.copy.savePreview(id, src).catch(() => undefined) // the phone is full: shown all the same
     return src
+  }
+
+  // There is a file of small previews with this spark's, perhaps, and it wasn't read yet.
+  hasSmall(spark: SparkId): boolean {
+    const name = smallName(spark)
+    return this.files.has(name) && !this.smallRead.has(name)
+  }
+
+  isReadingSmall(spark: SparkId): boolean {
+    return this.smallOnes.has(smallName(spark))
+  }
+
+  // Brings the file of small previews this spark's is in to the phone, once: what isn't in it then is read by itself.
+  readSmall(spark: SparkId, id: ThumbId): Promise<void> {
+    const name = smallName(spark)
+    const file = this.files.get(name)
+    if (!file || this.smallRead.has(name)) return Promise.resolve()
+    const known = this.smallOnes.get(name)
+    if (known) return known
+    const reading = this.saveSmall(file, id).finally(() => this.smallOnes.delete(name))
+    this.smallOnes.set(name, reading)
+    return reading
+  }
+
+  private async saveSmall(file: DriveFile, wanted: ThumbId): Promise<void> {
+    if (await this.keptPreview(wanted)) return
+    let images: unknown = null
+    try {
+      images = JSON.parse(await this.drive.read(file.id))
+    } catch (error) {
+      if (error instanceof SignInError) this.files.delete(file.name) // until the next refresh
+      if (error instanceof OfflineError || error instanceof SignInError) throw error // else as if it were empty
+    }
+    this.smallRead.add(file.name)
+    await Promise.all(Object.entries(images ?? {}).map(([id, src]) => this.saveNew(id, src)))
+  }
+
+  // One the phone has stays: it may be the larger one.
+  private async saveNew(id: string, src: unknown): Promise<void> {
+    if (!isThumbId(id) || !this.used.has(id) || typeof src !== 'string' || !isStoredImage(src)) return
+    if (!(await this.keptPreview(id))) await this.copy.savePreview(id, src).catch(() => undefined)
   }
 }
 

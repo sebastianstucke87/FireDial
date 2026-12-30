@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
 
+import { OfflineError, SignInError } from '../drive.ts'
 import type { DriveFile } from '../drive.ts'
-import { ThumbId } from '../model.ts'
+import { SparkId, ThumbId } from '../model.ts'
 import type { ReadOnlyDrive } from './clouds.ts'
 import { Copy } from './copy.ts'
 import type { Shelf } from './copy.ts'
@@ -10,7 +11,9 @@ import { Reader } from './reader.ts'
 
 const IMAGE = 'data:image/png;base64,AAAA'
 const ICON = 'data:image/png;base64,BBBB'
+const SMALL = 'data:image/webp;base64,CCCC'
 const id = (name: string): ThumbId => ThumbId.parse(name)
+const spark = (at: number): SparkId => SparkId.parse(at)
 
 class MemoryShelf implements Shelf {
   readonly data = new Map<string, unknown>()
@@ -33,6 +36,7 @@ class MemoryShelf implements Shelf {
 class Cloud implements ReadOnlyDrive {
   files: (DriveFile & { content: string })[] = []
   reads: string[] = []
+  fails: Error | null = null
   put(name: string, content: string, props: Record<string, string> = {}, fileId = name): void {
     this.files = [...this.files.filter((file) => file.id !== fileId), { id: fileId, name, content, props }]
   }
@@ -40,11 +44,18 @@ class Cloud implements ReadOnlyDrive {
     const sparks = titles.map((title, at) => ({ id: at, title, url: `https://${title}.example/x`, labels: [], thumb }))
     this.put('state.json', JSON.stringify({ version: 1, doc: { sparks, views: [], prefs: {} } }), { version })
   }
+  // Sparks 0, 1, … with these previews.
+  withPreviews(...thumbs: string[]): void {
+    const sparks = thumbs.map((thumb, at) => ({ id: at, title: thumb, url: `https://${thumb}.example/x`, labels: [], thumb }))
+    this.put('state.json', JSON.stringify({ version: 1, doc: { sparks, views: [], prefs: {} } }), { version: '1' })
+    for (const thumb of thumbs) this.put(`thumb-${thumb}`, IMAGE)
+  }
   list(): Promise<DriveFile[]> {
     return Promise.resolve(this.files.map(({ id: fileId, name, props }) => ({ id: fileId, name, props })))
   }
   read(fileId: string): Promise<string> {
     this.reads.push(fileId)
+    if (this.fails) return Promise.reject(this.fails)
     return Promise.resolve(this.files.find((file) => file.id === fileId)?.content ?? assert.fail(`no file ${fileId}`))
   }
   email(): Promise<string> {
@@ -205,4 +216,102 @@ test('anything else on the shelf counts as nothing', async () => {
   assert.equal(await reader.kept(), null)
   assert.equal(await reader.preview(id('t')), '')
   assert.equal(await reader.preview(id('n')), '')
+})
+
+// ---- Small previews, 25 sparks to a file ----
+
+const previewsOn = (shelf: MemoryShelf): [string, unknown][] =>
+  [...shelf.data].filter(([key]) => key.startsWith('preview:')).toSorted(([a], [b]) => a.localeCompare(b))
+
+test('one file brings the small previews of all its sparks to the phone, and is read once', async () => {
+  const { cloud, shelf, reader } = setUp()
+  cloud.withPreviews('a', 'b', 'c', 'd', 'e')
+  cloud.put('small-0.json', JSON.stringify({ a: SMALL, b: SMALL, c: 'data:text/html,x', d: 3, gone: SMALL, '': SMALL }))
+  await reader.refresh()
+  cloud.reads = []
+  assert.equal(reader.isReadingSmall(spark(0)), false)
+  assert.deepEqual(
+    [0, 24, 25].map((at) => reader.hasSmall(spark(at))),
+    [true, true, false]
+  )
+  const both = [reader.readSmall(spark(0), id('a')), reader.readSmall(spark(24), id('b'))]
+  assert.deepEqual(
+    [0, 24, 25].map((at) => reader.isReadingSmall(spark(at))),
+    [true, true, false]
+  )
+  await Promise.all(both)
+  assert.equal(reader.isReadingSmall(spark(0)), false)
+  assert.deepEqual(previewsOn(shelf), [
+    ['preview:a', SMALL],
+    ['preview:b', SMALL]
+  ])
+  assert.equal(reader.hasSmall(spark(0)), false)
+  assert.equal(await reader.preview(id('a')), SMALL)
+  await reader.readSmall(spark(2), id('c')) // it wasn't in there
+  assert.deepEqual(cloud.reads, ['small-0.json'])
+  assert.equal(await reader.preview(id('c')), IMAGE)
+})
+
+test('a preview the phone has stays, and no file is read for it', async () => {
+  const { cloud, shelf, reader } = setUp()
+  cloud.withPreviews('a', 'b')
+  cloud.put('small-0.json', JSON.stringify({ a: SMALL, b: SMALL }))
+  await reader.refresh()
+  await reader.preview(id('a'))
+  cloud.reads = []
+  await reader.readSmall(spark(0), id('a'))
+  assert.deepEqual(cloud.reads, [])
+  await reader.readSmall(spark(1), id('b'))
+  assert.deepEqual(cloud.reads, ['small-0.json'])
+  assert.deepEqual(previewsOn(shelf), [
+    ['preview:a', IMAGE],
+    ['preview:b', SMALL]
+  ])
+})
+
+test('no file of small previews, or one that cannot be read: nothing comes, and it is not asked again', async () => {
+  for (const broken of [null, '{', 'null', '3', '[]', '"text"']) {
+    const { cloud, shelf, reader } = setUp()
+    cloud.withPreviews('a')
+    if (broken !== null) cloud.put('small-0.json', broken)
+    await reader.refresh()
+    cloud.reads = []
+    await reader.readSmall(spark(0), id('a'))
+    await reader.readSmall(spark(0), id('a'))
+    assert.deepEqual(cloud.reads, broken === null ? [] : ['small-0.json'])
+    assert.deepEqual(previewsOn(shelf), [])
+  }
+})
+
+test('without a connection, the file is asked again; without a sign-in, after the next refresh; after any other failure not', async () => {
+  const { cloud, shelf, reader } = setUp()
+  cloud.withPreviews('a')
+  cloud.put('small-0.json', JSON.stringify({ a: SMALL }))
+  await reader.refresh()
+  cloud.reads = []
+  for (const error of [new OfflineError('429'), new SignInError('ran out')]) {
+    assert.equal(reader.hasSmall(spark(0)), true)
+    cloud.fails = error
+    await assert.rejects(reader.readSmall(spark(0), id('a')), error)
+    assert.equal(reader.isReadingSmall(spark(0)), false)
+  }
+  assert.equal(reader.hasSmall(spark(0)), false)
+  cloud.fails = null
+  await reader.refresh()
+  cloud.fails = new Error('404')
+  await reader.readSmall(spark(0), id('a'))
+  cloud.fails = null
+  await reader.readSmall(spark(0), id('a'))
+  assert.equal(cloud.reads.length, 3)
+  assert.deepEqual(previewsOn(shelf), [])
+})
+
+test('small previews the phone has no room for are no failure', async () => {
+  const { cloud, shelf, reader } = setUp()
+  cloud.withPreviews('a')
+  cloud.put('small-0.json', JSON.stringify({ a: SMALL }))
+  await reader.refresh()
+  shelf.set = () => Promise.reject(new Error('full'))
+  await reader.readSmall(spark(0), id('a'))
+  assert.equal(await reader.preview(id('a')), IMAGE)
 })

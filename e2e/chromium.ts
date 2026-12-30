@@ -85,9 +85,10 @@ export interface Session {
 }
 
 // hosts: where every address goes instead, e.g. a search engine's; the tests stay offline.
+// proxy: the port of the clouds of clouds.ts, with a certificate of their own.
 // The first Edge on a fresh CI runner sometimes never finishes loading its first page: that
 // browser is closed and a new one started, once.
-export async function startChromium(browser: Chromium, { defaults = false, hosts = '', access = false } = {}, tries = 2): Promise<Session> {
+export async function startChromium(browser: Chromium, { defaults = false, hosts = '', proxy = 0, access = false } = {}, tries = 2): Promise<Session> {
   const { dir, id } = keyed(resolve(`dist/${browser}`), access)
   const profile = mkdtempSync(join(tmpdir(), 'firedial-profile-'))
   const downloads = join(profile, 'downloads')
@@ -105,6 +106,7 @@ export async function startChromium(browser: Chromium, { defaults = false, hosts
   // Ubuntu doesn't let a browser outside the system's own sandbox itself.
   if (process.platform === 'linux') options.addArguments('--no-sandbox')
   if (hosts) options.addArguments(`--host-resolver-rules=MAP * ${hosts}, EXCLUDE 127.0.0.1`)
+  if (proxy) options.addArguments(`--proxy-server=http://127.0.0.1:${proxy}`, '--ignore-certificate-errors')
   options.setUserPreferences({ 'download.default_directory': downloads, 'download.prompt_for_download': false })
   const driver = launch.start(options)
   const quit = async (): Promise<void> => {
@@ -120,7 +122,7 @@ export async function startChromium(browser: Chromium, { defaults = false, hosts
       await quit()
       if (!(problem instanceof error.TimeoutError) || tries <= 1) throw problem
       console.warn(`${browser} hung on its first page, started again: ${problem.message}`)
-      return startChromium(browser, { defaults, hosts, access }, tries - 1)
+      return startChromium(browser, { defaults, hosts, proxy, access }, tries - 1)
     }
   }
   return { driver, newtab, downloads, quit }

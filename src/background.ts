@@ -21,6 +21,7 @@ import { isStoredImage } from './images.ts'
 import { addTo, allocSpark, allocView, arrangeViews, findByAddress, newThumbId, nextViewName, SparkId, toLabel, toSparkUrl, ViewId } from './model.ts'
 import type { Doc } from './model.ts'
 import { forgetToken } from './oauth.ts'
+import { shrinkSmall } from './shrinker.ts'
 import { browserKeyValue, Store, webLock } from './store.ts'
 import { Sync, syncCommandSchema } from './sync.ts'
 import type { SyncCommand } from './sync.ts'
@@ -186,7 +187,7 @@ const drive = currentDrive(
   async () => (await driveSync.state()).email
 )
 const siteIcons = new SiteIcons(browserKeyValue)
-const driveSync = new Sync(store, browserKeyValue, drive, Date.now, (name, content) => drive.backup(name, content))
+const driveSync = new Sync(store, browserKeyValue, drive, Date.now, (name, content) => drive.backup(name, content), shrinkSmall)
 let pushTimer: ReturnType<typeof setTimeout> | undefined
 let retryTimer: ReturnType<typeof setTimeout> | undefined
 

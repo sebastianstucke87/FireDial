@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
-import { blobToDataUrl, faviconPath, isStoredImage, readImage, siteAccess } from './images.ts'
+import { blobToDataUrl, faviconPath, isStoredImage, readImage, shrinkSizes, siteAccess } from './images.ts'
 import { LimitError } from './model.ts'
 
 test('only data URLs count as stored images', () => {
@@ -90,4 +90,17 @@ test('an image that says it is too large is not read at all', async () => {
 test('the limit is 20 MB unless told otherwise', async () => {
   await assert.rejects(readImage(new Response(null, { headers: { 'Content-Length': String(20 * 1024 ** 2 + 1) } })), /over 20 MB/)
   assert.equal((await readImage(new Response(new Uint8Array(3)))).size, 3)
+})
+
+test('an image is halved until it is at most twice as wide as asked, then drawn at that width', () => {
+  const sizes = (width: number, height: number): string[] => shrinkSizes(width, height, 480).map((size) => `${size.width}x${size.height}`)
+  assert.deepEqual(sizes(640, 401), ['480x301'])
+  assert.deepEqual(sizes(960, 600), ['480x300'], 'exactly twice: no step between')
+  assert.deepEqual(sizes(962, 600), ['481x300', '480x299'])
+  assert.deepEqual(sizes(3841, 2161), ['1921x1081', '961x541', '481x271', '480x270'])
+})
+
+test('an image no wider than asked keeps its size', () => {
+  assert.deepEqual(shrinkSizes(480, 900, 480), [{ width: 480, height: 900 }])
+  assert.deepEqual(shrinkSizes(16, 16, 480), [{ width: 16, height: 16 }])
 })

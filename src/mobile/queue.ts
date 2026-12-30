@@ -11,6 +11,7 @@ export interface Reading<T> {
   read: (item: T) => Promise<void> // an OfflineError: again later
   isWanted: (item: T) => boolean // not scrolled past meanwhile
   isFirst: (item: T) => boolean // on the screen now
+  isComing: (item: T) => boolean // with what is being read for another: it waits, and takes no place
 }
 
 export class Queue<T> {
@@ -30,7 +31,8 @@ export class Queue<T> {
     this.next()
   }
 
-  private next(): void {
+  // Also for when something that others waited for has come.
+  next(): void {
     while (!this.isPaused && this.busy.size < AT_ONCE) {
       const item = this.take()
       if (item === undefined) return
@@ -53,6 +55,7 @@ export class Queue<T> {
     for (const item of this.waiting) if (!this.reading.isWanted(item)) this.waiting.delete(item)
     let found: T | undefined
     for (const item of this.waiting) {
+      if (this.reading.isComing(item)) continue
       found ??= item
       if (!this.reading.isFirst(item)) continue
       found = item
