@@ -28,7 +28,8 @@ li::marker{color:var(--accent)}
 .links li+li{margin-top:0}
 .links a{display:flex;align-items:center;justify-content:center;gap:.5rem;min-height:2.75rem;padding:.55rem .5rem;border-radius:999px;background:var(--accent);color:var(--on-accent);text-decoration:none;font-weight:600;white-space:nowrap;box-shadow:0 1px 2px rgb(0 0 0/.08)}
 .links a:hover{background:var(--accent-hover)}
-.links svg{width:1.5rem;height:1.5rem;flex:none;fill:currentColor}
+/* Pictures, not SVG: Chrome draws small paths with ragged edges on some graphics cards. */
+.links img{width:1.5rem;height:1.5rem;flex:none}
 .links a:active{transform:translateY(1px)}
 footer{align-self:end;padding-top:4rem;text-align:center;color:var(--muted);font-size:.9rem}
 footer a{color:var(--muted)}
@@ -48,7 +49,7 @@ body{padding:2rem 1.1rem}
 .hero{min-height:calc(100dvh - 4rem)}
 .links{gap:.5rem}
 .links a{gap:.4rem;padding-inline:.2rem}
-.links svg{width:1.15rem;height:1.15rem}
+.links img{width:1.15rem;height:1.15rem}
 footer a{display:inline-block;padding:.75rem .35rem}
 thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 table,tbody,tr,td{display:block}
