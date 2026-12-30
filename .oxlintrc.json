@@ -6,7 +6,7 @@
   "overrides": [
     { "files": ["**/*.test.ts"], "rules": { "no-script-url": "off" } },
     { "files": ["**/*.test.ts", "e2e/*.ts"], "rules": { "max-lines": "off", "complexity": "off" } },
-    { "files": ["src/model.ts"], "rules": { "max-lines": ["error", 1239] } },
+    { "files": ["src/model.ts"], "rules": { "max-lines": ["error", 1241] } },
     { "files": ["src/bookmarks.ts"], "rules": { "max-lines": ["error", 650] } },
     { "files": ["src/sync.ts"], "rules": { "max-lines": ["error", 664] } },
     { "files": ["src/store.ts"], "rules": { "max-lines": ["error", 502] } },

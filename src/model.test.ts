@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { test } from 'vitest'
+import { test, vi } from 'vitest'
 
 import {
   percent,
@@ -65,7 +65,9 @@ import {
   moveInView,
   normalizeOrders,
   withOwnLabel,
-  addTo
+  addTo,
+  labelKey,
+  sameLabel
 } from './model.ts'
 import type { Doc, Spark, View } from './model.ts'
 import { isCalledView, keepSparkCommas, keepViewCommas } from './older.ts'
@@ -677,12 +679,21 @@ test('a name typed comes back tidy, or the error says what is wrong with it', ()
   assert.throws(() => nameTyped('x'.repeat(LIMITS.label + 1)), new LimitError("Names can't be over 400 characters"))
 })
 
-test('a spark keeps each valid label once whatever the case, at most 50', () => {
+test('a spark keeps each valid label once whatever the case, and all of them: two browsers may have added more than the limit', () => {
   assert.deepEqual(sparkWith(0, 'docs', 'Docs', 'two words', '', 7, 'a,b').labels, ['docs', 'two words', 'a,b'])
   const many = Array.from({ length: LIMITS.labelsPerSpark + 1 }, (_, index) => `label${index}`)
-  assert.equal(sparkWith(0, ...many).labels.length, LIMITS.labelsPerSpark)
+  assert.equal(sparkWith(0, ...many).labels.length, LIMITS.labelsPerSpark + 1)
   assert.deepEqual(sparkSchema().parse({ id: 0, title: 's', url: 'https://a.example/' }).labels, [], 'sparks from before labels')
   assert.deepEqual(sparkSchema().parse({ id: 0, title: 's', url: 'https://a.example/', labels: 'docs' }).labels, [])
+})
+
+test('labels are the same in a Turkish browser', () => {
+  const asTurkish = vi.spyOn(String.prototype, 'toLocaleLowerCase').mockImplementation(function (this: string) {
+    return this.replaceAll('I', 'ı').toLowerCase()
+  })
+  assert.equal(labelKey('WIKI in Turkey'), 'wiki in turkey')
+  assert.equal(sameLabel('HILFE', 'hilfe'), true)
+  assert.equal(asTurkish.mock.calls.length, 0)
 })
 
 test('adding and removing on a selection counts only the sparks that changed', () => {

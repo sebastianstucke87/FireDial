@@ -102,7 +102,7 @@ export function renderViews(): void {
 
 export function chipStyle(label: LabelName): string {
   if (store.doc.prefs.labelColor !== 'colorful') return ''
-  const color = labelColor(label.toLocaleLowerCase(), accentOf(store.doc.prefs))
+  const color = labelColor(label.toLowerCase(), accentOf(store.doc.prefs))
   return `--chip: ${color}; --on-chip: ${textOn(color)}`
 }
 

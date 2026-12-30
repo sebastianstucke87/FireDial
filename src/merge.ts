@@ -1,7 +1,7 @@
 // Two browsers changed the same thing before they synced: both changes stay. Only where both changed
 // the same bit of it, this browser's counts. here: this browser, there: the other one, base: what both had.
 
-import { chipOrder, deleteLabels, joinLabels, knownLabels, labelKey, normalViews, onceEach, toLabelNames } from './model.ts'
+import { chipOrder, deleteLabels, joinLabels, knownLabels, labelKey, normalViews, onceEach, validLabels } from './model.ts'
 import type { Doc, LabelName, Filter, Spark, View } from './model.ts'
 
 export function isSameList(a: readonly unknown[], b: readonly unknown[]): boolean {
@@ -47,7 +47,7 @@ export function mergeSpark(base: Spark, here: Spark, there: Spark): Spark {
     title: pick(base.title, here.title, there.title),
     url: pick(base.url, here.url, there.url),
     thumb: pick(base.thumb, here.thumb, there.thumb),
-    labels: toLabelNames(mergeNames(base.labels, here.labels, there.labels))
+    labels: validLabels(mergeNames(base.labels, here.labels, there.labels))
   }
 }
 

@@ -83,11 +83,13 @@ export type LabelName = z.infer<typeof LabelName>
 function tidy(text: string): string {
   return text.trim().replace(/\s+/g, ' ')
 }
+// Not as the browser's language has it: in Turkish, WIKI isn't wiki, and synced browsers wouldn't agree.
+const lower = (text: string): string => tidy(text).toLowerCase()
 const keys = new Map<string, string>()
 export function labelKey(name: string): string {
   const known = keys.get(name)
   if (known !== undefined) return known
-  const key = tidy(name).toLocaleLowerCase()
+  const key = lower(name)
   if (keys.size > 2 * LIMITS.labels) keys.clear() // typed texts too; room for every label, or each key is made again
   keys.set(name, key)
   return key
@@ -158,7 +160,7 @@ function sparkLabelsSchema() {
   return z.catch(
     z.pipe(
       z.array(z.unknown()),
-      z.transform((items: unknown[]) => toLabelNames(items))
+      z.transform((items: unknown[]) => validLabels(items)) // over the limit when two browsers added some: none is cut off
     ),
     []
   )
@@ -534,8 +536,8 @@ export function carries(spark: Pick<Item, 'labels'>, name: string): boolean {
 // The text is in the title, the URL or a label, whatever the case. Any white space counts as one
 // space, in both: a page's title may have two of them, or one that doesn't break.
 export function mentions(spark: Omit<Item, 'id'>, text: string): boolean {
-  const needle = tidy(text).toLocaleLowerCase()
-  return [spark.title, spark.url, ...spark.labels].some((each) => tidy(each).toLocaleLowerCase().includes(needle))
+  const needle = lower(text)
+  return [spark.title, spark.url, ...spark.labels].some((each) => lower(each).includes(needle))
 }
 
 export function makeView(id: ViewId, kind: Kind, title: LabelName): View {
