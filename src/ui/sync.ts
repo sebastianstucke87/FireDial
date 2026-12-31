@@ -70,8 +70,10 @@ const Progress = z.catch(z.nullable(z.object({ done: z.number(), total: z.number
 // The card of Refresh previews, during the first sync, while many previews move and while they go
 // (Delete from Drive). The bar just runs while there is no number, and until the first of about ten
 // steps of deleting is done.
-// What Delete from Drive shows on the page that asked: the same modal as Delete all.
+// What Delete from Drive shows on the page that asked, and the first sync on a page without sparks,
+// in place of the welcome: the same modal as Delete all.
 export interface Work {
+  isFree(): boolean // no spark here, and the modal shows nothing else
   open(title: string, detail: string): void
   show(detail: string, share?: number): void // without a share, the bar just runs
   close(): void
@@ -79,24 +81,47 @@ export interface Work {
 
 let work: Work | null = null
 let deleteAsked: 'asked' | 'seen' | '' = '' // this page asked for Delete from Drive; its progress came
+let isFirst = false // the modal shows the first sync
 
-async function showProgress(): Promise<void> {
-  const progress = Progress.parse((await browserKeyValue.get('syncProgress'))['syncProgress'] ?? null)
+// The sparks are here: what's left of the first sync is the card's.
+export async function sparksCame(): Promise<void> {
+  if (!isFirst) return
+  isFirst = false
+  work?.close()
+  await showProgress()
+}
+
+type Progress = NonNullable<z.infer<typeof Progress>>
+
+function closeWork(progress: Progress | null): void {
   if (deleteAsked && progress?.deleting) deleteAsked = 'seen'
-  else if (deleteAsked === 'seen' && !progress) {
+  else if (!progress && (deleteAsked === 'seen' || isFirst)) {
     deleteAsked = ''
+    isFirst = false
     work?.close()
   }
-  html('#syncCard').hidden = !progress || deleteAsked !== ''
-  if (!progress) return
-  const { done, total, deleting } = progress
-  const share = total ? done / total : 0
+}
+
+async function showProgress(): Promise<void> {
+  const stored = await browserKeyValue.get(['sync', 'syncProgress'])
+  const progress = Progress.parse(stored['syncProgress'] ?? null)
+  closeWork(progress)
+  if (progress && !progress.deleting && !isFirst && work?.isFree()) {
+    isFirst = true
+    work.open(`Sync with ${cloudFor(parseSyncState(stored['sync']).cloud).name}`, 'Syncing')
+  }
+  html('#syncCard').hidden = !progress || deleteAsked !== '' || isFirst
+  if (progress) drawProgress(progress)
+}
+
+function drawProgress({ done, total, deleting }: Progress): void {
+  const isRunning = !total || (deleting && !done)
   const text = percent(deleting ? 'Deleting' : 'Syncing', done, total)
   html('#syncCardText').textContent = text
   const bar = $('#syncBar', HTMLProgressElement)
-  if (!total || (deleting && !done)) bar.removeAttribute('value')
-  else bar.value = share
-  if (deleting && deleteAsked) work?.show(text, done ? share : undefined)
+  if (isRunning) bar.removeAttribute('value')
+  else bar.value = done / total
+  if (isFirst || (deleting && deleteAsked)) work?.show(text, isRunning ? undefined : done / total)
 }
 
 // askFirst: asks the question, and runs what follows only on yes.

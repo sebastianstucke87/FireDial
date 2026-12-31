@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, afterEach, before } from 'node:test'
 import { By, Key } from 'selenium-webdriver'
-import { resetCloud, routeToClouds, save, startClouds, stopClouds, cloud } from './clouds.ts'
+import { release, resetCloud, routeToClouds, save, startClouds, stopClouds, cloud } from './clouds.ts'
 import { NAME, NAMES, namesIn, runRules } from './rules.ts'
 import * as page from './seeded.ts'
 import { driver, is, js, ready, until } from './seeded.ts'
@@ -39,6 +39,17 @@ async function closeSignIn(name: string): Promise<void> {
     await driver.close()
   }
   await driver.switchTo().window(here)
+}
+
+// Google Drive takes its time: nothing is answered until letAnswer.
+async function signInAndWait(name: string): Promise<void> {
+  Object.assign(cloud, { holdsAll: true, held: [] })
+  await tap(`Sync with ${name}`)
+  await until('the first request', () => Promise.resolve(Boolean(cloud.held?.length)))
+}
+function letAnswer(): void {
+  cloud.holdsAll = false
+  release()
 }
 
 // What another browser left in Google Drive.
@@ -90,6 +101,7 @@ before(async () => {
 // Sync off and the welcome kept away, so the next rule starts afresh.
 afterEach(async () => {
   cloud.closesWindow = false
+  letAnswer()
   await driver.manage().window().setRect({ width: 1400, height: 900 })
   await page.home()
   await welcomeOff(true)
@@ -127,6 +139,14 @@ runRules('welcome.md', {
     ],
     [`close the sign-in of ${NAME}`, (name = '') => closeSignIn(name)],
     [`sign in to ${NAME}`, (name = '') => tap(`Sync with ${name}`)],
+    [`sign in to ${NAME}, which takes its time`, (name = '') => signInAndWait(name)],
+    [
+      'the cloud answers',
+      () => {
+        letAnswer()
+        return Promise.resolve()
+      }
+    ],
     [`click the tile ${NAME}`, (name = '') => driver.findElement(By.css(`#sparks [aria-label='${name}']`)).click()],
     [
       'go right from the \\+ tile',
@@ -200,6 +220,12 @@ runRules('welcome.md', {
       'nothing scrolls',
       () => is('what scrolls', () => js("const body = document.querySelector('#welcomeModal .Modal__body'); return body.scrollHeight - body.clientHeight"), 0)
     ],
+    [`its progress reads ${NAME}`, (text = '') => is('the progress', () => js("return document.querySelector('#importDetail').textContent"), text)],
+    [
+      'nothing of the welcome is in sight',
+      () => is('the welcome in sight', () => js("return document.querySelector('#welcomeModal').checkVisibility({ visibilityProperty: true })"), false)
+    ],
+    ['no card', () => is('the card', () => js("return document.querySelector('#syncCard').hidden"), true)],
     ['the page is the tour', () => until('the tour', () => js("return document.body.classList.contains('Touring')"))]
   ]
 })

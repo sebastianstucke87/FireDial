@@ -5,6 +5,7 @@ import { isBlocked, keepingLabels, knownLabels, LabelName, LimitError, normalVie
 import type { View } from '../model.ts'
 import type { CommitOptions, Mutate } from '../store.ts'
 import { clickDone } from '../ui/press.ts'
+import { sparksCame } from '../ui/sync.ts'
 import * as z from 'zod/mini'
 import { enterView, keepSearch, nextView, rememberView, searchesAt, settle, swapView } from './back.ts'
 import { setDone } from './done.ts'
@@ -85,6 +86,7 @@ export async function afterChange(): Promise<void> {
   settle()
   rememberView()
   await render()
+  if (store.doc.sparks.length) await sparksCame()
 }
 
 // What's gone isn't marked any more.

@@ -112,6 +112,7 @@ export async function init(): Promise<void> {
     confirm,
     askThen,
     {
+      isFree: () => !store.doc.sparks.length && !importModal.dialog.open,
       open: (title, detail) => void openWork(title, detail),
       show: showImport,
       close: () => importModal.close()

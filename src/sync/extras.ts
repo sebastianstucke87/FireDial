@@ -80,6 +80,7 @@ export class Extras {
 
   // The first sync: the card is there from the start to the end of it, without a number while no previews move.
   async showing(task: () => Promise<void>): Promise<void> {
+    if (this.isShown) return task()
     this.isShown = true
     await this.kv.set({ syncProgress: { done: 0, total: 0 } })
     try {
