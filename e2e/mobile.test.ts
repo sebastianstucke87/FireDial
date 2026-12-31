@@ -626,6 +626,8 @@ test('the skeletons fill the screen, and the first sparks take their place exact
     await tap('Sign in with Google Drive')
     await asksCloud() // who signed in: the page has no account yet
     await until('the skeletons', async () => (await skeletons()) > 0)
+    // Which tiles are in sight, and so laid out, the browser finds out while it draws the frame: until then they are as high as mobile.css guesses.
+    await driver.executeAsyncScript('const done = arguments[0]; requestAnimationFrame(() => requestAnimationFrame(() => done()))')
     const boxes = (tile: string): Promise<number[][]> =>
       js(
         `return [...document.querySelectorAll(arguments[0])].filter((node) => node.getBoundingClientRect().top < innerHeight)
