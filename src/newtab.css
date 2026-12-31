@@ -1065,6 +1065,8 @@ input::placeholder {
   color: var(--text);
   text-decoration: none;
   transition: transform 0.15s;
+  content-visibility: auto; /* thousands of them: those out of sight are neither laid out nor painted */
+  contain-intrinsic-size: auto 72px;
 }
 
 .Sparks .Spark:hover {
