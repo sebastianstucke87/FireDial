@@ -192,9 +192,9 @@ let pushTimer: ReturnType<typeof setTimeout> | undefined
 let retryTimer: ReturnType<typeof setTimeout> | undefined
 let lookedAt = 0
 
-async function syncDrive(pull: boolean): Promise<void> {
+async function syncDrive(pull: boolean, isAsked = false): Promise<void> {
   clearTimeout(retryTimer)
-  await driveSync.run(pull)
+  await driveSync.run(pull, isAsked)
   if ((await driveSync.state()).status === 'offline') retryTimer = setTimeout(() => void syncDrive(true), RETRY_DELAY)
 }
 
@@ -202,7 +202,7 @@ async function syncDrive(pull: boolean): Promise<void> {
 async function syncCommand(command: SyncCommand, cloud: CloudId): Promise<void> {
   if (command === 'start') await driveSync.start(await deviceName(), cloud)
   else if (command === 'drive' || command === 'local') await driveSync.choose(command)
-  else if (command === 'now') await syncDrive(true)
+  else if (command === 'now') await syncDrive(true, true)
   else if (command === 'pull') {
     if (justLooked(Date.now(), (await driveSync.state()).lastPull, lookedAt)) return
     lookedAt = Date.now()

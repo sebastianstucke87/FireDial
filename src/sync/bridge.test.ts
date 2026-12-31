@@ -949,7 +949,7 @@ test('back and forward again: what was known of state.json is looked at anew', a
   await goesBack(world, a).change(adding('new'))
   const { number, last } = await a.sync()
   await a.bridge.begin(await world.cloud.list(), number, last)
-  assert.equal(a.kv.data.has('syncServed'), false)
+  assert.deepEqual(a.kv.data.get('syncServed'), { file: '', number, order: 0, latest: 0, since: 0, isOwn: false })
 })
 
 test('back and forward again while state.json is gone: what came through it is still there', async () => {

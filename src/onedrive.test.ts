@@ -3,6 +3,7 @@ import { test } from 'vitest'
 import * as z from 'zod/mini'
 
 import { OfflineError, SignInError } from './drive.ts'
+import { LimitError } from './model.ts'
 import { OneDrive, propsOf, unescapeHtml } from './onedrive.ts'
 
 interface Call {
@@ -168,6 +169,15 @@ test('a backup goes next to the Sync folder, as it is', async () => {
   const untyped = graph([json({ id: 'b2' })])
   await new OneDrive(auth, untyped.fetcher).backup('x', new Blob(['x']))
   assert.equal(untyped.call(0).headers['content-type'], 'application/octet-stream')
+})
+
+test('a backup over 250 MB is not sent: OneDrive takes no more in one request', async () => {
+  const { fetcher, count } = graph([json({ id: 'b1' })])
+  const sized = (size: number): Blob => Object.defineProperty(new Blob(['x']), 'size', { value: size })
+  await new OneDrive(auth, fetcher).backup('x', sized(250 * 1024 ** 2))
+  assert.equal(count(), 1)
+  await assert.rejects(new OneDrive(auth, fetcher).backup('x', sized(250 * 1024 ** 2 + 1)), new LimitError('The backup is too large for OneDrive'))
+  assert.equal(count(), 1)
 })
 
 test('the email: mail, else the sign-in name', async () => {

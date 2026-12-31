@@ -117,13 +117,13 @@ export class Engine {
   async known(): Promise<State | null> {
     return (await readMemory(this.options.kv))?.state ?? null
   }
-  // Coming from the old sync: make tells what is known from then on.
-  async join(make: (doc: Doc, had: Memory | null) => Memory, files: readonly DriveFile[]): Promise<void> {
+  // Coming from the old sync: make tells what is known from then on. noted: what else is stored in the same write.
+  async join(make: (doc: Doc, had: Memory | null) => Memory, files: readonly DriveFile[], noted: Readonly<Record<string, unknown>>): Promise<void> {
     const { store, kv } = this.options
     for (let round = 0; round < ROUNDS; round++) {
       await store.load()
       const { doc, revision } = store
-      if (await this.adopt(make(doc, await readMemory(kv)), revision, files)) return
+      if (await this.adopt(make(doc, await readMemory(kv)), revision, files, noted)) return
     }
     throw new BusyError()
   }
@@ -138,10 +138,10 @@ export class Engine {
     throw new BusyError()
   }
   // The doc the state gives, stored with it. false: the doc changed meanwhile.
-  private async adopt(memory: Memory, revision: number, files: readonly DriveFile[]): Promise<boolean> {
+  private async adopt(memory: Memory, revision: number, files: readonly DriveFile[], noted: Readonly<Record<string, unknown>> = {}): Promise<boolean> {
     const doc = read(memory.state)
     const thumbs = await this.options.previews(doc, files)
-    return this.options.store.commit(becomes(doc), { unchecked: true, ifRevision: revision, thumbs, fromSync: memoryItems(memory) })
+    return this.options.store.commit(becomes(doc), { unchecked: true, ifRevision: revision, thumbs, fromSync: { ...memoryItems(memory), ...noted } })
   }
 
   // The state can't be read any more: what's here counts as old as can be, so whatever the cloud says counts more.
