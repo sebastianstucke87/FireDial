@@ -7,6 +7,7 @@
     "!src/*.test.ts",
     "src/sync/*.ts",
     "!src/sync/*.test.ts",
+    "!src/sync/{testing,fakecloud,olderfiredial}.ts",
     "src/browser/*.ts",
     "!src/browser/*.test.ts",
     "src/mobile/{copy,pick,queue,reader,signin}.ts",

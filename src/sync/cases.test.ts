@@ -36,6 +36,9 @@ import { generator } from './testing.ts'
 import { travel } from './travel.ts'
 import { heal, write } from './write.ts'
 
+// Seconds each: too long to repeat for every mutant, which others find.
+const isMutating = process.env['STRYKER_MUTATOR_WORKER'] !== undefined
+
 const label = (name: string): LabelName => LabelName.parse(name)
 const urlOf = (title: string): SparkUrl => SparkUrl.parse(`https://${title}.example/`)
 const add = (doc: Doc, title: string, ...labels: string[]): Spark =>
@@ -569,7 +572,7 @@ function checkBroken(good: State, theirs: State): void {
   assert.equal(patch.size, 0, `only looking changes something: ${JSON.stringify([...patch].map(([key, fields]) => [key, [...fields]]))}`)
 }
 
-test('300 files with something wrong in them: nothing stops, nobody differs, what is whole stays', { timeout: 120_000 }, () => {
+test.skipIf(isMutating)('300 files with something wrong in them: nothing stops, nobody differs, what is whole stays', { timeout: 120_000 }, () => {
   const good = stateOf(docWith())
   const theirs = change(structuredClone(good), 'b', (doc) => {
     doc.sparks.shift()
@@ -721,7 +724,7 @@ test('labels added in two browsers, each within the limit, together over it: non
   assert.equal(marks(), 80, 'after taking one label off')
 })
 
-test('2000 sparks put at the same spot one after the other: places stay short, few get a new one', () => {
+test.skipIf(isMutating)('2000 sparks put at the same spot one after the other: places stay short, few get a new one', () => {
   let order = Array.from({ length: 50 }, (_, at) => at)
   const places = arrangeTo(order, () => null, 'aa')
   let [longest, moved] = [0, 0]
