@@ -22,6 +22,7 @@ import { main } from './box.ts'
 import { sparksIn } from './contextmenu.ts'
 import { applyLayout, applyPrefs, isRows } from './look.ts'
 import { renderBar, renderSelection, tiles, unmarkUnseen } from './marking.ts'
+import { holdPlace, takePlace } from './place.ts'
 import { renderChips, searchCount, searchInput } from './searchbox.ts'
 import { grid, isMarkedRow, labelChip, renderViews, shownDoc, visibleSparks } from './sidebar.ts'
 import { findIcons, iconOf, originsOf, siteIcons, wantsIcon } from './siteicons.ts'
@@ -130,6 +131,7 @@ export async function renderSparks(): Promise<void> {
   }
   if (state.arrival) main.scrollTop = state.arrival.scroll // shown where it was left
   state.arrival = null
+  holdPlace()
   if (isSearchKept && !searching()) keepEntry() // over: Forward doesn't bring it back
   renderBar()
   sparkReveal.redraw()
@@ -159,6 +161,7 @@ const ruler = new ChipRuler((label) => labelChip(label))
 const tileSizes = new ResizeObserver(() => {
   fitChips()
   keepTileHeight()
+  takePlace()
 })
 
 const firstTile = (): Element | null => grid.querySelector(':scope > a.Spark')

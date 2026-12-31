@@ -58,3 +58,20 @@ for (const layout of ['tiles', 'square', 'wide', 'list', 'rows']) {
     await until('all as high in a narrower window', async () => (await spread()) < 0.5)
   })
 }
+
+test('the first spark in sight stays there in a wider or narrower window', async () => {
+  const sparks = Array.from({ length: SPARKS }, (_, id) => ({ id, title: `Spark ${id}`, url: `${base}/${id}`, labels: [] }))
+  await driver.manage().window().setRect({ width: 1400, height: 900 })
+  await restore(driver, until, { prefs: { layout: 'tiles', mergeDuplicates: false }, views: [], labels: [], sparks })
+  await click('.Rail .Row') // All
+  await is('All', () => count('#sparks .Spark[data-id]'), SPARKS)
+  await js(`${FAR}.scrollIntoView()`)
+  await drawn()
+  const top = await farTop()
+  for (const width of [1100, 900, 1250, 1400]) {
+    const before = await js<number>('return innerWidth')
+    await driver.manage().window().setRect({ width, height: 900 })
+    await until('the new width', async () => (await js<number>('return innerWidth')) !== before)
+    await until(`at its place, ${width} px wide`, async () => Math.abs((await farTop()) - top) < 2)
+  }
+})
