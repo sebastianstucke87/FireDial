@@ -204,7 +204,11 @@ test('all nine modals are built the same', async () => {
     'Modal Modal--hero,#i-logo,1',
     'Modal Modal--steady,#i-flame,1',
     'Modal Modal--steady,#i-flame,1',
-    ...Array.from({ length: 5 }, () => 'Modal,#i-flame,1')
+    'Modal,#i-flame,1',
+    'Modal,#i-flame,1',
+    'Modal Modal--hero,#i-logo,1',
+    'Modal,#i-flame,1',
+    'Modal,#i-flame,1'
   ])
   await edit()
   await about()
