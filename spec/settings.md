@@ -33,26 +33,32 @@ button of the question has the same name.
 
 ## Look
 
-| Rule | Given      | Do                                                                         | Then                                                                           |
-| ---- | ---------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| T1   | Edit is on | pick `Dark` for `Theme`                                                    | the page is dark; `Theme` shows `Dark`                                         |
-| T2   | Edit is on | pick `Dark` for `Theme`; reload; turn Edit on                              | the page is dark; `Theme` shows `Dark`                                         |
-| T3   | Edit is on | pick `Dark` for `Theme`; pick `Light` for `Theme`                          | the page is light; `Theme` shows `Light`                                       |
-| T4   | Edit is on | pick `Ocean` for `Color`; reload; turn Edit on                             | the accent is the color of `Ocean`; `Color` shows `Ocean`                      |
-| T5   | Edit is on | pick `Custom` for `Color`; enter the color `#00695c`                       | the accent is `#00695c`; `Color` shows `Custom`                                |
-| T6   | Edit is on | pick `Custom` for `Color`; enter the color `#00695c`; reload; turn Edit on | the accent is `#00695c`; `Color` shows `Custom`                                |
-| T7   | Edit is on | pick `Ocean` for `Color`; undo                                             | the accent is the color of `FireDial`; `Color` shows `FireDial`                |
-| T8   | Edit is on | drag the sidebar's edge right; reload                                      | the sidebar is wider                                                           |
-| T9   | Edit is on | drag the sidebar's edge far left; reload                                   | the sidebar is 220 wide                                                        |
-| T41  | Edit is on | pick `Hide` for `Counts`; reload; turn Edit on                             | no view shows its count; `Counts` shows `Hide`                                 |
-| T42  | Edit is on | pick `Hide` for `Counts`; pick `Show` for `Counts`                         | every view shows its count; `Counts` shows `Show`                              |
-| T43  | Edit is on | pick `Hide` for `Labels`; reload; turn Edit on                             | no spark shows its labels; `Labels` shows `Hide`                               |
-| T44  | Edit is on | pick `Mono` for `Labels`; reload; turn Edit on                             | the labels on the sparks have one color, not the accent; `Labels` shows `Mono` |
-| T45  | Edit is on | pick `Solid` for `Labels`; reload; turn Edit on                            | the labels on the sparks have the accent color; `Labels` shows `Solid`         |
-| T46  | Edit is on | pick `Hide` for `Labels`; pick `Colorful` for `Labels`                     | the labels on the sparks differ in color; `Labels` shows `Colorful`            |
-| T68  | Edit is on | pick `Icons` for `Built-in views`; reload; turn Edit on                    | the built-in views show only their icons; `Built-in views` shows `Icons`       |
-| T69  | Edit is on | pick `Icons` for `Built-in views`; pick `Names` for `Built-in views`       | the built-in views show their names; `Built-in views` shows `Names`            |
-| T70  | Edit is on | pick `Icons` for `Built-in views`; undo                                    | the built-in views show their names; `Built-in views` shows `Names`            |
+| Rule | Given      | Do                                                                             | Then                                                                           |
+| ---- | ---------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------ |
+| T1   | Edit is on | pick `Dark` for `Theme`                                                        | the page is dark; `Theme` shows `Dark`                                         |
+| T2   | Edit is on | pick `Dark` for `Theme`; reload; turn Edit on                                  | the page is dark; `Theme` shows `Dark`                                         |
+| T3   | Edit is on | pick `Dark` for `Theme`; pick `Light` for `Theme`                              | the page is light; `Theme` shows `Light`                                       |
+| T4   | Edit is on | pick `Ocean` for `Color`; reload; turn Edit on                                 | the accent is the color of `Ocean`; `Color` shows `Ocean`                      |
+| T5   | Edit is on | pick `Custom` for `Color`; enter the color `#00695c`                           | the accent is `#00695c`; `Color` shows `Custom`                                |
+| T6   | Edit is on | pick `Custom` for `Color`; enter the color `#00695c`; reload; turn Edit on     | the accent is `#00695c`; `Color` shows `Custom`                                |
+| T7   | Edit is on | pick `Ocean` for `Color`; undo                                                 | the accent is the color of `FireDial`; `Color` shows `FireDial`                |
+| T8   | Edit is on | drag the sidebar's edge right; reload                                          | the sidebar is wider                                                           |
+| T9   | Edit is on | drag the sidebar's edge far left; reload                                       | the sidebar is 220 wide                                                        |
+| T41  | Edit is on | pick `Hide` for `Counts`; reload; turn Edit on                                 | no view shows its count; `Counts` shows `Hide`                                 |
+| T42  | Edit is on | pick `Hide` for `Counts`; pick `Show` for `Counts`                             | every view shows its count; `Counts` shows `Show`                              |
+| T43  | Edit is on | pick `Hide` for `Labels`; reload; turn Edit on                                 | no spark shows its labels; `Labels` shows `Hide`                               |
+| T44  | Edit is on | pick `Mono` for `Labels`; reload; turn Edit on                                 | the labels on the sparks have one color, not the accent; `Labels` shows `Mono` |
+| T45  | Edit is on | pick `Solid` for `Labels`; reload; turn Edit on                                | the labels on the sparks have the accent color; `Labels` shows `Solid`         |
+| T46  | Edit is on | pick `Hide` for `Labels`; pick `Colorful` for `Labels`                         | the labels on the sparks differ in color; `Labels` shows `Colorful`            |
+| T68  | Edit is on | pick `Icons` for `Built-in views`; reload; turn Edit on                        | the built-in views show only their icons; `Built-in views` shows `Icons`       |
+| T69  | Edit is on | pick `Icons` for `Built-in views`; pick `Names` for `Built-in views`           | the built-in views show their names; `Built-in views` shows `Names`            |
+| T70  | Edit is on | pick `Icons` for `Built-in views`; undo                                        | the built-in views show their names; `Built-in views` shows `Names`            |
+| T73  | Edit is on | pick `Subtle` for `Accent`; reload; turn Edit on                               | `Done` is grey with its text in the accent; `Accent` shows `Subtle`            |
+| T74  | Edit is on | pick `Subtle` for `Accent`; pick `Bold` for `Accent`                           | the accent is the color of `FireDial`; `Accent` shows `Bold`                   |
+| T75  | Edit is on | pick `Subtle` for `Accent`; undo                                               | the accent is the color of `FireDial`; `Accent` shows `Bold`                   |
+| T76  | Edit is on | pick `Light` for `Theme`; pick `Subtle` for `Accent`; pick `Ocean` for `Color` | the text of `Done` is the color of `Ocean`                                     |
+| T77  | Edit is on | pick `Dark` for `Theme`; pick `Subtle` for `Accent`; pick `Violet` for `Color` | `Done` is grey with its text in the accent; the text of `Done` can be read     |
+| T78  | Edit is on | pick `Subtle` for `Accent`; pick `Solid` for `Labels`                          | the labels on the sparks are grey with their text in the accent                |
 
 ## Sparks
 

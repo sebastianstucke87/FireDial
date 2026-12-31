@@ -109,6 +109,11 @@ async function signIn(): Promise<void> {
   await until('previews', previewsShown)
   cloud.log.length = 0
 }
+async function signInWithIcons(): Promise<void> {
+  await open()
+  await tap('Sign in with Google Drive')
+  await is('synced', status, 'Synced just now')
+}
 const previewsShown = (): Promise<boolean> =>
   js('const all = [...document.querySelectorAll(".Spark .Thumb")]; return all.length > 0 && all.every((box) => box.querySelector("img")?.complete)')
 const noToken = async (): Promise<void> => {
@@ -229,6 +234,13 @@ const GIVEN: readonly Phrase[] = [
   ['the page is open', () => open()],
   ["the cloud doesn't answer yet", now(hold)],
   ['signed in', signIn],
+  ['signed in with icons', signInWithIcons],
+  [
+    'FireDial shows icons for previews',
+    now(() => {
+      syncedIs(SPARKS, { showIcons: true }, {}, VIEWS)
+    })
+  ],
   [
     'nothing is synced',
     now(() => {
@@ -289,6 +301,7 @@ const THEN: readonly Phrase[] = [
   [`(?:the page|it) says ${NAME}`, says],
   [`the tab goes to ${NAME}`, (url) => is('the tab', () => driver.getCurrentUrl(), url)],
   ['the previews are there', () => until('the previews', previewsShown)],
+  ['no preview is there', () => is('previews', () => js('return document.querySelectorAll(".Spark .Thumb:not(.Thumb--small) img").length'), 0)],
   ['the page is still there', noToken],
   [`copied is ${NAME}`, (text) => is('the clipboard', () => js('return navigator.clipboard.readText()'), text)],
   ["the page's URL holds no token", noToken],
@@ -964,6 +977,25 @@ test('another view or label brings no preview from the cloud a second time', asy
   assert.deepEqual(reads, [1, 1, 1, 1])
 })
 
+test('with the previews hidden, the page reads none', async () => {
+  await signIn()
+  await openAccount()
+  await tap('Hide previews')
+  syncedIs([...SPARKS, { title: 'Delta', preview: picture('#be123c') }]) // one the phone doesn't have yet
+  cloud.requests.length = 0
+  const previews = [...cloud.files.values()].filter(({ name }) => /^(thumb|small|previews)-/.test(name))
+  assert.ok(previews.length > 0)
+  const read = (): string[] => cloud.requests.filter((request) => previews.some(({ id }) => request.endsWith(`/${id}`)))
+  await open()
+  await is('the sparks', sparks, ['Alpha', 'Beta', 'Delta', 'Gamma', 'Notes'])
+  await new Promise((resolve) => setTimeout(resolve, 500))
+  assert.deepEqual(read(), [])
+  await openAccount()
+  await tap('Show previews')
+  await until('the preview', previewsShown)
+  assert.ok(read().length > 0)
+})
+
 test('beside a preview of another shape, its edges carry on', async () => {
   const square = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><linearGradient id="g" x2="0" y2="1"><stop stop-color="#c02020"/><stop offset="1" stop-color="#2020c0"/></linearGradient><rect width="100%" height="100%" fill="url(#g)"/></svg>')}`
   syncedIs([{ title: 'Alpha', preview: square }])
@@ -1009,16 +1041,20 @@ for (const theme of ['light', 'dark']) {
     await axeFindsNothing('paused')
   })
 
-  test(`axe finds nothing in the view list and the account menu, ${theme}`, async () => {
-    await prefer(theme)
-    await signIn()
-    await openList()
-    await axeFindsNothing('the view list')
-    await tapOutside()
-    await listClosed()
-    await openAccount()
-    await axeFindsNothing('the account menu')
-  })
+  for (const subtleAccent of [false, true])
+    test(`axe finds nothing in the view list and the account menu, ${theme}, ${subtleAccent ? 'subtle' : 'bold'}`, async () => {
+      await prefer(theme)
+      syncedIs(SPARKS, { subtleAccent }, {}, VIEWS)
+      await signIn()
+      assert.equal(await js('return document.documentElement.dataset.accent'), subtleAccent ? 'subtle' : 'bold')
+      await axeFindsNothing('the sparks')
+      await openList()
+      await axeFindsNothing('the view list')
+      await tapOutside()
+      await listClosed()
+      await openAccount()
+      await axeFindsNothing('the account menu')
+    })
 }
 
 for (const name of ['Google Drive', 'OneDrive'])

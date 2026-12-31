@@ -280,6 +280,7 @@ export interface Prefs {
   showEmpty: boolean
   showOffline: boolean
   showUnlabeled: boolean
+  subtleAccent: boolean // the color on what's written, instead of fills and lines in it
   builtInIcons: boolean // the built-in views as icons in one row, without their names
   viewSort: ViewSort // of the views in the sidebar
   labelListSort: ViewSort // of the labels in the sidebar
@@ -320,6 +321,7 @@ export function defaultPrefs(): Prefs {
     showEmpty: true,
     showOffline: true,
     showUnlabeled: true,
+    subtleAccent: false,
     builtInIcons: false,
     viewSort: 'manual',
     labelListSort: 'name',
@@ -485,6 +487,7 @@ function prefsSchema() {
       showEmpty: z.catch(z.boolean(), fallback.showEmpty),
       showOffline: z.catch(z.boolean(), fallback.showOffline),
       showUnlabeled: z.catch(z.boolean(), fallback.showUnlabeled),
+      subtleAccent: z.catch(z.boolean(), fallback.subtleAccent),
       builtInIcons: z.catch(z.boolean(), fallback.builtInIcons),
       viewSort: z.catch(z.enum(VIEW_SORTS), fallback.viewSort),
       labelListSort: z.catch(z.enum(VIEW_SORTS), fallback.labelListSort),

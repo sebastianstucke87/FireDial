@@ -265,6 +265,38 @@ const theme = async (name: 'light' | 'dark'): Promise<void> => {
 const editSpark = (): Promise<void> => js(`${tile('Gamma')}.querySelector('.EditSpark').click()`)
 const editView = (): Promise<void> => click('#viewFilter')
 
+// What differs with the subtle accent: what's chosen, marked and primary, light and dark.
+async function subtle(): Promise<void> {
+  for (const each of ['light', 'dark'] as const) {
+    await theme(each)
+    await click('[data-setting=accent] [data-value=subtle]')
+    await until('subtle', () => js("return document.documentElement.dataset.accent === 'subtle'"))
+    for (const color of ['firedial', 'violet', 'forest']) {
+      await click(`.Swatch[data-value=${color}]`)
+      await until(color, () => js('return document.documentElement.dataset.color === arguments[0]', color))
+      await show('news')
+      await look(`subtle, ${color}, ${each}, settings`)
+      await dialog(`subtle, ${color}, ${each}, Edit spark`, editSpark)
+    }
+    await dialog(`subtle, ${each}, Edit view`, editView)
+    await click('[data-setting=labels] [data-value=solid]')
+    await until('solid', () => js("return document.documentElement.dataset.labelColor === 'solid'"))
+    await js(`${tile('Alpha')}.click()`)
+    await look(`subtle, ${each}, marked, solid labels`)
+    await press(Key.ESCAPE)
+    await search('+news', '-wiki', 'a')
+    await look(`subtle, ${each}, search with chips`)
+    await show('All')
+    await edit()
+    await menu(`subtle, ${each}, menu of a spark`, tile('Alpha'))
+    await edit()
+    await click('[data-setting=labels] [data-value=colorful]')
+  }
+  await click('[data-setting=accent] [data-value=bold]')
+  await click('.Swatch[data-value=firedial]')
+  await until('bold', () => js("return document.documentElement.dataset.accent === 'bold'"))
+}
+
 let isDone = false
 
 test('every screen is walked through', async () => {
@@ -348,6 +380,8 @@ test('every screen is walked through', async () => {
     await both(`layout ${name}`)
     await edit()
   }
+
+  await subtle()
 
   await theme('dark')
   await edit()

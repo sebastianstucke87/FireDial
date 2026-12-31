@@ -7,16 +7,18 @@ export interface Look {
   color: string
   custom: string
   accent: string // the color itself
+  style: string // bold or subtle
 }
 
 const KEY = 'look'
 const dark = matchMedia('(prefers-color-scheme: dark)')
 
-export function showLook({ theme, color, custom, accent }: Look): void {
+export function showLook({ theme, color, custom, accent, style }: Look): void {
   const root = document.documentElement
   root.dataset['theme'] = theme === 'dark' || (theme !== 'light' && dark.matches) ? 'dark' : 'light'
   root.dataset['color'] = color
   root.style.setProperty('--custom', custom)
+  root.dataset['accent'] = style
   applyAccent(accent)
   // The browser's own bars around the page
   const background = getComputedStyle(root).getPropertyValue('--bg')
@@ -31,16 +33,16 @@ export function keepLook(look: Look): void {
 // Until something is synced: FireDial's own color, as the stylesheet has it
 function defaultLook(): Look {
   const accent = getComputedStyle(document.documentElement).getPropertyValue('--firedial').trim()
-  return { theme: 'system', color: 'firedial', custom: accent, accent }
+  return { theme: 'system', color: 'firedial', custom: accent, accent, style: 'bold' }
 }
 
 export function keptLook(): Look {
   try {
     const kept: unknown = JSON.parse(localStorage.getItem(KEY) ?? 'null')
     if (typeof kept !== 'object' || kept === null) return defaultLook()
-    const { theme, color, custom, accent } = { ...defaultLook(), ...kept }
+    const { theme, color, custom, accent, style } = { ...defaultLook(), ...kept }
     const isColor = [custom, accent].every((each) => /^#[0-9a-f]{6}$/i.test(each))
-    return isColor && /^[a-z]+$/.test(color) ? { theme, color, custom, accent } : defaultLook()
+    return isColor && /^[a-z]+$/.test(color) ? { theme, color, custom, accent, style: style === 'subtle' ? style : 'bold' } : defaultLook()
   } catch {
     return defaultLook()
   }

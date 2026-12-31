@@ -227,6 +227,7 @@ test('the sidebar is called Settings, with an icon and a title per section', asy
   await edit()
   const labels = await js<string[]>("return [...document.querySelectorAll('.Options .Setting > :is(label, .Setting__name)')].map((label) => label.innerText)")
   assert.deepEqual(labels, [
+    'Accent',
     'Counts',
     'Labels',
     'Built-in views',

@@ -215,6 +215,7 @@ test('the default settings, and the accent of each color', () => {
     showEmpty: true,
     showOffline: true,
     showUnlabeled: true,
+    subtleAccent: false,
     builtInIcons: false,
     viewSort: 'manual',
     labelListSort: 'name',

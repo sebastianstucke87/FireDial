@@ -46,7 +46,8 @@
    --on-accent: black or white, whatever reads on a fill; --off-accent: the other one, for hover;
    --accent-mark: lines and icons on the page, the color itself unless it would vanish there.
    Text is never in the selected color: on the page it's --text, on a fill --on-accent. Only Undo,
-   Redo and what was just done have --accent-text: as much of it as still reads. */
+   Redo and what was just done have --accent-text: as much of it as still reads. The subtle accent is
+   the other way round: see the end of this file. */
 [data-color='firedial'] {
   --accent: var(--firedial);
 }
@@ -4409,4 +4410,121 @@ body:has(dialog[open]:not(#welcomeModal)) #welcomeModal::backdrop {
   .Spot {
     transition: none;
   }
+}
+
+/* ---------- the subtle accent ---------- */
+
+/* The color is on what's written, as --accent-word: the color itself, brighter or darker only as far as it takes to read.
+   What's chosen is grey, lines are thin and grey. The logo, sliders' lines, progress and what's being dragged stay. */
+[data-accent='subtle'] {
+  --line-focus: color-mix(in srgb, var(--accent-mark) 60%, var(--border));
+}
+
+[data-accent='subtle'] :is(.Row--active, .Row--active:hover, .SuggestItem--active, .Dropdown__option[aria-selected='true']) {
+  background: var(--surface-2);
+  box-shadow: none;
+  color: var(--accent-word);
+}
+
+[data-accent='subtle'] .Row--active:is(:focus-visible, :has(.Name:focus-visible)) {
+  outline-color: var(--focus);
+}
+
+[data-accent='subtle'] .Row--active .NameInput {
+  --behind: var(--surface-2);
+}
+
+[data-accent='subtle'] .Segmented button[aria-pressed='true'] {
+  background: var(--surface);
+  box-shadow: none;
+  color: var(--accent-word);
+}
+
+[data-accent='subtle'] :is(.Button--primary, .EditToggle[aria-pressed='true'], .PickSigns button[aria-pressed='true']) {
+  border-color: var(--border);
+  background: var(--surface-2);
+  color: var(--accent-word);
+}
+
+[data-accent='subtle'] :is(.Button--primary, .EditToggle[aria-pressed='true']):hover {
+  background: var(--surface);
+}
+
+[data-accent='subtle'] .EditToggle--alert[aria-pressed='true']::after {
+  border-color: var(--surface-2);
+  background: var(--accent-word);
+}
+
+[data-accent='subtle'] :is(.Search, .Button.ViewFilter, .Dropdown__button, .Dropdown__list, .Suggest, .Button--warn) {
+  border: 1px solid var(--border);
+}
+
+[data-accent='subtle']
+  :is(.Search:focus-within, .Input:focus-within, .AddRowInput, .editing .NameInput:focus, .Rail .Row--naming .NameInput, #customColor:focus) {
+  border-color: var(--line-focus);
+  box-shadow: none;
+}
+
+/* marked: one thin line */
+[data-accent='subtle'] .Spark--selected {
+  background: var(--surface-2);
+  box-shadow:
+    0 0 0 1px var(--accent-word),
+    var(--shadow);
+}
+
+[data-accent='subtle'] :is(.Row--marked, .Row--marked:hover, .Row--active.Row--marked) {
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--accent-word);
+}
+
+[data-accent='subtle'] .editing .EditSpark:hover {
+  border-color: var(--border);
+  background: var(--surface-2);
+  color: var(--accent-word);
+}
+
+[data-accent='subtle'] :is(.GroupHead, .Section__head, .ContextMenu__item, .Modal__title) .icon {
+  color: var(--muted);
+}
+
+[data-accent='subtle'] .Section__head {
+  color: var(--accent-word);
+}
+
+[data-accent='subtle'][data-label-color='solid'] .Chip,
+[data-accent='subtle'][data-label-color] .SearchChip--text {
+  --chip-bg: var(--surface-2);
+  --chip-text: var(--accent-word);
+}
+
+/* the bar at the bottom */
+[data-accent='subtle'] :is(.BarButton--armed, .BarStart .Dropdown--up .Dropdown__list) {
+  border-color: var(--border);
+  background: var(--surface-2);
+  color: var(--accent-word);
+}
+
+[data-accent='subtle'] .BarStart .Dropdown__option {
+  color: var(--text);
+}
+
+[data-accent='subtle'] .BarStart .Dropdown__option:is(:hover, :focus-visible) {
+  background: var(--surface);
+}
+
+[data-accent='subtle'] .BarStart .Dropdown__option:disabled {
+  color: var(--disabled);
+
+  --disabled: color-mix(in srgb, var(--text) 35%, var(--surface-2));
+}
+
+[data-accent='subtle'] .ScrollEdge__more {
+  background: var(--surface-2);
+  color: var(--accent-word);
+}
+
+[data-accent='subtle'] .SyncOption:has(input:checked) {
+  border-color: var(--border);
+  background: var(--surface-2);
 }
