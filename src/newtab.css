@@ -4074,7 +4074,11 @@ body:has(#welcomeModal[open]) .Empty {
 }
 
 #welcomeModal form {
-  height: min(512px, calc(100vh - 34px));
+  height: min(488px, calc(100vh - 34px));
+}
+
+#welcomeModal .Modal__actions {
+  margin-top: 0;
 }
 
 /* a question, or what it leads to, takes its place for the time being */
@@ -4095,6 +4099,7 @@ body:has(dialog[open]:not(#welcomeModal)) #welcomeModal::backdrop {
 /* in the middle between the logo and the tiles */
 .Slogan {
   margin: auto 0;
+  padding-bottom: 16px; /* the logo's line ends lower than its letters */
   color: var(--muted);
   line-height: 1.6;
   text-align: center;
@@ -4118,7 +4123,7 @@ body:has(dialog[open]:not(#welcomeModal)) #welcomeModal::backdrop {
   align-items: center;
   justify-content: center;
   gap: 12px;
-  height: 124px;
+  height: 148px;
   border-radius: 18px;
 }
 
