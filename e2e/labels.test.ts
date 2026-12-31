@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { By, Key } from 'selenium-webdriver'
-import { armedButtons } from './checks.ts'
+import { armedButtons, clickAddSpark } from './checks.ts'
 import {
   base,
   click,
@@ -221,7 +221,7 @@ test('sparks dragged onto a label, the + or Delete', async () => {
 test("a picked label's sparks end with the + tile, which adds one with that label", async () => {
   await labelled({ labels: ['empty'] }, { editing: false })
   const add = async (path: string): Promise<void> => {
-    await driver.findElement(By.css('#sparks .AddSpark')).click()
+    await clickAddSpark(driver)
     await type(`${base}/${path}`)
   }
   await show('empty')

@@ -20,6 +20,7 @@ import {
   checkSidebar,
   checkViewChips,
   checkViewSort,
+  clickAddSpark,
   restore
 } from './checks.ts'
 import { startChromium, until as untilIn } from './chromium.ts'
@@ -79,7 +80,7 @@ export function chromiumTests(browser: Chromium, name: string): void {
 
   async function addSpark(path: string): Promise<void> {
     const before = await sparkCount()
-    await driver.findElement(By.css('#sparks .AddSpark')).click()
+    await clickAddSpark(driver)
     await press(`${base}/${path}`, Key.ENTER)
     await until('the spark', async () => (await sparkCount()) === before + 1)
   }
@@ -367,7 +368,7 @@ export function chromiumTests(browser: Chromium, name: string): void {
   test(`a spark gets its site's icon from ${name}'s own copy, once the site was visited`, async () => {
     await home()
     const before = await sparkCount()
-    await driver.findElement(By.css('#sparks .AddSpark')).click()
+    await clickAddSpark(driver)
     await press('http://icons.example/', Key.ENTER)
     await until('the spark', async () => (await sparkCount()) === before + 1)
     const shown = (): Promise<boolean> =>
