@@ -27,6 +27,8 @@ import { startClouds, stopClouds } from './clouds.ts'
 import type { Chromium } from './chromium.ts'
 import { checkHeights } from './heights.ts'
 import { checkSmallPreviews } from './small.ts'
+import { checkTour, checkTourOnEmpty } from './tour.ts'
+import type { TourSession } from './tour.ts'
 
 // name: the browser as the test titles call it.
 export function chromiumTests(browser: Chromium, name: string): void {
@@ -108,7 +110,7 @@ export function chromiumTests(browser: Chromium, name: string): void {
       await fresh.driver.get(fresh.newtab)
       await untilIn(fresh.driver, 'the welcome', () => fresh.driver.executeScript<boolean>("return document.querySelector('#welcomeModal').open"), 30_000)
       await checkNoticeAboveWelcome(fresh.driver, (what, check) => untilIn(fresh.driver, what, check))
-      await fresh.driver.findElement({ css: '#welcomeModal [value=examples]' }).click()
+      await fresh.driver.executeScript("document.querySelector('[data-action=load-examples]').click()")
       const shown = (): Promise<number> => fresh.driver.executeScript("return document.querySelectorAll('#sparks .Spark[data-id]').length")
       await untilIn(fresh.driver, 'the defaults', async () => (await shown()) === titles.length)
       const marks = (): Promise<string[]> =>
@@ -260,6 +262,26 @@ export function chromiumTests(browser: Chromium, name: string): void {
       stopClouds()
     }
   })
+
+  // A browser of its own, with the clouds as its proxy, for the tour.
+  async function withTour(defaults: boolean, check: (session: TourSession) => Promise<void>): Promise<void> {
+    const port = await startClouds()
+    try {
+      const own = await startChromium(browser, { access: true, proxy: port, defaults })
+      try {
+        await own.driver.manage().window().setRect({ width: 1400, height: 900 })
+        await check({ driver: own.driver, newtab: own.newtab, downloads: own.downloads, until: (what, ready) => untilIn(own.driver, what, ready) })
+      } finally {
+        await own.quit()
+      }
+    } finally {
+      stopClouds()
+    }
+  }
+
+  test(`in ${name}, the tour leaves storage, bookmarks, cloud and downloads as they were; only its settings stay`, () => withTour(false, checkTour))
+
+  test(`in ${name}, a fresh install is as empty after the tour as before, with its welcome`, () => withTour(true, checkTourOnEmpty))
 
   // Runs code in the extension's background worker, over the DevTools protocol: WebDriver can't.
   async function inBackground(expression: string): Promise<unknown> {

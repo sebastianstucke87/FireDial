@@ -76,6 +76,7 @@ interface Listing {
 export class Lists {
   private readonly ids = new Map<string, ViewId>() // of the labels, by key
   private last: { doc: Doc; listed: Listed } | undefined
+  private shown = new WeakMap<Doc, Map<View, readonly Spark[]>>()
 
   // The doc is never changed in place, but by a new one.
   of(doc: Doc): Listed {
@@ -114,11 +115,21 @@ export class Lists {
     return id
   }
 
+  // The sparks a view shows, in All's order, worked out once for each doc: the counts, Empty and every
+  // key typed ask for them. The view may be one with the filter being edited.
+  members(doc: Doc, view: View): readonly Spark[] {
+    const known = this.shown.get(doc) ?? new Map<View, readonly Spark[]>()
+    this.shown.set(doc, known)
+    const members = known.get(view) ?? membersOf(doc, view)
+    known.set(view, members)
+    return members
+  }
+
   // What Empty lists: the user's own views that show no spark, then the labels on none, each A to Z.
   empty(doc: Doc, views: readonly View[] = doc.views): View[] {
     const { byLabel, labels } = this.of(doc)
     const order = labelOrder()
-    const own = views.filter((view) => view.kind === 'normal' && !membersOf(doc, view).length)
+    const own = views.filter((view) => view.kind === 'normal' && !this.members(doc, view).length)
     const unused = labels.filter((view) => !byLabel.has(labelKey(view.title)))
     return [own, unused].flatMap((views) => views.sort((a, b) => order(a.title, b.title)))
   }

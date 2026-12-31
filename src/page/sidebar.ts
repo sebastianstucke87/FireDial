@@ -3,10 +3,9 @@
 import { labelColor, textOn } from '../color.ts'
 import { entryOf, iconOfView, isLabelId, isListedId, isToTidy } from '../lists.ts'
 import type { Side } from '../lists.ts'
-import { accentOf, arrange, knownLabels, LabelName, membersOf, sameLabel, ViewId, viewTitled } from '../model.ts'
+import { accentOf, arrange, knownLabels, LabelName, sameLabel, ViewId, viewTitled } from '../model.ts'
 import type { LabelSort, Sort, Spark, View, ViewSort } from '../model.ts'
 import { finds, meant } from '../search.ts'
-import { browserKeyValue } from '../store.ts'
 import { $$, el, html, icon, selectAll } from '../ui/dom.ts'
 import { Dropdown, part } from '../ui/dropdown.ts'
 import type { Choice } from '../ui/dropdown.ts'
@@ -20,6 +19,7 @@ import { renderGoing, renderSelection, unmarkUnseen, viewRows } from './marking.
 import { openView, setLabelListSort, setLabelSort, setSort, setViewSort, viewReveal } from './sparks.ts'
 import { activeView, isOwn, listing, lists, markedLabels, markedViews, pageLabel, searching, selection, state, store, viewIdOf } from './state.ts'
 import { emptyOnes, tiledViews } from './tiles.ts'
+import { keyValue } from './touring.ts'
 import { renameViewTo } from './views.ts'
 
 // The sparks of a label have no order of their own; one sort for all labels.
@@ -55,7 +55,7 @@ export function renderViews(): void {
   const shelf = shownDoc()
   followSide()
   const { builtIn, own, labels } = listing(shelf.views)
-  const row = (view: View): HTMLElement => viewItem(view, sparkCount(view, shelf))
+  const row = (view: View): HTMLElement => viewItem(view, sparkCount(view))
   const listed = state.side === 'labels' ? labels : own
   const focused = sideSwitch.contains(document.activeElement) ? document.activeElement : null
   const focusedRow = focused ? undefined : viewRows().find((each) => each === document.activeElement || each.querySelector('.Name') === document.activeElement)
@@ -166,7 +166,7 @@ export const isMarkedRow = (view: View): boolean =>
   isLabelId(view.id) ? [...markedLabels].some((name) => sameLabel(name, view.title)) : markedViews.has(view.id)
 
 // How many a label or a built-in entry lists; duplicates by group, offline only once checked.
-const sparkCount = (view: View, shelf: ReturnType<typeof shownDoc>): number | null => (isListedId(view.id) ? listedCount(view) : membersOf(shelf, view).length)
+const sparkCount = (view: View): number | null => (isListedId(view.id) ? listedCount(view) : lists.members(store.doc, view).length)
 function listedCount(view: View): number | null {
   const entry = entryOf(view.id)
   if (entry === 'offline' && !state.offline.checked) return null
@@ -278,7 +278,7 @@ export function setUpSidebar(): void {
       const next = JSON.stringify(state.listScroll)
       if (next === state.savedScroll) return
       state.savedScroll = next
-      void browserKeyValue.set({ listScroll: state.listScroll })
+      void keyValue.set({ listScroll: state.listScroll })
     }, 200)
   })
 }

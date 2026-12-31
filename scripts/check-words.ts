@@ -56,6 +56,9 @@ const warnButtons = new Map<string, string>() // of questions that aren't plain
 
 // ---- newtab.html
 
+// Here "bookmarks" are the ones someone has before FireDial, which new users and the stores' readers know it by.
+const PITCH = 'speed dial for your bookmarks'
+
 interface Element {
   tag: string
   attributes: Map<string, string>
@@ -102,7 +105,7 @@ const isWarn = (element: Element): boolean =>
 function checkHtml(element: Element, path: string): void {
   const at = `${path}:${element.line}`
   if (element.tag === 'style' || element.tag === 'script') return
-  if (element.tag === '#text' && !(element.text.trim() === 'Screenshot')) checkWords(at, element.text.trim())
+  if (element.tag === '#text' && !(element.text.trim() === 'Screenshot')) checkWords(at, element.text.trim().replace(PITCH, 'speed dial'))
   for (const name of ['title', 'aria-label', 'placeholder', 'aria-description']) {
     const value = element.attributes.get(name)
     if (value !== undefined) checkWords(`${path}:${element.line}`, value)
@@ -124,9 +127,6 @@ function checkHtml(element: Element, path: string): void {
 checkHtml(parseHtml(readFileSync(pathOf('newtab.html'), 'utf8')), pathOf('newtab.html'))
 
 // ---- the manifests: what the browser and the stores show
-
-// Here "bookmarks" are the ones someone has before FireDial, which the stores' readers know it by.
-const PITCH = 'speed dial for your bookmarks'
 
 for (const browser of readdirSync('browsers')) {
   const path = `browsers/${browser}/manifest.json`

@@ -470,7 +470,7 @@ for (const [name, scene] of Object.entries(scenes)) {
     await viewport(1280, 800, 2)
     await driver.get(chrome.newtab)
     await see('the welcome', "return document.querySelector('#welcomeModal').open")
-    await click('#welcomeModal [value=examples]')
+    await click('[data-action="load-examples"]')
     await see('the images', "return document.querySelectorAll('#sparks .Spark[data-id] .Thumb img').length > 0")
     await siteIcons()
     await scene()

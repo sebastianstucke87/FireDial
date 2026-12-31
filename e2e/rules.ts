@@ -18,7 +18,8 @@ export const NAMES = '(nothing|`[^`]*`(?:, `[^`]*`)*)'
 export const namesIn = (names: string): string[] => [...names.matchAll(/`([^`]*)`/g)].map(([, name = '']) => name)
 const sorted = (names: readonly string[]): string[] => names.toSorted()
 
-export const inDialog = "document.querySelector('dialog[open]')"
+// The one in sight: the welcome steps aside for a question over it.
+export const inDialog = "([...document.querySelectorAll('dialog[open]')].find((each) => each.checkVisibility({ visibilityProperty: true })) ?? null)"
 const visibleText = (selector: string): Promise<string[]> =>
   js('return [...document.querySelectorAll(arguments[0])].filter((node) => node.checkVisibility()).map((node) => node.textContent.trim())', selector)
 

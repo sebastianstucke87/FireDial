@@ -3,6 +3,7 @@
 import './start.ts'
 import { setUpBack } from './page/back.ts'
 import { setUpTiles } from './page/tiles.ts'
+import { setUpPlace } from './page/place.ts'
 import { setUpSidebar } from './page/sidebar.ts'
 import { setUpDragging } from './page/dragging.ts'
 import { setUpSearchbox } from './page/searchbox.ts'
@@ -24,6 +25,7 @@ import { setUpWelcome } from './page/welcome.ts'
 // In this order: listeners on the document run in the order they are added.
 setUpBack()
 setUpTiles()
+setUpPlace()
 setUpSidebar()
 setUpDragging()
 setUpSearchbox()

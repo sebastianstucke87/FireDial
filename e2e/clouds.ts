@@ -1,6 +1,7 @@
 // Google and Microsoft for the browser tests of sync and the phone page: a proxy on this computer
 // plays both. The browser gets every address from it, so nothing leaves this computer.
 
+import firefox from 'selenium-webdriver/firefox.js'
 import assert from 'node:assert/strict'
 import { generateKeyPairSync, randomBytes, sign } from 'node:crypto'
 import { createServer } from 'node:http'
@@ -378,6 +379,21 @@ export async function startClouds(files = site): Promise<number> {
   const address = proxy.address()
   assert.ok(address !== null && typeof address === 'object')
   return address.port
+}
+
+// The test's Firefox reaches the clouds here: all of the web goes through this proxy.
+export async function routeToClouds(driver: firefox.Driver, port: number): Promise<void> {
+  await driver.setContext(firefox.Context.CHROME)
+  await driver.executeScript(
+    `const numbers = { 'network.proxy.http_port': arguments[0], 'network.proxy.ssl_port': arguments[0], 'security.cert_pinning.enforcement_level': 0, 'network.proxy.type': 1 }
+    const flags = { 'network.proxy.failover_direct': false, 'network.stricttransportsecurity.preloadlist': false }
+    for (const name of ['http', 'ssl']) Services.prefs.setStringPref('network.proxy.' + name, '127.0.0.1')
+    for (const [name, value] of Object.entries(flags)) Services.prefs.setBoolPref(name, value)
+    for (const [name, value] of Object.entries(numbers)) Services.prefs.setIntPref(name, value)
+    Cc['@mozilla.org/security/certoverride;1'].getService(Ci.nsICertOverrideService).setDisableAllSecurityChecksAndLetAttackersInterceptMyData(true)`,
+    port
+  )
+  await driver.setContext(firefox.Context.CONTENT)
 }
 
 export function stopClouds(): void {

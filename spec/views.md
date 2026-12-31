@@ -34,6 +34,15 @@
 | V10  | `news` also filters `+web` | in the menu of the view `news` pick `Delete`; click `Delete view and sparks`       | the sparks are `Delta`                                                       |
 | V11  |                            | in the menu of the view `news` pick `Delete`; click `Delete view and sparks`; undo | the list is `news`, `Mine`; the sparks are `Alpha`, `Beta`, `Gamma`, `Delta` |
 
+## Deleting in the dialog
+
+| Rule | Given      | Do                                                                                                    | Then                                                                         |
+| ---- | ---------- | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| V51  | Edit is on | in the menu of the view `news` pick `Edit view`; click `Delete`                                       | the dialog is `Delete view`; the list is `news`, `Mine`                      |
+| V52  | Edit is on | in the menu of the view `news` pick `Edit view`; click `Delete`; click `Delete view`                  | the list is `Mine`; `Alpha` has the labels `news`                            |
+| V53  | Edit is on | in the menu of the view `news` pick `Edit view`; click `Delete`; click `Delete view and sparks`; undo | the list is `news`, `Mine`; the sparks are `Alpha`, `Beta`, `Gamma`, `Delta` |
+| V54  | Edit is on | in Edit view of `Mine` type the name `Work`; click `Delete`; click `Delete view`; undo                | the list is `news`, `Mine`                                                   |
+
 ## Merging views
 
 | Rule | Given                                                          | Do                                           | Then                                                                                      |

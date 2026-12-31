@@ -50,7 +50,9 @@ export async function lastNotice(driver: WebDriver, until: Until): Promise<strin
 
 // The welcome is open and there are no bookmarks: importing says so and leads back to the welcome.
 export async function checkNoticeAboveWelcome(driver: WebDriver, until: Until): Promise<void> {
-  await driver.findElement(By.css('#welcomeModal [value=bookmarks]')).click()
+  const start = await driver.findElement(By.id('welcomeStart'))
+  if (await start.isDisplayed()) await start.click()
+  await driver.findElement(By.css('#welcomeModal [data-action=import-bookmarks]')).click()
   // What a click in the middle of the notification would hit.
   const above = (): Promise<boolean> =>
     driver.executeScript(`

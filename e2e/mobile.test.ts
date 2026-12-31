@@ -1122,7 +1122,7 @@ test("the new files of small previews fill the previews, and an older FireDial's
   )
   assert.deepEqual(readsOf('small-'), [])
   assert.ok(readsOf('thumb-').length <= 14, `${readsOf('thumb-').length} read by themselves`)
-  assert.ok((await js<string>("return document.querySelector('.Spark:nth-last-child(2) img').src")).includes('be123c'))
+  await until('the last one from its file', () => js("return document.querySelector('.Spark:nth-last-child(2) img')?.src.includes('be123c') === true"))
 })
 
 test('files of small previews that are missing, broken or incomplete, or too many requests, leave no preview empty', async () => {

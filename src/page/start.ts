@@ -1,8 +1,7 @@
 // The start of the page, and what comes from other tabs.
 
 import { allSites } from '../browser/index.ts'
-import { isSparkId, isViewId } from '../model.ts'
-import { browserKeyValue } from '../store.ts'
+import { duplicateGroups, isSparkId, isViewId, normalizePrefs } from '../model.ts'
 import { Confirm } from '../ui/confirm.ts'
 import { $, html } from '../ui/dom.ts'
 import { Modal } from '../ui/modal.ts'
@@ -17,6 +16,8 @@ import { ListScroll } from './sidebar.ts'
 import { revealSpark } from './sparks.ts'
 import { fills, firstViewId, isListed, isTyping, notify, state, store } from './state.ts'
 import { render } from './tiles.ts'
+import { loadTour, runTour } from './tour.ts'
+import { isTour, isTourOver, keyValue, tourPrefs } from './touring.ts'
 import { importModal, openWork, showImport } from './transfer.ts'
 import { welcome } from './welcome.ts'
 
@@ -53,10 +54,17 @@ export const confirm = new Confirm()
 async function start(): Promise<void> {
   if (!('browser' in globalThis)) throw new Error('browser API missing')
   const [, { activeView: last, reveal, side: lastSide, listScroll: lastScroll }, stored] = await Promise.all([
-    store.load(),
-    browserKeyValue.get(['activeView', 'reveal', 'side', 'listScroll']),
+    isTour ? loadTour() : store.load(),
+    keyValue.get(['activeView', 'reveal', 'side', 'listScroll']),
     store.fills()
   ])
+  if (Object.keys(tourPrefs).length)
+    await store.commit((doc) => {
+      // Merge picked on the examples mustn't merge the user's own duplicates unasked.
+      const merging = duplicateGroups(doc.sparks).length ? { mergeDuplicates: doc.prefs.mergeDuplicates } : {}
+      doc.prefs = normalizePrefs({ ...doc.prefs, ...tourPrefs, ...merging })
+      return undefined
+    })
   state.revealing = isSparkId(reveal) ? reveal : null
   // Back from a site: this tab's own view, not the one last opened anywhere.
   const back = Entry.safeParse(history.state)
@@ -89,11 +97,15 @@ export async function init(): Promise<void> {
   await render()
   document.documentElement.classList.remove('Booting')
   if (state.revealing !== null) {
-    void browserKeyValue.remove('reveal') // opened from the toast of a spark just added
+    void keyValue.remove('reveal') // opened from the toast of a spark just added
     revealSpark(state.revealing)
   }
   if (state.revealing === null && document.activeElement === document.body) searchInput.focus() // in case the page loaded without focus
-  void welcome()
+  if (isTour) {
+    runTour()
+    return
+  }
+  void welcome(isTourOver ? 'second' : 'first')
   store.watch(() => void followStore())
   void loadEngines()
   initSync(

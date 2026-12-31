@@ -132,6 +132,7 @@ export function initSync(
     const running = state.on && state.status !== 'choose'
     off.hidden = running
     on.hidden = !running
+    html('#welcomeSync').hidden = running // on already: the welcome's other ways are left
     status.textContent = statusText(state)
     const signin = running && state.status === 'signin'
     status.classList.toggle('SyncStatus--alert', signin)

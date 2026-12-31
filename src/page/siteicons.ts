@@ -10,7 +10,6 @@ import type { ImportPlan } from '../import.ts'
 import { addLabels, allocSpark, allocView, findByAddress, LimitError, plural, viewTitled } from '../model.ts'
 import { percent } from '../said.ts'
 import type { Spark, SparkId } from '../model.ts'
-import { browserKeyValue } from '../store.ts'
 import { $, el, html } from '../ui/dom.ts'
 import { isSyncing } from '../ui/sync.ts'
 import { change } from './changes.ts'
@@ -18,7 +17,7 @@ import { isRows } from './look.ts'
 import { confirm } from './start.ts'
 import { notify, store, thisBrowser } from './state.ts'
 import { renderSparks } from './tiles.ts'
-import { asTallAsWelcome } from './welcome.ts'
+import { isTour, keyValue } from './touring.ts'
 
 // The browser's bookmarks, once: read only, into labels and views; then each site's icon, which is
 // what the access to all sites is for. It is kept once given.
@@ -26,7 +25,6 @@ import { asTallAsWelcome } from './welcome.ts'
 const ICON_SIZE = 96 // px at most: under SMALL_IMAGE, so it shows as an icon
 
 // Access to all sites is asked for only with something to import, by the Import button itself.
-// fromWelcome: its question as tall as the welcome it takes the place of.
 // What an import of the browser's bookmarks will do, in words.
 function importText(plan: ImportPlan): string {
   const known = plan.known ? `${plan.known} ${plan.known === 1 ? 'is' : 'are'} in FireDial already` : ''
@@ -36,16 +34,16 @@ function importText(plan: ImportPlan): string {
   return `Import ${plural(plan.sparks.length, 'bookmark')} from ${plural(plan.folders, 'folder')}${rest ? ` (${rest})` : ''}.`
 }
 
-export async function importBookmarks(fromWelcome = false): Promise<void> {
+export async function importBookmarks(): Promise<void> {
   const [root] = await browser.bookmarks.getTree()
-  const { bookmarkMap } = await browserKeyValue.get('bookmarkMap')
+  const { bookmarkMap } = await keyValue.get('bookmarkMap')
   const plan = root ? planImport(root, store.doc, parseMap(bookmarkMap).root, thisBrowser.bookmarks, store.doc.prefs.mergeDuplicates) : null
   if (!plan?.sparks.length && !plan?.labeled.length) {
     notify(plan?.known ? 'Nothing new to import' : 'No bookmarks to import')
     return
   }
   let access: Promise<boolean> = Promise.resolve(false)
-  const asked = confirm.ask(
+  const sure = await confirm.ask(
     {
       title: 'Import bookmarks',
       text: `${importText(plan)} Folders become labels; top folders also become views. The browser's bookmarks stay as they are.`,
@@ -56,9 +54,6 @@ export async function importBookmarks(fromWelcome = false): Promise<void> {
       access = browser.permissions.request(allSites()).catch(() => false)
     }
   )
-  if (fromWelcome) asTallAsWelcome(confirm.form)
-  const sure = await asked
-  confirm.form.style.minHeight = ''
   if (!sure) return
   // Without site access, the sparks come in all the same, with the icons the browser has.
   await access
@@ -123,11 +118,11 @@ async function browserIcon(url: string): Promise<string> {
 
 // Sparks without a preview show their site's icon. Known ones show at once; the others are looked
 // for meanwhile (the browser's own copy first, then the site, if allowed) and show once found.
-export const siteIcons = new SiteIcons(browserKeyValue)
+export const siteIcons = new SiteIcons(keyValue)
 const lookingFor = new Set<string>()
 
-// With Previews set to Icon, every spark shows its site's icon.
-export const wantsIcon = (spark: Spark): boolean => !spark.thumb || store.doc.prefs.showIcons || isRows()
+// With Previews set to Icon, every spark shows its site's icon. In the tour none is looked for: no site is asked for an example.
+export const wantsIcon = (spark: Spark): boolean => !isTour && (!spark.thumb || store.doc.prefs.showIcons || isRows())
 
 export function iconOf(spark: Spark): string {
   const origin = wantsIcon(spark) ? originOf(spark.url) : null

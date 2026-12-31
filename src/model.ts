@@ -20,7 +20,7 @@ export const LIMITS = {
 } as const
 
 const THEMES = ['light', 'dark', 'system'] as const
-const COLORS = ['firedial', 'rose', 'berry', 'violet', 'ocean', 'teal', 'forest', 'custom'] as const
+const COLORS = ['firedial', 'forest', 'ocean', 'violet', 'rose', 'teal', 'berry', 'custom'] as const
 const LAYOUTS = ['wide', 'tiles', 'square', 'list', 'rows'] as const
 const LABEL_COLORS = ['monochrome', 'solid', 'colorful'] as const
 export const MIN_COLUMNS = 3
@@ -334,12 +334,12 @@ export function accentOf(prefs: Prefs): string {
   // The same colors as in shared/tokens.css, which model.test.ts makes sure of: the background script has no stylesheet.
   const values: Readonly<Record<Exclude<Color, 'custom'>, string>> = {
     firedial: '#c2410c',
-    rose: '#be123c',
-    berry: '#a3307a',
-    violet: '#6d28d9',
+    forest: '#166534',
     ocean: '#1d4ed8',
+    violet: '#6d28d9',
+    rose: '#be123c',
     teal: '#0f766e',
-    forest: '#166534'
+    berry: '#a3307a'
   }
   return values[prefs.color]
 }

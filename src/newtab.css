@@ -1071,6 +1071,19 @@ input::placeholder {
   transform: translateY(-2px);
 }
 
+/* thousands of sparks: those out of sight are neither laid out nor painted, and are as high as the
+   first one, which always is (see tiles.ts). Not one with a drop marker, drawn outside it, and not in
+   Duplicates, whose sparks differ in height. By its id: the phone page has its own way */
+#sparks > a.Spark ~ a.Spark:not(.Spark--drop, .Spark--dropAfter) {
+  content-visibility: auto;
+  contain-intrinsic-size: var(--tile-height, 72px);
+}
+
+/* the one measured: not stretched to the height the others of its row, out of sight, still have */
+#sparks > a.Spark:first-of-type {
+  align-self: start;
+}
+
 .Thumb {
   position: relative;
   aspect-ratio: 16 / 9;
@@ -1370,20 +1383,6 @@ body.editing .Sparks .AddSpark,
 @keyframes reveal-active {
   50% {
     box-shadow: inset 0 0 0 3px var(--on-accent);
-  }
-}
-
-/* the same, for a section of the settings */
-.Section--reveal {
-  border-radius: 14px;
-  outline: 3px solid transparent;
-  outline-offset: 8px;
-  animation: reveal-section 1s ease-in-out 3;
-}
-
-@keyframes reveal-section {
-  50% {
-    outline-color: var(--accent-mark);
   }
 }
 
@@ -2150,7 +2149,6 @@ body:has(#trash:is(:hover, :focus-visible, .BarButton--over)) .Doomed {
 @media (prefers-reduced-motion: reduce) {
   .ScrollEdge__more,
   .Spark--reveal,
-  .Section--reveal,
   .Reveal {
     animation: none;
   }
@@ -2159,10 +2157,6 @@ body:has(#trash:is(:hover, :focus-visible, .BarButton--over)) .Doomed {
     box-shadow:
       0 0 0 4px var(--accent-mark),
       var(--shadow);
-  }
-
-  .Section--reveal {
-    outline-color: var(--accent-mark);
   }
 
   .Reveal {
@@ -2920,11 +2914,6 @@ section:has(> .ContextMenu[hidden]) {
   overflow-wrap: anywhere;
 }
 
-/* two lines, as the question after it: nothing jumps between them */
-#welcomeModal .Modal__text {
-  min-height: 2lh;
-}
-
 /* the user's own words in a sentence of FireDial's, see ui/usertext.ts. No padding above or below: no
    line gets higher. A press on a button stays the button's, whose words may be put in anew meanwhile */
 .UserText {
@@ -3092,15 +3081,6 @@ progress:indeterminate::-moz-progress-bar {
   margin-top: 18px;
 } /* with the form's gap, as far as sections are apart */
 
-/* a dialog of only a title and buttons, like the welcome */
-.Modal__body:empty {
-  display: none;
-}
-
-.Modal__body:empty + .Modal__actions {
-  margin-top: 0;
-}
-
 .Modal__actions .Spacer {
   flex: 1;
 }
@@ -3190,10 +3170,6 @@ progress:indeterminate::-moz-progress-bar {
 
 .Button--warn .icon {
   color: var(--accent-mark);
-}
-
-#welcomeExamples:not(.Button--warn) .icon {
-  display: none;
 }
 
 /* in Settings, every ! in one column; the names stay centered like the other buttons' */
@@ -4090,6 +4066,107 @@ body:has(#welcomeModal[open]) .Empty {
   flex: none;
 }
 
+/* ---------- welcome ---------- */
+
+/* two screens of one size */
+#welcomeModal {
+  width: min(520px, calc(100vw - 32px));
+}
+
+#welcomeModal form {
+  height: min(488px, calc(100vh - 34px));
+}
+
+#welcomeModal .Modal__actions {
+  margin-top: 0;
+}
+
+/* a question, or what it leads to, takes its place for the time being */
+body:has(dialog[open]:not(#welcomeModal)) #welcomeModal,
+body:has(dialog[open]:not(#welcomeModal)) #welcomeModal::backdrop {
+  visibility: hidden;
+}
+
+/* as high as what's in it: a low window scrolls */
+.Welcome {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 18px;
+}
+
+/* in the middle between the logo and the tiles */
+.Slogan {
+  margin: auto 0;
+  padding-bottom: 16px; /* the logo's line ends lower than its letters */
+  color: var(--muted);
+  line-height: 1.6;
+  text-align: center;
+}
+
+.Slogan b {
+  color: var(--text);
+  /* stylelint-disable-next-line declaration-property-value-allowed-list -- the welcome's one headline */
+  font-size: 20px;
+}
+
+.WayTiles {
+  display: flex;
+  gap: 16px;
+}
+
+.Way {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  height: 148px;
+  border-radius: 18px;
+}
+
+.Way .icon {
+  width: 34px;
+  height: 34px;
+}
+
+.Ways {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 12px;
+}
+
+.Ways__or {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--muted);
+}
+
+.Ways__or::before,
+.Ways__or::after {
+  flex: 1;
+  border-top: 1px solid var(--border);
+  content: '';
+}
+
+.GetStarted {
+  font: inherit;
+  cursor: pointer;
+}
+
+.GetStarted .Plus {
+  gap: 6px;
+  font-weight: 600;
+}
+
+:is([data-layout='tiles'], [data-layout='square']) .GetStarted .Plus {
+  flex-direction: column;
+}
+
 /* ---------- a button while it's pressed ---------- */
 
 /* the same for all: its own color, 16% toward the text's; on the accent toward --off-accent. Nothing
@@ -4122,4 +4199,214 @@ body:has(#welcomeModal[open]) .Empty {
   .PickSigns button[aria-pressed='true']
 ) {
   --toward: var(--off-accent);
+}
+
+/* ---------- tour ---------- */
+
+/* what would leave the page: signing in, files, everything gone */
+.Touring :is(#syncSection, #syncSection ~ .Section) {
+  display: none;
+}
+
+/* the pointer's rim and the dark around the spotlight, the same in light and dark */
+.Spot,
+.Pointer {
+  --tour-dim: rgb(10 10 14 / 50%);
+  --tour-rim: #fff;
+}
+
+/* one place, whether the settings are open or not */
+.RefreshCard.Tour {
+  position: fixed;
+  right: calc(var(--options) + 16px);
+  bottom: 76px;
+}
+
+@media (width <= 800px) {
+  .RefreshCard.Tour {
+    right: 16px;
+  }
+}
+
+.Tour__flames {
+  display: flex;
+  gap: 4px;
+}
+
+.Tour__flames .icon {
+  color: var(--disabled);
+}
+
+.Tour__flames .lit {
+  color: var(--accent-mark);
+  animation: tour-light 0.4s ease-out;
+}
+
+@keyframes tour-light {
+  40% {
+    transform: scale(1.5);
+  }
+}
+
+.Tour__end--unseen {
+  visibility: hidden;
+}
+
+.Tour__step {
+  grid-column: 1 / -1;
+  font-size: 16px;
+}
+
+.Tour__line {
+  grid-column: 1 / -1;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--surface-2);
+}
+
+.Tour__line i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--accent-mark);
+  transform: scaleX(0);
+  transform-origin: left;
+}
+
+.Tour.paused .Tour__line i {
+  background: var(--disabled);
+}
+
+.Tour__move {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 8px;
+}
+
+.Tour__hold {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding-inline: 4px; /* End tour and its icon on one line */
+  white-space: nowrap;
+}
+
+/* everything but the place goes dark */
+.Spot {
+  position: fixed;
+  z-index: 44;
+  border-radius: 18px;
+  opacity: 0;
+  box-shadow: 0 0 0 200vmax var(--tour-dim);
+  pointer-events: none;
+  transition:
+    left 1s ease-in-out,
+    top 1s ease-in-out,
+    width 1s ease-in-out,
+    height 1s ease-in-out,
+    opacity 0.35s;
+}
+
+.Spot.on,
+.Pointer.on {
+  opacity: 1;
+}
+
+.Pointer {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 60;
+  opacity: 0;
+  filter: drop-shadow(0 2px 4px var(--shade-deep));
+  pointer-events: none;
+  transition: opacity 0.4s;
+}
+
+.Pointer::before {
+  position: absolute;
+  top: -28px;
+  left: -22px;
+  width: 68px;
+  height: 68px;
+  border: 4px solid var(--tour-rim);
+  border-radius: 50%;
+  opacity: 0;
+  content: '';
+}
+
+.Pointer.pressing::before {
+  animation: tour-press 1s ease-out;
+}
+
+@keyframes tour-press {
+  from {
+    transform: scale(0.2);
+    opacity: 1;
+  }
+
+  to {
+    transform: scale(1.4);
+    opacity: 0;
+  }
+}
+
+.Pointer > svg {
+  display: block;
+  margin: -6px 0 0 -12px;
+  fill: var(--accent);
+  stroke: var(--tour-rim);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+.Pointer__name {
+  position: absolute;
+  top: 46px;
+  left: 30px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 12px 5px 8px;
+  border: 2px solid var(--tour-rim);
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.Pointer.low .Pointer__name {
+  top: -40px;
+}
+
+.TourGhost {
+  position: fixed;
+  z-index: 50;
+  display: block;
+  margin: 0;
+  padding: 0;
+  border-radius: 14px;
+  box-shadow: 0 10px 30px var(--shade-deep);
+  pointer-events: none;
+}
+
+.TourGhost > * {
+  width: 100%;
+  height: 100%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .Tour__flames .lit,
+  .Pointer.pressing::before {
+    animation: none;
+  }
+
+  .Spot {
+    transition: none;
+  }
 }
