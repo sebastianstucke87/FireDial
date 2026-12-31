@@ -87,7 +87,7 @@ test('ids leap after the clock, by a random step', () => {
   dice(2 ** 30 + 7)
   const doc = { nextSparkId: 5, nextViewId: 3 }
   leapIds(doc, NOW)
-  assert.deepEqual(doc, { nextSparkId: NOW * 1024 + 7, nextViewId: 10 + 831 })
+  assert.deepEqual(doc, { nextSparkId: NOW * 1024 + 7, nextViewId: 10 + 49_031 })
 })
 
 test('ids leap after the highest id where that is further than the clock', () => {

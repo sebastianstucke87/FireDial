@@ -92,14 +92,14 @@ export class SmallPreviews {
     this.shrink = shrink
   }
 
-  // What write is to do for these sparks, instead of what was left. isOld: the list of files is from
-  // before the sync moved previews, so what's wrong in it is looked at again.
-  plan(sparks: readonly Spark[], files: readonly DriveFile[], isOld = false): void {
+  // What write is to do for these sparks, instead of what was left. The list of files is from before the sync, and another
+  // browser may have written some since: what's wrong in it is looked at again.
+  plan(sparks: readonly Spark[], files: readonly DriveFile[]): void {
     const { shrink } = this
     if (!shrink) return
     const look = async (): Promise<void> => {
       let { write, remove } = await outdated(sparks, files)
-      if (isOld && [...write, ...remove].length) ({ write, remove } = await outdated(sparks, await this.drive.list()))
+      if ([...write, ...remove].length) ({ write, remove } = await outdated(sparks, await this.drive.list()))
       this.steps = [() => this.drive.remove(remove), ...write.map((file) => () => this.writeFile(file, shrink))]
     }
     this.steps = [look]

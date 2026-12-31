@@ -35,6 +35,7 @@ export function withChange(edits: Edits, before: Doc, after: Doc, [from, to]: re
 }
 
 const LEAP = 2 ** 30
+const DAY = 86_400 // seconds
 function dice(sides: number): number {
   const [value = 0] = crypto.getRandomValues(new Uint32Array(1))
   return value % sides
@@ -44,6 +45,6 @@ function dice(sides: number): number {
 // wrong clock somewhere, two browsers would otherwise count on from the same highest id.
 export function leapIds(doc: Pick<Doc, 'nextSparkId' | 'nextViewId'>, now: number): void {
   doc.nextSparkId = Math.max(doc.nextSparkId, now * 1024) + dice(LEAP)
-  // Seconds since 2026: older versions take ids from 900,000,000 on for their own entries.
-  doc.nextViewId = Math.max(doc.nextViewId, Math.floor((now - Date.UTC(2026, 0)) / 1000)) + dice(1000)
+  // Seconds since 2026, and a leap of up to a day: older versions take ids from 900,000,000 on for their own entries.
+  doc.nextViewId = Math.max(doc.nextViewId, Math.floor((now - Date.UTC(2026, 0)) / 1000)) + dice(DAY)
 }

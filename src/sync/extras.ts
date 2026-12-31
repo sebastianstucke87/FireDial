@@ -209,7 +209,9 @@ export class Extras {
     const known = stamp === seen.stamp ? seen.at : {}
     if (![...here].some(([url, check]) => check.at > (known[url] ?? -Infinity))) return
     there ??= await this.checksIn(file, urls)
-    const checks = new Map([...there, ...here]) // here holds what the cloud had, or newer
+    // One here may be older all the same: made while the clock was behind.
+    const checks = new Map(there)
+    for (const [url, check] of here) if (check.at > (there.get(url)?.at ?? -Infinity)) checks.set(url, check)
     const next = { stamp: crypto.randomUUID(), at: atOf(checks) }
     await this.write(file, checksFile(), checks, next.stamp)
     await this.kv.set({ syncChecks: next })

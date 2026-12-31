@@ -271,6 +271,6 @@ export class Sync {
     const at = this.now()
     const last = hasWritten ? { last: { device: (await this.state()).device, at } } : {}
     await this.update({ status: 'ok', lastPull: at, ...last })
-    this.small.plan(doc.sparks, files, true)
+    this.small.plan(doc.sparks, files)
   }
 }

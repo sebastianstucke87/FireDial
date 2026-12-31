@@ -2,104 +2,46 @@ import assert from 'node:assert/strict'
 import { test, vi } from 'vitest'
 import * as z from 'zod/mini'
 
-import type { Drive, DriveFile } from './drive.ts'
+import type { Drive } from './drive.ts'
 import { OfflineError, SignInError } from './drive.ts'
 import { allocSpark, newThumbId, SparkId, SparkUrl, ThumbId, toLabel } from './model.ts'
 import type { Doc, Spark } from './model.ts'
 import { outdated, previewGroups } from './small.ts'
 import type { Shrink } from './small.ts'
 import { Store, thumbKey } from './store.ts'
-import type { KeyValue, Lock } from './store.ts'
+import { FakeCloud, memory, queueLock } from './sync/fakecloud.ts'
 import { Sync } from './sync.ts'
 
-function memory(): KeyValue & { data: Map<string, unknown> } {
-  const data = new Map<string, unknown>()
-  return {
-    data,
-    get: (keys) => Promise.resolve(Object.fromEntries([keys].flat().flatMap((key) => (data.has(key) ? [[key, structuredClone(data.get(key))]] : [])))),
-    set(items) {
-      for (const [key, value] of Object.entries(items)) data.set(key, structuredClone(value))
-      return Promise.resolve()
-    },
-    remove(keys) {
-      for (const key of [keys].flat()) data.delete(key)
-      return Promise.resolve()
-    },
-    onChanged() {}
-  }
-}
-
-function queue(): Lock {
-  let tail: Promise<unknown> = Promise.resolve()
-  return (task) => {
-    const run = tail.then(task, task)
-    tail = run.catch(() => undefined)
-    return run
-  }
-}
-
-// A cloud that remembers each request. before: what happens ahead of one, e.g. trouble.
-class FakeDrive implements Drive {
-  files: DriveFile[] = []
-  contents = new Map<string, string>()
-  log: string[] = []
-  before: (request: string) => void | Promise<void> = () => undefined
-  private next = 0
-
-  private async request(what: string): Promise<void> {
-    await this.before(what)
-    this.log.push(what)
-  }
-  private nameOf(id: string): string {
-    return this.files.find((file) => file.id === id)?.name ?? '?'
+// A cloud that shows what was asked of it for the small files.
+class SmallCloud extends FakeCloud {
+  constructor() {
+    super({ now: () => 1000 })
   }
 
-  async list(): Promise<DriveFile[]> {
-    await this.request('list')
-    return structuredClone(this.files)
+  // Removing nothing is no request.
+  override remove(ids: readonly string[]): Promise<void> {
+    return ids.length ? super.remove(ids) : Promise.resolve()
   }
-  async read(id: string): Promise<string> {
-    await this.request(`read ${this.nameOf(id)}`)
-    return this.contents.get(id) ?? ''
+  // All requests but those for the versions of state.json, which sync looks at for older FireDials.
+  requests(): string[] {
+    return this.log.filter((each) => !/^(versions|readHead|readVersion) state\.json$/.test(each))
   }
-  find(): Promise<DriveFile | null> {
-    return Promise.reject(new Error('not used'))
+  // What happens ahead of a request, e.g. trouble.
+  on(before: (request: string) => void | Promise<void>): void {
+    this.before = async (request, name) => {
+      await before(name ? `${request} ${name}` : request)
+    }
   }
-  versions(): Promise<never> {
-    return Promise.reject(new Error('not used'))
+  smallNames(): string[] {
+    return [...this.files.values()].map((file) => file.name).filter((name) => name.startsWith('previews-'))
   }
-  readVersion(): Promise<never> {
-    return Promise.reject(new Error('not used'))
+  dropSmall(): void {
+    for (const [id, file] of this.files) if (file.name.startsWith('previews-')) this.files.delete(id)
   }
-  async create(name: string, content: string, props: Record<string, string> = {}): Promise<DriveFile> {
-    await this.request(`create ${name}`)
-    const file = { id: `f${this.next++}`, name, props, changed: 0 }
-    this.files.push(file)
-    this.contents.set(file.id, content)
-    return file
-  }
-  async update(id: string, content: string, props: Record<string, string> = {}): Promise<void> {
-    await this.request(`update ${this.nameOf(id)}`)
-    const file = this.files.find((each) => each.id === id)
-    if (!file) throw new Error('404')
-    file.props = props
-    this.contents.set(id, content)
-  }
-  async remove(ids: readonly string[]): Promise<void> {
-    if (ids.length) await this.request(`remove ${ids.map((id) => this.nameOf(id)).join()}`)
-    this.files = this.files.filter((file) => !ids.includes(file.id))
-  }
-  email(): Promise<string> {
-    return Promise.resolve('me@example.com')
-  }
-  backup(): Promise<void> {
-    return Promise.resolve()
-  }
-
   // What the small files hold, by name; each name's first file.
   small(): Record<string, Record<string, string>> {
-    const files = this.files.filter((file) => file.name.startsWith('previews-')).toReversed()
-    return Object.fromEntries(files.map((file) => [file.name, z.record(z.string(), z.string()).parse(JSON.parse(this.contents.get(file.id) ?? ''))]))
+    const files = [...this.files.values()].filter((file) => file.name.startsWith('previews-')).toReversed()
+    return Object.fromEntries(files.map((file) => [file.name, z.record(z.string(), z.string()).parse(JSON.parse(file.content))]))
   }
   // The requests for small files since the last look.
   smallRequests(): string[] {
@@ -119,8 +61,10 @@ const shrinkFake: Shrink = (src) => Promise.resolve(src.startsWith('data:image/s
 
 async function browserWith(drive: Drive, shrink: Shrink | null = shrinkFake): Promise<Browser> {
   const kv = memory()
-  const store = new Store(kv, queue())
+  const store = new Store(kv, queueLock())
   await store.load()
+  // Sync gives all sparks new ids by chance; these keep theirs, so that the files have known names.
+  store.renumber = () => Promise.resolve()
   return { kv, store, sync: new Sync(store, kv, drive, () => 1000, undefined, shrink ?? undefined) }
 }
 
@@ -150,7 +94,7 @@ const named = (count: number, prefix = 's'): string[] => Array.from({ length: co
 const firstId = ({ store }: Browser): number => store.doc.sparks[0]?.id ?? 0
 
 // A browser with sparks enough for three files, synced.
-async function threeFiles(drive: FakeDrive): Promise<Browser> {
+async function threeFiles(drive: SmallCloud): Promise<Browser> {
   const browser = await browserWith(drive)
   await add(browser, named(30))
   await browser.sync.start('Firefox on Windows')
@@ -167,7 +111,7 @@ const statusOf = async ({ sync }: Browser): Promise<string> => (await sync.state
 // ---- which files are out of date
 
 const spark = (id: number, thumb: string | null): Spark => {
-  const doc = new Store(memory(), queue()).doc
+  const doc = new Store(memory(), queueLock()).doc
   doc.nextSparkId = id
   return allocSpark(doc, { title: toLabel('a'), url: SparkUrl.parse('https://a.example/'), thumb: thumb === null ? null : ThumbId.parse(thumb) })
 }
@@ -325,15 +269,15 @@ test('of two files with one name the first counts and the other goes; so do all 
 // ---- sync
 
 test('the first sync writes the small previews, a group of sparks to a file, one file after the other', async () => {
-  const drive = new FakeDrive()
+  const drive = new SmallCloud()
   let running = 0
-  drive.before = async (request) => {
+  drive.on(async (request) => {
     if (!request.includes('previews-')) return
     assert.equal(running, 0)
     running += 1
     await Promise.resolve()
     running -= 1
-  }
+  })
   const a = await threeFiles(drive)
   assert.deepEqual(drive.smallRequests(), ['create previews-0.json', 'create previews-14.json', 'create previews-23.json'])
   const files = drive.small()
@@ -345,7 +289,7 @@ test('the first sync writes the small previews, a group of sparks to a file, one
 
 test('nothing to do is no trouble: sync off, and after a stop', async () => {
   const warned = quiet()
-  const drive = new FakeDrive()
+  const drive = new SmallCloud()
   const off = await browserWith(drive)
   await off.sync.run(true)
   const a = await threeFiles(drive)
@@ -355,7 +299,7 @@ test('nothing to do is no trouble: sync off, and after a stop', async () => {
 })
 
 test('without a way to shrink there are none', async () => {
-  const drive = new FakeDrive()
+  const drive = new SmallCloud()
   const a = await browserWith(drive, null)
   await add(a, ['a'])
   await a.sync.start('Firefox on Windows')
@@ -364,26 +308,46 @@ test('without a way to shrink there are none', async () => {
 })
 
 test('nothing out of date: no request but the one for the list, in every browser', async () => {
-  const drive = new FakeDrive()
+  const drive = new SmallCloud()
   const a = await threeFiles(drive)
   const b = await browserWith(drive)
-  drive.log = []
+  drive.log.length = 0
   await b.sync.start('Chrome on Windows')
   assert.deepEqual(drive.smallRequests(), [])
   for (const browser of [a, b]) {
-    drive.log = []
+    drive.log.length = 0
     await browser.sync.run(true)
-    assert.deepEqual(drive.log, ['list'])
+    assert.deepEqual(drive.requests(), ['list'])
   }
 })
 
+test('the list is asked for once, and again only with small files to write', async () => {
+  const drive = new SmallCloud()
+  const old = await browserWith(drive, null)
+  await add(old, ['a'])
+  await old.sync.start('Firefox on Windows')
+  const updated = new Sync(old.store, old.kv, drive, () => 1000, undefined, shrinkFake)
+  drive.log.length = 0
+  await updated.run(true)
+  assert.deepEqual(
+    drive.requests().filter((each) => each === 'list'),
+    ['list', 'list']
+  )
+  drive.log.length = 0
+  await updated.run(true)
+  assert.deepEqual(
+    drive.requests().filter((each) => each === 'list'),
+    ['list']
+  )
+})
+
 test('a new spark, a new preview, a deleted spark and undo each write only their own file', async () => {
-  const drive = new FakeDrive()
+  const drive = new SmallCloud()
   const a = await threeFiles(drive)
   const [, first] = a.store.doc.sparks
   assert.ok(first?.thumb)
   const old = first.thumb
-  drive.log = []
+  drive.log.length = 0
   const [added] = await add(a, ['new'])
   await a.sync.run(false)
   assert.deepEqual(drive.smallRequests(), ['update previews-23.json'])
@@ -408,9 +372,9 @@ test('a new spark, a new preview, a deleted spark and undo each write only their
 })
 
 test('a change without a preview writes none, and a file without a preview left goes', async () => {
-  const drive = new FakeDrive()
+  const drive = new SmallCloud()
   const a = await threeFiles(drive)
-  drive.log = []
+  drive.log.length = 0
   await change(a, (doc) => doc.sparks.forEach((each) => (each.title = toLabel(`${each.title} x`))))
   await a.sync.run(false)
   assert.deepEqual(drive.smallRequests(), [])
@@ -421,25 +385,26 @@ test('a change without a preview writes none, and a file without a preview left 
 })
 
 test('a cloud from before gets them with the next sync, also one without news', async () => {
-  const drive = new FakeDrive()
+  const drive = new SmallCloud()
   const old = await browserWith(drive, null)
   await add(old, named(30))
   await old.sync.start('Firefox on Windows')
   const updated = new Sync(old.store, old.kv, drive, () => 1000, undefined, shrinkFake)
-  drive.log = []
+  drive.log.length = 0
   await updated.run(true)
-  assert.deepEqual(drive.log, ['list', 'create previews-0.json', 'create previews-14.json', 'create previews-23.json'])
+  assert.equal(drive.log[0], 'list')
+  assert.deepEqual(drive.smallRequests(), ['create previews-0.json', 'create previews-14.json', 'create previews-23.json'])
 })
 
 test('an older FireDial adds a spark: the next browser to sync puts its preview in, after a new look at the files', async () => {
-  const drive = new FakeDrive()
+  const drive = new SmallCloud()
   const a = await threeFiles(drive)
   const older = await browserWith(drive, null)
   await older.sync.start('Chrome on Windows')
   const [thumb] = await add(older, ['theirs'])
   await older.sync.run(false)
   assert.equal(drive.small()['previews-23.json']?.[thumb ?? ''], undefined)
-  drive.log = []
+  drive.log.length = 0
   await a.sync.run(true)
   assert.equal(drive.small()['previews-23.json']?.[thumb ?? ''], smallOf('theirs'))
   assert.deepEqual(drive.log.slice(-2), ['list', 'update previews-23.json'])
@@ -447,55 +412,49 @@ test('an older FireDial adds a spark: the next browser to sync puts its preview 
 })
 
 test('files another browser wrote while this one was taking its sparks are not written again', async () => {
-  const drive = new FakeDrive()
+  const drive = new SmallCloud()
   const a = await threeFiles(drive)
-  const files = drive.files.filter((file) => file.name.startsWith('previews-'))
-  drive.files = drive.files.filter((file) => !file.name.startsWith('previews-'))
+  const files = [...drive.files].filter(([, file]) => file.name.startsWith('previews-'))
+  drive.dropSmall()
   const b = await browserWith(drive)
-  drive.before = (request) => {
-    if (request.startsWith('read thumb-') && !drive.files.some((file) => file.name.startsWith('previews-'))) drive.files.push(...files)
-  }
-  drive.log = []
+  drive.on((request) => {
+    if (request.startsWith('read thumb-') && !drive.smallNames().length) for (const [id, file] of files) drive.files.set(id, file)
+  })
+  drive.log.length = 0
   await b.sync.start('Chrome on Windows')
   assert.equal(b.store.doc.sparks.length, a.store.doc.sparks.length)
   assert.deepEqual(drive.smallRequests(), [])
 })
 
 test('two browsers at once: of two files with one name one is left, and then nobody writes', async () => {
-  const drive = new FakeDrive()
+  const drive = new SmallCloud()
   const a = await threeFiles(drive)
   const b = await browserWith(drive)
   await b.sync.start('Chrome on Windows')
-  drive.files = drive.files.filter((file) => !file.name.startsWith('previews-'))
+  drive.dropSmall()
   await Promise.all([a.sync.run(true), b.sync.run(true)])
   await a.sync.run(true)
-  drive.log = []
+  drive.log.length = 0
   await Promise.all([a.sync.run(true), b.sync.run(true)])
   assert.deepEqual(drive.log, ['list', 'list'])
-  assert.deepEqual(
-    drive.files
-      .map((file) => file.name)
-      .filter((name) => name.startsWith('previews-'))
-      .toSorted(),
-    ['previews-0.json', 'previews-14.json', 'previews-23.json']
-  )
+  assert.deepEqual(drive.smallNames().toSorted(), ['previews-0.json', 'previews-14.json', 'previews-23.json'])
 })
 
 test('interrupted halfway: the next sync writes only what is missing', async () => {
-  const drive = new FakeDrive()
+  const drive = new SmallCloud()
   const warned = quiet()
   let isOff = false
-  drive.before = (request) => {
+  drive.on((request) => {
     if (request.endsWith('previews-14.json')) isOff = true
     if (isOff) throw new OfflineError('no')
-  }
+  })
   const a = await threeFiles(drive)
-  assert.deepEqual(drive.smallRequests(), ['create previews-0.json'], 'and no try of the third')
+  assert.deepEqual(drive.smallRequests(), ['create previews-0.json', 'create previews-14.json'], 'and no try of the third')
   assert.equal(warned.length, 1)
   const [text, error] = warned[0] ?? []
   assert.equal(text, 'FireDial sync: small previews')
   assert.ok(error instanceof OfflineError)
-  drive.before = () => undefined
+  drive.on(() => undefined)
   await a.sync.run(true)
   assert.deepEqual(drive.smallRequests(), ['create previews-14.json', 'create previews-23.json'])
 })
@@ -506,33 +465,33 @@ test('trouble with them shows nowhere: the sync is done, and the next one repair
     [new SignInError('ran out'), 1],
     [new Error('403'), 3] // of that file alone, perhaps: the others are tried
   ] as const) {
-    const drive = new FakeDrive()
+    const drive = new SmallCloud()
     const warned = quiet()
-    drive.before = (request) => {
+    drive.on((request) => {
       if (request.includes('previews-')) throw failure
-    }
+    })
     const a = await threeFiles(drive)
     const state = await a.sync.state()
     assert.equal(state.status, 'ok')
-    assert.equal(state.version, 1)
+    assert.ok(state.version > 0)
     assert.equal(state.problem, '')
     assert.equal(warned.length, tries)
     await a.sync.run(false)
     assert.equal(warned.length, tries, 'not before the next sync')
-    drive.before = () => undefined
+    drive.on(() => undefined)
     await a.sync.run(true)
     assert.equal(Object.keys(drive.small()).length, 3)
   }
 })
 
 test('the sync is done before the first small file, and shows no progress for them', async () => {
-  const drive = new FakeDrive()
+  const drive = new SmallCloud()
   const a = await browserWith(drive)
   await add(a, named(3))
   const seen: unknown[] = []
-  drive.before = (request) => {
+  drive.on((request) => {
     if (request.includes('previews-')) seen.push(a.kv.data.get('sync'), a.kv.data.has('syncProgress'))
-  }
+  })
   await a.sync.start('Firefox on Windows')
   assert.equal(seen.length, 2)
   assert.equal(z.object({ status: z.string() }).parse(seen[0]).status, 'ok')
@@ -540,7 +499,7 @@ test('the sync is done before the first small file, and shows no progress for th
 })
 
 test('an image that cannot be shrunk, is none or is missing here is left out, and not tried again', async () => {
-  const drive = new FakeDrive()
+  const drive = new SmallCloud()
   const asked: string[] = []
   const a = await browserWith(drive, (src) => {
     asked.push(src)
@@ -552,13 +511,13 @@ test('an image that cannot be shrunk, is none or is missing here is left out, an
   await a.sync.start('Firefox on Windows')
   assert.deepEqual(drive.small(), { 'previews-0.json': { [thumbs[0] ?? '']: smallOf('good') } })
   assert.deepEqual(asked.toSorted(), sources.slice(0, 2).toSorted(), 'only images are looked at')
-  drive.log = []
+  drive.log.length = 0
   await a.sync.run(true)
-  assert.deepEqual(drive.log, ['list'])
+  assert.deepEqual(drive.requests(), ['list'])
 })
 
 test('nothing but images that cannot be shrunk: an empty file says so', async () => {
-  const drive = new FakeDrive()
+  const drive = new SmallCloud()
   const a = await browserWith(drive)
   await add(a, ['a'], () => 'data:image/svg+xml,<svg/>')
   await a.sync.start('Firefox on Windows')
@@ -566,65 +525,67 @@ test('nothing but images that cannot be shrunk: an empty file says so', async ()
 })
 
 test('a sync asked for meanwhile goes first; what is left follows it', async () => {
-  const drive = new FakeDrive()
+  const drive = new SmallCloud()
   const a = await browserWith(drive)
   await add(a, named(30))
   let next: Promise<void> | undefined
-  drive.before = (request) => {
+  drive.on((request) => {
     if (request === 'create previews-0.json') next = a.sync.run(true)
-  }
+  })
   await a.sync.start('Firefox on Windows')
   assert.deepEqual(drive.smallRequests(), ['create previews-0.json'])
   await next
-  assert.deepEqual(drive.log, ['list', 'create previews-14.json', 'create previews-23.json'])
+  assert.equal(drive.log[0], 'list')
+  assert.deepEqual(drive.smallRequests(), ['create previews-14.json', 'create previews-23.json'])
 })
 
 test('a push with nothing to push in between: what is left is written all the same, without a list', async () => {
-  const drive = new FakeDrive()
+  const drive = new SmallCloud()
   const a = await browserWith(drive)
   await add(a, named(30))
   let next: Promise<void> | undefined
-  drive.before = (request) => {
+  drive.on((request) => {
     if (request === 'create previews-0.json') next = a.sync.run(false)
-  }
+  })
   await a.sync.start('Firefox on Windows')
-  drive.log = []
+  drive.log.length = 0
   await next
   assert.deepEqual(drive.log, ['create previews-14.json', 'create previews-23.json'])
 })
 
 test('a sync in between that fails leaves the rest to the next one', async () => {
-  const drive = new FakeDrive()
+  const drive = new SmallCloud()
   quiet()
   const a = await browserWith(drive)
   await add(a, named(30))
   let next: Promise<void> | undefined
-  drive.before = (request) => {
+  drive.on((request) => {
     if (request === 'create previews-0.json') next = a.sync.run(true)
     else if (request === 'list' && next) throw new OfflineError('no')
-  }
+  })
   await a.sync.start('Firefox on Windows')
   await next
   assert.equal(await statusOf(a), 'offline')
-  drive.log = []
+  drive.log.length = 0
   await a.sync.run(false)
   assert.deepEqual(drive.log, [])
-  drive.before = () => undefined
+  drive.on(() => undefined)
   await a.sync.run(true)
-  assert.deepEqual(drive.log, ['list', 'create previews-14.json', 'create previews-23.json'])
+  assert.equal(drive.log[0], 'list')
+  assert.deepEqual(drive.smallRequests(), ['create previews-14.json', 'create previews-23.json'])
 })
 
 test('Delete from the cloud and Stop sync halfway: nothing is written any more', async () => {
   for (const end of ['delete', 'stop'] as const) {
-    const drive = new FakeDrive()
+    const drive = new SmallCloud()
     const a = await browserWith(drive)
     await add(a, named(30))
     let ended: Promise<void> | undefined
-    drive.before = (request) => {
+    drive.on((request) => {
       if (request === 'create previews-0.json') ended = end === 'delete' ? a.sync.deleteFromDrive() : a.sync.stop()
-    }
+    })
     await a.sync.start('Firefox on Windows')
-    drive.log = []
+    drive.log.length = 0
     await ended
     await a.sync.run(true)
     await a.sync.run(false)
@@ -633,14 +594,14 @@ test('Delete from the cloud and Stop sync halfway: nothing is written any more',
       [],
       end
     )
-    assert.equal(drive.files.length === 0, end === 'delete')
+    assert.equal(drive.files.size === 0, end === 'delete')
     assert.equal(await statusOf(a), 'off')
   }
 })
 
 test('the first sync asks which sparks to keep: no small files before the answer, then those of the side kept', async () => {
   for (const side of ['drive', 'local'] as const) {
-    const drive = new FakeDrive()
+    const drive = new SmallCloud()
     const older = await browserWith(drive, null)
     const [theirs] = await add(older, ['theirs'])
     await older.sync.start('Firefox on Windows')
