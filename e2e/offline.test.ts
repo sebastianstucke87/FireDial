@@ -8,7 +8,7 @@ import type { AddressInfo } from 'node:net'
 import { after, before, test } from 'node:test'
 import { By, Key } from 'selenium-webdriver'
 import type firefox from 'selenium-webdriver/firefox.js'
-import { lastNotice } from './checks.ts'
+import { clickAddSpark, lastNotice } from './checks.ts'
 import { installFireDial, NEWTAB, startFirefox, until as untilIn } from './firefox.ts'
 
 // What each page answers; a test changes it to bring a page back or take it away.
@@ -85,7 +85,7 @@ const clearNotifications = (): Promise<void> => js("document.querySelector('#fir
 
 async function addSpark(url: string): Promise<void> {
   const before = await sparkCount()
-  await driver.findElement(By.css('#sparks .AddSpark')).click()
+  await clickAddSpark(driver)
   await press(url, Key.ENTER)
   await until('the spark', async () => (await sparkCount()) === before + 1)
 }

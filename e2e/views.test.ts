@@ -7,7 +7,7 @@ import { after, before, test } from 'node:test'
 import { By, Key } from 'selenium-webdriver'
 import type { WebElement } from 'selenium-webdriver'
 import type firefox from 'selenium-webdriver/firefox.js'
-import { armedButtons, checkViewChips, checkViewSort, lastNotice, rightClickOn, tallyText } from './checks.ts'
+import { armedButtons, checkViewChips, checkViewSort, clickAddSpark, lastNotice, rightClickOn, tallyText } from './checks.ts'
 import { installFireDial, NEWTAB, startFirefox, until as untilIn } from './firefox.ts'
 
 let driver: firefox.Driver
@@ -52,7 +52,7 @@ const exclude = (label: string): Promise<void> => click(`#filterList [data-label
 
 async function addSpark(url: string): Promise<void> {
   const before = await sparkCount()
-  await driver.findElement(By.css('#sparks .AddSpark')).click()
+  await clickAddSpark(driver)
   await press(url, Key.ENTER)
   await until('the spark', async () => (await sparkCount()) === before + 1)
 }

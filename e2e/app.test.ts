@@ -12,7 +12,7 @@ import { By, Key } from 'selenium-webdriver'
 import type { WebElement } from 'selenium-webdriver'
 import firefox from 'selenium-webdriver/firefox.js'
 import * as z from 'zod/mini'
-import { checkHighlightOutlivesRedraw, lastNotice, noticeTexts, rightClickOn, SHAPES, tallyText } from './checks.ts'
+import { checkHighlightOutlivesRedraw, clickAddSpark, lastNotice, noticeTexts, rightClickOn, SHAPES, tallyText } from './checks.ts'
 import { installFireDial, NEWTAB, startFirefox, until as untilIn } from './firefox.ts'
 
 const OCEAN = 'rgb(29, 78, 216)'
@@ -75,7 +75,7 @@ const home = async (): Promise<void> => {
 
 async function addSpark(path: string): Promise<void> {
   const before = await sparkCount()
-  await driver.findElement(By.css('#sparks .AddSpark')).click()
+  await clickAddSpark(driver)
   await press(`${base}/${path}`, Key.ENTER)
   await until('the spark', async () => (await sparkCount()) === before + 1)
 }
@@ -626,7 +626,7 @@ test('a question from the settings has Cancel first, and Cancel or Esc leaves th
 
 test('Esc takes back what was typed in place', async () => {
   await home()
-  await driver.findElement(By.css('#sparks .AddSpark')).click()
+  await clickAddSpark(driver)
   await press('example.com', Key.ESCAPE)
   await until('the plus again', () => js("return document.querySelector('.AddSpark input') === null"))
   assert.equal(await sparkCount(), 2)

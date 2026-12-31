@@ -7,7 +7,7 @@ import { By, Key } from 'selenium-webdriver'
 import type { WebDriver } from 'selenium-webdriver'
 import * as z from 'zod/mini'
 
-import { restore } from './checks.ts'
+import { clickAddSpark, restore } from './checks.ts'
 import { backups, cloud, inSync, resetCloud } from './clouds.ts'
 
 export interface TourSession {
@@ -72,7 +72,7 @@ function on({ driver, newtab, downloads, until }: TourSession) {
 
   async function addSpark(url: string): Promise<void> {
     const before = (await titles()).length
-    await driver.findElement(By.css('#sparks .AddSpark')).click()
+    await clickAddSpark(driver)
     await press(url, Key.ENTER)
     await until('the spark', async () => (await titles()).length === before + 1)
   }
