@@ -17,7 +17,7 @@ import { revealSpark } from './sparks.ts'
 import { fills, firstViewId, isListed, isTyping, notify, state, store } from './state.ts'
 import { render } from './tiles.ts'
 import { loadTour, runTour } from './tour.ts'
-import { isTour, keyValue, tourPrefs } from './touring.ts'
+import { isTour, isTourOver, keyValue, tourPrefs } from './touring.ts'
 import { importModal, openWork, showImport } from './transfer.ts'
 import { welcome } from './welcome.ts'
 
@@ -103,7 +103,7 @@ export async function init(): Promise<void> {
     runTour()
     return
   }
-  void welcome()
+  void welcome(isTourOver ? 'second' : 'first')
   store.watch(() => void followStore())
   void loadEngines()
   initSync(

@@ -4,9 +4,8 @@
 import assert from 'node:assert/strict'
 import { after, before, beforeEach, test } from 'node:test'
 import { By, Key } from 'selenium-webdriver'
-import firefox from 'selenium-webdriver/firefox.js'
 import * as z from 'zod/mini'
-import { backups, cloud, EMAIL, inCloud, inSync, release, resetCloud, save, startClouds, stopClouds, titlesIn } from './clouds.ts'
+import { backups, cloud, EMAIL, inCloud, inSync, release, resetCloud, routeToClouds, save, startClouds, stopClouds, titlesIn } from './clouds.ts'
 import { click, driver, edit, is, js, press, ready, seed, stored, texts, tile, tiles, toasts, told, undo, until, visible } from './seeded.ts'
 import type { Seed } from './seeded.ts'
 import { checkSmallPreviews, smallImages } from './small.ts'
@@ -92,17 +91,7 @@ const written = (): string[] => cloud.log.filter((each) => each.startsWith('sync
 before(async () => {
   const port = await startClouds()
   await ready
-  await driver.setContext(firefox.Context.CHROME)
-  await js(
-    `const numbers = { 'network.proxy.http_port': arguments[0], 'network.proxy.ssl_port': arguments[0], 'security.cert_pinning.enforcement_level': 0, 'network.proxy.type': 1 }
-    const flags = { 'network.proxy.failover_direct': false, 'network.stricttransportsecurity.preloadlist': false }
-    for (const name of ['http', 'ssl']) Services.prefs.setStringPref('network.proxy.' + name, '127.0.0.1')
-    for (const [name, value] of Object.entries(flags)) Services.prefs.setBoolPref(name, value)
-    for (const [name, value] of Object.entries(numbers)) Services.prefs.setIntPref(name, value)
-    Cc['@mozilla.org/security/certoverride;1'].getService(Ci.nsICertOverrideService).setDisableAllSecurityChecksAndLetAttackersInterceptMyData(true)`,
-    port
-  )
-  await driver.setContext(firefox.Context.CONTENT)
+  await routeToClouds(driver, port)
 })
 
 after(stopClouds)

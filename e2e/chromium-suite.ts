@@ -108,7 +108,7 @@ export function chromiumTests(browser: Chromium, name: string): void {
       await fresh.driver.get(fresh.newtab)
       await untilIn(fresh.driver, 'the welcome', () => fresh.driver.executeScript<boolean>("return document.querySelector('#welcomeModal').open"), 30_000)
       await checkNoticeAboveWelcome(fresh.driver, (what, check) => untilIn(fresh.driver, what, check))
-      await fresh.driver.findElement({ css: '#welcomeModal [value=examples]' }).click()
+      await fresh.driver.executeScript("document.querySelector('[data-action=load-examples]').click()")
       const shown = (): Promise<number> => fresh.driver.executeScript("return document.querySelectorAll('#sparks .Spark[data-id]').length")
       await untilIn(fresh.driver, 'the defaults', async () => (await shown()) === titles.length)
       const marks = (): Promise<string[]> =>
