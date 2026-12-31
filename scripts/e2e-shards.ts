@@ -37,6 +37,7 @@ const MEASURED: Readonly<Record<string, number>> = {
   'spec-menus.test.ts': 122,
   'spec-open.test.ts': 92,
   'spec-settings.test.ts': 86,
+  'spec-tour.test.ts': 210,
   'spec-views.test.ts': 67,
   'spec.test.ts': 67,
   'tour.test.ts': 42,

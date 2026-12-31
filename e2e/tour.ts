@@ -77,24 +77,23 @@ function on({ driver, newtab, downloads, until }: TourSession) {
     await until('the spark', async () => (await titles()).length === before + 1)
   }
 
-  // As its button will: the page's history entry says so, and it reloads.
+  // As its button does: the page's history entry says so, and it reloads. Paused, by a click of the user's, it does nothing itself.
   async function startTour(): Promise<void> {
     await js("history.replaceState({ tour: true }, ''); location.reload()")
     await until('the tour', () => js("return document.body.classList.contains('Touring') && document.querySelector('#sparks .Spark[data-id]') !== null"))
     assert.equal((await titles()).length, examples.length, 'the examples')
+    const tourButton = (name: string): Promise<boolean> =>
+      js("return [...document.querySelectorAll('.Tour button')].some((each) => each.textContent === arguments[0])", name)
+    await until('Pause', () => tourButton('Pause'))
+    await driver.findElement(By.xpath("//*[contains(@class, 'Tour')]//button[.='Pause']")).click()
+    await until('paused', () => tourButton('Play'))
   }
 
-  // byButton: End tour, not a reload. Until the button is there, what it will call.
+  // byButton: End tour, not a reload.
   async function leaveTour(byButton: boolean): Promise<void> {
     await js('window.stillHere = true')
-    const ended =
-      byButton &&
-      (await js<boolean>(`const button = [...document.querySelectorAll('button')].find((each) => each.textContent.trim() === 'End tour')
-        if (button) return button.click(), true
-        const end = (window.wrappedJSObject ?? window).endTour
-        if (end) return end(), true
-        return false`))
-    if (!ended) await driver.navigate().refresh()
+    if (byButton) await driver.findElement(By.css('.Tour__end')).click()
+    else await driver.navigate().refresh()
     await until('after the tour', () => js("return window.stillHere !== true && document.querySelector('.Rail .Row--active') !== null"))
     assert.equal(await js("return document.body.classList.contains('Touring')"), false)
   }

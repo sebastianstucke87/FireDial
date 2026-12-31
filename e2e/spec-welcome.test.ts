@@ -141,7 +141,7 @@ runRules('welcome.md', {
     [
       'end the tour',
       async () => {
-        await js('setTimeout(() => (window.wrappedJSObject ?? window).endTour())')
+        await driver.findElement(By.css('.Tour__end')).click()
         await driver.wait(() => isOpen().catch(() => false))
       }
     ]
