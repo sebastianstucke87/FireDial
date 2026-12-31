@@ -6,7 +6,7 @@ import { ago } from '../ago.ts'
 import { OfflineError, SignInError } from '../drive.ts'
 import type { CloudId } from '../drive.ts'
 import { accentOf } from '../model.ts'
-import type { Prefs, ViewId } from '../model.ts'
+import type { ViewId } from '../model.ts'
 import { accentStyle } from '../ui/accent.ts'
 import { clearable } from '../ui/clearable.ts'
 import { $, $$, el, html } from '../ui/dom.ts'
@@ -28,13 +28,12 @@ import type { Account, Answer } from './signin.ts'
 const REDIRECT = `${location.origin}/mobile/`
 const REFRESH_AFTER = 30_000 // ms: looked at again sooner, the page doesn't ask the cloud again
 const MINUTE = 60_000 // ms
-const PREVIEWS = 'previews' // on or off
+const PREVIEWS = 'showsPreviews' // yes: picked on this phone, and kept until Sign out
 const PATIENCE = 4000 // ms the hidden frame has while a trip can take over, and the connection to prove itself
 
-// As picked on this phone; until then, as set in FireDial.
-function hasPreviews(prefs: Prefs): boolean {
-  const picked = localStorage.getItem(PREVIEWS)
-  return picked ? picked === 'on' : !prefs.showIcons
+// Hidden until they're picked on this phone.
+function hasPreviews(): boolean {
+  return localStorage.getItem(PREVIEWS) === 'yes'
 }
 
 function goToSignIn(cloud: CloudId, how: { silent?: boolean; hint?: string } = {}): void {
@@ -127,7 +126,7 @@ class Page {
     html('#previews').addEventListener('click', () => {
       this.stay()
       if (!this.shown) return
-      localStorage.setItem(PREVIEWS, hasPreviews(this.shown.doc.prefs) ? 'off' : 'on')
+      localStorage.setItem(PREVIEWS, hasPreviews() ? 'no' : 'yes')
       this.show(this.shown)
     })
     html('#signOut').addEventListener('click', () => void signOut(shelf))
@@ -228,8 +227,8 @@ class Page {
     if (synced) {
       const { prefs } = synced.doc
       keepLook({ theme: prefs.theme, color: prefs.color, custom: prefs.customColor, accent: accentOf(prefs), style: accentStyle(prefs) })
-      this.grid.show(synced, hasPreviews(prefs))
-      html('#previews').textContent = hasPreviews(prefs) ? 'Hide previews' : 'Show previews'
+      this.grid.show(synced, hasPreviews())
+      html('#previews').textContent = hasPreviews() ? 'Hide previews' : 'Show previews'
       this.viewPick.show(this.picker.choices(synced.doc))
     }
     this.grid.node.hidden = !synced
