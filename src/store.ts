@@ -32,6 +32,9 @@ import {
   ViewId
 } from './model.ts'
 import type { Doc, Label, LabelName, Prefs, Filter, Sort, SparkId, SparkUrl, View } from './model.ts'
+import { editsKey, leapIds, noEdits, parseEdits, withChange } from './sync/edits.ts'
+import type { Edits } from './sync/edits.ts'
+import { travel } from './sync/travel.ts'
 
 export interface KeyValue {
   get(keys: string | string[]): Promise<Record<string, unknown>>
@@ -132,10 +135,33 @@ export interface CommitOptions {
   ifRevision?: number // only if the store is still at this revision
   keep?: () => SparkId | undefined // merging duplicates: the spark whose name stays, once the change is made
   joins?: number // one to undo with the step before, if the store is still at this revision
+  // Sync brings what other browsers changed and has seen all changes made here: what it keeps for itself is stored along, whether or
+  // not the doc changes. Redo stays.
+  fromSync?: Readonly<Record<string, unknown>>
 }
 
 // A change: edits the doc it gets, and may return the view to show afterwards.
 export type Mutate = (doc: Doc) => ViewId | undefined
+
+// As they're stored. isSeen: sync knows all of it.
+function notedAs(edits: Edits | null | undefined, isSeen: boolean): Record<string, unknown> {
+  return edits ? { [editsKey()]: isSeen ? { ...edits, seen: edits.rev } : edits } : {}
+}
+
+// Makes the change while sync is on: new sparks and views get ids no other browser gives out, and labels that get another name go into renames.
+function makeSynced(mutate: Mutate, now: number, renames: [string, string][]): Mutate {
+  return (doc) => {
+    const { nextSparkId, nextViewId } = doc
+    leapIds(doc, now)
+    const from = { nextSparkId: doc.nextSparkId, nextViewId: doc.nextViewId }
+    Object.assign(doc, { renames })
+    const active = mutate(doc)
+    Reflect.deleteProperty(doc, 'renames')
+    if (doc.nextSparkId === from.nextSparkId) doc.nextSparkId = nextSparkId // none made
+    if (doc.nextViewId === from.nextViewId) doc.nextViewId = nextViewId
+    return active
+  }
+}
 
 const Position = z.pipe(z.coerce.number(), z.int())
 function historyMetaSchema() {
@@ -237,14 +263,16 @@ export class Store {
   private readonly kv: KeyValue
   private readonly lock: Lock
   private readonly sharpness: Sharpness
+  private readonly now: () => number
   // Made once: making them takes longer than reading.
   private readonly parseState = stateReader()
   private readonly steps = stepSchema()
 
-  constructor(kv: KeyValue, lock: Lock, sharpness: Sharpness = imagePixels) {
+  constructor(kv: KeyValue, lock: Lock, sharpness: Sharpness = imagePixels, now: () => number = Date.now) {
     this.kv = kv
     this.lock = lock
     this.sharpness = sharpness
+    this.now = now
   }
 
   get revision(): number {
@@ -304,39 +332,62 @@ export class Store {
     await this.kv.set({ ...docItems(emptyDoc()), schema: SCHEMA, rev: 1, history: { first: 0, cursor: 0, end: 0 }, thumbIndex: [] })
   }
 
+  // null: sync is off.
+  private async edits(): Promise<Edits | null> {
+    return parseEdits((await this.kv.get(editsKey()))[editsKey()])
+  }
+
   // false when ifRevision didn't match and nothing was done.
   commit(mutate: Mutate, options: CommitOptions = {}): Promise<boolean> {
+    const { fromSync } = options
     return this.lock(async () => {
       const state = await this.read()
       if (options.ifRevision !== undefined && options.ifRevision !== state.rev) return false
+      const edits = fromSync ? null : await this.edits()
       const after = structuredClone(state.doc)
-      const activeAfter = mutate(after) ?? options.active ?? null
+      const renames: [string, string][] = []
+      const make = edits ? makeSynced(mutate, this.now(), renames) : mutate
+      const activeAfter = make(after) ?? options.active ?? null
+      // What sync brings is known to it, but not what merging duplicates makes of it here.
+      const brought = fromSync ? structuredClone(after) : null
       await this.merge(after, options.thumbs ?? {}, options.keep?.())
       canonicalize(after)
       if (!options.unchecked) checkLimits(after)
       const step = diff(state.doc, after, options.active ?? null, activeAfter)
-      if (!step) {
+      const rev = state.rev + (step ? 1 : 0)
+      const next = (edits ?? fromSync) && withChange(edits ?? noEdits(state.rev), brought ?? state.doc, after, [state.rev, rev], renames)
+      const noted = { ...fromSync, ...notedAs(next, brought !== null && !diff(brought, after, null, null)) }
+      if (step) await this.save(state, after, step, { ...options, ...(activeAfter === null ? {} : { active: activeAfter }) }, noted)
+      else {
+        if (fromSync) await this.kv.set(noted)
         this.adopt(state)
-        return true
       }
-      const { first, cursor, end } = state.history
-      const joined = options.joins === state.rev && cursor === end && cursor > first ? await this.joined(state.doc, after, cursor - 1, activeAfter) : null
-      const at = joined ? cursor - 1 : cursor
-      const overflow = at + 1 - first > LIMITS.undo
-      const history = { first: overflow ? first + 1 : first, cursor: at + 1, end: at + 1 }
-      const thumbs = Object.entries(options.thumbs ?? {})
-      const items: Record<string, unknown> = { ...changedItems(after, step, state.newViews), rev: state.rev + 1, history, [stepKey(at)]: joined ?? step }
-      for (const [id, src] of thumbs) items[`thumb:${id}`] = src
-      if (thumbs.length) {
-        const { thumbIndex } = await this.kv.get('thumbIndex')
-        items['thumbIndex'] = [...parseThumbIndex(thumbIndex), ...thumbs.map(([id]) => id)]
-      }
-      await this.kv.set(items)
-      const dropped = [...stepKeys(at + 1, end), ...(overflow ? [stepKey(first)] : [])]
-      await this.kv.remove(dropped)
-      this.adopt({ doc: after, rev: state.rev + 1, history })
       return true
     })
+  }
+
+  // The doc as it is after a step, with what's stored along.
+  private async save(state: State, after: Doc, step: Step, options: CommitOptions, noted: Readonly<Record<string, unknown>>): Promise<void> {
+    const { first, cursor, end } = state.history
+    const joined =
+      options.joins === state.rev && cursor === end && cursor > first ? await this.joined(state.doc, after, cursor - 1, options.active ?? null) : null
+    const at = joined ? cursor - 1 : cursor
+    const overflow = at + 1 - first > LIMITS.undo
+    const redo = options.fromSync ? await this.kv.get(stepKeys(at, end)) : {}
+    const kept = stepKeys(at, end).filter((key) => key in redo)
+    const history = { first: overflow ? first + 1 : first, cursor: at + 1, end: at + 1 + kept.length }
+    const rev = state.rev + 1
+    const items: Record<string, unknown> = { ...changedItems(after, step, state.newViews), ...noted, rev, history, [stepKey(at)]: joined ?? step }
+    kept.forEach((key, index) => (items[stepKey(at + 1 + index)] = redo[key]))
+    const thumbs = Object.entries(options.thumbs ?? {})
+    for (const [id, src] of thumbs) items[`thumb:${id}`] = src
+    if (thumbs.length) {
+      const { thumbIndex } = await this.kv.get('thumbIndex')
+      items['thumbIndex'] = [...parseThumbIndex(thumbIndex), ...thumbs.map(([id]) => id)]
+    }
+    await this.kv.set(items)
+    await this.kv.remove([...stepKeys(history.end, end), ...(overflow ? [stepKey(first)] : [])])
+    this.adopt({ doc: after, rev, history })
   }
 
   // One step from before the step at index to after. Null when nothing differs then.
@@ -370,11 +421,18 @@ export class Store {
       const key = stepKey(index)
       const step = this.steps.parse((await this.kv.get(key))[key])
       const history = { first, cursor: cursor + direction, end }
-      const side = step?.[direction === -1 ? 'before' : 'after']
-      if (side) applySide(state.doc, side)
-      await this.kv.set({ ...(step ? changedItems(state.doc, step, state.newViews) : {}), rev: state.rev + 1, history })
-      this.adopt({ doc: state.doc, rev: state.rev + 1, history })
-      return side?.active ?? null
+      const doc = structuredClone(state.doc)
+      if (step) travel(doc, step, direction === -1 ? 'undo' : 'redo')
+      const made = diff(state.doc, doc, null, null)
+      const edits = await this.edits()
+      await this.kv.set({
+        ...(made ? changedItems(doc, made, state.newViews) : {}),
+        ...(edits && { [editsKey()]: withChange(edits, state.doc, doc, [state.rev, state.rev + 1]) }),
+        rev: state.rev + 1,
+        history
+      })
+      this.adopt({ doc, rev: state.rev + 1, history })
+      return step?.[direction === -1 ? 'before' : 'after'].active ?? null
     })
   }
 
@@ -386,6 +444,8 @@ export class Store {
       const { thumbIndex } = await this.kv.get('thumbIndex')
       const { nextViewId, nextSparkId } = state.doc
       const doc: Doc = { views: [], sparks: [], labels: data.labels, arranged: data.arranged, prefs: data.prefs, nextViewId, nextSparkId }
+      const edits = await this.edits()
+      if (edits) leapIds(doc, this.now())
       const oldThumbs = parseThumbIndex(thumbIndex)
       // An image already here keeps its id, so sync doesn't move it again.
       const known = await this.imagesById(oldThumbs)
@@ -411,7 +471,8 @@ export class Store {
       const entries = [...thumbs].filter(([id]) => !kept.has(id))
       for (const part of inChunks(entries, THUMB_CHUNK)) await this.kv.set(Object.fromEntries(part.map(([id, src]) => [thumbKey(id), src])))
       const history = { first: 0, cursor: 0, end: 0 }
-      await this.kv.set({ ...docItems(doc), rev: state.rev + 1, history, thumbIndex: [...thumbs.keys()] })
+      const noted = edits && { [editsKey()]: withChange(edits, state.doc, doc, [state.rev, state.rev + 1]) }
+      await this.kv.set({ ...docItems(doc), ...noted, rev: state.rev + 1, history, thumbIndex: [...thumbs.keys()] })
       await this.kv.remove(['thumbFills', ...stepKeys(state.history.first, state.history.end), ...oldThumbs.filter((id) => !thumbs.has(id)).map(thumbKey)])
       this.adopt({ doc, rev: state.rev + 1, history })
       return doc.views.find((view) => view.kind === 'all')?.id ?? ViewId.parse(0)
@@ -444,6 +505,19 @@ export class Store {
   async images(): Promise<Set<string>> {
     const { thumbIndex } = await this.kv.get('thumbIndex')
     return new Set((await this.imagesById(parseThumbIndex(thumbIndex))).keys())
+  }
+
+  // Previews that came later than their sparks.
+  addThumbs(thumbs: ReadonlyMap<ThumbId, string>): Promise<void> {
+    return this.lock(async () => {
+      const { rev, doc } = await this.read()
+      const { thumbIndex } = await this.kv.get('thumbIndex')
+      const edits = await this.edits()
+      const index = new Set([...parseThumbIndex(thumbIndex), ...thumbs.keys()])
+      const images = Object.fromEntries([...thumbs].map(([id, src]) => [thumbKey(id), src]))
+      const noted = notedAs(edits && withChange(edits, doc, doc, [rev, rev + 1]), edits?.seen === rev)
+      await this.kv.set({ ...images, ...noted, thumbIndex: [...index], rev: rev + 1 })
+    })
   }
 
   // The ids of the images stored here.

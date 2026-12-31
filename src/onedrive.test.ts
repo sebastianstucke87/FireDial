@@ -47,22 +47,28 @@ test('the list: files in the Sync folder, page by page, props from their descrip
   const { fetcher, call, count } = graph([
     json({
       value: [
-        { id: 'a', name: 'state.json', description: '&#123;&quot;version&quot;&#58;&quot;2&quot;&#125;', file: {} },
+        {
+          id: 'a',
+          name: 'state.json',
+          description: '&#123;&quot;version&quot;&#58;&quot;2&quot;&#125;',
+          file: {},
+          lastModifiedDateTime: '1970-01-01T00:00:03Z'
+        },
         { id: 'd', name: 'a folder', folder: {} }
       ],
       '@odata.nextLink': 'https://graph.microsoft.com/v1.0/next'
     }),
-    json({ value: [{ id: 'b', name: 'thumb-1', description: null, file: {} }] })
+    json({ value: [{ id: 'b', name: 'thumb-1', description: null, file: {}, lastModifiedDateTime: 'soon' }] })
   ])
   const files = await new OneDrive(auth, fetcher).list()
   assert.deepEqual(files, [
-    { id: 'a', name: 'state.json', props: { version: '2' } },
-    { id: 'b', name: 'thumb-1', props: {} }
+    { id: 'a', name: 'state.json', props: { version: '2' }, changed: 3000 },
+    { id: 'b', name: 'thumb-1', props: {}, changed: 0 }
   ])
   assert.equal(count(), 2)
   const first = new URL(call(0).url)
   assert.equal(`${first.origin}${first.pathname}`, `${APP}:/Sync:/children`)
-  assert.equal(first.searchParams.get('$select'), 'id,name,description,file')
+  assert.equal(first.searchParams.get('$select'), 'id,name,description,file,lastModifiedDateTime')
   assert.equal(first.searchParams.get('$top'), '1000')
   assert.equal(call(0).headers['authorization'], 'Bearer t')
   assert.equal(call(1).url, 'https://graph.microsoft.com/v1.0/next')
@@ -81,9 +87,9 @@ test('reading a file: its content', async () => {
 })
 
 test('a new file goes into the Sync folder, its props into the description after it', async () => {
-  const { fetcher, call, count } = graph([json({ id: 'n1', name: 'state.json' }), json({ id: 'n1' })])
+  const { fetcher, call, count } = graph([json({ id: 'n1', name: 'state.json', lastModifiedDateTime: '1970-01-01T00:00:07Z' }), json({ id: 'n1' })])
   const file = await new OneDrive(auth, fetcher).create('state.json', '{"version":1}', { version: '1' })
-  assert.deepEqual(file, { id: 'n1', name: 'state.json', props: { version: '1' } })
+  assert.deepEqual(file, { id: 'n1', name: 'state.json', props: { version: '1' }, changed: 7000 })
   assert.equal(count(), 2)
   assert.equal(call(0).method, 'PUT')
   assert.equal(call(0).url, `${APP}:/Sync/state.json:/content`)
@@ -97,7 +103,7 @@ test('a new file goes into the Sync folder, its props into the description after
 
 test('a file without props is one request', async () => {
   const { fetcher, call, count } = graph([json({ id: 'p1', name: 'thumb-x' })])
-  assert.deepEqual(await new OneDrive(auth, fetcher).create('thumb-x', 'data:'), { id: 'p1', name: 'thumb-x', props: {} })
+  assert.deepEqual(await new OneDrive(auth, fetcher).create('thumb-x', 'data:'), { id: 'p1', name: 'thumb-x', props: {}, changed: 0 })
   assert.equal(count(), 1)
   assert.equal(call(0).url, `${APP}:/Sync/thumb-x:/content`)
 })
@@ -197,10 +203,10 @@ test('busy, down or offline passes; anything else is an error', async () => {
   await assert.rejects(new OneDrive(auth, offline).read('a'), OfflineError)
 })
 
-test('a file listed without name or description, and a page without files', async () => {
+test('a file listed without name or description, and an empty list', async () => {
   const { fetcher } = graph([json({ value: [{ id: 'c', file: {} }] })])
-  assert.deepEqual(await new OneDrive(auth, fetcher).list(), [{ id: 'c', name: '', props: {} }])
-  assert.deepEqual(await new OneDrive(auth, graph([json({})]).fetcher).list(), [])
+  assert.deepEqual(await new OneDrive(auth, fetcher).list(), [{ id: 'c', name: '', props: {}, changed: 0 }])
+  assert.deepEqual(await new OneDrive(auth, graph([json({ value: [] })]).fetcher).list(), [])
   await assert.rejects(new OneDrive(auth, graph([status(403)]).fetcher).list(), /OneDrive: 403/)
 })
 
@@ -248,4 +254,68 @@ test('one busy delete among done ones waits; any other answer from 300 fails', a
 
 test('an account without email shows none', async () => {
   assert.equal(await new OneDrive(auth, graph([json({ mail: '' })]).fetcher).email(), '')
+})
+
+const unreadable = (error: unknown): boolean => error instanceof OfflineError && error.message === 'OneDrive: unreadable answer'
+
+test('an answer without the list in it is an error, not an empty list', async () => {
+  // Made anew for each: an answer's body is read once.
+  const noList = (): Response[] => [
+    new Response('<html>Please log in to the hotel Wi-Fi</html>', { status: 200 }),
+    json({}),
+    json({ value: 'none' }),
+    json({ value: [{ name: 'no id', file: {} }] })
+  ]
+  for (const answer of noList()) await assert.rejects(new OneDrive(auth, graph([answer]).fetcher).list(), unreadable)
+  for (const answer of noList()) await assert.rejects(new OneDrive(auth, graph([answer]).fetcher).versions('a'), unreadable)
+})
+
+test('find: one file by its id; only a 404 means it is gone', async () => {
+  const { fetcher, call } = graph([json({ id: 'a b', name: 'n', description: '{"v":"1"}', lastModifiedDateTime: '1970-01-01T00:00:01Z' }), status(404)])
+  const drive = new OneDrive(auth, fetcher)
+  assert.deepEqual(await drive.find('a b'), { id: 'a b', name: 'n', props: { v: '1' }, changed: 1000 })
+  const asked = new URL(call(0).url)
+  assert.equal(`${asked.origin}${asked.pathname}`, `${ME}/drive/items/a%20b`)
+  assert.equal(asked.searchParams.get('$select'), 'id,name,description,file,lastModifiedDateTime')
+  assert.equal(await drive.find('a'), null)
+  await assert.rejects(new OneDrive(auth, graph([status(403, 'no')]).fetcher).find('a'), /OneDrive: 403 no/)
+  await assert.rejects(new OneDrive(auth, graph([status(503)]).fetcher).find('a'), OfflineError)
+  await assert.rejects(new OneDrive(auth, graph([json({})]).fetcher).find('a'), unreadable)
+})
+
+test('versions: all pages, the oldest first by their number', async () => {
+  const at = (id: string, second: number): object => ({ id, lastModifiedDateTime: `1970-01-01T00:00:0${second}Z` })
+  const { fetcher, call, count } = graph([
+    json({ value: [at('10.0', 2), at('9.0', 2)], '@odata.nextLink': 'https://graph.microsoft.com/v1.0/next' }),
+    json({ value: [{ id: '2.0' }] })
+  ])
+  assert.deepEqual(await new OneDrive(auth, fetcher).versions('a b'), [
+    { id: '2.0', order: 2, changed: 0 },
+    { id: '9.0', order: 9, changed: 2000 },
+    { id: '10.0', order: 10, changed: 2000 }
+  ])
+  assert.equal(count(), 2)
+  assert.equal(call(0).url, `${ME}/drive/items/a%20b/versions`)
+  assert.equal(call(1).url, 'https://graph.microsoft.com/v1.0/next')
+  assert.deepEqual(await new OneDrive(auth, graph([json({ value: [] })]).fetcher).versions('a'), [])
+})
+
+test('an earlier version by its number, the newest one as the file itself', async () => {
+  const { fetcher, call } = graph([status(200, 'old'), status(200, 'new')])
+  const drive = new OneDrive(auth, fetcher)
+  assert.equal(await drive.readVersion('a b', '1/0', false), 'old')
+  assert.equal(await drive.readVersion('a b', '2.0', true), 'new')
+  assert.equal(call(0).url, `${ME}/drive/items/a%20b/versions/1%2F0/content`)
+  assert.equal(call(1).url, `${ME}/drive/items/a%20b/content`)
+})
+
+test('nothing is answered from the browser’s cache', async () => {
+  const caches: unknown[] = []
+  const drive = new OneDrive(auth, (_, init) => {
+    caches.push(init?.cache)
+    return Promise.resolve(json({ value: [] }))
+  })
+  await drive.list()
+  await drive.read('a')
+  assert.deepEqual(caches, ['no-store', 'no-store'])
 })

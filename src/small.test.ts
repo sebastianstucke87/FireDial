@@ -62,9 +62,18 @@ class FakeDrive implements Drive {
     await this.request(`read ${this.nameOf(id)}`)
     return this.contents.get(id) ?? ''
   }
+  find(): Promise<DriveFile | null> {
+    return Promise.reject(new Error('not used'))
+  }
+  versions(): Promise<never> {
+    return Promise.reject(new Error('not used'))
+  }
+  readVersion(): Promise<never> {
+    return Promise.reject(new Error('not used'))
+  }
   async create(name: string, content: string, props: Record<string, string> = {}): Promise<DriveFile> {
     await this.request(`create ${name}`)
-    const file = { id: `f${this.next++}`, name, props }
+    const file = { id: `f${this.next++}`, name, props, changed: 0 }
     this.files.push(file)
     this.contents.set(file.id, content)
     return file
@@ -181,11 +190,11 @@ test('a file is up to date by its stamp; an old, a missing and a foreign one are
   const [first, second, third] = (await outdated(sparks, [])).write
   assert.ok(first && second && third)
   const files = [
-    { id: '1', name: first.name, props: { stamp: first.stamp } },
-    { id: '2', name: second.name, props: { stamp: first.stamp } },
-    { id: '3', name: third.name, props: {} },
-    { id: '4', name: 'thumb-a', props: {} },
-    { id: '5', name: 'state.json', props: {} }
+    { id: '1', name: first.name, props: { stamp: first.stamp }, changed: 0 },
+    { id: '2', name: second.name, props: { stamp: first.stamp }, changed: 0 },
+    { id: '3', name: third.name, props: {}, changed: 0 },
+    { id: '4', name: 'thumb-a', props: {}, changed: 0 },
+    { id: '5', name: 'state.json', props: {}, changed: 0 }
   ]
   const { write, remove } = await outdated(sparks, files)
   assert.deepEqual(write, [
@@ -201,10 +210,10 @@ test('of two files with one name the first counts and the other goes; so do all 
   assert.ok(file)
   const props = { stamp: file.stamp }
   const { write, remove } = await outdated(sparks, [
-    { id: '1', name: file.name, props },
-    { id: '2', name: file.name, props: {} },
-    { id: '3', name: 'small-7.json', props },
-    { id: '4', name: 'small-7.json', props }
+    { id: '1', name: file.name, props, changed: 0 },
+    { id: '2', name: file.name, props: {}, changed: 0 },
+    { id: '3', name: 'small-7.json', props, changed: 0 },
+    { id: '4', name: 'small-7.json', props, changed: 0 }
   ])
   assert.deepEqual(write, [])
   assert.deepEqual(remove, ['2', '3', '4'])

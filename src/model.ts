@@ -527,6 +527,7 @@ export interface Shelf<S extends Item> {
   sparks: S[] // in All's own order
   labels?: LabelName[] // in the order they were added
   arranged?: LabelName[] // in the user's own order
+  renames?: [from: string, to: string][] // for sync, which has to know of labels that got another name
 }
 
 export function carries(spark: Pick<Item, 'labels'>, name: string): boolean {
@@ -848,6 +849,7 @@ export function joinLabels<S extends Item>(shelf: Shelf<S>, from: readonly strin
   const rename = (names: readonly LabelName[]): LabelName[] => onceEach(names.map((name) => (isRenamed(name) ? to : name)))
   const [old, renamed] = [new Set(all.map((name) => chipKey('label', name))), chipKey('label', to)]
   const others = from.filter((name) => !sameLabel(name, to))
+  shelf.renames?.push(...others.map((name): [string, string] => [name, to]))
   // one there already stays in its place, also where it was never put in order
   const isThere = isOneOf(shelf.labels ?? [], to)
   const inPlace = (names: readonly LabelName[]): LabelName[] => rename(isThere ? without(names, others) : names)

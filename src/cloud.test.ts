@@ -49,7 +49,7 @@ Object.assign(globalThis, {
     requests.push({ url, method: init?.method ?? 'GET' })
     if (url.endsWith('$batch')) return Promise.resolve(new Response(JSON.stringify({ responses: [{ id: '0', status: 204 }] })))
     if (url.includes('/me?')) return Promise.resolve(new Response(JSON.stringify({ mail: 'a@example.com' })))
-    return Promise.resolve(new Response(JSON.stringify({ id: 'x', name: 'n', value: [], files: [] })))
+    return Promise.resolve(new Response(JSON.stringify({ id: 'x', name: 'n', value: [], files: [], revisions: [] })))
   }
 })
 
@@ -96,6 +96,9 @@ test('the current drive follows the cloud sync uses, call by call', async () => 
   assert.equal(await drive.email(), 'a@example.com')
   await drive.list()
   await drive.read('r')
+  await drive.find('f')
+  await drive.versions('v')
+  await drive.readVersion('v', '1.0', false)
   await drive.create('c', 'body')
   await drive.update('u', 'body')
   await drive.remove(['d'])
@@ -104,8 +107,11 @@ test('the current drive follows the cloud sync uses, call by call', async () => 
     requests.map(({ url, method }) => `${method} ${url.replace('https://graph.microsoft.com/v1.0', '')}`),
     [
       'GET /me?$select=mail,userPrincipalName',
-      'GET /me/drive/special/approot:/Sync:/children?%24select=id%2Cname%2Cdescription%2Cfile&%24top=1000',
+      'GET /me/drive/special/approot:/Sync:/children?%24select=id%2Cname%2Cdescription%2Cfile%2ClastModifiedDateTime&%24top=1000',
       'GET /me/drive/items/r/content',
+      'GET /me/drive/items/f?%24select=id%2Cname%2Cdescription%2Cfile%2ClastModifiedDateTime',
+      'GET /me/drive/items/v/versions',
+      'GET /me/drive/items/v/versions/1.0/content',
       'PUT /me/drive/special/approot:/Sync/c:/content',
       'PUT /me/drive/items/u/content',
       'POST /$batch',

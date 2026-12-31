@@ -77,7 +77,7 @@ class FakeDrive implements Drive {
 
   list(): Promise<DriveFile[]> {
     this.check()
-    return Promise.resolve([...this.files].map(([id, { name, props }]) => ({ id, name, props: { ...props } })))
+    return Promise.resolve([...this.files].map(([id, { name, props }]) => ({ id, name, props: { ...props }, changed: 0 })))
   }
 
   read(id: string): Promise<string> {
@@ -85,12 +85,22 @@ class FakeDrive implements Drive {
     return Promise.resolve(this.files.get(id)?.content ?? '')
   }
 
+  find(): Promise<DriveFile | null> {
+    return Promise.reject(new Error('not used'))
+  }
+  versions(): Promise<never> {
+    return Promise.reject(new Error('not used'))
+  }
+  readVersion(): Promise<never> {
+    return Promise.reject(new Error('not used'))
+  }
+
   create(name: string, content: string, props: Record<string, string> = {}): Promise<DriveFile> {
     this.check()
     const id = `f${this.next++}`
     this.files.set(id, { name, content, props })
     this.creates.push(name)
-    return Promise.resolve({ id, name, props })
+    return Promise.resolve({ id, name, props, changed: 0 })
   }
 
   update(id: string, content: string, props: Record<string, string> = {}): Promise<void> {

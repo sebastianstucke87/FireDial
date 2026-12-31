@@ -349,13 +349,22 @@ class MemoryDrive implements Drive {
   private next = 0
 
   list(): Promise<DriveFile[]> {
-    return Promise.resolve([...this.files.values()].map(({ id, name: file, props }) => ({ id, name: file, props: { ...props } })))
+    return Promise.resolve([...this.files.values()].map(({ id, name: file, props, changed }) => ({ id, name: file, props: { ...props }, changed })))
   }
   read(id: string): Promise<string> {
     return Promise.resolve(this.files.get(id)?.content ?? '')
   }
+  find(): Promise<DriveFile | null> {
+    return Promise.reject(new Error('not used'))
+  }
+  versions(): Promise<never> {
+    return Promise.reject(new Error('not used'))
+  }
+  readVersion(): Promise<never> {
+    return Promise.reject(new Error('not used'))
+  }
   create(file: string, content: string, props: Record<string, string> = {}): Promise<DriveFile> {
-    const made = { id: `f${this.next++}`, name: file, props }
+    const made = { id: `f${this.next++}`, name: file, props, changed: 0 }
     this.files.set(made.id, { ...made, content })
     return Promise.resolve(made)
   }

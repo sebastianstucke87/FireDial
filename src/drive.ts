@@ -14,11 +14,23 @@ export interface DriveFile {
   id: string
   name: string
   props: Record<string, string> // appProperties: small values read without downloading the file
+  changed: number // the cloud's own time of the last change, ms; 0 if it gave none
+}
+
+// One earlier or the current content of a file, as the cloud keeps it.
+export interface FileVersion {
+  id: string
+  order: number // grows from each version to the next, also where the times don't
+  changed: number // ms, 0 if the cloud gave none
 }
 
 export interface Drive {
   list(): Promise<DriveFile[]>
   read(id: string): Promise<string>
+  // null only when the cloud says there is no file with this id: a list may leave one out.
+  find(id: string): Promise<DriveFile | null>
+  versions(id: string): Promise<FileVersion[]> // the oldest first
+  readVersion(id: string, version: string, isNewest: boolean): Promise<string>
   create(name: string, content: string, props?: Record<string, string>): Promise<DriveFile>
   update(id: string, content: string, props?: Record<string, string>): Promise<void>
   // Files gone already count as removed.
@@ -32,6 +44,19 @@ export interface Drive {
 export class OfflineError extends Error {}
 // The sign-in ran out and couldn't be renewed without the user.
 export class SignInError extends Error {}
+// The cloud has nothing under that id or path (404).
+export class MissingError extends Error {}
+
+export function timeOf(date: string): number {
+  return Date.parse(date) || 0
+}
+
+// An answer without what was asked for (a hotel Wi-Fi's page, say) is no empty list: try again later.
+export async function answerOf<T>(response: Response, schema: z.ZodMiniType<T>, cloud: string): Promise<T> {
+  const answer = schema.safeParse(await response.json().catch(String))
+  if (!answer.success) throw new OfflineError(`${cloud}: unreadable answer`)
+  return answer.data
+}
 
 export interface Auth {
   token(): Promise<string> // the one in hand
@@ -50,19 +75,30 @@ function folderType(): string {
   return 'application/vnd.google-apps.folder'
 }
 function fields(): string {
-  return 'id,name,appProperties'
+  return 'id,name,appProperties,modifiedTime'
 }
 
 function rawFileSchema() {
-  return z.object({ id: z.string(), name: z.catch(z.string(), ''), appProperties: z.catch(z.record(z.string(), z.string()), {}) })
+  return z.object({
+    id: z.string(),
+    name: z.catch(z.string(), ''),
+    appProperties: z.catch(z.record(z.string(), z.string()), {}),
+    modifiedTime: z.catch(z.string(), '')
+  })
 }
 type RawFile = z.infer<ReturnType<typeof rawFileSchema>>
 function listPageSchema() {
-  return z.object({ files: z.catch(z.array(rawFileSchema()), []), nextPageToken: z.catch(z.string(), '') })
+  return z.object({ files: z.array(rawFileSchema()), nextPageToken: z.catch(z.string(), '') })
+}
+function revisionPageSchema() {
+  return z.object({
+    revisions: z.array(z.object({ id: z.string(), modifiedTime: z.catch(z.string(), '') })),
+    nextPageToken: z.catch(z.string(), '')
+  })
 }
 
 function toFile(raw: RawFile): DriveFile {
-  return { id: raw.id, name: raw.name, props: raw.appProperties }
+  return { id: raw.id, name: raw.name, props: raw.appProperties, changed: timeOf(raw.modifiedTime) }
 }
 
 // Metadata and content in one request.
@@ -95,7 +131,7 @@ export class GoogleDrive implements Drive {
   private async send(url: string, init: RequestInit = {}, headers: Record<string, string> = {}): Promise<Response> {
     const attempt = async (token: string): Promise<Response> => {
       try {
-        return await this.fetch(url, { ...init, headers: { ...headers, Authorization: `Bearer ${token}` } })
+        return await this.fetch(url, { ...init, cache: 'no-store', headers: { ...headers, Authorization: `Bearer ${token}` } })
       } catch (error) {
         throw new OfflineError('No connection to Google Drive', { cause: error })
       }
@@ -107,7 +143,8 @@ export class GoogleDrive implements Drive {
       // Busy or down: like being offline, it passes. Drive says "too many" as a 403 too.
       const text = await response.text()
       if (response.status === 429 || response.status >= 500 || /rateLimitExceeded/i.test(text)) throw new OfflineError(`Google Drive: ${response.status}`)
-      throw new Error(`Google Drive: ${response.status} ${text}`)
+      const error = `Google Drive: ${response.status} ${text}`
+      throw response.status === 404 ? new MissingError(error) : new Error(error)
     }
     return response
   }
@@ -118,7 +155,7 @@ export class GoogleDrive implements Drive {
     do {
       const query = new URLSearchParams({ spaces: 'appDataFolder', pageSize: '1000', fields: `nextPageToken,files(${fields()})` })
       if (page) query.set('pageToken', page)
-      const data = listPageSchema().parse(await (await this.send(`${api()}/files?${query}`)).json())
+      const data = await answerOf(await this.send(`${api()}/files?${query}`), listPageSchema(), 'Google Drive')
       files.push(...data.files.map(toFile))
       page = data.nextPageToken
     } while (page)
@@ -127,6 +164,41 @@ export class GoogleDrive implements Drive {
 
   async read(id: string): Promise<string> {
     return (await this.send(`${api()}/files/${encodeURIComponent(id)}?alt=media`)).text()
+  }
+
+  async find(id: string): Promise<DriveFile | null> {
+    try {
+      const response = await this.send(`${api()}/files/${encodeURIComponent(id)}?fields=${fields()}`)
+      return toFile(await answerOf(response, rawFileSchema(), 'Google Drive'))
+    } catch (error) {
+      if (error instanceof MissingError) return null
+      throw error
+    }
+  }
+
+  async versions(id: string): Promise<FileVersion[]> {
+    const found: { id: string; changed: number }[] = []
+    let page = ''
+    do {
+      const query = new URLSearchParams({ pageSize: '1000', fields: 'nextPageToken,revisions(id,modifiedTime)' })
+      if (page) query.set('pageToken', page)
+      const response = await this.send(`${api()}/files/${encodeURIComponent(id)}/revisions?${query}`)
+      const data = await answerOf(response, revisionPageSchema(), 'Google Drive')
+      found.push(...data.revisions.map((revision) => ({ id: revision.id, changed: timeOf(revision.modifiedTime) })))
+      page = data.nextPageToken
+    } while (page)
+    // Revisions have no numbers, and old ones get dropped: the time is the order.
+    let order = -1
+    return found
+      .toSorted((a, b) => a.changed - b.changed)
+      .map((version) => {
+        order = Math.max(version.changed, order + 1)
+        return { ...version, order }
+      })
+  }
+
+  async readVersion(id: string, version: string): Promise<string> {
+    return (await this.send(`${api()}/files/${encodeURIComponent(id)}/revisions/${encodeURIComponent(version)}?alt=media`)).text()
   }
 
   async create(name: string, content: string, props: Record<string, string> = {}): Promise<DriveFile> {
@@ -178,7 +250,7 @@ export class GoogleDrive implements Drive {
       q: `name = '${name}' and mimeType = '${folderType()}' and trashed = false`,
       fields: 'files(id,name)'
     })
-    const [found] = listPageSchema().parse(await (await this.send(`${api()}/files?${query}`)).json()).files
+    const [found] = (await answerOf(await this.send(`${api()}/files?${query}`), listPageSchema(), 'Google Drive')).files
     if (found) return found.id
     const body = JSON.stringify({ name, mimeType: folderType() })
     return rawFileSchema().parse(

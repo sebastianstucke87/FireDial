@@ -14,15 +14,14 @@ export interface Field {
 export type Entity = Map<string, Field>
 export type State = Map<string, Entity> // 's<id>', 'v<id>', 'l<label key>', 'p'
 
-export const compare = (a: Stamp, b: Stamp): number => a.time - b.time || (a.by < b.by ? -1 : a.by > b.by ? 1 : 0)
+const inOrder = <T extends string | number>(a: T, b: T): number => (a < b ? -1 : a > b ? 1 : 0)
+export const compare = (a: Stamp, b: Stamp): number => a.time - b.time || inOrder(a.by, b.by)
 export const newer = (a: Stamp | undefined, b: Stamp | undefined): Stamp | undefined => (!a ? b : !b ? a : compare(a, b) >= 0 ? a : b)
 
-function mergeField(a: Field, b: Field): Field {
-  const order = compare(a.at, b.at) || (JSON.stringify(a.value) < JSON.stringify(b.value) ? -1 : 1) // same stamp, e.g. a copied profile: any rule all share
-  const { value, at } = order >= 0 ? a : b
-  const gone = newer(a.gone, b.gone)
-  return gone ? { value, at, gone } : { value, at }
-}
+// The same stamp with two values, e.g. from a copied profile: any rule will do that all share.
+const compareFields = (a: Field, b: Field): number =>
+  compare(a.at, b.at) || (a.value === b.value ? 0 : inOrder(JSON.stringify(a.value), JSON.stringify(b.value)))
+
 // Changes into; whether anything did.
 export function mergeInto(into: State, from: State): boolean {
   let isChanged = false
@@ -31,15 +30,10 @@ export function mergeInto(into: State, from: State): boolean {
     if (!own) into.set(key, (own = new Map()))
     for (const [prop, field] of fields) {
       const had = own.get(prop)
-      if (!had) {
-        own.set(prop, field)
-        isChanged = true
-        continue
-      }
-      if (had === field || (compare(had.at, field.at) === 0 && had.value === field.value && !field.gone)) continue
-      const merged = mergeField(had, field)
-      if (JSON.stringify(merged) === JSON.stringify(had)) continue
-      own.set(prop, merged)
+      const last = had && compareFields(had, field) >= 0 ? had : field
+      const gone = newer(had?.gone, field.gone)
+      if (last === had && gone === had.gone) continue
+      own.set(prop, gone ? { value: last.value, at: last.at, gone } : last)
       isChanged = true
     }
   }
@@ -68,36 +62,36 @@ export const textOf = (fields: Entity | undefined, prop: string): string | null 
 // Which label each one is by now: renamed or merged ones lead to another. In a circle the oldest step doesn't count.
 export function followed(state: State): (key: string) => string {
   const known = new Map<string, string>()
-  const next = (key: string): Field | undefined => {
+  const next = (key: string): { to: string; at: Stamp } | null => {
     const field = state.get(`l${key}`)?.get('becomes')
-    return typeof field?.value === 'string' ? field : undefined
+    return typeof field?.value === 'string' ? { to: field.value, at: field.at } : null
   }
   return (start) => {
     const had = known.get(start)
     if (had !== undefined) return had
-    const path: string[] = []
+    const steps = new Map<string, Stamp>()
     let key = start
-    for (let step = next(key); step && !path.includes(key); step = next(key)) {
-      path.push(key)
-      key = String(step.value)
+    for (let step = next(key); step && !steps.has(key); step = next(key)) {
+      steps.set(key, step.at)
+      key = step.to
     }
-    if (path.includes(key)) {
-      const circle = path.slice(path.indexOf(key))
-      const since = (each: string): Stamp => next(each)?.at ?? { time: 0, by: '' }
-      key = circle.reduce((old, each) => ((compare(since(each), since(old)) || (each < old ? -1 : 1)) < 0 ? each : old))
+    if (steps.has(key)) {
+      const path = [...steps]
+      const circle = path.slice(path.findIndex(([each]) => each === key))
+      const [oldest = key] = circle.toSorted(([a, atA], [b, atB]) => compare(atA, atB) || inOrder(a, b)).map(([each]) => each)
+      key = oldest
     }
     known.set(start, key)
     return key
   }
 }
 
-export const byPlace = <Id extends string | number>(items: readonly [Id, string | null][]): Id[] =>
+// Those without a place go last, those with the same one by their ids: every client shows the same order.
+export const sortedByPlace = <Item>(items: readonly (readonly [id: string | number, place: string | null, item: Item])[]): Item[] =>
   items
-    .toSorted(([a, placeA], [b, placeB]) => {
-      if (placeA === placeB) return a < b ? -1 : 1
-      if (placeA === null || placeB === null) return placeA === null ? 1 : -1
-      return placeA < placeB ? -1 : 1
-    })
-    .map(([id]) => id)
+    .toSorted(([a, placeA], [b, placeB]) => Number(placeA === null) - Number(placeB === null) || inOrder(String(placeA), String(placeB)) || inOrder(a, b))
+    .map(([, , item]) => item)
+export const byPlace = <Id extends string | number>(items: readonly [Id, string | null][]): Id[] =>
+  sortedByPlace(items.map(([id, place]): [Id, string | null, Id] => [id, place, id]))
 
 export const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)

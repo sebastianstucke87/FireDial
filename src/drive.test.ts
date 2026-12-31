@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test, vi } from 'vitest'
 
+import type { Drive } from './drive.ts'
 import { cloudSchema, GoogleDrive, OfflineError, SignInError } from './drive.ts'
 
 interface Call {
@@ -119,13 +120,16 @@ test('without a fetch of its own, it uses the browser one', async () => {
 
 test('the list goes page by page, only the app folder', async () => {
   const { fetcher, call, count } = google([
-    json({ files: [{ id: 'a', name: 'state.json', appProperties: { version: '3' } }, { id: 'b' }], nextPageToken: 'p2' }),
-    json({ files: [{ id: 'c', name: 'thumb-1', appProperties: 'bad' }] })
+    json({
+      files: [{ id: 'a', name: 'state.json', appProperties: { version: '3' }, modifiedTime: '2026-12-30T10:00:00.250Z' }, { id: 'b' }],
+      nextPageToken: 'p2'
+    }),
+    json({ files: [{ id: 'c', name: 'thumb-1', appProperties: 'bad', modifiedTime: 'soon' }] })
   ])
   assert.deepEqual(await new GoogleDrive(auth, fetcher).list(), [
-    { id: 'a', name: 'state.json', props: { version: '3' } },
-    { id: 'b', name: '', props: {} },
-    { id: 'c', name: 'thumb-1', props: {} }
+    { id: 'a', name: 'state.json', props: { version: '3' }, changed: Date.UTC(2026, 11, 30, 10, 0, 0, 250) },
+    { id: 'b', name: '', props: {}, changed: 0 },
+    { id: 'c', name: 'thumb-1', props: {}, changed: 0 }
   ])
   assert.equal(count(), 2)
   const first = new URL(call(0).url)
@@ -133,10 +137,10 @@ test('the list goes page by page, only the app folder', async () => {
   assert.deepEqual(Object.fromEntries(first.searchParams), {
     spaces: 'appDataFolder',
     pageSize: '1000',
-    fields: 'nextPageToken,files(id,name,appProperties)'
+    fields: 'nextPageToken,files(id,name,appProperties,modifiedTime)'
   })
   assert.equal(new URL(call(1).url).searchParams.get('pageToken'), 'p2')
-  const empty = google([json({})])
+  const empty = google([json({ files: [] })])
   assert.deepEqual(await new GoogleDrive(auth, empty.fetcher).list(), [])
   assert.equal(empty.count(), 1)
 })
@@ -149,11 +153,12 @@ test('read gets the content of a file', async () => {
 })
 
 test('create sends name, place and properties with the content in one request', async () => {
-  const { fetcher, call } = google([json({ id: 'n1', name: 'state.json', appProperties: { version: '1' } })])
+  const made = { id: 'n1', name: 'state.json', appProperties: { version: '1' }, modifiedTime: '1970-01-01T00:00:07Z' }
+  const { fetcher, call } = google([json(made)])
   const file = await new GoogleDrive(auth, fetcher).create('state.json', '{"a":1}', { version: '1' })
-  assert.deepEqual(file, { id: 'n1', name: 'state.json', props: { version: '1' } })
+  assert.deepEqual(file, { id: 'n1', name: 'state.json', props: { version: '1' }, changed: 7000 })
   assert.equal(call(0).method, 'POST')
-  assert.equal(call(0).url, `${UPLOAD}/files?uploadType=multipart&fields=id,name,appProperties`)
+  assert.equal(call(0).url, `${UPLOAD}/files?uploadType=multipart&fields=id,name,appProperties,modifiedTime`)
   assert.equal(call(0).body, multipartBody(call(0), { name: 'state.json', parents: ['appDataFolder'], appProperties: { version: '1' } }, '{"a":1}'))
   const bare = google([json({ id: 'n2', name: 'x' })])
   await new GoogleDrive(auth, bare.fetcher).create('x', 'y')
@@ -265,4 +270,74 @@ test('a backup goes into the FireDial folder', async () => {
   await new GoogleDrive(auth, fetcher).backup('backup.json', new Blob(['{}'], { type: 'application/json' }))
   assert.equal(new URL(call(0).url).searchParams.get('q'), "name = 'FireDial' and mimeType = 'application/vnd.google-apps.folder' and trashed = false")
   assert.deepEqual(JSON.parse(String(call(1).body)), { name: 'backup.json', parents: ['f1'] })
+})
+
+// What a list may be answered with instead of the list: none of these is an empty one.
+const noList = (key: string): Response[] => [
+  new Response('<html>Please log in to the hotel Wi-Fi</html>', { status: 200 }),
+  json({}),
+  json({ [key]: 'none' }),
+  json({ [key]: [{ name: 'no id' }] })
+]
+const unreadable = (error: unknown): boolean => error instanceof OfflineError && error.message === 'Google Drive: unreadable answer'
+
+test('an answer without the list in it is an error, not an empty list', async () => {
+  for (const answer of noList('files')) await assert.rejects(new GoogleDrive(auth, google([answer]).fetcher).list(), unreadable)
+  for (const answer of noList('revisions')) await assert.rejects(new GoogleDrive(auth, google([answer]).fetcher).versions('a'), unreadable)
+  const folder = google([json({})])
+  await assert.rejects(new GoogleDrive(auth, folder.fetcher).folder('FireDial'), unreadable)
+  assert.equal(folder.count(), 1)
+})
+
+test('find: one file by its id; only a 404 means it is gone', async () => {
+  const { fetcher, call } = google([json({ id: 'a/b', name: 'n', modifiedTime: '1970-01-01T00:00:01Z' }), status(404, 'gone')])
+  const drive = new GoogleDrive(auth, fetcher)
+  assert.deepEqual(await drive.find('a/b'), { id: 'a/b', name: 'n', props: {}, changed: 1000 })
+  assert.equal(call(0).url, `${API}/files/a%2Fb?fields=id,name,appProperties,modifiedTime`)
+  assert.equal(await drive.find('a'), null)
+  await assert.rejects(new GoogleDrive(auth, google([status(403, 'no')]).fetcher).find('a'), { message: 'Google Drive: 403 no' })
+  await assert.rejects(new GoogleDrive(auth, google([status(503)]).fetcher).find('a'), OfflineError)
+  await assert.rejects(new GoogleDrive(auth, google([json({})]).fetcher).find('a'), unreadable)
+})
+
+test('versions: all pages, the oldest first, the time as their order', async () => {
+  const at = (id: string, ms: number): object => ({ id, modifiedTime: new Date(ms).toISOString() })
+  const { fetcher, call, count } = google([
+    json({ revisions: [at('c', 5000), at('a', 2000)], nextPageToken: 'p2' }),
+    json({ revisions: [at('d', 5000), at('e', 5001), at('f', 9000), { id: 'z' }] })
+  ])
+  assert.deepEqual(await new GoogleDrive(auth, fetcher).versions('a/b'), [
+    { id: 'z', order: 0, changed: 0 },
+    { id: 'a', order: 2000, changed: 2000 },
+    { id: 'c', order: 5000, changed: 5000 },
+    { id: 'd', order: 5001, changed: 5000 },
+    { id: 'e', order: 5002, changed: 5001 },
+    { id: 'f', order: 9000, changed: 9000 }
+  ])
+  assert.equal(count(), 2)
+  const first = new URL(call(0).url)
+  assert.equal(`${first.origin}${first.pathname}`, `${API}/files/a%2Fb/revisions`)
+  assert.deepEqual(Object.fromEntries(first.searchParams), { pageSize: '1000', fields: 'nextPageToken,revisions(id,modifiedTime)' })
+  assert.equal(new URL(call(1).url).searchParams.get('pageToken'), 'p2')
+  assert.deepEqual(await new GoogleDrive(auth, google([json({ revisions: [] })]).fetcher).versions('a'), [])
+})
+
+test('an earlier version is read by its id, the newest one too', async () => {
+  const { fetcher, call } = google([status(200, 'old'), status(200, 'new')])
+  const drive: Drive = new GoogleDrive(auth, fetcher)
+  assert.equal(await drive.readVersion('a/b', 'r/1', false), 'old')
+  assert.equal(await drive.readVersion('a', 'r2', true), 'new')
+  assert.equal(call(0).url, `${API}/files/a%2Fb/revisions/r%2F1?alt=media`)
+  assert.equal(call(1).url, `${API}/files/a/revisions/r2?alt=media`)
+})
+
+test('nothing is answered from the browser’s cache', async () => {
+  const caches: unknown[] = []
+  const drive = new GoogleDrive(auth, (_, init) => {
+    caches.push(init?.cache)
+    return Promise.resolve(json({ files: [] }))
+  })
+  await drive.list()
+  await drive.read('a')
+  assert.deepEqual(caches, ['no-store', 'no-store'])
 })
