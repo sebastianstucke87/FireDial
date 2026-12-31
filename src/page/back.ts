@@ -3,7 +3,6 @@
 import { LabelName, ViewId } from '../model.ts'
 import { noSearch } from '../search.ts'
 import type { Search } from '../search.ts'
-import { browserKeyValue } from '../store.ts'
 import * as z from 'zod/mini'
 import { main } from './box.ts'
 import { findView, keptView, KeptView, opening } from './changes.ts'
@@ -12,6 +11,7 @@ import { unmarkAll } from './marking.ts'
 import { clearSearch, renderChips, searchInput } from './searchbox.ts'
 import { activeView, firstViewId, isListed, searching, state, store } from './state.ts'
 import { render } from './tiles.ts'
+import { keyValue } from './touring.ts'
 
 // The search at each step of the history, as this tab left it: Undo and Redo go back to it when they
 // open another view, or to what was just merged.
@@ -26,7 +26,7 @@ export const keepSearch = (kept: KeptSearch = { search: state.search, order: sta
 
 // Where a new tab starts.
 export function rememberView(): void {
-  void browserKeyValue.set({ activeView: keptView(state.active), side: state.side })
+  void keyValue.set({ activeView: keptView(state.active), side: state.side })
 }
 
 // Back and Forward: each view opened is an entry of the tab's history, with where it was scrolled to.

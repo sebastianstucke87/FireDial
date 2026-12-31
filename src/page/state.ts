@@ -1,5 +1,5 @@
 // What the page is at: the store, what is open, marked, searched and dragged, and small helpers
-// all of the page uses. It takes nothing from the other files here.
+// all of the page uses. It takes nothing from the other files here but touring.ts.
 
 import { currentBrowser } from '../browser/index.ts'
 import { hostOf } from '../contents.ts'
@@ -14,7 +14,7 @@ import type { Filter, Spark, SparkId, ThumbId, View } from '../model.ts'
 import { Checks } from '../offline.ts'
 import { isSearching, noSearch } from '../search.ts'
 import type { Chip, Search } from '../search.ts'
-import { browserKeyValue, Store, webLock } from '../store.ts'
+import { Store } from '../store.ts'
 import { sameItems, SelectionTrail } from '../trail.ts'
 import { el } from '../ui/dom.ts'
 import { raiseToasts } from '../ui/modal.ts'
@@ -22,6 +22,7 @@ import { rememberNudges } from '../ui/scrollhint.ts'
 import { showToast, toastArgs } from '../ui/toast.ts'
 import type { Reveal as ToastReveal } from '../ui/toast.ts'
 import type { Entry, KeptSearch } from './back.ts'
+import { keyValue, lock } from './touring.ts'
 
 // What changes as the page is used, and is written from several files
 interface State {
@@ -79,13 +80,13 @@ export const thisBrowser = currentBrowser() // picked once
 
 // The lists already scrolled once, by name: their chevron is done for good, in every tab.
 const nudged = async (): Promise<string[]> => {
-  const { nudged: names } = await browserKeyValue.get('nudged')
+  const { nudged: names } = await keyValue.get('nudged')
   return Array.isArray(names) ? names.filter((name) => typeof name === 'string') : []
 }
 // At once, not with the listeners: a dialog asks for it as it's made, and those import this file.
 rememberNudges({
   scrolled: async (name) => (await nudged()).includes(name),
-  remember: (name) => void nudged().then((names) => browserKeyValue.set({ nudged: [...new Set([...names, name])] }))
+  remember: (name) => void nudged().then((names) => keyValue.set({ nudged: [...new Set([...names, name])] }))
 })
 
 const THUMB_MAX_WIDTH = 640
@@ -105,7 +106,7 @@ export const darkScheme = matchMedia('(prefers-color-scheme: dark)')
 export const narrow = matchMedia('(max-width: 700px), (max-height: 440px)') // read-only view; the same sizes as in newtab.css
 export const low = matchMedia('(max-height: 680px)') // the built-in views leave their room to the list
 
-export const store = new Store(browserKeyValue, webLock)
+export const store = new Store(keyValue, lock)
 export const thumbs = new Map<ThumbId, string>() // images never change, so this never goes stale
 export const fills = new Map<ThumbId, Fill>()
 export const lists = new Lists()
@@ -114,7 +115,7 @@ export const selection = new Set<SparkId>()
 export const markedViews = new Set<ViewId>()
 export const markedLabels = new Set<LabelName>()
 export const selectionTrail = new SelectionTrail<Marks>((a, b) => sameItems(a.sparks, b.sparks) && sameItems(a.views, b.views) && sameItems(a.labels, b.labels))
-export const checks = new Checks(browserKeyValue)
+export const checks = new Checks(keyValue)
 
 export const sparkIdOf = (node: HTMLElement): SparkId | null => {
   const id = Number(node.dataset['id'] ?? NaN)

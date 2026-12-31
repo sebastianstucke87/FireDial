@@ -10,7 +10,6 @@ import type { ImportPlan } from '../import.ts'
 import { addLabels, allocSpark, allocView, findByAddress, LimitError, plural, viewTitled } from '../model.ts'
 import { percent } from '../said.ts'
 import type { Spark, SparkId } from '../model.ts'
-import { browserKeyValue } from '../store.ts'
 import { $, el, html } from '../ui/dom.ts'
 import { isSyncing } from '../ui/sync.ts'
 import { change } from './changes.ts'
@@ -18,6 +17,7 @@ import { isRows } from './look.ts'
 import { confirm } from './start.ts'
 import { notify, store, thisBrowser } from './state.ts'
 import { renderSparks } from './tiles.ts'
+import { isTour, keyValue } from './touring.ts'
 import { asTallAsWelcome } from './welcome.ts'
 
 // The browser's bookmarks, once: read only, into labels and views; then each site's icon, which is
@@ -38,7 +38,7 @@ function importText(plan: ImportPlan): string {
 
 export async function importBookmarks(fromWelcome = false): Promise<void> {
   const [root] = await browser.bookmarks.getTree()
-  const { bookmarkMap } = await browserKeyValue.get('bookmarkMap')
+  const { bookmarkMap } = await keyValue.get('bookmarkMap')
   const plan = root ? planImport(root, store.doc, parseMap(bookmarkMap).root, thisBrowser.bookmarks, store.doc.prefs.mergeDuplicates) : null
   if (!plan?.sparks.length && !plan?.labeled.length) {
     notify(plan?.known ? 'Nothing new to import' : 'No bookmarks to import')
@@ -123,11 +123,11 @@ async function browserIcon(url: string): Promise<string> {
 
 // Sparks without a preview show their site's icon. Known ones show at once; the others are looked
 // for meanwhile (the browser's own copy first, then the site, if allowed) and show once found.
-export const siteIcons = new SiteIcons(browserKeyValue)
+export const siteIcons = new SiteIcons(keyValue)
 const lookingFor = new Set<string>()
 
-// With Previews set to Icon, every spark shows its site's icon.
-export const wantsIcon = (spark: Spark): boolean => !spark.thumb || store.doc.prefs.showIcons || isRows()
+// With Previews set to Icon, every spark shows its site's icon. In the tour none is looked for: no site is asked for an example.
+export const wantsIcon = (spark: Spark): boolean => !isTour && (!spark.thumb || store.doc.prefs.showIcons || isRows())
 
 export function iconOf(spark: Spark): string {
   const origin = wantsIcon(spark) ? originOf(spark.url) : null

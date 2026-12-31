@@ -4,13 +4,13 @@ import { originOf, originOfKey } from '../icons.ts'
 import { plural } from '../model.ts'
 import { percent } from '../said.ts'
 import { checkAll, checkUrl, isCheckable, urlOfKey } from '../offline.ts'
-import { browserKeyValue } from '../store.ts'
 import { $, html } from '../ui/dom.ts'
 import { isSyncing } from '../ui/sync.ts'
 import { renderBar } from './marking.ts'
 import { askIconAccess, findIcons, ICON_BATCH, siteIcons } from './siteicons.ts'
 import { checks, isOnEntry, notify, state, store, thisBrowser } from './state.ts'
 import { refreshOffline, renderSparks } from './tiles.ts'
+import { keyValue } from './touring.ts'
 
 // Check: every spark's URL, to find the offline ones. Results show as they come in;
 // the end says how many are offline, unless they're shown.
@@ -73,7 +73,7 @@ function showCheckCard(done: number, total: number): void {
 
 export function setUpChecking(): void {
   // Checks another tab made, or sync brought: read again.
-  browserKeyValue.onChanged((keys) => {
+  keyValue.onChanged((keys) => {
     const urls = [...keys].map(urlOfKey).filter((url) => url !== null)
     if (!urls.length) return
     checks.forget(urls)
@@ -86,7 +86,7 @@ export function setUpChecking(): void {
   // Site access just allowed: the sites found without an icon may have one after all.
   browser.permissions.onAdded.addListener(() => void findIcons(store.doc.sparks, 'all'))
   // Icons another tab found. This tab's own are known already, and a site without one changes nothing.
-  browserKeyValue.onChanged((keys) => {
+  keyValue.onChanged((keys) => {
     const origins = [...keys].map(originOfKey).filter((origin) => origin !== null)
     if (!origins.length) return
     const before = origins.map((origin) => siteIcons.get(origin))

@@ -4123,3 +4123,10 @@ body:has(#welcomeModal[open]) .Empty {
 ) {
   --toward: var(--off-accent);
 }
+
+/* ---------- tour ---------- */
+
+/* what would leave the page: signing in, files, everything gone */
+.Touring :is(#syncSection, #syncSection ~ .Section) {
+  display: none;
+}

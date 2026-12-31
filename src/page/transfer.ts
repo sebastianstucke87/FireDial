@@ -7,7 +7,6 @@ import { addIcons, readIcons, sitesOf } from '../icons.ts'
 import { isVanilla, LimitError, LIMITS } from '../model.ts'
 import { percent } from '../said.ts'
 import { addChecks, readChecks } from '../offline.ts'
-import { browserKeyValue } from '../store.ts'
 import type { ImportedData } from '../store.ts'
 import { $, html } from '../ui/dom.ts'
 import { Modal } from '../ui/modal.ts'
@@ -19,6 +18,7 @@ import { IMPORT } from './questions.ts'
 import { askIconAccess } from './siteicons.ts'
 import { confirm } from './start.ts'
 import { errorText, fills, notify, shrinkImage, store, thumbs } from './state.ts'
+import { keyValue } from './touring.ts'
 
 export const importModal = new Modal($('#importModal', HTMLDialogElement), 'Importing', false)
 const importProgress = $('#importProgress', HTMLProgressElement)
@@ -28,9 +28,9 @@ const importDone = html('#importDone')
 // Resolves once the file is saved.
 async function writeBackup(auto: boolean): Promise<{ name: string; blob: Blob }> {
   const ids = store.doc.sparks.map((spark) => spark.thumb).filter((thumb) => thumb !== null)
-  const icons = await readIcons(browserKeyValue, sitesOf(store.doc.sparks.map((spark) => spark.url)))
+  const icons = await readIcons(keyValue, sitesOf(store.doc.sparks.map((spark) => spark.url)))
   const checked = await readChecks(
-    browserKeyValue,
+    keyValue,
     store.doc.sparks.map((spark) => spark.url)
   )
   const blob = new Blob(exportParts(store.doc, await store.thumbs(ids), icons, checked), { type: 'application/json' })
@@ -129,8 +129,8 @@ async function importFile(file: File, cancel: AbortSignal): Promise<string> {
   importCancel.hidden = true
   showImport('Saving')
   await replaceData({ ...backup, sparks })
-  await addIcons(browserKeyValue, backup.icons)
-  await addChecks(browserKeyValue, backup.checks)
+  await addIcons(keyValue, backup.icons)
+  await addChecks(keyValue, backup.checks)
   const merged = sparks.length - store.doc.sparks.length
   return importSummary(backup.views.filter((view) => view.kind === 'normal').length, store.doc.sparks.length, backup.skipped, merged)
 }
