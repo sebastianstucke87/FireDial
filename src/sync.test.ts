@@ -325,6 +325,26 @@ test('a first sync without a question shows its card too, a later one none', asy
   assert.equal(seen.length, 1)
 })
 
+test('a first sync without sparks here shows its card from the start, one that may ask only after that', async () => {
+  const { cloud, browser, synced } = world()
+  await synced('Firefox on Windows', 'a')
+  for (const own of [[], ['mine']]) {
+    const b = await browser()
+    for (const title of own) await add(b.store, title)
+    const seen = written(b, 'syncProgress')
+    const requests: boolean[] = []
+    cloud.before = (request) => {
+      if (!request.includes('previews-')) requests.push(b.kv.data.has('syncProgress'))
+      return Promise.resolve()
+    }
+    await b.sync.start('Chrome on Windows')
+    assert.ok(requests.length > 1)
+    assert.deepEqual([...new Set(requests)], [!own.length])
+    assert.deepEqual(seen, own.length ? [] : [{ done: 0, total: 0 }])
+    assert.equal(b.kv.data.has('syncProgress'), false)
+  }
+})
+
 test('the card of a sync cut off by closing the browser is gone at the next start', async () => {
   const { browser, cloud, clock } = world()
   const a = await browser()

@@ -151,7 +151,12 @@ export class Sync {
     })
   }
   // Drive empty: this browser's sparks go up. Sparks on both sides: the user picks.
+  // Without sparks here there's nothing to ask, so the page shows from the start that it's at work.
   private async begin(): Promise<void> {
+    await this.store.load()
+    await (this.store.doc.sparks.length ? this.join() : this.extras.showing(() => this.join()))
+  }
+  private async join(): Promise<void> {
     await this.forget()
     await this.update({ email: await this.drive.email() })
     const files = await this.drive.list()
