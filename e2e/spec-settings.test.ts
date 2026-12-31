@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { By, Key, Origin } from 'selenium-webdriver'
+import { contrast } from '../src/color.ts'
 import { NAME, NAMES, namesIn, runRules } from './rules.ts'
 import * as page from './seeded.ts'
 import { driver, is, js, until } from './seeded.ts'
@@ -48,6 +49,24 @@ async function slide(name: string, to: string): Promise<void> {
 const background = (selector: string): Promise<string> => js('return getComputedStyle(document.querySelector(arguments[0])).backgroundColor', selector)
 const accent = (): Promise<string> => background('#editToggle')
 const rgb = (hex: string): string => `rgb(${[1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16)).join(', ')})`
+const hex = (color: string): string => `#${[...color.matchAll(/\d+/g)].map(([part]) => Number(part).toString(16).padStart(2, '0')).join('')}`
+const inkOf = (selector: string): Promise<{ text: string; fill: string; word: string }> =>
+  js(
+    `const { color, backgroundColor } = getComputedStyle(document.querySelector(arguments[0]))
+    const probe = document.body.appendChild(document.createElement('i'))
+    probe.style.color = 'var(--accent-word)'
+    const word = getComputedStyle(probe).color
+    probe.remove()
+    return { text: color, fill: backgroundColor, word }`,
+    selector
+  )
+// The subtle accent: the page's greys differ by a few steps at most in their red, green and blue.
+const isGreyWithAccent = (selector: string): Promise<void> =>
+  until(`${selector} grey, its text in the accent`, async () => {
+    const { text, fill, word } = await inkOf(selector)
+    const parts = [...fill.matchAll(/\d+/g)].map(Number)
+    return text === word && Math.max(...parts) - Math.min(...parts) < 10
+  })
 const isDark = (): Promise<boolean> =>
   js('const [r, g, b] = getComputedStyle(document.body).backgroundColor.match(/[\\d.]+/g).map(Number); return (r + g + b) / 3 < 128')
 
@@ -238,6 +257,22 @@ runRules('settings.md', {
           name.toLowerCase()
         )
         await is('the accent', accent, dot)
+      }
+    ],
+    ['`Done` is grey with its text in the accent', () => isGreyWithAccent('#editToggle')],
+    ['the labels on the sparks are grey with their text in the accent', () => isGreyWithAccent(`${spark} .Chip`)],
+    [
+      `the text of \`Done\` is the color of ${NAME}`,
+      async (name = '') => {
+        const dot = await background(`.Swatch[data-value='${name.toLowerCase()}'] i`)
+        await is('the text', async () => (await inkOf('#editToggle')).text, dot)
+      }
+    ],
+    [
+      'the text of `Done` can be read',
+      async () => {
+        const { text, fill } = await inkOf('#editToggle')
+        assert.ok(contrast(hex(text), hex(fill)) >= 4.5, `${text} on ${fill}`)
       }
     ],
     [`the accent is ${NAME}`, (hex = '') => is('the accent', accent, rgb(hex))],

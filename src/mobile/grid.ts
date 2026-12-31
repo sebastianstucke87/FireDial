@@ -66,11 +66,11 @@ export class Grid {
   }
 
   // The sparks there are. What's the same as before keeps its tile, and with it its preview.
-  show({ doc, icons }: Synced): void {
+  show({ doc, icons }: Synced, hasPreviews: boolean): void {
     const before = new Map([...this.tiles.values()].map((tile) => [tile.key, tile]))
     const tileOf = (spark: Spark): Tile => {
       const icon = icons.get(originOf(spark.url) ?? '') ?? ''
-      const shown = doc.prefs.showIcons ? { ...spark, thumb: null } : spark
+      const shown = hasPreviews ? spark : { ...spark, thumb: null }
       const key = JSON.stringify([shown.id, shown.title, shown.url, shown.thumb, icon.length])
       const same = before.get(key)
       before.delete(key)

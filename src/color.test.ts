@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
-import { contrast, honeycomb, mainColor, markOn, readableOn, textOn, labelColor } from './color.ts'
+import { contrast, honeycomb, mainColor, markOn, readableOn, sameHueOn, textOn, labelColor } from './color.ts'
 
 type Pixel = readonly [number, number, number, number]
 
@@ -111,6 +111,22 @@ test('colored text keeps its color where it reads, and gets just as much paler o
   assert.equal(readableOn('#fff', '#ececee'), '#666666')
   for (const color of honeycomb().flat())
     for (const background of ['#ececee', '#2c2c31']) assert.ok(contrast(readableOn(color, background), background) >= 4.5, `${color} on ${background}`)
+})
+
+test('the subtle accent keeps its color where it reads, and gets only brighter or darker where not, never paler', () => {
+  assert.equal(sameHueOn('#1d4ed8', '#ececee'), '#1d4ed8')
+  assert.equal(sameHueOn(' #1d4ed8', '#ececee'), '#1d4ed8')
+  assert.equal(sameHueOn('#767676', '#ffffff'), '#767676', '4.54:1')
+  assert.equal(sameHueOn('#c2410c', '#ececee'), '#bb3f0c')
+  assert.equal(sameHueOn('#c2410c', '#2c2c31'), '#f26930')
+  assert.equal(sameHueOn('#166534', '#2c2c31'), '#24a856')
+  assert.equal(sameHueOn('#6d28d9', '#2c2c31'), '#aa81e9')
+  assert.equal(sameHueOn('#a3307a', '#2c2c31'), '#d571b2')
+  assert.equal(sameHueOn('#000000', '#2c2c31'), '#949494')
+  assert.equal(sameHueOn('#ffffff', '#ececee'), '#6b6b6b')
+  assert.equal(sameHueOn('#ffff00', '#ffffff'), '#7a7a00')
+  for (const color of honeycomb().flat())
+    for (const background of ['#ececee', '#2c2c31']) assert.ok(contrast(sameHueOn(color, background), background) >= 4.5, `${color} on ${background}`)
 })
 
 test('each side of the edge outweighs the middle', () => {

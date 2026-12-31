@@ -70,7 +70,8 @@ export function applySetting(prefs: Prefs, name: string, value: string): void {
   else if (name === 'labels' && isLabelColor(value)) {
     prefs.showLabels = true
     prefs.labelColor = value
-  } else if (name === 'built-in') prefs.builtInIcons = value === 'icons'
+  } else if (name === 'accent') prefs.subtleAccent = value === 'subtle'
+  else if (name === 'built-in') prefs.builtInIcons = value === 'icons'
   else if (name === 'duplicates') prefs.mergeDuplicates = value === 'merge'
   if ((prefs.layout === 'list' || prefs.layout === 'rows') && !prefs.showTitle && !prefs.showLabels) prefs.showTitle = true // into the list with both hidden
 }

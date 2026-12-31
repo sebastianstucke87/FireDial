@@ -104,6 +104,23 @@ export function readableOn(color: string, background: string): string {
   return mixed(share)
 }
 
+// The same for the subtle accent: brighter or darker until it reads, never paler, so it's still the user's color.
+export function sameHueOn(color: string, background: string): string {
+  const [red = 0, green = 0, blue = 0] = channels(color).map((value) => value / 255)
+  const [most, least] = [Math.max(red, green, blue), Math.min(red, green, blue)]
+  const hue = hueOf(toHex(red * 255, green * 255, blue * 255))
+  const lightness = (most + least) / 2
+  const saturation = hue === null ? 0 : (most - least) / (1 - Math.abs(2 * lightness - 1))
+  const step = textOn(background) === '#ffffff' ? 1 : -1
+  let percent = Math.round(lightness * 100)
+  let shown = color.trim()
+  while (contrast(shown, background) < TEXT_CONTRAST) {
+    percent += step
+    shown = hslToHex(hue ?? 0, saturation, percent / 100)
+  }
+  return shown
+}
+
 function hslToHex(hue: number, saturation: number, lightness: number): string {
   const amount = saturation * Math.min(lightness, 1 - lightness)
   const channel = (offset: number): string => {

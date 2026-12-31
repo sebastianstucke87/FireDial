@@ -64,6 +64,7 @@ const PREFS: Required<Prefs> = {
   showEmpty: false,
   showOffline: false,
   showUnlabeled: false,
+  subtleAccent: true,
   builtInIcons: true,
   viewSort: 'date',
   labelListSort: 'date',

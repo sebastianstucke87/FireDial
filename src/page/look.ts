@@ -4,7 +4,7 @@ import { entryOf, isListedId } from '../lists.ts'
 import { accentOf, clamp, defaultPrefs, MAX_COLUMN_WIDTH, MAX_COLUMNS, MIN_COLUMN_WIDTH, MIN_COLUMNS } from '../model.ts'
 import type { Prefs } from '../model.ts'
 import { FRAME_KEY, THEME_KEY } from '../theme-key.ts'
-import { applyAccent } from '../ui/accent.ts'
+import { accentStyle, applyAccent } from '../ui/accent.ts'
 import { $$, html } from '../ui/dom.ts'
 import { Dropdown, part } from '../ui/dropdown.ts'
 import type { Choice } from '../ui/dropdown.ts'
@@ -22,6 +22,7 @@ function settingValue(prefs: Prefs, name: string | undefined): string {
   if (name === 'previews') return prefs.showIcons ? 'icon' : 'shot'
   if (name === 'theme') return prefs.theme
   if (name === 'color') return prefs.color
+  if (name === 'accent') return accentStyle(prefs)
   if (name === 'labels') return prefs.showLabels ? prefs.labelColor : 'hide'
   if (name === 'built-in') return prefs.builtInIcons ? 'icons' : 'names'
   if (name === 'duplicates') return prefs.mergeDuplicates ? 'merge' : 'allow'
@@ -33,7 +34,7 @@ function settingValue(prefs: Prefs, name: string | undefined): string {
 function rememberTheme(theme: string, prefs: Prefs): void {
   try {
     localStorage.setItem(THEME_KEY, theme)
-    localStorage.setItem(FRAME_KEY, JSON.stringify({ rail: prefs.groupWidth, color: prefs.color, custom: prefs.customColor }))
+    localStorage.setItem(FRAME_KEY, JSON.stringify({ rail: prefs.groupWidth, color: prefs.color, custom: prefs.customColor, accent: accentStyle(prefs) }))
   } catch {
     // no localStorage: the first paint is light
   }
@@ -79,6 +80,7 @@ export function applyPrefs(): void {
   rememberTheme(root.dataset['theme'], prefs)
   root.dataset['color'] = prefs.color
   root.style.setProperty('--custom', prefs.customColor)
+  root.dataset['accent'] = accentStyle(prefs)
   applyAccent(accentOf(prefs))
   root.dataset['counts'] = prefs.showCounts ? 'on' : 'off'
   root.dataset['builtIn'] = showsIcons() ? 'icons' : 'names'
