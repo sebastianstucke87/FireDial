@@ -197,9 +197,9 @@ function writeFilter(writer: Writer, entity: string, view: View | undefined, rul
   const was = view?.rule
   if (!was || !same(chips(was), chips(rule))) writeChips(writer, entity, rule)
   if (!was || was.strict !== rule.strict) writer.set(entity, 'strict', rule.strict === true)
-  // With no chip left, read tells from the times whether that was meant; with one, what's stored is what counts.
+  // With no chip left, read tells from the times whether that was meant: so all is noted with the last chip out and the first one in.
   const hasChips = chipOrder(rule).length > 0
-  if (!was || was.all !== rule.all || (rule.all && !hasChips && chipOrder(was).length > 0)) writer.stamp(entity, 'all', rule.all)
+  if (!was || was.all !== rule.all || (rule.all && hasChips !== chipOrder(was).length > 0)) writer.stamp(entity, 'all', rule.all)
   else if (hasChips) writer.set(entity, 'all', rule.all)
 }
 function writeChips(writer: Writer, entity: string, rule: Filter): void {

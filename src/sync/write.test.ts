@@ -597,6 +597,22 @@ test('two clients take out the last chips of Match all: it asks for any, which i
   assert.deepEqual(look(state), {})
   assert.deepEqual(change(state, include('News'), { time: 30 })['v3'], { '!label news': ['in', 'i0000000', ''], all: false })
 })
+test('one client empties Match all, another one takes a chip out later: it stays', () => {
+  const [a, b] = [matchAll(), matchAll()]
+  change(a, include(), { time: 20 })
+  change(b, include('Work'), { time: 21, by: 'b' })
+  const { all, include: left } = own(read(merged(a, b))).rule
+  assert.deepEqual([all, left], [true, []])
+})
+test('Match all emptied and filled again is as new: what two clients take out of that counts as before', () => {
+  const state = matchAll()
+  change(state, include(), { time: 20 })
+  assert.deepEqual(Object.keys(change(state, include('Work', 'Home'), { time: 30 })['v3'] ?? {}).toSorted(), ['!label home', '!label work', 'all'])
+  const other = structuredClone(state)
+  change(state, include('Work'), { time: 40 })
+  change(other, include('Home'), { time: 41, by: 'b' })
+  assert.equal(own(read(merged(state, other))).rule.all, false)
+})
 test('Match all chosen again after that counts', () => {
   assert.deepEqual(
     change(

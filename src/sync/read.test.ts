@@ -220,6 +220,7 @@ test('Match all stays', () => {
   const [on, out] = [later(true, 2), later(null, 3)]
   assert.equal(ruleOf({ all: on, '!label a': out, '!label b': ['in', 'A', ''] }).all, true, 'with a chip left')
   assert.equal(ruleOf({ all: on, '!label a': later(null, 2), '!label b': later(null, 1) }).all, true, 'set as the last chip went')
+  assert.equal(ruleOf({ all: on, '!label a': later(null, 2), '!label b': out }).all, true, 'one took out all of them, another one took out one later')
   assert.equal(ruleOf({ all: on, sort: later('date', 3) }).all, true, 'something else changed later')
   assert.equal(ruleOf({ all: on, '!color red': later(['color', 'A', 'red'], 3) }).all, true, 'a chip of a newer version is there')
 })

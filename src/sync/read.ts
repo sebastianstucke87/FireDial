@@ -130,11 +130,14 @@ function chipsOf(fields: Entity, { follow, nameOf }: Labels): Chip[] {
   return sortedByPlace([...once].map(([key, chip]): [string, string, Chip] => [key, chip.place, chip]))
 }
 
-// Each of two clients took out what the other left: with Match all it would show everything now.
+// Each of two clients took out what the other left: with Match all it would show everything now. One that took out all there
+// was meant that: it noted all in the same change.
 function needsAll(fields: Entity, hasChips: boolean): boolean {
   const all = fields.get('all')
   if (all?.value !== true) return false
-  return hasChips || ![...fields].some(([prop, { value, at }]) => prop.startsWith('!') && !Array.isArray(value) && compare(at, all.at) > 0)
+  if (hasChips) return true
+  const since = [...fields].flatMap(([prop, { value, at }]) => (prop.startsWith('!') && !Array.isArray(value) ? [compare(at, all.at)] : []))
+  return since.includes(0) || since.every((each) => each < 0)
 }
 
 // One of the two lists of labels. A label's own place counts, else the first of those that became it.
