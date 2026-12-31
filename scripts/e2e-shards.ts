@@ -26,6 +26,7 @@ const MEASURED: Readonly<Record<string, number>> = {
   'keyboard.test.ts': 20,
   'labels.test.ts': 31,
   'look.test.ts': 74,
+  'many.test.ts': 20,
   'offline.test.ts': 21,
   'previews.test.ts': 51,
   'results.test.ts': 21,

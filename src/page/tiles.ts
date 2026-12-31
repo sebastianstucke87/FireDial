@@ -22,6 +22,7 @@ import { main } from './box.ts'
 import { sparksIn } from './contextmenu.ts'
 import { applyLayout, applyPrefs, isRows } from './look.ts'
 import { renderBar, renderSelection, tiles, unmarkUnseen } from './marking.ts'
+import { holdPlace, takePlace } from './place.ts'
 import { renderChips, searchCount, searchInput } from './searchbox.ts'
 import { grid, isMarkedRow, labelChip, renderViews, shownDoc, visibleSparks } from './sidebar.ts'
 import { findIcons, iconOf, originsOf, siteIcons, wantsIcon } from './siteicons.ts'
@@ -117,10 +118,13 @@ export async function renderSparks(): Promise<void> {
     const labels = [...(sparks[index]?.labels ?? [])].sort(byLabel)
     return box && labels.length ? [{ box, labels, shown: -1 }] : []
   })
-  chipSizes.disconnect()
-  chipSizes.observe(ruler.widest)
-  if (chipRows[0]) chipSizes.observe(chipRows[0].box)
+  tileSizes.disconnect()
+  tileSizes.observe(ruler.widest)
+  if (chipRows[0]) tileSizes.observe(chipRows[0].box)
+  const first = firstTile()
+  if (first) tileSizes.observe(first)
   fitChips()
+  keepTileHeight() // before the scroll place is set, which depends on it
   for (const old of $$('#main > .Empty', Element)) old.remove()
   if (empty) grid.after(empty)
   if (focused >= 0) {
@@ -129,6 +133,7 @@ export async function renderSparks(): Promise<void> {
   }
   if (state.arrival) main.scrollTop = state.arrival.scroll // shown where it was left
   state.arrival = null
+  holdPlace()
   if (isSearchKept && !searching()) keepEntry() // over: Forward doesn't bring it back
   renderBar()
   sparkReveal.redraw()
@@ -154,7 +159,24 @@ function showTwins(sparks: readonly Spark[]): void {
 // as many as fit, then how many more there are.
 let chipRows: { box: HTMLElement; labels: LabelName[]; shown: number }[] = []
 const ruler = new ChipRuler((label) => labelChip(label))
-const chipSizes = new ResizeObserver(fitChips)
+// The first tile is watched too: it's always laid out, those out of sight tell of no new size.
+const tileSizes = new ResizeObserver(() => {
+  fitChips()
+  keepTileHeight()
+  takePlace()
+})
+
+const firstTile = (): Element | null => grid.querySelector(':scope > a.Spark')
+
+// Tiles out of sight aren't laid out (see newtab.css): they take the first one's height, so the
+// scrollbar and the place Back goes back to are right.
+function keepTileHeight(): void {
+  const first = firstTile()
+  if (!first) return
+  const { height, paddingTop, paddingBottom } = getComputedStyle(first)
+  const content = Number.parseFloat(height) - Number.parseFloat(paddingTop) - Number.parseFloat(paddingBottom)
+  if (content > 0) grid.style.setProperty('--tile-height', `${content}px`)
+}
 
 function fitChips(): void {
   const room = chipRows[0]?.box.clientWidth // the same in all
