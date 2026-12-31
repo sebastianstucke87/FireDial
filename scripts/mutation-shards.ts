@@ -11,9 +11,19 @@ import * as z from 'zod/mini'
 
 const SHARDS = 8
 
-// Seconds per file. A file not named here counts PER_LINE seconds for each of its lines.
-const MEASURED: Readonly<Record<string, number>> = { 'src/upscale.ts': 160 }
-const PER_LINE = 0.15
+// Seconds per file (measured 2026-12-31 with three test runners, as in CI). A file not named here counts PER_LINE
+// seconds for each of its lines.
+const MEASURED: Readonly<Record<string, number>> = {
+  'src/history.ts': 180,
+  'src/sync.ts': 160,
+  'src/sync/bridge.ts': 380,
+  'src/sync/file.ts': 150,
+  'src/sync/read.ts': 250,
+  'src/sync/renumber.ts': 215,
+  'src/sync/write.ts': 235,
+  'src/upscale.ts': 270
+}
+const PER_LINE = 0.25
 
 const Config = z.looseObject({
   mutate: z.array(z.string()),
