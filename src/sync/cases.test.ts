@@ -26,7 +26,7 @@ import {
 } from '../model.ts'
 import type { Doc, Spark, View } from '../model.ts'
 import { docItems, parseDoc } from '../store.ts'
-import { rebase } from '../sync.ts'
+import { rebase } from '../rebase.ts'
 import { FORMAT, LAST_TIME, pack, unpack } from './file.ts'
 import { arrangeTo } from './places.ts'
 import { plain, read } from './read.ts'

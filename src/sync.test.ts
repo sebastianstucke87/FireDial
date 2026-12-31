@@ -33,7 +33,8 @@ import type { Doc, Filter, Spark, View } from './model.ts'
 import { backupName } from './backup.ts'
 import { docItems, parseDoc, Store, thumbKey } from './store.ts'
 import type { KeyValue, Lock } from './store.ts'
-import { parseSyncState, rebase, Sync, syncCommandSchema } from './sync.ts'
+import { rebase } from './rebase.ts'
+import { parseSyncState, Sync, syncCommandSchema } from './sync.ts'
 import type { Keep } from './sync.ts'
 
 function memory(): KeyValue & { data: Map<string, unknown> } {

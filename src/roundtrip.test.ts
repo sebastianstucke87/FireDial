@@ -28,7 +28,7 @@ import type { Doc, LabelSort, Prefs, Filter, Sort, Spark, ThumbId, ViewSort } fr
 import type { Check } from './offline.ts'
 import { docItems, parseDoc, Store } from './store.ts'
 import type { KeyValue } from './store.ts'
-import { rebase } from './sync.ts'
+import { rebase } from './rebase.ts'
 
 const DOCS = 20 // random docs per test
 const STATES = [false, true] as const

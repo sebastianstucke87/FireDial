@@ -341,3 +341,18 @@ test('nothing is answered from the browser’s cache', async () => {
   await drive.read('a')
   assert.deepEqual(caches, ['no-store', 'no-store'])
 })
+
+test('only the beginning of a version is asked for by its range; the part or everything will do', async () => {
+  const { fetcher, call } = google([status(206, 'beg'), status(200, 'everything'), status(200, 'whole'), status(200, 'whole again')])
+  const drive: Drive = new GoogleDrive(auth, fetcher)
+  assert.equal(await drive.readVersion('a', 'r1', false, true), 'beg')
+  assert.equal(await drive.readVersion('a', 'r2', true, true), 'everything')
+  assert.equal(await drive.readVersion('a', 'r1', false, false), 'whole')
+  assert.equal(await drive.readVersion('a', 'r1', false), 'whole again')
+  assert.deepEqual(
+    [0, 1, 2, 3].map((at) => call(at).headers['range']),
+    ['bytes=0-299', 'bytes=0-299', undefined, undefined]
+  )
+  assert.equal(call(0).url, `${API}/files/a/revisions/r1?alt=media`)
+  assert.equal(call(0).headers['authorization'], 'Bearer t')
+})

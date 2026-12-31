@@ -308,6 +308,21 @@ test('the sign-in ran out: a dot on Edit, also in words, and Sign in instead of 
   assert.deepEqual(await signInShown(), ['Sync now', 'Stop sync', 'Delete from Google Drive'])
 })
 
+test('signing in again with another account: sync stays paused, and nothing goes there', async () => {
+  await start()
+  await signOut()
+  cloud.email = 'other@example.com'
+  cloud.log.length = 0
+  await real('[data-sync=signin]')
+  await until('signed in', () => Promise.resolve(cloud.log.length > 0))
+  await driver.sleep(1000)
+  assert.equal(await status(), 'Paused · sign in again')
+  assert.deepEqual(cloud.log, [`sign-in accounts.google.com asking ${EMAIL}`], 'nothing written, and no silent try')
+  cloud.email = EMAIL
+  await real('[data-sync=signin]')
+  await synced()
+})
+
 test('a token that ran out is renewed without the user', async () => {
   await start()
   cloud.token = 'none'

@@ -17,7 +17,7 @@ import type { Memory } from './memory.ts'
 import { plain, read } from './read.ts'
 import { latest, mergeInto } from './state.ts'
 import { keepIds, sameIds, setTaken, takenIn, takeOver, timeOf, understood, writeAt } from './takeover.ts'
-import type { Served } from './takeover.ts'
+import type { Both, Served } from './takeover.ts'
 import { bodyOf, Versions } from './versions.ts'
 import type { OldWrite, Stored, Version } from './versions.ts'
 import { write } from './write.ts'
@@ -61,6 +61,12 @@ interface Before {
   isGap: boolean // the cloud no longer has all versions since the last one taken in
 }
 
+// Nobody synced the new way yet: state.json is all there is. Every browser that begins with this version has the same then.
+function begin(both: Both, file: string, { number, order, at }: Version, doc: Doc): void {
+  write(both.state, doc, { at: { time: number, by: 'start' } })
+  setTaken(both, file, order, at)
+}
+
 // What this browser knew and what the others wrote, together.
 function gathered(had: Memory | null, found: Found | null): Memory {
   const known = { ...had?.link.known, ...found?.known }
@@ -94,6 +100,24 @@ export class Bridge {
     await store.load()
     const edits = parseEdits((await kv.get(editsKey()))[editsKey()])
     return link?.number !== number || edits?.rev !== store.revision
+  }
+
+  // What the cloud has, whichever FireDial wrote it. null: nothing.
+  async look(files: readonly DriveFile[], own: Doc): Promise<Found | null> {
+    const { engine, drive, kv, now } = this.options
+    const found = await engine.look(files)
+    const file = files.find(({ name }) => name === stateFile())
+    if (!file) return found
+    const versions = await Versions.of(drive, kv, file)
+    const { newest } = versions
+    if (!newest) return found
+    const both = { state: found?.state ?? new Map(), recent: new Map() }
+    if (found) {
+      const olds = await this.unread(versions, takenIn(found.state, file.id).order)
+      if (!olds.length) return found
+      for (const old of olds) takeOver(both, old, file.id, null, now())
+    } else begin(both, file.id, newest, understood(await versions.doc(newest), own, null))
+    return { state: both.state, doc: read(both.state), known: found?.known ?? {}, isUnsent: true }
   }
 
   // The first time after the update, or after a release that had brought the old sync back: state.json as it is, and what was
@@ -134,8 +158,7 @@ export class Bridge {
     const base = raw && parseDoc(raw)
     const id = file?.id ?? ''
     if (isFirst && before.newest && before.newestDoc) {
-      write(state, understood(before.newestDoc, own, base), { at: { time: before.newest.number, by: 'start' } })
-      setTaken(memory, id, before.newest.order, before.newest.at)
+      begin(memory, id, before.newest, understood(before.newestDoc, own, base))
     }
     const served: Served | null = raw && { doc: raw, order: at?.version.order ?? 0, latest: time }
     const isUntaken = !at || (at.version.mark === null && at.version.order > takenIn(state, id).order)

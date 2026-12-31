@@ -2,6 +2,7 @@
 // previews, sign-ins or what's shown. Every step may be the last one, as the browser may close: what's stored is always
 // enough to go on from.
 
+import { OfflineError } from '../drive.ts'
 import type { Drive, DriveFile } from '../drive.ts'
 import type { Doc, ThumbId } from '../model.ts'
 import type { KeyValue, Store } from '../store.ts'
@@ -38,12 +39,13 @@ const versionOf = (file: DriveFile): string => file.props['version'] ?? ''
 const isOwn = (file: DriveFile, client: string): boolean => syncFileOf(file.name)?.client === client
 
 // The doc changed each time again: the next look tries once more.
-class BusyError extends Error {}
+class BusyError extends OfflineError {}
 
 export interface Found {
   state: State
   doc: Doc
   known: Record<string, string> // the files read, with their versions
+  isUnsent?: boolean // some of it is only in state.json so far
 }
 
 export class Engine {
@@ -77,8 +79,8 @@ export class Engine {
   }
 
   // Sync starts here. With the cloud's doc in place of the one here, or this one in the cloud: what was there goes.
-  async take({ state, doc, known }: Found, files: readonly DriveFile[]): Promise<void> {
-    const memory: Memory = { link: { ...newLink(), known }, state, recent: new Map() }
+  async take({ state, doc, known, isUnsent = false }: Found, files: readonly DriveFile[]): Promise<void> {
+    const memory: Memory = { link: { ...newLink(), known, isUnsent }, state, recent: new Map() }
     await this.commit(() => doc, memory, files)
   }
   async replace(found: Found | null): Promise<void> {

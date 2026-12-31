@@ -319,3 +319,22 @@ test('nothing is answered from the browser’s cache', async () => {
   await drive.read('a')
   assert.deepEqual(caches, ['no-store', 'no-store'])
 })
+
+test('only the beginning of a version is asked for by its range; the part or everything will do', async () => {
+  const { fetcher, call } = graph([status(206, 'beg'), status(200, 'everything'), status(200, 'whole'), status(200, 'whole again')])
+  const drive = new OneDrive(auth, fetcher)
+  assert.equal(await drive.readVersion('a', '1.0', false, true), 'beg')
+  assert.equal(await drive.readVersion('a', '2.0', true, true), 'everything')
+  assert.equal(await drive.readVersion('a', '1.0', false, false), 'whole')
+  assert.equal(await drive.readVersion('a', '2.0', true), 'whole again')
+  assert.deepEqual(
+    [0, 1, 2, 3].map((at) => call(at).headers['range']),
+    ['bytes=0-299', 'bytes=0-299', undefined, undefined]
+  )
+  // Through Graph's own content URLs, never a download URL it hands out.
+  assert.deepEqual(
+    [0, 1, 2, 3].map((at) => call(at).url),
+    [`${ME}/drive/items/a/versions/1.0/content`, `${ME}/drive/items/a/content`, `${ME}/drive/items/a/versions/1.0/content`, `${ME}/drive/items/a/content`]
+  )
+  assert.equal(call(0).headers['authorization'], 'Bearer t')
+})

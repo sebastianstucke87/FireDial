@@ -183,3 +183,15 @@ test('nothing named __proto__ is taken over', () => {
   const state = opened(file({ fields: {} }).replace('"fields":{}', '"fields":{"__proto__":{"x":[1,0]},"p":{"__proto__":[1,0],"y":[2,0]}}'))
   assert.deepEqual(state, stateOf({ p: { y: { value: 2, at } } }))
 })
+
+test('a field deleted at a stamp that is not in the file is left out', () => {
+  for (const gone of [1, -1, 'x']) assert.equal(opened(file({ fields: { p: { x: [1, 0, gone] } } })).size, 0, String(gone))
+  assert.deepEqual(opened(file({ fields: { p: { x: [1, 0, 0] } } })), stateOf({ p: { x: { value: 1, at, gone: at } } }))
+})
+
+test('a list with a number that is not finite is refused', () => {
+  for (const huge of ['1e999', '-1e999']) {
+    const text = file({ fields: { p: { x: [['a', 'big'], 0], y: [[1, 2], 0] } } }).replace('"big"', huge)
+    assert.deepEqual(opened(text), stateOf({ p: { y: { value: [1, 2], at } } }), huge)
+  }
+})

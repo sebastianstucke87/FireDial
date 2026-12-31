@@ -69,7 +69,7 @@ import { hasCommas, keepSparkCommas, keepViewCommas, labelsLeft } from './older.
 import type { BookmarkTree } from './browser/index.ts'
 import { docItems, parseDoc } from './store.ts'
 import type { KeyValue, Store } from './store.ts'
-import { becomes, rebase } from './sync.ts'
+import { becomes, rebase } from './rebase.ts'
 
 export { parseMap } from './bookmark-data.ts'
 
