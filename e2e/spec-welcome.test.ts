@@ -225,6 +225,7 @@ runRules('welcome.md', {
       'nothing of the welcome is in sight',
       () => is('the welcome in sight', () => js("return document.querySelector('#welcomeModal').checkVisibility({ visibilityProperty: true })"), false)
     ],
+    ['its bar runs', () => is('a number in the bar', () => js("return document.querySelector('#importProgress').hasAttribute('value')"), false)],
     ['no card', () => is('the card', () => js("return document.querySelector('#syncCard').hidden"), true)],
     ['the page is the tour', () => until('the tour', () => js("return document.body.classList.contains('Touring')"))]
   ]
