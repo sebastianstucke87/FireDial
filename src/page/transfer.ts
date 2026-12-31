@@ -18,7 +18,7 @@ import { IMPORT } from './questions.ts'
 import { askIconAccess } from './siteicons.ts'
 import { confirm } from './start.ts'
 import { errorText, fills, notify, shrinkImage, store, thumbs } from './state.ts'
-import { keyValue } from './touring.ts'
+import { isTour, keyValue } from './touring.ts'
 
 export const importModal = new Modal($('#importModal', HTMLDialogElement), 'Importing', false)
 const importProgress = $('#importProgress', HTMLProgressElement)
@@ -52,7 +52,7 @@ async function writeBackup(auto: boolean): Promise<{ name: string; blob: Blob }>
 // what counts: without Drive, the change still goes ahead.
 export type SavedTo = 'nowhere' | 'downloads' | 'both'
 export async function autoBackup(outcome: string): Promise<SavedTo> {
-  if (isVanilla(store.doc)) return 'nowhere'
+  if (isTour || isVanilla(store.doc)) return 'nowhere' // the tour's examples are never saved
   let backup: { name: string; blob: Blob }
   try {
     backup = await writeBackup(true)

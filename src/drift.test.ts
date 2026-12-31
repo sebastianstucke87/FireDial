@@ -136,7 +136,8 @@ const HERE_ONLY: Readonly<Record<string, string>> = {
   syncProgress: 'only while syncing',
   syncToken: 'the sign-in',
   firedialTheme: 'a copy of the settings for the first paint',
-  firedialFrame: 'a copy of the settings for the first paint'
+  firedialFrame: 'a copy of the settings for the first paint',
+  'firedial:tour': 'what the tour leaves to the page after it, in the tab alone'
 }
 
 const IMAGE = 'data:image/png;base64,AAAA'
