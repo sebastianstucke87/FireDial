@@ -4,7 +4,9 @@ import { labelKey, SparkUrl, ThumbId, toLabelName } from '../model.ts'
 import type { Entity, Stamp, State, Value } from './state.ts'
 
 // ---- a client's one file ----
-export const FORMAT = '2026-12-29'
+export function ownFormat(): string {
+  return '2026-12-29'
+}
 export function pack(state: State, by: string): string {
   const stamps: [number, number][] = []
   const [index, clients] = [new Map<string, number>(), new Map<string, number>()]
@@ -24,15 +26,25 @@ export function pack(state: State, by: string): string {
     for (const [prop, { value, at, gone }] of props) out[prop] = gone ? [value, stampAt(at), stampAt(gone)] : [value, stampAt(at)]
     fields[entity] = out
   }
-  return JSON.stringify({ format: FORMAT, by, clients: [...clients.keys()], stamps, fields })
+  return JSON.stringify({ format: ownFormat(), by, clients: [...clients.keys()], stamps, fields })
 }
 // Times past this (the year 2100) are a mistake, never a clock: one of 2 ** 53 would leave no later one for anybody.
 export const LAST_TIME = 4102444800000
-const isTime = (time: unknown): time is number => Number.isSafeInteger(time) && Number(time) >= 0 && Number(time) <= LAST_TIME
-const isId = (id: string): boolean => /^(0|[1-9]\d{0,15})$/.test(id) && Number.isSafeInteger(Number(id))
-const isPlace = (value: unknown): boolean => value === null || (typeof value === 'string' && /^[0-9a-z]{8,64}$/.test(value))
-const isSetPlace = (value: Value): boolean => value !== null && isPlace(value)
-const isName = (value: Value): value is string => typeof value === 'string' && toLabelName(value) !== null
+function isTime(time: unknown): time is number {
+  return Number.isSafeInteger(time) && Number(time) >= 0 && Number(time) <= LAST_TIME
+}
+function isId(id: string): boolean {
+  return /^(0|[1-9]\d{0,15})$/.test(id) && Number.isSafeInteger(Number(id))
+}
+function isPlace(value: unknown): boolean {
+  return value === null || (typeof value === 'string' && /^[0-9a-z]{8,64}$/.test(value))
+}
+function isSetPlace(value: Value): boolean {
+  return value !== null && isPlace(value)
+}
+function isName(value: Value): value is string {
+  return typeof value === 'string' && toLabelName(value) !== null
+}
 function isPlain(value: unknown): value is Value {
   if (typeof value === 'number') return Number.isFinite(value)
   if (Array.isArray(value)) return value.every((each) => typeof each === 'string' || Number.isFinite(each))
@@ -69,8 +81,12 @@ function isRight(entity: string, prop: string, value: Value): boolean {
   return kind === 's' ? isRightOfSpark(prop, value) : isRightOfView(prop, value)
 }
 // What an object holds by name; nothing of anything else.
-const record = (value: unknown): Map<string, unknown> => new Map<string, unknown>(Array.isArray(value) ? [] : Object.entries(value ?? {}))
-const listOf = (value: unknown): unknown[] => (Array.isArray(value) ? value : [])
+function record(value: unknown): Map<string, unknown> {
+  return new Map<string, unknown>(Array.isArray(value) ? [] : Object.entries(value ?? {}))
+}
+function listOf(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : []
+}
 // null: from a newer version, to be left alone. Throws if it's no file of ours at all. A field that's broken is left out,
 // so the others' value of it stays; it never keeps the rest from being read.
 export function unpack(text: string): { by: string; state: State } | null {
@@ -78,7 +94,7 @@ export function unpack(text: string): { by: string; state: State } | null {
   const raw = record(parsed)
   const [format, by] = [raw.get('format'), raw.get('by')]
   if (typeof format !== 'string' || typeof by !== 'string') throw new Error('not a sync file')
-  if (format !== FORMAT) return null
+  if (format !== ownFormat()) return null
   const clients = listOf(raw.get('clients'))
   const stamps = listOf(raw.get('stamps')).map((each): Stamp | null => {
     const [time, at] = listOf(each)

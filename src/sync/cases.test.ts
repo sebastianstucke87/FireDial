@@ -27,7 +27,7 @@ import {
 import type { Doc, Spark, View } from '../model.ts'
 import { docItems, parseDoc } from '../store.ts'
 import { rebase } from '../rebase.ts'
-import { FORMAT, LAST_TIME, pack, unpack } from './file.ts'
+import { LAST_TIME, ownFormat, pack, unpack } from './file.ts'
 import { arrangeTo } from './places.ts'
 import { plain, read } from './read.ts'
 import { latest, mergeInto } from './state.ts'
@@ -637,7 +637,7 @@ test("from a newer version: what this one doesn't know goes through it unchanged
 })
 
 test('a file in a newer format: left alone, not an error', () => {
-  assert.equal(unpack(pack(stateOf(docWith()), 'a').replace(FORMAT, '2030-01-01')), null)
+  assert.equal(unpack(pack(stateOf(docWith()), 'a').replace(ownFormat(), '2030-01-01')), null)
 })
 
 test('no file of ours, e.g. the sign-in page of a hotel network: an error, never an empty state', () => {

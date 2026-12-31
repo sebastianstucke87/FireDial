@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
-import { FORMAT, LAST_TIME, pack, unpack } from './file.ts'
+import { LAST_TIME, ownFormat, pack, unpack } from './file.ts'
 import type { Field, State, Value } from './state.ts'
 
 const stateOf = (entities: Record<string, Record<string, Field>>): State =>
   new Map(Object.entries(entities).map(([key, fields]) => [key, new Map(Object.entries(fields))]))
 // A file as text, with one stamp of browser 'a' unless said otherwise.
-const file = (parts: Record<string, unknown>): string => JSON.stringify({ format: FORMAT, by: 'a', clients: ['a'], stamps: [[10, 0]], fields: {}, ...parts })
+const file = (parts: Record<string, unknown>): string =>
+  JSON.stringify({ format: ownFormat(), by: 'a', clients: ['a'], stamps: [[10, 0]], fields: {}, ...parts })
 const opened = (text: string): State => (unpack(text) ?? assert.fail()).state
 const keeps = (entity: string, prop: string, value: unknown): boolean =>
   opened(file({ fields: Object.fromEntries([[entity, Object.fromEntries([[prop, [value, 0]]])]]) }))
@@ -53,10 +54,10 @@ test('what is no file of ours is an error', () => {
     'null',
     '7',
     '"text"',
-    `{"format":"${FORMAT}"}`,
+    `{"format":"${ownFormat()}"}`,
     '{"by":"a"}',
     `{"format":1,"by":"a"}`,
-    `{"format":"${FORMAT}","by":1}`
+    `{"format":"${ownFormat()}","by":1}`
   ]
   for (const text of texts) assert.throws(() => unpack(text), text)
   assert.throws(() => unpack('{}'), /not a sync file/)

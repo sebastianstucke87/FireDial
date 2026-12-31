@@ -23,7 +23,7 @@ const READS = 20
 const WRITES = 8
 const PROGRESS_EVERY = 250 // ms between progress updates: each is a storage write
 const LOOK_EVERY = 60_000 // ms: icons and checks found here meanwhile; reading them all takes a while
-const UNUSED_FOR = 30 * 86_400_000 // ms
+const UNUSED_FOR = 2_592_000_000 // ms, 30 days
 
 // Runs task for each item, limit at a time.
 export async function inParallel<T>(items: readonly T[], limit: number, task: (item: T) => Promise<void>): Promise<void> {
@@ -43,7 +43,9 @@ function sitesOfDoc(doc: Doc): Set<string> {
 function urlsOfDoc(doc: Doc): Set<string> {
   return new Set(doc.sparks.map((spark) => spark.url))
 }
-const idsByName = (files: readonly DriveFile[]): Map<string, string> => new Map(files.map(({ name, id }) => [name, id]))
+function idsByName(files: readonly DriveFile[]): Map<string, string> {
+  return new Map(files.map(({ name, id }) => [name, id]))
+}
 
 // The entries of a file as of; none of it can be read: as if there were none.
 async function entriesOf<T>(drive: Drive, file: DriveFile | undefined, of: (raw: unknown) => Map<string, T>): Promise<Map<string, T>> {

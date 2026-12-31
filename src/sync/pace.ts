@@ -7,9 +7,13 @@ const FAST = 5000 // ms; also how fresh a look must be for a page just shown to 
 const HOT = 120_000 // ms after a change
 
 // The latest of the times that are not ahead of now: a clock put back says nothing about them.
-const latest = (now: number, ...times: number[]): number => Math.max(...times.filter((time) => time <= now))
+function latest(now: number, ...times: number[]): number {
+  return Math.max(...times.filter((time) => time <= now))
+}
 
-export const justLooked = (now: number, ...looks: number[]): boolean => now - latest(now, ...looks) < FAST
+export function justLooked(now: number, ...looks: number[]): boolean {
+  return now - latest(now, ...looks) < FAST
+}
 
 type Moment = { now: number; lastPull: number; lastChange: number; status: SyncState['status'] }
 

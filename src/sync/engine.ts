@@ -10,7 +10,7 @@ import { becomes } from '../rebase.ts'
 import { decode, encode, syncFileName, syncFileOf } from './cloudfiles.ts'
 import type { Part } from './cloudfiles.ts'
 import { editsKey, parseEdits } from './edits.ts'
-import { FORMAT } from './file.ts'
+import { ownFormat } from './file.ts'
 import { linkItems, memoryItems, newLink, readLink, readMemory } from './memory.ts'
 import type { Link, Memory } from './memory.ts'
 import { read } from './read.ts'
@@ -22,7 +22,7 @@ const OLDEST = 1 // a time before every other
 const ROUNDS = 8 // how often it starts over when something changes here meanwhile
 const MANY = 200 // fields in the file of recent changes: more, and everything is written once
 const DAY = 86_400_000 // ms
-const GONE_AFTER = 30 * DAY // a browser that wrote nothing for that long: another one takes over what it knew
+const GONE_AFTER = 2_592_000_000 // 30 days; a browser that wrote nothing for that long: another one takes over what it knew
 
 export interface EngineOptions {
   store: Store
@@ -35,11 +35,19 @@ export interface EngineOptions {
   device: () => Promise<string>
 }
 
-const copyOf = (state: State): State => new Map([...state].map(([entity, fields]) => [entity, new Map(fields)]))
-const versionOf = (file: DriveFile): string => file.props['version'] ?? ''
+function copyOf(state: State): State {
+  return new Map([...state].map(([entity, fields]) => [entity, new Map(fields)]))
+}
+function versionOf(file: DriveFile): string {
+  return file.props['version'] ?? ''
+}
 // Written by a newer FireDial: read again once this one is updated.
-const unreadable = (file: DriveFile): string => `${versionOf(file)} is newer than ${FORMAT}`
-const isOwn = (file: DriveFile, client: string): boolean => syncFileOf(file.name)?.client === client
+function unreadable(file: DriveFile): string {
+  return `${versionOf(file)} is newer than ${ownFormat()}`
+}
+function isOwn(file: DriveFile, client: string): boolean {
+  return syncFileOf(file.name)?.client === client
+}
 
 // The doc changed each time again: the next look tries once more.
 class BusyError extends OfflineError {}

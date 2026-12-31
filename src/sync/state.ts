@@ -14,13 +14,20 @@ export interface Field {
 export type Entity = Map<string, Field>
 export type State = Map<string, Entity> // 's<id>', 'v<id>', 'l<label key>', 'p'
 
-const inOrder = <T extends string | number>(a: T, b: T): number => (a < b ? -1 : a > b ? 1 : 0)
-export const compare = (a: Stamp, b: Stamp): number => a.time - b.time || inOrder(a.by, b.by)
-export const newer = (a: Stamp | undefined, b: Stamp | undefined): Stamp | undefined => (!a ? b : !b ? a : compare(a, b) >= 0 ? a : b)
+function inOrder<T extends string | number>(a: T, b: T): number {
+  return a < b ? -1 : a > b ? 1 : 0
+}
+export function compare(a: Stamp, b: Stamp): number {
+  return a.time - b.time || inOrder(a.by, b.by)
+}
+export function newer(a: Stamp | undefined, b: Stamp | undefined): Stamp | undefined {
+  return !a ? b : !b ? a : compare(a, b) >= 0 ? a : b
+}
 
 // The same stamp with two values, e.g. from a copied profile: any rule will do that all share.
-const compareFields = (a: Field, b: Field): number =>
-  compare(a.at, b.at) || (a.value === b.value ? 0 : inOrder(JSON.stringify(a.value), JSON.stringify(b.value)))
+function compareFields(a: Field, b: Field): number {
+  return compare(a.at, b.at) || (a.value === b.value ? 0 : inOrder(JSON.stringify(a.value), JSON.stringify(b.value)))
+}
 
 // Changes into; whether anything did.
 export function mergeInto(into: State, from: State): boolean {
@@ -46,13 +53,20 @@ export function latest(state: State): number {
 }
 
 // What makes a spark or view be there: its content. A place in a list or a new preview brings none back.
-export const isContent = (prop: string, { value }: Field): boolean =>
-  ['title', 'url', 'all', 'strict'].includes(prop) ||
-  prop.startsWith('is ') ||
-  (prop.startsWith('#') && value === true) ||
-  (prop.startsWith('!') && value !== null)
-export const isLeft = (field: Field): boolean => !field.gone || compare(field.at, field.gone) > 0
-export const isThere = (fields: Entity): boolean => fields.has('title') && [...fields].some(([prop, field]) => isContent(prop, field) && isLeft(field))
+export function isContent(prop: string, { value }: Field): boolean {
+  return (
+    ['title', 'url', 'all', 'strict'].includes(prop) ||
+    prop.startsWith('is ') ||
+    (prop.startsWith('#') && value === true) ||
+    (prop.startsWith('!') && value !== null)
+  )
+}
+export function isLeft(field: Field): boolean {
+  return !field.gone || compare(field.at, field.gone) > 0
+}
+export function isThere(fields: Entity): boolean {
+  return fields.has('title') && [...fields].some(([prop, field]) => isContent(prop, field) && isLeft(field))
+}
 
 export const textOf = (fields: Entity | undefined, prop: string): string | null => {
   const value = fields?.get(prop)?.value
@@ -87,11 +101,15 @@ export function followed(state: State): (key: string) => string {
 }
 
 // Those without a place go last, those with the same one by their ids: every client shows the same order.
-export const sortedByPlace = <Item>(items: readonly (readonly [id: string | number, place: string | null, item: Item])[]): Item[] =>
-  items
+export function sortedByPlace<Item>(items: readonly (readonly [id: string | number, place: string | null, item: Item])[]): Item[] {
+  return items
     .toSorted(([a, placeA], [b, placeB]) => Number(placeA === null) - Number(placeB === null) || inOrder(String(placeA), String(placeB)) || inOrder(a, b))
     .map(([, , item]) => item)
-export const byPlace = <Id extends string | number>(items: readonly [Id, string | null][]): Id[] =>
-  sortedByPlace(items.map(([id, place]): [Id, string | null, Id] => [id, place, id]))
+}
+export function byPlace<Id extends string | number>(items: readonly [Id, string | null][]): Id[] {
+  return sortedByPlace(items.map(([id, place]): [Id, string | null, Id] => [id, place, id]))
+}
 
-export const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
+export function same(a: unknown, b: unknown): boolean {
+  return JSON.stringify(a) === JSON.stringify(b)
+}

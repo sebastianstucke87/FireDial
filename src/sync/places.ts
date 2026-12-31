@@ -4,7 +4,9 @@ const BASE = 36n
 const WHOLE = 8
 const LONGEST = 40 // longer ones: the whole list gets new places
 
-const digits = (): string => '0123456789abcdefghijklmnopqrstuvwxyz'
+function digits(): string {
+  return '0123456789abcdefghijklmnopqrstuvwxyz'
+}
 const number = (text: string): bigint => {
   let sum = 0n
   for (let at = 0; at < text.length; at++) sum = sum * BASE + BigInt(digits().indexOf(text.charAt(at)))
@@ -15,7 +17,9 @@ const text = (value: bigint, length: number): string => {
   for (let left = value; out.length < length; left /= BASE) out = digits().charAt(Number(left % BASE)) + out
   return out
 }
-const whole = (place: string): bigint => number(place.slice(0, WHOLE))
+function whole(place: string): bigint {
+  return number(place.slice(0, WHOLE))
+}
 
 // As short as it can be and still between: not the start of after, or what's added to it could go past.
 function halfway(before: string, after: string): string {
@@ -27,7 +31,9 @@ function halfway(before: string, after: string): string {
 }
 
 // The places of a new list.
-const first = (count: number): string[] => Array.from({ length: count }, (_, at) => text(number('i0000000') + BigInt(at), WHOLE))
+function first(count: number): string[] {
+  return Array.from({ length: count }, (_, at) => text(number('i0000000') + BigInt(at), WHOLE))
+}
 
 // count places between two others, null: the list's end. What is put in together stays together, whatever another
 // client puts there at the same time: salt is different for each client and change.
@@ -71,11 +77,14 @@ function staying(places: readonly (string | null)[]): Set<number> {
 }
 
 // Each item with the place at the same position.
-const paired = <Id>(ids: readonly Id[], places: readonly string[]): [Id, string][] =>
-  ids.flatMap((id, at) => places.slice(at, at + 1).map((place): [Id, string] => [id, place]))
+function paired<Id>(ids: readonly Id[], places: readonly string[]): [Id, string][] {
+  return ids.flatMap((id, at) => places.slice(at, at + 1).map((place): [Id, string] => [id, place]))
+}
 
 // null: the list's end.
-const below = (low: string | null, high: string | null): boolean => low === null || high === null || low < high
+function below(low: string | null, high: string | null): boolean {
+  return low === null || high === null || low < high
+}
 
 // The new places it takes for the items to be in this order: as few as possible.
 export function arrangeTo<Id>(wanted: readonly Id[], placeOf: (id: Id) => string | null, salt: string): Map<Id, string> {

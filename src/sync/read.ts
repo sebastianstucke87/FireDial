@@ -32,10 +32,14 @@ interface Chip {
   text: string
 }
 type ChipType = 'in' | 'out' | 'text'
-export const isChip = (type: string | undefined): type is ChipType => type === 'in' || type === 'out' || type === 'text'
+export function isChip(type: string | undefined): type is ChipType {
+  return type === 'in' || type === 'out' || type === 'text'
+}
 
 // All is the same one in every client, but a restore gives it a new id: in the state it's always view 0.
-export const allId = (): ViewId => ViewId.parse(0)
+export function allId(): ViewId {
+  return ViewId.parse(0)
+}
 
 export function read(state: State): Doc {
   const follow = followed(state)
@@ -98,7 +102,9 @@ function viewsOf(state: State, labels: Labels): View[] {
   }
   return sortedByPlace(views)
 }
-const sortOf = (sort: string | null): View['sort'] => (sort === 'manual' || sort === 'address' || sort === 'date' ? sort : 'name')
+function sortOf(sort: string | null): View['sort'] {
+  return sort === 'manual' || sort === 'address' || sort === 'date' ? sort : 'name'
+}
 
 function filterOf(fields: Entity, labels: Labels): Filter {
   const shown = chipsOf(fields, labels)
@@ -162,12 +168,9 @@ export function withAll(doc: Doc): Doc {
   if (doc.views.every(({ id, kind }) => kind !== 'all' || id === all)) return doc
   return { ...doc, views: doc.views.map((view) => (view.kind === 'all' ? { ...view, id: all } : view)) }
 }
-export const chips = (rule: Filter): unknown => [
-  chipOrder(rule),
-  rule.include.map(labelKey).toSorted(),
-  rule.exclude.map(labelKey).toSorted(),
-  rule.words.toSorted()
-]
+export function chips(rule: Filter): unknown {
+  return [chipOrder(rule), rule.include.map(labelKey).toSorted(), rule.exclude.map(labelKey).toSorted(), rule.words.toSorted()]
+}
 
 // What counts as the same doc: labels on a spark show sorted, a label's spelling is one for all.
 export function plain(given: Doc): string {

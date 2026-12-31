@@ -18,7 +18,10 @@ export interface Both {
   recent: State // what goes to the other browsers
 }
 
-const OLD = 'old' // who made its changes, in the state
+// Who made its changes, in the state.
+function oldOne(): string {
+  return 'old'
+}
 
 // With what an older FireDial can't know put back from here.
 export function understood(stored: Stored, own: Doc, synced: Doc | null): Doc {
@@ -52,7 +55,7 @@ export function setTaken({ state, recent }: Both, file: string, order: number, t
 // Changes from another time: what was changed later stays.
 export function writeAt({ state, recent }: Both, doc: Doc, time: number): void {
   const copy: State = new Map([...state].map(([entity, fields]) => [entity, new Map(fields)]))
-  const patch = write(copy, doc, { at: { time, by: OLD } })
+  const patch = write(copy, doc, { at: { time, by: oldOne() } })
   for (const fields of patch.values()) for (const [prop, { gone }] of fields) if (gone && gone.time > time) fields.delete(prop)
   for (const target of [state, recent]) mergeInto(target, patch)
 }
@@ -87,7 +90,7 @@ export function keepIds(state: State, was: Doc, theirs: Doc, current: Doc, seed:
   // ones may have made one each: then the one that's here came from such a write, under another name.
   const known = new Set(was.views.map(({ id }) => id))
   const written = new Map(theirs.views.map(({ id, title }) => [id, title]))
-  const madeByOld = new Set([...state].filter(([, fields]) => fields.get('kind')?.at.by === OLD).map(([entity]) => entity))
+  const madeByOld = new Set([...state].filter(([, fields]) => fields.get('kind')?.at.by === oldOne()).map(([entity]) => entity))
   const isSame = ({ id, title }: View): boolean => written.get(id) === title || !madeByOld.has(`v${id}`)
   was.views.push(...structuredClone(normalViews(current.views).filter((view) => written.has(view.id) && !known.has(view.id) && isSame(view))))
   const had = new Set(was.views.map(({ id }) => id))

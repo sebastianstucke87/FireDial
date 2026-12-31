@@ -392,6 +392,13 @@ test('updating from the old sync: one backup, and both the cloud’s and this br
 
 test('the status says when it last synced', async () => {
   await start()
+  // A look that has just begun would end in the middle: one more, waited for, and none follows by itself for a while.
+  await real('[data-sync=now]')
+  await until('no look under way', async () => {
+    const seen = cloud.log.length
+    await driver.sleep(1500)
+    return cloud.log.length === seen && (await status()) === 'Synced just now'
+  })
   // A page asks the cloud by itself once the last look is old: held, so the time stands.
   cloud.holdsAll = true
   cloud.held = []

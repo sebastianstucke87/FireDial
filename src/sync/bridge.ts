@@ -48,7 +48,9 @@ export interface BridgeOptions {
   device: () => Promise<string>
 }
 
-const same = (a: Stored, b: Stored): boolean => plain(parseDoc(a)) === plain(parseDoc(b))
+function same(a: Stored, b: Stored): boolean {
+  return plain(parseDoc(a)) === plain(parseDoc(b))
+}
 
 // What it takes to go over from the old sync, read before anything changes.
 interface Before {

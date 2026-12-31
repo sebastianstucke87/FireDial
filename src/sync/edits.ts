@@ -25,7 +25,9 @@ export function parseEdits(raw: unknown): Edits | null {
   return schema.safeParse(raw).data ?? null
 }
 
-const entitiesOf = (doc: Doc): string[] => [...doc.sparks.map(({ id }) => `s${id}`), ...doc.views.map(({ id }) => `v${id}`)]
+function entitiesOf(doc: Doc): string[] {
+  return [...doc.sparks.map(({ id }) => `s${id}`), ...doc.views.map(({ id }) => `v${id}`)]
+}
 
 // With one more change of the store, from one revision to another.
 export function withChange(edits: Edits, before: Doc, after: Doc, [from, to]: readonly [from: number, to: number], renames: Renames = []): Edits {
@@ -37,7 +39,9 @@ export function withChange(edits: Edits, before: Doc, after: Doc, [from, to]: re
 const LEAP = 2 ** 30
 const DAY = 86_400 // seconds
 // Keeps browsers apart, no secret.
-export const dice = (sides: number): number => Math.floor(Math.random() * sides)
+export function dice(sides: number): number {
+  return Math.floor(Math.random() * sides)
+}
 
 // New sparks and views get ids no other browser gives out: after every id there and after the clock, by a random leap. With a
 // wrong clock somewhere, two browsers would otherwise count on from the same highest id.
