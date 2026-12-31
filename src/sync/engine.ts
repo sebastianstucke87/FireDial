@@ -92,6 +92,38 @@ export class Engine {
       return doc
     }, memory)
   }
+  // What's known here so far; null: nothing.
+  async known(): Promise<State | null> {
+    return (await readMemory(this.options.kv))?.state ?? null
+  }
+  // Coming from the old sync: make tells what is known from then on.
+  async join(make: (doc: Doc, had: Memory | null) => Memory, files: readonly DriveFile[]): Promise<void> {
+    const { store, kv } = this.options
+    for (let round = 0; round < ROUNDS; round++) {
+      await store.load()
+      const { doc, revision } = store
+      if (await this.adopt(make(doc, await readMemory(kv)), revision, files)) return
+    }
+    throw new BusyError()
+  }
+  // Changes from elsewhere than the other browsers' files: they go to those too.
+  async apply(change: (memory: Memory) => void, files: readonly DriveFile[]): Promise<void> {
+    for (let round = 0; round < ROUNDS; round++) {
+      const memory = await this.save()
+      const { revision } = this.options.store
+      change(memory)
+      memory.link.isUnsent = true
+      if (await this.adopt(memory, revision, files)) return
+    }
+    throw new BusyError()
+  }
+  // The doc the state gives, stored with it. false: the doc changed meanwhile.
+  private async adopt(memory: Memory, revision: number, files: readonly DriveFile[]): Promise<boolean> {
+    const doc = read(memory.state)
+    const thumbs = await this.options.previews(doc, files)
+    return this.options.store.commit(becomes(doc), { unchecked: true, ifRevision: revision, thumbs, fromSync: memoryItems(memory) })
+  }
+
   // The state can't be read any more: what's here counts as old as can be, so whatever the cloud says counts more.
   private async restart(): Promise<Memory> {
     const memory: Memory = { link: { ...newLink(), isUnsent: true }, state: new Map(), recent: new Map() }
@@ -136,12 +168,15 @@ export class Engine {
   }
 
   // One look at the cloud and, if something here is new, one file written. files: all there are, as listed just now.
-  async pass(files: readonly DriveFile[]): Promise<void> {
+  // between: what else to take in before that. Whether it wrote.
+  async pass(files: readonly DriveFile[], between?: () => Promise<void>): Promise<boolean> {
     if (await this.isChanged()) await this.save()
     await this.settle(await this.link(), files)
     await this.takeIn(files)
-    await this.push()
+    await between?.()
+    const hasWritten = await this.push()
     await this.tidy(files)
+    return hasWritten
   }
 
   // A write's answer may have got lost: the version tells whether it arrived. Then whether its files are still its own.
@@ -204,7 +239,7 @@ export class Engine {
   }
 
   private async merge(contents: readonly { file: DriveFile; state: State | null }[], files: readonly DriveFile[]): Promise<void> {
-    const { store, kv, previews } = this.options
+    const { store, kv } = this.options
     for (let round = 0; round < ROUNDS; round++) {
       const memory = await this.save() // something may have changed here while it was reading
       const { link } = memory
@@ -213,21 +248,18 @@ export class Engine {
       for (const { file } of contents) link.known[file.id] = versionOf(file)
       if (!isNew) return kv.set(linkItems(link))
       const { revision } = store
-      const doc = read(state)
-      const thumbs = await previews(doc, files)
-      const fromSync = memoryItems({ ...memory, state })
-      if (await store.commit(becomes(doc), { unchecked: true, ifRevision: revision, thumbs, fromSync })) return
+      if (await this.adopt({ ...memory, state }, revision, files)) return
     }
     throw new BusyError()
   }
 
   // One write each time: its latest changes, or everything once they are many. The other file stays as it is.
-  private async push(): Promise<void> {
-    if (!(await this.hasNews())) return
+  private async push(): Promise<boolean> {
+    if (!(await this.hasNews())) return false
     const { kv, drive, device, now } = this.options
     const memory = await this.save() // merging may have made duplicates one
     const { link, state, recent } = memory
-    if (!link.isUnsent) return
+    if (!link.isUnsent) return false
     const isAll = link.isWholeDue || !link.all || [...recent.values()].reduce((sum, fields) => sum + fields.size, 0) > MANY
     const part: Part = isAll ? 'all' : 'new'
     const version = crypto.randomUUID()
@@ -244,6 +276,7 @@ export class Engine {
     Object.assign(link, { trying: null, isUnsent: false })
     if (isAll) link.isWholeDue = false
     await kv.set(isAll ? memoryItems({ link, state, recent: new Map() }) : linkItems(link))
+    return true
   }
 
   // A browser that wrote nothing for long: this one, which has read all of it, writes everything once and removes its files. If it
