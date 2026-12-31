@@ -209,6 +209,43 @@ export function chromiumTests(browser: Chromium, name: string): void {
       await shown('the icon without a filter', async () => (await filter('Icon')) === 'none') // one look: a tile may be drawn anew
     }))
 
+  // At 125% most window sizes are no whole px of the page's: over one the scrollbar once stuck out.
+  test(`in ${name} at 125%, the page never gets scrollbars, whatever part of a px the window ends on`, async () => {
+    await run('browser.tabs.setZoom(1.25).then(() => done())')
+    try {
+      await home()
+      await js(`document.querySelector('#sparks').style.minHeight = '3000px'
+        window.framesWithBars = 0
+        window.sizesSeen = new Set()
+        const look = () => {
+          const { clientWidth, clientHeight } = document.documentElement
+          window.sizesSeen.add(innerWidth + 'x' + innerHeight)
+          if (innerWidth > clientWidth || innerHeight > clientHeight) window.framesWithBars++
+          requestAnimationFrame(look)
+        }
+        look()`)
+      await until('our scrollbar', () => js("return !document.querySelector('#main + .Scrollbar').hidden"))
+      const found: string[] = []
+      for (let more = 0; more < 5; more++)
+        for (const { width, height } of [
+          { width: 1400 + more, height: 900 },
+          { width: 1400, height: 900 + more }
+        ]) {
+          await driver.manage().window().setRect({ width, height })
+          await js('window.framesWithBars = 0')
+          await driver.sleep(200)
+          const frames = await js<number>('return window.framesWithBars')
+          if (frames) found.push(`${width}x${height}: ${frames} frames`)
+        }
+      assert.deepEqual(found, [])
+      assert.ok((await js<number>('return window.sizesSeen.size')) > 4, 'the page followed the window')
+    } finally {
+      await run('browser.tabs.setZoom(1).then(() => done())')
+      await driver.manage().window().setRect({ width: 1400, height: 900 })
+      await home()
+    }
+  })
+
   test(`${name} writes small previews for the phone, to Google Drive and to OneDrive`, async () => {
     const port = await startClouds()
     try {

@@ -4,6 +4,7 @@
 // or turns see-through, and clicks go through.
 
 import { el, icon } from './dom.ts'
+import { insetsOf } from './insets.ts'
 
 export interface Nudges {
   scrolled(name: string): Promise<boolean>
@@ -36,19 +37,16 @@ export function scrollHints(list: HTMLElement, name = ''): void {
       bottom.classList.remove('ScrollEdge--on')
       return
     }
-    const box = list.getBoundingClientRect()
-    const at = base.getBoundingClientRect()
-    const left = `${box.left - at.left - base.clientLeft + base.scrollLeft + list.clientLeft}px`
-    const y = box.top - at.top - base.clientTop + base.scrollTop + list.clientTop
+    const at = insetsOf(list, base)
     // Not under our scrollbar: its room is what the right padding has more than the left.
     const style = list.classList.contains('Scrolls') ? getComputedStyle(list) : null
     const room = style ? Math.max(0, Number.parseFloat(style.paddingRight) - Number.parseFloat(style.paddingLeft)) : 0
     for (const edge of [top, bottom]) {
-      edge.style.left = left
-      edge.style.width = `${list.clientWidth - room}px`
+      edge.style.left = `${at.left}px`
+      edge.style.right = `${at.right + room}px`
     }
-    top.style.top = `${y}px`
-    bottom.style.top = `${y + list.clientHeight}px`
+    top.style.top = `${at.top}px`
+    bottom.style.bottom = `${at.bottom}px`
     top.classList.toggle('ScrollEdge--on', list.scrollTop > 1)
     bottom.classList.toggle('ScrollEdge--on', list.scrollTop + list.clientHeight < list.scrollHeight - 1)
   }

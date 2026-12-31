@@ -3,6 +3,7 @@
 // it in its CSS (--scrollbar), so its contents are as wide whether it scrolls or not.
 
 import { el } from './dom.ts'
+import { insetsOf } from './insets.ts'
 
 const END = 11 // px at each end: 3 to the edge, the 4 of the triangle, 4 before the thumb
 const MIN_THUMB = 32 // px
@@ -60,14 +61,10 @@ export function addScrollbar(list: HTMLElement): void {
     const now = sizes()
     bar.hidden = now.content <= now.view || now.track <= 0 || !/auto|scroll/.test(getComputedStyle(list).overflowY)
     if (bar.hidden) return
-    const base = bar.offsetParent // none for a bar fixed to the window
-    const box = list.getBoundingClientRect()
-    const at = base?.getBoundingClientRect()
-    const x = base && at ? at.left + base.clientLeft - base.scrollLeft : 0
-    const y = base && at ? at.top + base.clientTop - base.scrollTop : 0
-    bar.style.left = `${box.left - x + list.clientLeft + list.clientWidth - bar.offsetWidth}px`
-    bar.style.top = `${box.top - y + list.clientTop + start()}px`
-    bar.style.height = `${now.view - start() - inset()}px`
+    const { right, top, bottom } = insetsOf(list, bar.offsetParent)
+    bar.style.right = `${right}px`
+    bar.style.top = `${top + start()}px`
+    bar.style.bottom = `${bottom + inset()}px`
     const shown = thumbOf(now, list.scrollTop)
     thumb.style.height = `${shown.size}px`
     thumb.style.transform = `translateY(${END + shown.at}px)`
