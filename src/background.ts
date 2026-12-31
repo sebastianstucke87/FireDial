@@ -25,6 +25,7 @@ import { shrinkSmall } from './shrinker.ts'
 import { browserKeyValue, Store, webLock } from './store.ts'
 import { Sync, syncCommandSchema } from './sync.ts'
 import type { SyncCommand } from './sync.ts'
+import { justLooked } from './sync/pace.ts'
 import { showToast, toastArgs } from './ui/toast.ts'
 import type { Reveal } from './ui/toast.ts'
 
@@ -176,10 +177,9 @@ async function dailyCleanup(): Promise<void> {
 const sync = new BookmarkSync(store, browserKeyValue, browser.bookmarks, thisBrowser.bookmarks, async () => (await driveSync.state()).on)
 
 // Drive sync: changes go up a moment after they're made, so a burst of them goes as one. Newer
-// ones come down when a new tab opens or gets focus, at most every PULL_COOLDOWN; Sync now in
+// ones come down when a page that's looked at asks for them (sync/pace.ts), one look at a time for all of them; Sync now in
 // the settings doesn't wait. Without a connection, it tries again every RETRY_DELAY.
-const PUSH_DELAY = 2000 // ms
-const PULL_COOLDOWN = 30_000 // ms
+const PUSH_DELAY = 1000 // ms
 const RETRY_DELAY = 60_000 // ms
 const SyncMessage = z.object({ sync: syncCommandSchema(), cloud: z.catch(cloudSchema(), 'google-drive') })
 const drive = currentDrive(
@@ -190,6 +190,7 @@ const siteIcons = new SiteIcons(browserKeyValue)
 const driveSync = new Sync(store, browserKeyValue, drive, Date.now, (name, content) => drive.backup(name, content), shrinkSmall)
 let pushTimer: ReturnType<typeof setTimeout> | undefined
 let retryTimer: ReturnType<typeof setTimeout> | undefined
+let lookedAt = 0
 
 async function syncDrive(pull: boolean): Promise<void> {
   clearTimeout(retryTimer)
@@ -203,7 +204,9 @@ async function syncCommand(command: SyncCommand, cloud: CloudId): Promise<void> 
   else if (command === 'drive' || command === 'local') await driveSync.choose(command)
   else if (command === 'now') await syncDrive(true)
   else if (command === 'pull') {
-    if (Date.now() - (await driveSync.state()).lastPull >= PULL_COOLDOWN) await syncDrive(true)
+    if (justLooked(Date.now(), (await driveSync.state()).lastPull, lookedAt)) return
+    lookedAt = Date.now()
+    await syncDrive(true)
   } else {
     const used = cloudFor((await driveSync.state()).cloud)
     await (command === 'stop' ? driveSync.stop() : driveSync.deleteFromDrive())

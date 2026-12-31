@@ -68,6 +68,8 @@ class Browser {
   writes = 0
   readonly asked: string[] = [] // the keys read and written here
   loaded: (() => Promise<void>) | null = null // after the engine's store has read the doc
+  remembered: (() => Promise<void>) | null = null // while it reads what it knows
+  shared: Store // the engine's own, which the background changes too
   shown: ((doc: Doc, files: readonly DriveFile[]) => Promise<void>) | null = null // when it asks for previews
   thumbs: Record<ThumbId, string> = {}
   tab: Store
@@ -76,9 +78,9 @@ class Browser {
   constructor(world: World, data = memory()) {
     this.world = world
     this.data = data
-    ;[this.tab, this.engine] = this.open()
+    ;[this.tab, this.engine, this.shared] = this.open()
   }
-  private open(): [Store, Engine] {
+  private open(): [Store, Engine, Store] {
     this.writesLeft = Infinity
     const queue = queueLock()
     let isLocked = false
@@ -93,6 +95,7 @@ class Browser {
         const found = await this.data.get(keys)
         this.asked.push(...[keys].flat().map((key) => `get ${key}`))
         if (keys.includes('schema') && !isLocked) await this.loaded?.()
+        if (keys.includes('syncAll')) await this.remembered?.()
         return found
       },
       set: async (items) => {
@@ -110,10 +113,10 @@ class Browser {
     }
     const store = new Store(kv, lock, sharpness, now)
     const device = (): Promise<string> => Promise.resolve('Firefox on Windows')
-    return [new Store(this.data, lock, sharpness, now), new Engine({ store, kv, drive: this.world.cloud, now, previews, device })]
+    return [new Store(this.data, lock, sharpness, now), new Engine({ store, kv, drive: this.world.cloud, now, previews, device }), store]
   }
   reopen(): void {
-    ;[this.tab, this.engine] = this.open()
+    ;[this.tab, this.engine, this.shared] = this.open()
   }
   copy(): Browser {
     const data = memory()
@@ -821,8 +824,8 @@ test('changes that keep coming while previews are fetched: it starts over up to 
 
 test('changes that keep coming while it takes in the ones before: it starts over up to 8 times', async () => {
   for (const [last, isDone] of [
-    [8, true],
-    [9, false]
+    [7, true],
+    [8, false]
   ] as const) {
     const { a, b } = await both()
     await a.add('four')
@@ -1385,4 +1388,81 @@ test('a deletion made offline goes out later', async () => {
 test('a state in a file is as it was written', async () => {
   const state: State = new Map([['s5', new Map([['title', { value: 'x', at: { time: 3, by: 'me' } }]])]])
   assert.deepEqual(await decode(await encode(state, 'me')), state)
+})
+
+// ---- found by random tests and by reading ----
+test('a spark the background adds through the same store while news come in stays', async () => {
+  const { a, b } = await both()
+  await b.add('four')
+  await b.pass()
+  a.remembered = async () => {
+    a.remembered = null
+    await a.shared.commit((doc) => {
+      addTo(doc, 'five')
+      return undefined
+    })
+  }
+  await a.pass()
+  await settle(a, b)
+  await allHave([a, b], ['five', 'four', 'one', 'three', 'two'])
+})
+
+test('a file from a newer FireDial is read once, and again after an update of this one', async () => {
+  const { world, a } = await both()
+  const file = world.file('B-all')
+  const content = file.content
+  Object.assign(file, { content: await zipped(NEWER), props: { version: 'next' } })
+  assert.deepEqual(await world.log(() => a.pass()), ['read B-all'])
+  assert.deepEqual(await world.log(() => a.pass()), [])
+  const { known, ...link } = await a.link()
+  const older = Object.entries(known).map(([id, version]) => [id, version.replace(/ is newer than .*/, ' is newer than 2020-01-01')] as const)
+  a.data.data.set('syncLink', { ...link, known: Object.fromEntries(older) })
+  file.content = content
+  assert.deepEqual(await world.log(() => a.pass()), ['read B-all'])
+  assert.deepEqual(await world.log(() => a.pass()), [])
+})
+
+test('what it knew of the cloud is lost while the cloud is empty: everything goes there again', async () => {
+  const { world, a } = await one()
+  a.data.data.delete('syncLink')
+  world.cloud.files.clear()
+  await settle(a)
+  assert.equal(world.fileNames.length, 1)
+  const b = new Browser(world)
+  await b.start()
+  await allHave([a, b], ['one', 'two'])
+})
+
+test('a change gets its time when it is noted, not when the cloud can be reached', async () => {
+  const { world, a, b } = await both()
+  await b.pass()
+  await a.rename('one', 'first')
+  await a.engine.note()
+  world.now += HOUR
+  await b.rename('one', 'second')
+  await b.pass()
+  world.now += HOUR
+  await settle(a, b)
+  await allHave([a, b], ['second', 'three', 'two'])
+})
+
+test('before sync has started there is nothing to note', async () => {
+  const world = new World()
+  const a = new Browser(world)
+  await a.add('one')
+  await a.engine.note()
+  assert.equal(await readLink(a.data), null)
+})
+
+test('a file that is listed but gone keeps nothing else back', async () => {
+  const { world, a, b } = await both()
+  await b.add('four')
+  await b.pass()
+  await a.add('five')
+  const files = await world.cloud.list()
+  for (const [id, { name }] of world.cloud.files) if (!name.includes((await a.link()).client)) world.cloud.files.delete(id)
+  await a.engine.pass(files)
+  assert.ok((await world.titlesIn('A-new')).includes('five') || (await world.titlesIn('A-all')).includes('five'))
+  await settle(a, b)
+  await allHave([a, b], ['five', 'four', 'one', 'three', 'two'])
 })

@@ -10,6 +10,7 @@ import { cloudSchema } from '../drive.ts'
 import type { CloudId } from '../drive.ts'
 import { percent, plural } from '../model.ts'
 import { browserKeyValue } from '../store.ts'
+import { Pace } from '../sync/pace.ts'
 import { parseSyncState } from '../sync.ts'
 import type { SyncCommand, SyncState } from '../sync.ts'
 import type { Confirm, Question } from './confirm.ts'
@@ -112,6 +113,17 @@ export function initSync(
   const login = $('[data-sync="signin"]', HTMLButtonElement)
   const editToggle = html('#editToggle')
   let state = parseSyncState(undefined)
+  const pace = new Pace({
+    now: () => Date.now(),
+    after: (ms, run) => {
+      const timer = setTimeout(run, ms)
+      return () => {
+        clearTimeout(timer)
+      }
+    },
+    isVisible: () => document.visibilityState === 'visible',
+    ask: () => void send('pull')
+  })
   let starting = false // this page started sync, so it asks the first sync's question
 
   function render(): void {
@@ -167,6 +179,7 @@ export function initSync(
     account = state.email
     cloud = state.cloud
     render()
+    pace.changed(state)
     if (starting && state.status === 'choose') {
       starting = false
       await ask()
@@ -218,18 +231,18 @@ export function initSync(
   })
   browserKeyValue.onChanged((keys) => {
     if (keys.has('sync')) void refresh()
+    if (keys.has('rev')) pace.edited()
     if (keys.has('syncProgress')) void showProgress()
   })
-  // Newer changes from other browsers come when FireDial is looked at; the background keeps it to
-  // one check in a while.
-  const pull = (): void => {
-    if (document.visibilityState === 'visible' && state.on) void send('pull')
+  // Newer changes from other browsers come while FireDial is looked at.
+  const look = (): void => {
+    pace.look()
   }
-  document.addEventListener('visibilitychange', pull)
-  window.addEventListener('focus', pull)
+  document.addEventListener('visibilitychange', look)
+  window.addEventListener('focus', look)
   setInterval(() => {
     if (!on.hidden && document.visibilityState === 'visible') render() // "5 min ago" moves on
   }, 60_000)
-  void refresh().then(pull)
+  void refresh().then(look)
   void showProgress()
 }

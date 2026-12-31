@@ -85,13 +85,14 @@ export function unpack(text: string): { by: string; state: State } | null {
     const client = clients[Number(at)]
     return isTime(time) && typeof client === 'string' ? { time, by: client } : null
   })
+  const stampAt = (at: unknown): Stamp | null => (typeof at === 'number' && stamps[at]) || null
   const state: State = new Map()
   for (const [entity, props] of record(raw.get('fields'))) {
     if ((entity[0] === 's' || entity[0] === 'v') && !isId(entity.slice(1))) continue
     const fields: Entity = new Map()
     for (const [prop, field] of record(props)) {
       const [value, at, gone] = listOf(field)
-      const [set, deleted] = [stamps[Number(at)], stamps[Number(gone)]]
+      const [set, deleted] = [stampAt(at), stampAt(gone)]
       // Deleted, but nobody can say when: left out, or it would come back.
       if (!set || (gone !== undefined && !deleted) || !isPlain(value) || !isRight(entity, prop, value)) continue
       fields.set(prop, deleted ? { value, at: set, gone: deleted } : { value, at: set })
