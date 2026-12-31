@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { isDeepStrictEqual } from 'node:util'
 import { gunzipSync, gzipSync } from 'node:zlib'
 import { test } from 'vitest'
 
@@ -54,7 +55,8 @@ test('3,000 sparks come back the same', async () => {
   const state = sparks(3000)
   const content = await encode(state, client)
   assert.ok(content.length > 8192)
-  assert.deepEqual(await decode(content), state)
+  // deepEqual would write out the difference: gigabytes once a mutant loses them all, which ended CI's runner
+  assert.ok(isDeepStrictEqual(await decode(content), state))
 })
 
 test('a file is zipped text in base64 that names its browser', async () => {
