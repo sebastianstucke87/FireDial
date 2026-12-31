@@ -101,19 +101,17 @@ const open = async (hash = ''): Promise<void> => {
   await driver.get(PHONE + hash)
   if (!cloud.held) await settled()
 }
-async function signIn(): Promise<void> {
+async function signIn(previews = false): Promise<void> {
   await open()
+  if (previews) await pickPreviews()
   await tap('Sign in with Google Drive')
   await is('synced', status, 'Synced just now')
   await until('the page kept for offline', () => js('return navigator.serviceWorker.ready.then((it) => it.active?.state === "activated")'))
-  await until('previews', previewsShown)
+  if (previews) await until('previews', previewsShown)
   cloud.log.length = 0
 }
-async function signInWithIcons(): Promise<void> {
-  await open()
-  await tap('Sign in with Google Drive')
-  await is('synced', status, 'Synced just now')
-}
+// Picked on this phone before: the page hides them by itself.
+const pickPreviews = (): Promise<void> => js("localStorage.setItem('showsPreviews', 'yes')")
 const previewsShown = (): Promise<boolean> =>
   js('const all = [...document.querySelectorAll(".Spark .Thumb")]; return all.length > 0 && all.every((box) => box.querySelector("img")?.complete)')
 const noToken = async (): Promise<void> => {
@@ -233,8 +231,8 @@ const GIVEN: readonly Phrase[] = [
   ...DO,
   ['the page is open', () => open()],
   ["the cloud doesn't answer yet", now(hold)],
-  ['signed in', signIn],
-  ['signed in with icons', signInWithIcons],
+  ['signed in', () => signIn()],
+  ['signed in with previews', () => signIn(true)],
   [
     'FireDial shows icons for previews',
     now(() => {
@@ -389,7 +387,7 @@ test('the label picked stays open after an update, and a search looks beyond it'
 })
 
 test('a spark that stays on the page keeps its preview', async () => {
-  await signIn()
+  await signIn(true)
   await js("window.kept = document.querySelectorAll('.Spark img')[1]")
   await driver.findElement(By.css('#search')).sendKeys('bet')
   await is('the search', sparks, ['Beta'])
@@ -859,7 +857,7 @@ for (const height of [844, 480])
     await tapOutside()
     await listClosed()
     await openAccount()
-    await isBigEnough('#syncNow', '#signOut')
+    await isBigEnough('#syncNow', '#previews', '#signOut')
 
     syncedIs(sparksOf(40, true))
     await open()
@@ -961,7 +959,7 @@ for (const [width, height] of [
   })
 
 test('another view or label brings no preview from the cloud a second time', async () => {
-  await signIn()
+  await signIn(true)
   for (const [group, name, expected] of [
     ['Labels', 'news', ['Alpha']],
     ['Views', 'All', ['Alpha', 'Beta', 'Gamma', 'Notes']],
@@ -978,7 +976,7 @@ test('another view or label brings no preview from the cloud a second time', asy
 })
 
 test('with the previews hidden, the page reads none', async () => {
-  await signIn()
+  await signIn(true)
   await openAccount()
   await tap('Hide previews')
   syncedIs([...SPARKS, { title: 'Delta', preview: picture('#be123c') }]) // one the phone doesn't have yet
@@ -999,7 +997,7 @@ test('with the previews hidden, the page reads none', async () => {
 test('beside a preview of another shape, its edges carry on', async () => {
   const square = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><linearGradient id="g" x2="0" y2="1"><stop stop-color="#c02020"/><stop offset="1" stop-color="#2020c0"/></linearGradient><rect width="100%" height="100%" fill="url(#g)"/></svg>')}`
   syncedIs([{ title: 'Alpha', preview: square }])
-  await signIn()
+  await signIn(true)
   await until('the fill', () => js("return getComputedStyle(document.querySelector('.Spark .Thumb')).backgroundImage.includes('linear-gradient')"))
 })
 
@@ -1054,6 +1052,9 @@ for (const theme of ['light', 'dark']) {
       await listClosed()
       await openAccount()
       await axeFindsNothing('the account menu')
+      await tap('Show previews')
+      await until('previews', previewsShown)
+      await axeFindsNothing('the previews')
     })
 }
 
@@ -1061,6 +1062,7 @@ for (const name of ['Google Drive', 'OneDrive'])
   test(`too many requests leave no preview empty, ${name}`, async () => {
     cloud.busy = 6
     await open()
+    await pickPreviews()
     await tap(`Sign in with ${name}`)
     await is('synced', status, 'Synced just now')
     await until('previews', previewsShown)
@@ -1124,6 +1126,7 @@ for (const name of ['Google Drive', 'OneDrive'])
     smallPreviewsOf(100)
     cloud.wait = 100 // else the first screen's come one after another
     await open()
+    await pickPreviews()
     await tap(`Sign in with ${name}`)
     await is('synced', status, 'Synced just now')
     await until('the first screen', allFilled)
@@ -1147,6 +1150,7 @@ test("the new files of small previews fill the previews, and an older FireDial's
   for (const { name, sparks } of groups) save(name, JSON.stringify(Object.fromEntries(sparks.map(({ id }) => [`t${id}`, picture('#be123c')]))), {}, 'sync')
   cloud.wait = 100 // else the first screen's come one after another
   await open()
+  await pickPreviews()
   await tap('Sign in with OneDrive')
   await is('synced', status, 'Synced just now')
   await until('the first screen', allFilled)
@@ -1169,6 +1173,7 @@ test('files of small previews that are missing, broken or incomplete, or too man
   for (const { id, name } of cloud.files.values()) if (name === 'small-3.json') cloud.files.delete(id)
   cloud.busy = 14
   await open()
+  await pickPreviews()
   await tap('Sign in with Google Drive')
   await is('synced', status, 'Synced just now')
   await toEnd()
@@ -1178,6 +1183,7 @@ test('files of small previews that are missing, broken or incomplete, or too man
 
 async function signInToMany(): Promise<void> {
   await open()
+  await pickPreviews()
   await tap('Sign in with Google Drive')
   await is('synced', status, 'Synced just now')
   await until('the first preview', () => js("return document.querySelector('.Spark img')?.complete === true"))
