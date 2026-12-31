@@ -533,10 +533,7 @@ test('a setting changed here and another one changed there are both kept', async
 test('a view made in each of two browsers at the same time stays two', async () => {
   const { here, there } = await pair(full(false))
   let shown = 4
-  const dice = vi.spyOn(crypto, 'getRandomValues').mockImplementation((array) => {
-    if (array instanceof Uint32Array) array[0] = ++shown
-    return array
-  })
+  const dice = vi.spyOn(Math, 'random').mockImplementation(() => (++shown + 0.5) / 86_400)
   try {
     await edit(there.store, (doc) => allocView(doc, 'Theirs'))
     await edit(here.store, (doc) => allocView(doc, 'Mine'))

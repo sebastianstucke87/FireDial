@@ -777,7 +777,7 @@ test('the cloud shows no versions of state.json: nothing is taken in or found, a
   await a.run()
   assert.deepEqual(await a.titles(), ['a', 'b'])
   const number = Number(world.props['version'])
-  vi.spyOn(crypto, 'getRandomValues').mockImplementation((array) => array)
+  vi.spyOn(Math, 'random').mockReturnValue(0)
   const c = new Browser(world)
   await c.start()
   assert.ok(Number(world.props['version']) > number)
@@ -792,7 +792,7 @@ test('the cloud shows no versions of state.json: nothing is taken in or found, a
 test('the next number is at least two more, and a new state.json is written once', async () => {
   const { world, a } = await together()
   const number = Number(world.props['version'])
-  vi.spyOn(crypto, 'getRandomValues').mockImplementation((array) => array)
+  vi.spyOn(Math, 'random').mockReturnValue(0)
   await a.change(adding('new'))
   await a.run()
   assert.equal(Number(world.props['version']), number + 2)

@@ -9,7 +9,7 @@ import { renumber } from './renumber.ts'
 
 // The random leap is none, so that the new ids can be written down.
 beforeEach(() => {
-  vi.spyOn(crypto, 'getRandomValues').mockImplementation((array) => array)
+  vi.spyOn(Math, 'random').mockReturnValue(0)
 })
 
 const id = (value: number): SparkId => SparkId.parse(value)

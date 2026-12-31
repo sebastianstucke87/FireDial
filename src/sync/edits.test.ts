@@ -13,13 +13,8 @@ function filled(): Doc {
   allocView(doc, 'Work')
   return doc
 }
-// The dice always show this.
-function dice(value: number): void {
-  vi.spyOn(crypto, 'getRandomValues').mockImplementation((array) => {
-    if (array instanceof Uint32Array) array[0] = value
-    return array
-  })
-}
+// The dice always show this share of their sides.
+const roll = (share: number): unknown => vi.spyOn(Math, 'random').mockReturnValue(share)
 
 test('the notes are stored as syncEdits, and new ones have seen everything', () => {
   assert.equal(editsKey(), 'syncEdits')
@@ -84,17 +79,17 @@ test('the revision stays behind once something else changed the store', () => {
 const NOW = Date.UTC(2026, 0, 1, 0, 0, 10, 999)
 
 test('ids leap after the clock, by a random step', () => {
-  dice(2 ** 30 + 7)
+  roll(0.25)
   const doc = { nextSparkId: 5, nextViewId: 3 }
   leapIds(doc, NOW)
-  assert.deepEqual(doc, { nextSparkId: NOW * 1024 + 7, nextViewId: 10 + 49_031 })
+  assert.deepEqual(doc, { nextSparkId: NOW * 1024 + 2 ** 28, nextViewId: 10 + 21_600 })
 })
 
 test('ids leap after the highest id where that is further than the clock', () => {
-  dice(2)
+  roll(0.25)
   const doc = { nextSparkId: 4_000_000_000_000_000, nextViewId: 5000 }
   leapIds(doc, NOW)
-  assert.deepEqual(doc, { nextSparkId: 4_000_000_000_000_002, nextViewId: 5002 })
+  assert.deepEqual(doc, { nextSparkId: 4_000_000_000_000_000 + 2 ** 28, nextViewId: 26_600 })
 })
 
 test('two leaps from the same ids differ', () => {

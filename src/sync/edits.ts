@@ -36,10 +36,8 @@ export function withChange(edits: Edits, before: Doc, after: Doc, [from, to]: re
 
 const LEAP = 2 ** 30
 const DAY = 86_400 // seconds
-function dice(sides: number): number {
-  const [value = 0] = crypto.getRandomValues(new Uint32Array(1))
-  return value % sides
-}
+// Keeps browsers apart, no secret.
+export const dice = (sides: number): number => Math.floor(Math.random() * sides)
 
 // New sparks and views get ids no other browser gives out: after every id there and after the clock, by a random leap. With a
 // wrong clock somewhere, two browsers would otherwise count on from the same highest id.

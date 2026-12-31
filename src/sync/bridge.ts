@@ -10,7 +10,7 @@ import { rebase } from '../rebase.ts'
 import { stateFile, StoredDoc } from '../remote.ts'
 import { docItems, parseDoc } from '../store.ts'
 import type { KeyValue, Store } from '../store.ts'
-import { editsKey, leapIds, parseEdits } from './edits.ts'
+import { dice, editsKey, leapIds, parseEdits } from './edits.ts'
 import type { Engine, Found } from './engine.ts'
 import { newLink } from './memory.ts'
 import type { Memory } from './memory.ts'
@@ -232,8 +232,7 @@ export class Bridge {
       if (since !== link.since) await kv.set({ syncServed: { ...link, since } })
       if (isRight || (!hasChanged && Math.abs(now() - since) < LATE)) return
     }
-    const [leap = 0] = crypto.getRandomValues(new Uint32Array(1))
-    const number = Math.max(Number(file?.props['version'] ?? 0), link?.number ?? 0) + 2 + (leap % LEAP)
+    const number = Math.max(Number(file?.props['version'] ?? 0), link?.number ?? 0) + 2 + dice(LEAP)
     const mark = latest(state)
     const [name, savedAt] = [await device(), now()]
     const body = bodyOf(number, name, savedAt, mark, items)
