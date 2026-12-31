@@ -1997,6 +1997,7 @@ body:has(#trash:is(:hover, :focus-visible, .BarButton--over)) .Doomed {
 
   position: absolute;
   z-index: 4; /* over the shades */
+  overflow: hidden; /* in a window just made lower, the thumb still stands where it was */
   width: 14px;
   touch-action: none;
   user-select: none;
@@ -2083,7 +2084,6 @@ body:has(#trash:is(:hover, :focus-visible, .BarButton--over)) .Doomed {
   align-items: flex-end;
   padding-bottom: 4px;
   background: linear-gradient(transparent, var(--edge-shade));
-  transform: translateY(-100%);
 }
 
 /* in the sidebar as wide as the rows, whose list has room for their focus rings */
