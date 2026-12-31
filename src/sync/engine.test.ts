@@ -1344,11 +1344,15 @@ test('what comes from the old sync takes the place of what is here, also when so
     }
     const seen: number[] = []
     const link = await a.link()
-    const task = c.engine.join((doc, had) => {
-      assert.equal(had, null)
-      seen.push(doc.sparks.length)
-      return { link, state, recent: new Map() }
-    }, files)
+    const task = c.engine.join(
+      (doc, had) => {
+        assert.equal(had, null)
+        seen.push(doc.sparks.length)
+        return { link, state, recent: new Map() }
+      },
+      files,
+      {}
+    )
     if (isDone) await task
     else await assert.rejects(task, Error)
     assert.deepEqual(seen, [1, 2, 3, 4, 5, 6, 7, 8])

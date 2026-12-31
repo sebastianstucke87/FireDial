@@ -7,6 +7,7 @@ import * as z from 'zod/mini'
 
 import type { Auth, Drive, DriveFile, FileVersion } from './drive.ts'
 import { answerOf, MissingError, OfflineError, SignInError, timeOf, rangeOf } from './drive.ts'
+import { LimitError } from './model.ts'
 
 const BATCH_SIZE = 20 // requests in one $batch, Graph's most
 
@@ -72,6 +73,8 @@ function toFile(item: Item): DriveFile {
 function item(id: string): string {
   return `${graph()}/me/drive/items/${encodeURIComponent(id)}`
 }
+
+const MOST_BYTES = 262_144_000 // 250 MB: what OneDrive takes in one request
 
 export class OneDrive implements Drive {
   private readonly auth: Auth
@@ -191,6 +194,7 @@ export class OneDrive implements Drive {
   }
 
   async backup(name: string, content: Blob): Promise<void> {
+    if (content.size > MOST_BYTES) throw new LimitError('The backup is too large for OneDrive')
     await this.send(
       `${appFolder()}:/${encodeURIComponent(name)}:/content`,
       { method: 'PUT', body: content },

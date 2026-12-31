@@ -28,6 +28,7 @@ import { plain } from './sync/read.ts'
 // Delete from Drive goes in this many parts, a few at once, so its bar moves even when the cloud
 // deletes them all in one request.
 const DELETE_STEPS = 10
+const REFUSED_FOR = 600_000 // ms: a backup the cloud refused, being full, isn't made and sent again before that
 const DELETES = 4
 
 // What a FireDial page asks the background for: { sync: command }.
@@ -84,6 +85,7 @@ export class Sync {
   private readonly engine: Engine
   private readonly bridge: Bridge
   private queue: Promise<unknown> = Promise.resolve()
+  private refused: { error: unknown; at: number } | null = null // the backup before the first sync the new way
   private waiting = 0 // tasks in the queue behind the one that runs
 
   constructor(store: Store, kv: KeyValue, drive: Drive, now: () => number = Date.now, keep?: Keep, shrink?: Shrink) {
@@ -192,23 +194,27 @@ export class Sync {
     return backupName(new Date(this.now()), true)
   }
   // Before the first sync with files of its own: everything as it is here, once in each browser. Without it, sync waits.
-  private async keepOnce(): Promise<void> {
+  private async keepOnce(isAsked: boolean): Promise<void> {
     if (!this.keep || (await this.kv.get('syncKept'))['syncKept'] === true) return
+    if (this.refused && !isAsked && Math.abs(this.now() - this.refused.at) < REFUSED_FOR) throw this.refused.error
     await this.store.load()
     try {
       await this.keep(this.nameOfBackup(), await this.extras.backup(this.store.doc))
     } catch (error) {
-      if (!(error instanceof LimitError)) throw error
+      if (!(error instanceof LimitError)) {
+        this.refused = error instanceof OfflineError || error instanceof SignInError ? null : { error, at: this.now() }
+        throw error
+      }
       console.warn('FireDial sync: too much for a backup', error)
     }
     await this.kv.set({ syncKept: true })
   }
 
-  // Sends changes made here; with pull, also checks Drive for newer ones.
-  run(pull: boolean): Promise<void> {
+  // Sends changes made here; with pull, also checks Drive for newer ones. isAsked: the user clicked Sync now.
+  run(pull: boolean, isAsked = false): Promise<void> {
     return this.serial(async () => {
       const state = await this.state()
-      if (state.on && state.status !== 'choose') await this.look(state, pull)
+      if (state.on && state.status !== 'choose') await this.look(state, pull, isAsked)
     })
   }
 
@@ -243,14 +249,14 @@ export class Sync {
     })
   }
 
-  private async look(state: SyncState, isPull: boolean): Promise<void> {
+  private async look(state: SyncState, isPull: boolean, isAsked: boolean): Promise<void> {
     const isBefore = await this.bridge.isDue(state.version)
     if (!isBefore && !isPull && !(await this.engine.hasNews())) return
     if (!isBefore) await this.engine.note()
     if (state.status !== 'ok') await this.update({ status: 'syncing' })
     // Closed in the middle of the start: nothing here has changed yet, so it starts over.
     if (!isBefore && !(await readLink(this.kv))) return this.begin()
-    if (isBefore) await this.keepOnce()
+    if (isBefore) await this.keepOnce(isAsked)
     const files = await this.drive.list()
     if (isBefore) await this.bridge.begin(files, state.version, state.last?.at ?? 0)
     return this.cycle(files)

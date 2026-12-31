@@ -28,7 +28,7 @@ const LEAP = 1_000_000 // between two numbers of state.json: no two browsers use
 
 function servedSchema() {
   return z.object({
-    file: z.string(),
+    file: z.string(), // '': none was looked at yet
     number: z.number(),
     order: z.number(),
     latest: z.number(),
@@ -129,8 +129,10 @@ export class Bridge {
     const base = (await this.served()).doc
     if (!base) return
     const before = await this.before(files, number, base)
-    await engine.join((own, had) => this.memoryOf(before, own, had, last), files)
-    await this.options.kv.remove('syncServed')
+    // Noted in the same write: broken off after it, the next sync goes on from there. Done twice, what came from the cloud would
+    // count as changed here just now, over what others changed since.
+    const begun: Link = { file: '', number, order: 0, latest: 0, since: 0, isOwn: false }
+    await engine.join((own, had) => this.memoryOf(before, own, had, last), files, { syncServed: begun })
   }
   private async before(files: readonly DriveFile[], number: number, base: Stored): Promise<Before> {
     const { engine, drive, kv } = this.options

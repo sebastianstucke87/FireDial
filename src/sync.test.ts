@@ -5,12 +5,14 @@ import * as z from 'zod/mini'
 import { backupName } from './backup.ts'
 import { MissingError, OfflineError, SignInError } from './drive.ts'
 import { allocSpark, LIMITS, newThumbId, SparkUrl, toLabel } from './model.ts'
+import type { Doc } from './model.ts'
 import { previewsPrefix, stateFile, thumbPrefix } from './remote.ts'
 import type { Shrink } from './small.ts'
 import { Store, thumbKey } from './store.ts'
 import { editsKey } from './sync/edits.ts'
 import { FakeCloud, memory, queueLock } from './sync/fakecloud.ts'
 import { memoryKeys } from './sync/memory.ts'
+import { OlderFireDial } from './sync/olderfiredial.ts'
 import { parseSyncState, Sync, syncCommandSchema } from './sync.ts'
 import type { Keep } from './sync.ts'
 
@@ -25,6 +27,7 @@ interface Browser {
   sync: Sync
 }
 interface Options {
+  kv?: ReturnType<typeof memory>
   keep?: Keep
   shrink?: Shrink
 }
@@ -34,8 +37,7 @@ function world() {
   const clock = { now: NOW }
   const now = (): number => clock.now
   const cloud = new FakeCloud({ now })
-  const browser = async ({ keep, shrink }: Options = {}): Promise<Browser> => {
-    const kv = memory()
+  const browser = async ({ kv = memory(), keep, shrink }: Options = {}): Promise<Browser> => {
     const store = new Store(kv, queueLock(), () => Promise.resolve(0), now)
     await store.load()
     return { kv, store, sync: new Sync(store, kv, cloud, now, keep, shrink) }
@@ -587,9 +589,109 @@ test('a failing backup before the first sync the new way makes sync wait', async
   assert.deepEqual([state.status, state.problem], ['offline', 'Error: quota'])
   assert.equal(a.kv.data.has('syncKept'), false)
   isFull = false
-  await a.sync.run(true)
+  await a.sync.run(true, true)
   assert.equal(count, 1)
   assert.equal((await a.sync.state()).status, 'ok')
+})
+
+test('a backup the cloud refuses is not made again for ten minutes, unless the user asks', async () => {
+  const MINUTES = 60_000
+  let error = new Error('quota')
+  let count = 0
+  const { clock, browser } = world()
+  const a = await browser({
+    keep: () => {
+      count += 1
+      return Promise.reject(error)
+    }
+  })
+  await add(a.store, 'a')
+  await a.sync.start('Firefox on Windows')
+  await asBefore(a)
+  quiet('error')
+  quiet('warn')
+  const after = async (ms: number, isAsked?: boolean): Promise<[number, string]> => {
+    clock.now += ms
+    await a.sync.run(true, isAsked)
+    return [count, (await a.sync.state()).problem]
+  }
+  assert.deepEqual(await after(0), [1, 'Error: quota'])
+  assert.deepEqual(await after(10 * MINUTES - 1), [1, 'Error: quota'])
+  assert.deepEqual(await after(1), [2, 'Error: quota'])
+  assert.deepEqual(await after(1, true), [3, 'Error: quota'])
+  assert.deepEqual(await after(-5 * MINUTES), [3, 'Error: quota'], 'a clock put back')
+  assert.deepEqual(await after(-6 * MINUTES), [4, 'Error: quota'])
+  // What passes by itself is tried again at once.
+  for (const passing of [new OfflineError('offline'), new SignInError('signin')]) {
+    error = passing
+    const before = count
+    await after(1, true)
+    await after(1)
+    assert.equal(count, before + 2, passing.message)
+  }
+})
+
+test('an update whose first sync breaks off, wherever: what others change after it counts, and nothing comes back', async () => {
+  // Another browser on the old version. a and later change there while this one is closed, and again after its first sync broke off.
+  const brokenOff = async (kind: 'request' | 'write', at: number): Promise<boolean> => {
+    const { clock, cloud, browser } = world()
+    const now = (): number => clock.now
+    const title = (site: string, text: string) => (doc: Doc) => {
+      const spark = doc.sparks.find(({ url }) => url === `https://${site}.example/`) ?? assert.fail(site)
+      spark.title = toLabel(text)
+    }
+    const adding = (site: string) => (doc: Doc) => void allocSpark(doc, { title: toLabel(site), url: SparkUrl.parse(`https://${site}.example/`), thumb: null })
+    const kv = memory()
+    const [other, was] = [new OlderFireDial(cloud, { now }), new OlderFireDial(cloud, { now, kv })]
+    for (const site of ['a', 'b', 'c']) await other.change(adding(site))
+    await other.run()
+    await was.run()
+    await was.change(title('c', 'mine'))
+    await other.change(title('a', 'first'))
+    await other.change(adding('later'))
+    clock.now += 5000
+    await other.run()
+
+    const { version } = z.object({ version: z.number() }).parse(kv.data.get('sync'))
+    await kv.set({ sync: { ...parseSyncState({}), on: true, status: 'ok', version } })
+    let left = at
+    let isBroken = false
+    const breaks = (): boolean => {
+      isBroken ||= left-- <= 0
+      return isBroken
+    }
+    const [set, remove] = [kv.set.bind(kv), kv.remove.bind(kv)]
+    if (kind === 'request') cloud.fails = () => (breaks() ? 'before' : null)
+    else {
+      // Closed: no write arrives any more, and nothing goes on.
+      const until = (write: () => Promise<void>): Promise<void> => (breaks() ? new Promise(() => undefined) : write())
+      kv.set = (items) => until(() => set(items))
+      kv.remove = (keys) => until(() => remove(keys))
+    }
+    clock.now += 5000
+    const first = (await browser({ kv })).sync.run(true)
+    await (kind === 'request' ? first : Promise.race([first, new Promise((done) => setTimeout(done, 40))]))
+    Object.assign(kv, { set, remove })
+    cloud.fails = null
+
+    clock.now += 5000
+    await other.look()
+    await other.change(title('a', 'second'))
+    await other.change((doc) => void (doc.sparks = doc.sparks.filter(({ url }) => url !== 'https://later.example/')))
+    await other.run()
+    clock.now += 120_000
+    const again = await browser({ kv })
+    await again.sync.run(true)
+    await other.run()
+    assert.deepEqual([titles(again).toSorted(), await other.titles()], Array(2).fill(['b', 'mine', 'second']), `${kind} ${at}`)
+    return isBroken
+  }
+  quiet('warn')
+  for (const kind of ['request', 'write'] as const) {
+    let at = 0
+    while (await brokenOff(kind, at)) at += 1
+    assert.ok(at > 5, `${kind}: ${at}`)
+  }
 })
 
 test('a backup too large to make does not hold up the first sync the new way', async () => {
