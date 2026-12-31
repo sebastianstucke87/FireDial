@@ -1065,12 +1065,23 @@ input::placeholder {
   color: var(--text);
   text-decoration: none;
   transition: transform 0.15s;
-  content-visibility: auto; /* thousands of them: those out of sight are neither laid out nor painted */
-  contain-intrinsic-size: auto 72px;
 }
 
 .Sparks .Spark:hover {
   transform: translateY(-2px);
+}
+
+/* thousands of sparks: those out of sight are neither laid out nor painted, and are as high as the
+   first one, which always is (see tiles.ts). Not one with a drop marker, drawn outside it, and not in
+   Duplicates, whose sparks differ in height */
+.Sparks > a.Spark ~ a.Spark:not(.Spark--drop, .Spark--dropAfter) {
+  content-visibility: auto;
+  contain-intrinsic-size: var(--tile-height, 72px);
+}
+
+/* the one measured: not stretched to the height the others of its row, out of sight, still have */
+.Sparks > a.Spark:first-of-type {
+  align-self: start;
 }
 
 .Thumb {

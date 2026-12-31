@@ -208,3 +208,17 @@ test('every view has an icon', () => {
   const { builtIn, labels } = lists.listing(doc)
   assert.deepEqual([...builtIn, own, ...labels.slice(0, 1)].map(iconOfView), ['grid', 'copy', 'none', 'globe-off', 'tag-off', 'sidebar', 'tag'])
 })
+
+test('the sparks of a view are worked out once for each doc', () => {
+  const lists = new Lists()
+  const doc = sample()
+  const web = allocView(doc, label('web'))
+  const shown = (of: Doc, view: View): string[] => lists.members(of, view).map((spark) => spark.title)
+  const members = lists.members(doc, web)
+  assert.deepEqual(shown(doc, web), ['f', 'e', 'a'])
+  assert.equal(lists.members(doc, web), members, 'kept')
+  const edited: View = { ...web, rule: { ...web.rule, strict: true, include: [label('news')] } }
+  assert.deepEqual(shown(doc, edited), ['e'], 'the filter being edited is another view')
+  assert.deepEqual(shown(doc, web), ['f', 'e', 'a'])
+  assert.deepEqual(shown({ ...doc, sparks: doc.sparks.slice(1) }, web), ['e', 'a'], 'a new doc')
+})
