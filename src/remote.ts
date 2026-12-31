@@ -19,12 +19,17 @@ export function checksFile(): string {
 export function thumbName(id: ThumbId): string {
   return `${thumbPrefix()}${id}`
 }
-export function smallPrefix(): string {
-  return 'small-'
+// The previews once more, small ones for the phone, those of some 20 sparks to a file: each file takes the cloud about a
+// second. first: the oldest of these sparks.
+export function previewsPrefix(): string {
+  return 'previews-'
 }
-// The previews once more, small ones for the phone, 25 sparks to a file: each file takes the cloud about a second.
+export function previewsName(first: SparkId): string {
+  return `${previewsPrefix()}${first}.json`
+}
+// Where an older FireDial puts them: only read, never written nor removed, or two browsers would undo each other's files.
 export function smallName(id: SparkId): string {
-  return `${smallPrefix()}${Math.floor(id / 25)}.json`
+  return `small-${Math.floor(id / 25)}.json`
 }
 
 export const StoredDoc = z.record(z.string(), z.unknown())
