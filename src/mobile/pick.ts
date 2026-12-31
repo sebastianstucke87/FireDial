@@ -3,7 +3,7 @@
 
 import * as z from 'zod/mini'
 
-import { entryOf, iconOfView, Lists } from '../lists.ts'
+import { iconOfView, isToTidy, Lists } from '../lists.ts'
 import { ViewId } from '../model.ts'
 import type { Doc, Spark, View } from '../model.ts'
 import { finds, noSearch } from '../search.ts'
@@ -24,13 +24,6 @@ export interface Group {
 
 function pickSchema() {
   return z.object({ copy: z.string(), id: ViewId })
-}
-
-// Duplicates and Empty are there to tidy up, which the phone can't, and what's offline each browser
-// finds out for itself: it isn't synced.
-function isForPhone(view: View): boolean {
-  const entry = entryOf(view.id)
-  return entry === undefined || entry === 'unlabeled'
 }
 
 export class Picker {
@@ -75,9 +68,7 @@ export class Picker {
   // What the page says when nothing is found.
   emptyWords(doc: Doc, text: string): string {
     if (!doc.sparks.length) return 'No sparks'
-    if (text) return 'No matches'
-    const open = this.open(doc)
-    return open && entryOf(open.id) ? 'No unlabeled sparks' : 'No sparks'
+    return text ? 'No matches' : 'No sparks'
   }
 
   // One that's gone leads to the first, as in FireDial: All, unless it's hidden. The pick stays kept,
@@ -89,6 +80,6 @@ export class Picker {
 
   private listed(doc: Doc): { views: View[]; labels: View[] } {
     const { builtIn, own, labels } = this.lists.listing(doc)
-    return { views: [...builtIn, ...own].filter(isForPhone), labels }
+    return { views: [...builtIn, ...own].filter((view) => !isToTidy(view)), labels }
   }
 }

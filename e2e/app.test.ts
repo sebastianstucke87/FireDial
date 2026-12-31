@@ -225,6 +225,7 @@ test('the sidebar is called Settings, with an icon and a title per section', asy
   assert.deepEqual(labels, [
     'Counts',
     'Labels',
+    'Built-in views',
     'All',
     'Duplicates',
     'Empty',
@@ -373,7 +374,7 @@ test('the spark modal has sections like the sidebar, and says Add for a new spar
   await edit()
   await js("document.querySelector('#sparks .EditSpark').click()")
   await until('Edit', async () => (await openDialogs()).join() === 'Edit spark')
-  assert.deepEqual(await buttons(), ['Cancel', 'Save'])
+  assert.deepEqual(await buttons(), ['Cancel', 'Delete', 'Save'])
   const apart = await js<number[]>(`
     const [above, actions, dialog] = ['#sparkModal .Modal__body', '#sparkModal .Modal__actions', '#sparkModal'].map((selector) => document.querySelector(selector).getBoundingClientRect())
     return [actions.top - above.bottom, dialog.bottom - actions.bottom].map(Math.round)`)
@@ -732,7 +733,7 @@ test("what's built in can only be opened", async () => {
 test('at the end of a long group, the last row clears the bars by the same 20 px they keep from the edge', async () => {
   await home()
   await edit()
-  await driver.manage().window().setRect({ width: 1400, height: 400 })
+  await driver.manage().window().setRect({ width: 1400, height: 600 })
   await js(`
     const sparks = document.querySelector('#sparks')
     sparks.style.gridTemplateColumns = '1fr' // a long group, whatever this one holds

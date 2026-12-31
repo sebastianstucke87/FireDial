@@ -171,7 +171,8 @@ test('the first sync of many previews shows how far it is', async () => {
   cloud.held = []
   await real(GOOGLE)
   await until('the card', () => visible('#syncCard'))
-  await is('its text', () => texts('#syncCardText'), ['Syncing 0%'])
+  await is('its text', () => texts('#syncCardText'), ['Syncing'])
+  assert.equal(await js("return document.querySelector('#syncCard progress').hasAttribute('value')"), false, 'a running bar')
   assert.equal(await status(), 'Syncing…')
   await until('previews on their way', () => Promise.resolve((cloud.held?.length ?? 0) > 1))
   // One after the other: the card moves at most every 250 ms.
@@ -208,7 +209,7 @@ for (const { name, button } of [
   test(`${name} and this browser have sparks: the question says where each side's come from and what goes`, async () => {
     await ask()
     assert.deepEqual(await texts('#syncModal .SyncOption b'), [`From ${name}`, 'From this browser'])
-    assert.deepEqual(await texts('#syncModal .SyncOption small'), ['Chrome on macOS · 5 min ago · 2 sparks', '3 sparks'])
+    assert.deepEqual(await texts('#syncModal .SyncOption small'), ['2 sparks · Chrome on macOS · 5 min ago', '3 sparks'])
     assert.deepEqual(await texts('#syncOutcome'), ['Replaces the views, labels, settings and 3 sparks in this browser.'])
     await inDialog('[value=local]')
     assert.deepEqual(await texts('#syncOutcome'), [`Replaces the views, labels, settings and 2 sparks on ${name} and in your other browsers.`])

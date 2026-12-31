@@ -12,22 +12,18 @@ import { barStart } from './bar.ts'
 import { main } from './box.ts'
 import { renderHistory } from './done.ts'
 import { renderBar } from './marking.ts'
-import { applySetting, changePrefs, columnsInput, columnsOut, customInput, densityInput, densityOut, isBlank } from './options.ts'
+import { applySetting, changePrefs, columnsInput, columnsOut, customInput, densityInput, densityOut, isBlank, SHOWN } from './options.ts'
 import { grid } from './sidebar.ts'
-import { darkScheme, DENSITIES, isOnEntry, state, store } from './state.ts'
+import { darkScheme, DENSITIES, isOnEntry, low, state, store } from './state.ts'
 
 function settingValue(prefs: Prefs, name: string | undefined): string {
-  if (name === 'titles') return prefs.showTitle ? 'on' : 'off'
+  const shown = SHOWN.get(name ?? '')
+  if (shown) return prefs[shown] ? 'on' : 'off'
   if (name === 'previews') return prefs.showIcons ? 'icon' : 'shot'
-  if (name === 'counts') return prefs.showCounts ? 'on' : 'off'
   if (name === 'theme') return prefs.theme
   if (name === 'color') return prefs.color
   if (name === 'labels') return prefs.showLabels ? prefs.labelColor : 'hide'
-  if (name === 'all') return prefs.showAll ? 'on' : 'off'
-  if (name === 'show-duplicates') return prefs.showDuplicates ? 'on' : 'off'
-  if (name === 'show-offline') return prefs.showOffline ? 'on' : 'off'
-  if (name === 'show-empty') return prefs.showEmpty ? 'on' : 'off'
-  if (name === 'show-unlabeled') return prefs.showUnlabeled ? 'on' : 'off'
+  if (name === 'built-in') return prefs.builtInIcons ? 'icons' : 'names'
   if (name === 'duplicates') return prefs.mergeDuplicates ? 'merge' : 'allow'
   return prefs.layout
 }
@@ -73,6 +69,9 @@ export function applyLayout(): void {
       button.disabled = keepsRows() || isBlank(prefs, name, button.dataset['value'])
 }
 
+// The built-in views without their names: as set, and in a low window, where they'd leave no room for the list.
+export const showsIcons = (): boolean => store.doc.prefs.builtInIcons || low.matches
+
 export function applyPrefs(): void {
   const root = document.documentElement
   const { prefs } = store.doc
@@ -82,6 +81,7 @@ export function applyPrefs(): void {
   root.style.setProperty('--custom', prefs.customColor)
   applyAccent(accentOf(prefs))
   root.dataset['counts'] = prefs.showCounts ? 'on' : 'off'
+  root.dataset['builtIn'] = showsIcons() ? 'icons' : 'names'
   root.dataset['labels'] = prefs.showLabels ? 'on' : 'off'
   root.dataset['labelColor'] = prefs.labelColor
   applyDensity(prefs.density)

@@ -21,12 +21,12 @@
   --accent-soft: color-mix(in srgb, var(--accent-mark) 13%, var(--surface));
   --columns: 5;
   --gap: 18px;
-  --first-row: 140px;
+  --first-row: clamp(92px, 100vh - 460px, 140px); /* a low window has less space above, and a smaller logo */
   --row: 40px; /* a view, a label or a built-in entry */
   --row-gap: 2px; /* between them, and in lists to choose from */
   --side: 16px; /* from a column's line to its rows: the sidebar's and the page's */
   --rail: 236px;
-  --part: min(calc(84px / 63), calc((var(--rail) - 1px) / 235)); /* of the logo, see .Rail */
+  --part: min(calc(84px / 63), calc((var(--rail) - 1px) / 235), calc((var(--first-row) - 44px) / 63)); /* of the logo, see .Rail */
   --slot: 18px; /* the icons' column in the sidebar: one line for every name */
   --name-at: calc(12px + var(--slot) + 8px); /* where the names start in their rows */
   --options: 360px;
@@ -168,6 +168,7 @@ select {
   display: grid;
   grid-template-columns: var(--rail) minmax(0, 1fr);
   height: 100vh;
+  overflow: clip; /* so low that not even the page's paddings fit: no second scrollbar */
 }
 
 .App--options {
@@ -569,6 +570,29 @@ input::placeholder {
   min-width: 0;
   min-height: 0;
   container: content / inline-size;
+}
+
+/* their icons alone, side by side; the name fills the row for the click and says it as a tooltip */
+[data-built-in='icons'] .Entries {
+  flex-direction: row;
+  gap: 4px;
+
+  .Row {
+    flex: 0 1 calc((100% - 16px) / 5);
+    justify-content: center;
+    width: auto;
+    padding: 0;
+  }
+
+  .Name {
+    position: absolute;
+    inset: 0;
+    font-size: 0;
+  }
+
+  small {
+    display: none;
+  }
 }
 
 /* the bar in the middle of the space above --first-row; below it, .Main's padding comes on top.
@@ -2190,7 +2214,7 @@ body:has(#trash:is(:hover, :focus-visible, .BarButton--over)) .Doomed {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: calc(var(--first-row) - 63px - 21px - 12px) 20px 12px;
+  padding: max(12px, calc(var(--first-row) - 63px - 21px - 12px)) 20px 12px;
 }
 
 .Options h2 {
@@ -3438,8 +3462,8 @@ kbd {
   }
 }
 
-/* too narrow for the rail: a read-only view with the groups in a dropdown */
-@media (width <= 700px) {
+/* too narrow or too low for the rail: a read-only view with the groups in a dropdown */
+@media (width <= 700px), (height <= 440px) {
   .App {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -3481,6 +3505,43 @@ kbd {
 
   .Main {
     padding-inline: 12px var(--scrollbar);
+  }
+}
+
+/* low, but wide: the logo stays where it is */
+@media (width >= 701px) and (height <= 440px) {
+  .Rail {
+    display: flex;
+    position: fixed;
+    z-index: 6;
+    inset: 0 auto auto 0;
+    width: var(--rail);
+    height: var(--first-row);
+    border: 0;
+    pointer-events: none;
+  }
+
+  .Rail > :not(.RailHead) {
+    display: none;
+  }
+
+  .App .Top {
+    grid-template-columns: minmax(var(--rail), 1fr) clamp(150px, 20vw, 260px) minmax(0, 600px) minmax(12px, 1fr);
+    padding: calc((var(--first-row) - 44px) / 2) 0 calc((var(--first-row) - 44px) / 2 - 20px);
+  }
+
+  .ViewPick {
+    grid-column: 2;
+  }
+
+  .Top .SearchWrap {
+    grid-column: 3;
+  }
+}
+
+@media (height <= 440px) {
+  .Main {
+    padding-bottom: 20px; /* no bars to scroll clear of */
   }
 }
 

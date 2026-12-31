@@ -63,6 +63,13 @@ runRules('built-in.md', {
         await driver.manage().window().setRect({ width: 600, height: 900 })
         await until('narrow', () => js("return matchMedia('(max-width: 700px)').matches"))
       }
+    ],
+    [
+      'the window is low',
+      async () => {
+        await driver.manage().window().setRect({ width: 1400, height: 450 })
+        await until('low', () => js("return matchMedia('(max-height: 440px)').matches"))
+      }
     ]
   ],
   do: [

@@ -118,4 +118,5 @@ The page of `gone` is gone, all others are there.
 | B40  | the sparks are only `Alpha`                    | open `Unlabeled`  | the page says `No unlabeled sparks`; `Label all` is off        |
 | B41  | the sparks are only `Alpha`; `Offline` is open | check the sparks  | the page says `No offline sparks`                              |
 | B42  | `Mine` is open; the window is narrow           |                   | the page says `No sparks`                                      |
+| B64  | `Mine` is open; the window is low              |                   | the page says `No sparks`                                      |
 | B43  | `Unlabeled` is open                            | search for `zzz`  | the page says `No matches`                                     |

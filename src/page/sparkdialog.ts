@@ -4,6 +4,7 @@ import { allSites } from '../browser/index.ts'
 import { hostOf } from '../contents.ts'
 import { originOf } from '../icons.ts'
 import { blobToDataUrl, isStoredImage, readImage, siteAccess } from '../images.ts'
+import { nothingElse } from '../marks.ts'
 import { allocSpark, knownLabels, LabelName, labelProblem, LimitError, LIMITS, newThumbId, normalizeUrl, toLabel, toSparkUrl, viewsOfLabel } from '../model.ts'
 import type { Spark, SparkId, View } from '../model.ts'
 import { hasLabel } from '../search.ts'
@@ -17,7 +18,7 @@ import { capturePage } from './captures.ts'
 import { change } from './changes.ts'
 import { tiles } from './marking.ts'
 import { chipStyle } from './sidebar.ts'
-import { urlProblem } from './sparks.ts'
+import { deleteItems, urlProblem } from './sparks.ts'
 import { byLabel, listing, notify, pageLabel, readFile, shrinkImage, sparkIdOf, store, thumbs } from './state.ts'
 import { loadThumbs, thumbBox, thumbOf } from './tiles.ts'
 import { labelCount } from './viewdialog.ts'
@@ -57,6 +58,7 @@ const fieldOf = (input: HTMLInputElement): HTMLElement => {
   return node
 }
 const clearThumb = $('[data-action="clear-thumb"]', HTMLButtonElement, sparkForm)
+const deleteButton = html('#sparkDelete', sparkForm)
 const refreshThumb = $('[data-action="refresh-thumb"]', HTMLButtonElement, sparkForm)
 const sparkLabelError = html('#sparkLabelError')
 const tooMany = (): boolean => sparkPick.picked.include.length > LIMITS.labelsPerSpark
@@ -162,16 +164,24 @@ async function loadDraftLink(): Promise<void> {
   }
 }
 
-// label: what a new spark starts with.
-export async function openSparkModal(spark?: Spark): Promise<void> {
-  const label = pageLabel()
+let edited: SparkId | null = null // none: it's a new one
+
+function fillFields(spark: Spark | undefined): void {
+  edited = spark?.id ?? null
   sparkModal.title = spark ? 'Edit spark' : 'Add spark'
   html('#sparkSave', sparkForm).textContent = spark ? 'Save' : 'Add'
+  deleteButton.hidden = !spark
   titleField.value = spark?.title ?? ''
   urlField.value = spark?.url ?? ''
   urlBefore = urlField.value
   markTitle(null)
   markUrl(null)
+}
+
+// label: what a new spark starts with.
+export async function openSparkModal(spark?: Spark): Promise<void> {
+  const label = pageLabel()
+  fillFields(spark)
   if (spark) await loadThumbs([spark])
   const srcBefore = spark ? thumbOf(spark) : ''
   draftSrc = srcBefore
@@ -192,19 +202,19 @@ export async function openSparkModal(spark?: Spark): Promise<void> {
   const thumb = src === srcBefore ? (spark?.thumb ?? null) : newThumb
   if (newThumb) thumbs.set(newThumb, src)
   const labels = [...sparkPick.picked.include]
-  let edited: SparkId | undefined // merging duplicates: this one keeps the name just given
+  let kept: SparkId | undefined // merging duplicates: this one keeps the name just given
   await change(
     (doc) => {
       const target = doc.sparks.find((item) => item.id === spark?.id)
       if (target) Object.assign(target, { title, url, thumb, labels })
-      edited = (target ?? allocSpark(doc, { title, url, thumb, labels })).id
+      kept = (target ?? allocSpark(doc, { title, url, thumb, labels })).id
       return undefined
     },
-    { ...(newThumb ? { thumbs: { [newThumb]: src } } : {}), keep: () => edited }
+    { ...(newThumb ? { thumbs: { [newThumb]: src } } : {}), keep: () => kept }
   )
   if (document.activeElement === document.body)
     tiles()
-      .find((tile) => sparkIdOf(tile) === edited)
+      .find((tile) => sparkIdOf(tile) === kept)
       ?.focus({ preventScroll: true })
 }
 
@@ -247,6 +257,10 @@ export function setUpSparkdialog(): void {
     markUrl(badUrl)
     if (badTitle === null) urlField.focus()
     else titleField.focus()
+  })
+  deleteButton.addEventListener('click', () => {
+    sparkModal.close()
+    if (edited !== null) void deleteItems(nothingElse({ sparks: [edited] }))
   })
   // Only title and URL change the preview: redrawing it for other fields makes the image flash.
   sparkForm.addEventListener('input', (event) => {

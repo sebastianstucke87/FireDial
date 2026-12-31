@@ -2,7 +2,8 @@
 
 import { allSites } from '../browser/index.ts'
 import { originOf } from '../icons.ts'
-import { newThumbId, percent, plural } from '../model.ts'
+import { newThumbId, plural } from '../model.ts'
+import { percent } from '../said.ts'
 import type { Spark, SparkId, ThumbId } from '../model.ts'
 import { checkUrl, isCheckable, isErrorPage } from '../offline.ts'
 import { $, html } from '../ui/dom.ts'

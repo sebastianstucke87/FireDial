@@ -7,6 +7,7 @@ import { addScrollbar } from './scrollbar.ts'
 
 const EDGE = 16 // px kept free at the window's edge
 const MAX_HEIGHT = 0.6 // of the window
+const LOW = 360 // px: in a low window the list may take this much, as far as there is room
 
 function iconAs(part: string, name: string): SVGSVGElement {
   const svg = icon(name)
@@ -128,7 +129,7 @@ abstract class Flyout {
       width: `${box.width}px`,
       top: up ? 'auto' : `${box.bottom - line}px`,
       bottom: up ? `${innerHeight - box.top - line}px` : 'auto',
-      maxHeight: `${Math.min(innerHeight * MAX_HEIGHT, up ? above : below)}px`
+      maxHeight: `${Math.min(Math.max(innerHeight * MAX_HEIGHT, LOW), up ? above : below)}px`
     })
   }
 
@@ -206,6 +207,11 @@ export class Dropdown extends Flyout {
           )
         : parts.flatMap(optionsOf))
     )
+  }
+
+  // Another icon before the text.
+  set lead(name: string) {
+    this.button.querySelector('.Dropdown__lead use')?.setAttribute('href', `#i-${name}`)
   }
 
   // Off, it stays in its place and still says its choice.

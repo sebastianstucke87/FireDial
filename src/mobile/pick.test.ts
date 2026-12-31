@@ -52,7 +52,7 @@ test('the views, the built-in ones first, and the labels, each with its icon', (
   assert.deepEqual(
     choices.map((group) => [group.name, ...group.choices.map(({ name, icon, isPicked }) => [name, icon, isPicked])]),
     [
-      ['Views', ['All', 'grid', true], ['Unlabeled', 'tag-off', false], ['zoo', 'sidebar', false], ['Attic', 'sidebar', false]],
+      ['Views', ['All', 'grid', true], ['zoo', 'sidebar', false], ['Attic', 'sidebar', false]],
       ['Labels', ['Attic', 'tag', false], ['web', 'tag', false], ['zoo', 'tag', false]]
     ]
   )
@@ -62,13 +62,13 @@ test('the views, the built-in ones first, and the labels, each with its icon', (
 
 test('they are sorted and hidden as in the sidebar; without labels there is one group', () => {
   const doc = sample()
-  Object.assign(doc.prefs, { viewSort: 'name', labelListSort: 'manual', showUnlabeled: false })
+  Object.assign(doc.prefs, { viewSort: 'name', labelListSort: 'manual' })
   doc.arranged = [label('zoo'), label('web'), label('Attic')]
   assert.deepEqual(names(new Picker(keeper(), 'one'), doc), [
     ['Views', 'All', 'Attic', 'zoo'],
     ['Labels', 'zoo', 'web', 'Attic']
   ])
-  assert.deepEqual(names(new Picker(keeper(), 'one'), emptyDoc()), [['Views', 'All', 'Unlabeled']])
+  assert.deepEqual(names(new Picker(keeper(), 'one'), emptyDoc()), [['Views', 'All']])
 })
 
 test('a view shows its sparks in its own sort, the labels in the one they share', () => {
@@ -84,7 +84,6 @@ test('a view shows its sparks in its own sort, the labels in the one they share'
   for (const view of doc.views) if (view.title === 'zoo') view.order.reverse()
   assert.equal(found('zoo'), 'dc')
   assert.equal(found('Attic'), '')
-  assert.equal(found('Unlabeled'), 'b')
   doc.prefs.labelSort = 'date'
   assert.equal(found('web', 1), 'dac')
   doc.prefs.labelSort = 'address'
@@ -95,7 +94,7 @@ test('a view shows its sparks in its own sort, the labels in the one they share'
 test('a search finds the sparks of all views, by name', () => {
   const doc = sample()
   const picker = new Picker(keeper(), 'one')
-  picker.pick(idOf(doc, 'Unlabeled'))
+  picker.pick(idOf(doc, 'Attic'))
   assert.equal(titles(picker.found(doc, 'WEB')), 'acd')
   assert.equal(titles(picker.found(doc, 'two.example')), 'b')
   assert.equal(titles(picker.found(doc, 'zzz')), '')
@@ -123,22 +122,27 @@ test('an update keeps the pick; one that is gone leads to the first view, until 
   const without = { ...doc, views: doc.views.filter((view) => view.title !== 'zoo') }
   assert.deepEqual(picked(picker, without), ['All'])
   assert.equal(titles(picker.found(without, '')), 'cabd')
-  const hidden = { ...without, prefs: { ...doc.prefs, showAll: false, showUnlabeled: false } }
+  const hidden = { ...without, prefs: { ...doc.prefs, showAll: false } }
   assert.deepEqual(picked(picker, hidden), ['Attic'])
   assert.deepEqual(picked(picker, doc), ['zoo'])
 })
 
-test('views the phone does not list are not opened either', () => {
+test('what is there to tidy up is not listed on the phone, and not opened either', () => {
   const doc = sample()
   const picker = new Picker(keeper(), 'one')
-  const offline = new Lists().of(doc).entries.find((view) => view.title === 'Offline') ?? assert.fail()
-  picker.pick(offline.id)
-  assert.deepEqual(picked(picker, doc), ['All'])
+  const { entries } = new Lists().of(doc)
+  assert.deepEqual(
+    entries.map((view) => view.title),
+    ['Duplicates', 'Empty', 'Offline', 'Unlabeled']
+  )
+  for (const { id } of entries) {
+    picker.pick(id)
+    assert.deepEqual(picked(picker, doc), ['All'])
+  }
 })
 
 test('without any view, all sparks are there', () => {
   const doc = { ...sample(), views: [] }
-  doc.prefs.showUnlabeled = false
   const picker = new Picker(keeper(), 'one')
   assert.deepEqual(names(picker, doc)[0], ['Views'])
   assert.equal(titles(picker.found(doc, '')), 'cabd')
@@ -152,8 +156,6 @@ test('what the page says without a spark', () => {
   assert.equal(picker.emptyWords(doc, 'zzz'), 'No matches')
   picker.pick(idOf(doc, 'Attic'))
   assert.equal(picker.emptyWords(doc, ''), 'No sparks')
-  picker.pick(idOf(doc, 'Unlabeled'))
-  assert.equal(picker.emptyWords(doc, ''), 'No unlabeled sparks')
   assert.equal(picker.emptyWords(doc, 'zzz'), 'No matches')
   assert.equal(picker.emptyWords(emptyDoc(), 'zzz'), 'No sparks')
 })

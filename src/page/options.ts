@@ -14,7 +14,7 @@ import { applyColumns, applyDensity, applyRailWidth, applyPrefs, railWidth, rail
 import { setEditing } from './marking.ts'
 import { sortPick, viewPick } from './sidebar.ts'
 import { confirm } from './start.ts'
-import { darkScheme, errorText, narrow, notify, state, store, WIDTH_STEP } from './state.ts'
+import { darkScheme, errorText, low, narrow, notify, state, store, WIDTH_STEP } from './state.ts'
 import { render } from './tiles.ts'
 import { autoBackup } from './transfer.ts'
 
@@ -48,10 +48,21 @@ export function isBlank(prefs: Prefs, name: string | undefined, value: string | 
   return false
 }
 
+// The settings that only show or hide something, by their name in the page.
+export const SHOWN: ReadonlyMap<string, 'showTitle' | 'showCounts' | 'showAll' | 'showDuplicates' | 'showOffline' | 'showEmpty' | 'showUnlabeled'> = new Map([
+  ['titles', 'showTitle'],
+  ['counts', 'showCounts'],
+  ['all', 'showAll'],
+  ['show-duplicates', 'showDuplicates'],
+  ['show-offline', 'showOffline'],
+  ['show-empty', 'showEmpty'],
+  ['show-unlabeled', 'showUnlabeled']
+] as const)
+
 export function applySetting(prefs: Prefs, name: string, value: string): void {
-  if (name === 'titles') prefs.showTitle = value === 'on'
+  const shown = SHOWN.get(name)
+  if (shown) prefs[shown] = value === 'on'
   else if (name === 'previews') prefs.showIcons = value === 'icon'
-  else if (name === 'counts') prefs.showCounts = value === 'on'
   else if (name === 'theme' && isTheme(value)) prefs.theme = value
   else if (name === 'color' && isColor(value)) prefs.color = value
   else if (name === 'layout' && isLayout(value)) prefs.layout = value
@@ -59,11 +70,7 @@ export function applySetting(prefs: Prefs, name: string, value: string): void {
   else if (name === 'labels' && isLabelColor(value)) {
     prefs.showLabels = true
     prefs.labelColor = value
-  } else if (name === 'all') prefs.showAll = value === 'on'
-  else if (name === 'show-duplicates') prefs.showDuplicates = value === 'on'
-  else if (name === 'show-offline') prefs.showOffline = value === 'on'
-  else if (name === 'show-empty') prefs.showEmpty = value === 'on'
-  else if (name === 'show-unlabeled') prefs.showUnlabeled = value === 'on'
+  } else if (name === 'built-in') prefs.builtInIcons = value === 'icons'
   else if (name === 'duplicates') prefs.mergeDuplicates = value === 'merge'
   if ((prefs.layout === 'list' || prefs.layout === 'rows') && !prefs.showTitle && !prefs.showLabels) prefs.showTitle = true // into the list with both hidden
 }
@@ -164,4 +171,8 @@ export function setUpOptions(): void {
     if (event.key === 'Enter') customInput.blur()
   })
   narrow.addEventListener('change', applyNarrow)
+  low.addEventListener('change', () => {
+    settle()
+    void render()
+  })
 }

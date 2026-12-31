@@ -3,7 +3,7 @@ import { test, vi } from 'vitest'
 
 import { allocSpark, allocView, emptyDoc, LabelName, SparkUrl, toLabel } from './model.ts'
 import type { Doc, SparkId, View } from './model.ts'
-import { deletedText, deleteQuestion, mergedText, mergeQuestion, viewsMergedText } from './said.ts'
+import { deletedText, deleteQuestion, mergedText, mergeQuestion, percent, viewsMergedText } from './said.ts'
 import type { Sentence } from './ui/usertext.ts'
 
 // A block of the page's, here in brackets.
@@ -85,4 +85,11 @@ test('what was merged is said with what is left of it', () => {
   assert.equal(viewsMergedText(2, 0), '2 merged')
   assert.equal(viewsMergedText(2, 1), '2 merged, 1 excluded label dropped')
   assert.equal(viewsMergedText(3, 2), '3 merged, 2 excluded labels dropped')
+})
+
+test('a progress text is in whole percent, rounded down, and without a total just what is going on', () => {
+  assert.equal(percent('Syncing', 1, 3), 'Syncing 33%')
+  assert.equal(percent('Deleting', 199, 200), 'Deleting 99%')
+  assert.equal(percent('Importing', 5, 5), 'Importing 100%')
+  assert.equal(percent('Deleting', 0, 0), 'Deleting')
 })

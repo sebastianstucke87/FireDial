@@ -1,9 +1,15 @@
-// What deleting and merging ask before, and say after.
+// What deleting and merging ask before, and say after, and what a progress bar says.
 
 import { isOnePage, plural, shows } from './model.ts'
 import type { Spark, SparkId, View } from './model.ts'
 import { userText } from './ui/usertext.ts'
 import type { Sentence } from './ui/usertext.ts'
+
+// "Syncing 42%", rounded down so 100% means done. Without a total yet,
+// just what is going on.
+export function percent(doing: string, done: number, total: number): string {
+  return total ? `${doing} ${Math.floor((done / total) * 100)}%` : doing
+}
 
 export interface DeleteQuestion {
   title: string

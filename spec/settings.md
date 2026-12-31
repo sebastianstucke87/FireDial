@@ -43,6 +43,9 @@ button of the question has the same name.
 | T44  | Edit is on | pick `Mono` for `Labels`; reload; turn Edit on                             | the labels on the sparks have one color, not the accent; `Labels` shows `Mono` |
 | T45  | Edit is on | pick `Solid` for `Labels`; reload; turn Edit on                            | the labels on the sparks have the accent color; `Labels` shows `Solid`         |
 | T46  | Edit is on | pick `Hide` for `Labels`; pick `Colorful` for `Labels`                     | the labels on the sparks differ in color; `Labels` shows `Colorful`            |
+| T68  | Edit is on | pick `Icons` for `Built-in views`; reload; turn Edit on                    | the built-in views show only their icons; `Built-in views` shows `Icons`       |
+| T69  | Edit is on | pick `Icons` for `Built-in views`; pick `Names` for `Built-in views`       | the built-in views show their names; `Built-in views` shows `Names`            |
+| T70  | Edit is on | pick `Icons` for `Built-in views`; undo                                    | the built-in views show their names; `Built-in views` shows `Names`            |
 
 ## Sparks
 
