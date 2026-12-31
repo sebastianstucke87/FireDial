@@ -56,7 +56,7 @@ const actions: Readonly<Record<string, (event: Event) => void>> = {
   'ask-reset-settings': () => void askThen(acrossBrowsers(RESET_SETTINGS), resetSettings),
   'allow-sites': () => void askIconAccess().then(showSiteAccess),
   'ask-start-over': () => void askThen(acrossBrowsers(START_OVER), startOver),
-  'load-examples': () => void loadExamples(false),
+  'load-examples': () => void loadExamples(),
   'filter-view': () => {
     pressBeside()
   },
@@ -84,7 +84,7 @@ function keyFocus(focused: Element | null, tile: HTMLElement | null): KeyFocus {
   }
   if (!tile) return { on: 'other' }
   return {
-    on: tile.matches('.AddSpark') ? 'addTile' : tile.matches('.ViewTile') ? 'viewTile' : 'spark',
+    on: tile.matches('.AddSpark:not(.GetStarted)') ? 'addTile' : tile.matches('.ViewTile') ? 'viewTile' : 'spark',
     itself: tile === focused,
     link: tile.hasAttribute('href'),
     get spark() {
@@ -169,7 +169,7 @@ export function setUpInput(): void {
       return
     }
 
-    const add = closest(event, '#sparks .AddSpark')
+    const add = closest(event, '#sparks .AddSpark:not(.GetStarted)')
     if (add) {
       openAddTile(add)
       return

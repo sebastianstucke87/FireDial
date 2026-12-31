@@ -117,26 +117,12 @@ const removeAccess = (): Promise<unknown> =>
 
 const labelsKept = async (): Promise<string[]> => (await page.stored<string[] | undefined>('labels')) ?? []
 
-// The welcome comes up by itself; the tests that follow don't want it.
-async function welcome(seed: page.Seed): Promise<void> {
-  await page.seed(seed)
-  await driver.executeAsyncScript("const done = arguments[0]; browser.storage.local.remove('welcomeOff').then(() => done())")
-  try {
-    await page.home()
-    await until('the welcome', () => js("return document.querySelector('#welcomeModal').open"))
-  } finally {
-    await driver.executeAsyncScript('const done = arguments[0]; browser.storage.local.set({ welcomeOff: true }).then(() => done())')
-  }
-}
-
 runRules('settings.md', {
   seed: { previews: true },
   given: [
     ['there is no view of your own', () => page.seed({ sparks: [['Alpha', 'alpha', 'news']] })],
     ['without site access', removeAccess],
     ['there is nothing', () => page.seed({ sparks: [] })],
-    [`the welcome shows over the view ${NAME} and no spark`, (view = '') => welcome({ sparks: [], views: [view] })],
-    ['the welcome shows with nothing there', () => welcome({ sparks: [] })],
     [
       'with site access',
       async () => {
@@ -198,15 +184,6 @@ runRules('settings.md', {
     [`the sections are ${NAMES}`, (names = '') => is('the sections', () => page.texts('#options .Section__head'), namesIn(names))],
     [`the colors are ${NAMES}`, (names = '') => is('the colors', () => page.texts('.Swatches .Swatch'), namesIn(names))],
     ['there are sparks', () => until('sparks', async () => (await page.count(spark)) > 0)],
-    [
-      `the welcome's ${NAME} has (a|no) \`!\``,
-      async (name = '', has = '') => {
-        const found = await js<[string, boolean]>(
-          "const b = document.querySelector('#welcomeExamples'); return [b.textContent.trim(), b.querySelector('svg').checkVisibility()]"
-        )
-        assert.deepEqual(found, [name, has === 'a'])
-      }
-    ],
     ['every spark shows its name', () => until('all names', async () => (await shownNames()) === (await page.count(spark)))],
     [
       `${NAME} of ${NAME} is off`,

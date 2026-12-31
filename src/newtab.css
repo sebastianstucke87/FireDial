@@ -1373,20 +1373,6 @@ body.editing .Sparks .AddSpark,
   }
 }
 
-/* the same, for a section of the settings */
-.Section--reveal {
-  border-radius: 14px;
-  outline: 3px solid transparent;
-  outline-offset: 8px;
-  animation: reveal-section 1s ease-in-out 3;
-}
-
-@keyframes reveal-section {
-  50% {
-    outline-color: var(--accent-mark);
-  }
-}
-
 /* where dragged sparks land: a straight line in the gap */
 .Spark--drop::after,
 .Spark--dropAfter::after {
@@ -2150,7 +2136,6 @@ body:has(#trash:is(:hover, :focus-visible, .BarButton--over)) .Doomed {
 @media (prefers-reduced-motion: reduce) {
   .ScrollEdge__more,
   .Spark--reveal,
-  .Section--reveal,
   .Reveal {
     animation: none;
   }
@@ -2159,10 +2144,6 @@ body:has(#trash:is(:hover, :focus-visible, .BarButton--over)) .Doomed {
     box-shadow:
       0 0 0 4px var(--accent-mark),
       var(--shadow);
-  }
-
-  .Section--reveal {
-    outline-color: var(--accent-mark);
   }
 
   .Reveal {
@@ -2920,11 +2901,6 @@ section:has(> .ContextMenu[hidden]) {
   overflow-wrap: anywhere;
 }
 
-/* two lines, as the question after it: nothing jumps between them */
-#welcomeModal .Modal__text {
-  min-height: 2lh;
-}
-
 /* the user's own words in a sentence of FireDial's, see ui/usertext.ts. No padding above or below: no
    line gets higher. A press on a button stays the button's, whose words may be put in anew meanwhile */
 .UserText {
@@ -3092,15 +3068,6 @@ progress:indeterminate::-moz-progress-bar {
   margin-top: 18px;
 } /* with the form's gap, as far as sections are apart */
 
-/* a dialog of only a title and buttons, like the welcome */
-.Modal__body:empty {
-  display: none;
-}
-
-.Modal__body:empty + .Modal__actions {
-  margin-top: 0;
-}
-
 .Modal__actions .Spacer {
   flex: 1;
 }
@@ -3190,10 +3157,6 @@ progress:indeterminate::-moz-progress-bar {
 
 .Button--warn .icon {
   color: var(--accent-mark);
-}
-
-#welcomeExamples:not(.Button--warn) .icon {
-  display: none;
 }
 
 /* in Settings, every ! in one column; the names stay centered like the other buttons' */
@@ -4088,6 +4051,102 @@ body:has(#welcomeModal[open]) .Empty {
 
 .ChipRuler .Chip {
   flex: none;
+}
+
+/* ---------- welcome ---------- */
+
+/* two screens of one size */
+#welcomeModal {
+  width: min(520px, calc(100vw - 32px));
+}
+
+#welcomeModal form {
+  height: min(512px, calc(100vh - 34px));
+}
+
+/* a question, or what it leads to, takes its place for the time being */
+body:has(dialog[open]:not(#welcomeModal)) #welcomeModal,
+body:has(dialog[open]:not(#welcomeModal)) #welcomeModal::backdrop {
+  visibility: hidden;
+}
+
+/* as high as what's in it: a low window scrolls */
+.Welcome {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 18px;
+}
+
+/* in the middle between the logo and the tiles */
+.Slogan {
+  margin: auto 0;
+  color: var(--muted);
+  line-height: 1.6;
+  text-align: center;
+}
+
+.Slogan b {
+  color: var(--text);
+  /* stylelint-disable-next-line declaration-property-value-allowed-list -- the welcome's one headline */
+  font-size: 20px;
+}
+
+.WayTiles {
+  display: flex;
+  gap: 16px;
+}
+
+.Way {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  height: 124px;
+  border-radius: 18px;
+}
+
+.Way .icon {
+  width: 34px;
+  height: 34px;
+}
+
+.Ways {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 12px;
+}
+
+.Ways__or {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--muted);
+}
+
+.Ways__or::before,
+.Ways__or::after {
+  flex: 1;
+  border-top: 1px solid var(--border);
+  content: '';
+}
+
+.GetStarted {
+  font: inherit;
+  cursor: pointer;
+}
+
+.GetStarted .Plus {
+  gap: 6px;
+  font-weight: 600;
+}
+
+:is([data-layout='tiles'], [data-layout='square']) .GetStarted .Plus {
+  flex-direction: column;
 }
 
 /* ---------- a button while it's pressed ---------- */

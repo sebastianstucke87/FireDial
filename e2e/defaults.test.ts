@@ -1,4 +1,4 @@
-// A fresh install: FireDial starts empty and welcomes; Load examples brings the views and sparks in
+// A fresh install: FireDial starts empty and welcomes; Load examples in the settings brings the views and sparks in
 // src/defaults.json, each spark with its image.
 
 import assert from 'node:assert/strict'
@@ -33,15 +33,15 @@ after(async () => {
 test('a fresh install starts empty with a welcome, in every new tab while there is no spark; Load examples brings the default views and sparks, each with its image', async () => {
   await until(driver, 'the welcome', () => js<boolean>("return document.querySelector('#welcomeModal').open"))
   assert.equal(await js<number>("return document.querySelectorAll('#sparks .Spark[data-id]').length"), 0, 'empty')
-  await driver.findElement({ css: '#welcomeModal .Modal__close' }).click()
   await driver.navigate().refresh()
   await until(driver, 'the welcome again, still empty', () => js<boolean>("return document.querySelector('#welcomeModal').open"))
-  await driver.findElement({ css: '#welcomeModal [value=bookmarks]' }).click()
-  await until(driver, 'the import question', () =>
-    js<boolean>("return document.querySelector('#welcomeModal').open === false && document.querySelector('dialog[open]') !== null")
-  )
-  await driver.findElement({ css: 'dialog[open] .Modal__actions [data-close]' }).click()
-  await until(driver, 'the welcome back after Cancel', () => js<boolean>("return document.querySelector('#welcomeModal').open"))
+  await driver.findElement({ css: '#welcomeStart' }).click()
+  await driver.findElement({ css: '#welcomeModal [data-action=import-bookmarks]' }).click()
+  const asking = (): Promise<boolean> => js("return document.querySelector('dialog[open]:not(#welcomeModal)') !== null")
+  await until(driver, 'the import question', asking)
+  await driver.findElement({ css: 'dialog[open]:not(#welcomeModal) .Modal__actions [data-close]' }).click()
+  await until(driver, 'the welcome alone after Cancel', async () => !(await asking()))
+  assert.ok(await driver.findElement({ css: '#welcomeModal [data-action=import-bookmarks]' }).isDisplayed(), 'on the same screen')
   // Without the bookmarks Firefox starts with, there is nothing to import.
   await driver.executeAsyncScript(`
     const done = arguments[0]
@@ -52,18 +52,17 @@ test('a fresh install starts empty with a welcome, in every new tab while there 
   await checkNoticeAboveWelcome(driver, (what, check) => until(driver, what, check))
   await driver.navigate().refresh()
   await until(driver, 'the welcome after an import that brought nothing', () => js<boolean>("return document.querySelector('#welcomeModal').open"))
-  const warns = (): Promise<boolean> => js("return document.querySelector('#welcomeModal [value=examples] .icon').checkVisibility()")
-  assert.equal(await warns(), false, 'nothing there to replace: it asks nothing')
-  // A label without a spark is something to replace.
-  const reopened = async (labels: string[]): Promise<void> => {
-    await driver.executeAsyncScript('const [labels, done] = arguments; browser.storage.local.set({ labels }).then(done)', labels)
-    await driver.navigate().refresh()
-    await until(driver, 'the welcome', () => js<boolean>("return document.querySelector('#welcomeModal').open"))
-  }
-  await reopened(['kept'])
-  assert.equal(await warns(), true, 'now it asks, and says so with a !')
-  await reopened([])
-  await driver.findElement({ css: '#welcomeModal [value=examples]' }).click()
+  // A label without a spark is something to replace: Load examples asks first.
+  const loadExamples = (): Promise<void> => js("document.querySelector('[data-action=load-examples]').click()")
+  await driver.executeAsyncScript("const done = arguments[0]; browser.storage.local.set({ labels: ['kept'] }).then(done)")
+  await driver.navigate().refresh()
+  await until(driver, 'the welcome', () => js<boolean>("return document.querySelector('#welcomeModal').open"))
+  await loadExamples()
+  await until(driver, 'the question', () => js<boolean>("return document.querySelector('dialog[open][aria-label=\\'Load examples\\']') !== null"))
+  await driver.executeAsyncScript('const done = arguments[0]; browser.storage.local.set({ labels: [] }).then(done)')
+  await driver.navigate().refresh()
+  await until(driver, 'the welcome', () => js<boolean>("return document.querySelector('#welcomeModal').open"))
+  await loadExamples()
   await until(
     driver,
     'the images',

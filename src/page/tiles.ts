@@ -45,6 +45,8 @@ import {
   viewIdOf,
   thisBrowser
 } from './state.ts'
+import { isTour } from './touring.ts'
+import { showWelcome } from './welcome.ts'
 
 export async function loadThumbs(sparks: readonly Spark[]): Promise<void> {
   const missing = sparks
@@ -106,7 +108,7 @@ export async function renderSparks(): Promise<void> {
     ...sparks.map(sparkTile),
     ...viewGroup('views', tiled),
     ...viewGroup('labels', tiled),
-    ...(hasTile ? [addTile()] : [])
+    ...(hasTile ? lastTiles() : [])
   )
   grid.classList.toggle('Sparks--twins', isOnEntry('duplicates'))
   if (isOnEntry('duplicates')) showTwins(sparks)
@@ -356,6 +358,23 @@ function viewTile(view: View): HTMLElement {
     el('div', { class: 'Thumb' }, icon(iconOfView(view))),
     el('div', { class: 'Text' }, el('div', { class: 'Title' }, view.title), searching() && el('div', { class: 'Host' }, plural(sparksIn(view).length, 'spark')))
   )
+}
+
+// The + tile, and after it, while there's no spark, the way back to the welcome.
+const lastTiles = (): HTMLElement[] => (isTour || store.doc.sparks.length ? [addTile()] : [addTile(), getStartedTile()])
+
+// The way back to the welcome while there's no spark: a button laid out as the + tile, no spark.
+function getStartedTile(): HTMLElement {
+  const tile = el(
+    'button',
+    { type: 'button', class: 'Spark AddSpark GetStarted Skeleton', title: 'Get started', 'aria-label': 'Get started' },
+    ...addTile().childNodes
+  )
+  html('.Plus', tile).replaceChildren(icon('rocket'), 'Get started')
+  tile.addEventListener('click', () => {
+    showWelcome('first')
+  })
+  return tile
 }
 
 // A div, not a button: Firefox doesn't let an input inside a button take clicks.

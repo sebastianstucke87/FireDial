@@ -954,7 +954,7 @@ test('Delete everything saves a backup first, then takes the bookmarks along', a
   await edit()
 })
 
-test('Start over saves a backup, then starts as a fresh install: empty, default settings, the welcome; Load examples brings them', async () => {
+test('Start over saves a backup, then starts as a fresh install: empty, default settings, the welcome; Load examples brings the examples', async () => {
   const defaults = z
     .object({ views: z.array(z.object({ title: z.string() })), sparks: z.array(z.object({ title: z.string() })) })
     .parse(JSON.parse(readFileSync('src/defaults.json', 'utf8')))
@@ -970,7 +970,7 @@ test('Start over saves a backup, then starts as a fresh install: empty, default 
   await until('the backup', () => Promise.resolve(saved().length === before + 1))
   assert.equal((await stored<unknown[]>('sparks')).length, 0, 'empty')
   assert.equal((await stored<{ showCounts: boolean }>('prefs')).showCounts, true)
-  await click('#welcomeModal [value=examples]')
+  await click('[data-action="load-examples"]') // nothing to replace: it asks nothing
   await until('the defaults', async () => (await stored<unknown[]>('sparks')).length === defaults.sparks.length)
   await driver.executeAsyncScript('const done = arguments[0]; browser.storage.local.set({ welcomeOff: true }).then(() => done())')
   assert.deepEqual(
@@ -1035,19 +1035,24 @@ const oneLine = (selector: string): Promise<string[]> =>
     }
     return [...document.querySelectorAll('${selector}')].filter((b) => b.scrollWidth <= b.clientWidth && lines(b) === 1).map((b) => b.textContent.trim())`)
 
-test('Sync in the welcome opens the settings at Sync, its buttons in one line each', async () => {
+test('the welcome and the settings show their Sync buttons in one line each', async () => {
   await driver.executeAsyncScript("const done = arguments[0]; browser.storage.local.remove('welcomeOff').then(() => done())")
   await home()
   await until('the welcome', () => js<boolean>("return document.querySelector('#welcomeModal').open"))
-  assert.deepEqual(await oneLine('#welcomeModal form .Button'), ['Load examples', 'Sync', 'Import bookmarks'])
-  await click('#welcomeModal [value=sync]')
+  assert.deepEqual(await oneLine('#welcomeFirst .Button'), ['Get started', 'Take a tour'])
+  await click('#welcomeStart')
+  assert.deepEqual(await oneLine('#welcomeModal form .Button'), [
+    'Sync with Google Drive',
+    'Sync with OneDrive',
+    'Import bookmarks',
+    'Restore backup',
+    'Start empty',
+    'Back'
+  ])
+  await click('#welcomeEmpty')
   await driver.executeAsyncScript('const done = arguments[0]; browser.storage.local.set({ welcomeOff: true }).then(() => done())')
-  await until('Sync in the settings', () =>
-    js<boolean>(
-      "const r = document.querySelector('#syncSection').getBoundingClientRect(); return document.body.classList.contains('editing') && !document.querySelector('#welcomeModal').open && r.top >= 0 && r.bottom <= innerHeight"
-    )
-  )
-  assert.deepEqual(await oneLine('[data-sync=start]'), ['Sync with Google Drive', 'Sync with OneDrive'])
+  await edit()
+  assert.deepEqual(await oneLine('#syncOff [data-sync=start]'), ['Sync with Google Drive', 'Sync with OneDrive'])
   await edit()
 })
 
