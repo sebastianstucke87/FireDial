@@ -6,7 +6,6 @@ import { originOf } from '../icons.ts'
 import { isStoredImage } from '../images.ts'
 import { accentOf, isBlocked } from '../model.ts'
 import type { Prefs, Spark, SparkId, ThumbId } from '../model.ts'
-import { smallName } from '../remote.ts'
 import { textOn } from '../color.ts'
 import { el } from '../ui/dom.ts'
 import { readFill, showFill, SMALL_IMAGE } from '../ui/preview.ts'
@@ -14,10 +13,10 @@ import { showToast } from '../ui/toast.ts'
 import { Queue } from './queue.ts'
 import type { Reader, Synced } from './reader.ts'
 
-type Previews = Pick<Reader, 'keptPreview' | 'preview' | 'hasSmall' | 'readSmall' | 'isReadingSmall'>
+type Previews = Pick<Reader, 'keptPreview' | 'preview' | 'smallFile' | 'hasSmall' | 'readSmall' | 'isReadingSmall'>
 
 const TOAST_TIME = 6000 // ms
-const ENOUGH = 4 // previews wanted of one file, so that reading all 25 pays off: a view may have its sparks from anywhere
+const ENOUGH = 4 // previews wanted of one file, so that reading all of it pays off: a view may have its sparks from anywhere
 
 interface Tile {
   spark: Spark
@@ -149,8 +148,8 @@ export class Grid {
 
   // The tiles whose small previews are in the same file.
   private sharing({ spark }: Tile): Tile[] {
-    const name = smallName(spark.id)
-    return [...this.ahead].filter((other) => other.spark.thumb !== null && smallName(other.spark.id) === name)
+    const name = this.previews.smallFile(spark.id)
+    return [...this.ahead].filter((other) => other.spark.thumb !== null && this.previews.smallFile(other.spark.id) === name)
   }
 
   private isSmallWorth(tile: Tile): boolean {

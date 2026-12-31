@@ -40,7 +40,7 @@ import {
 } from './model.ts'
 import type { Doc, Filter, Spark, View } from './model.ts'
 import { docItems, parseDoc } from './store.ts'
-import { rebase } from './sync.ts'
+import { rebase } from './rebase.ts'
 
 const RUNS = Number(process.env['FIREDIAL_RUNS'] ?? 40)
 const FROM = Number(process.env['FIREDIAL_FROM'] ?? 0)

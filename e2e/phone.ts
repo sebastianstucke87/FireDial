@@ -93,6 +93,8 @@ export function syncedIs(
     prefs,
     nextIds: { view: own.length + 1, spark: sparks.length }
   }
-  save('state.json', JSON.stringify({ version, device: 'Firefox on Windows', savedAt: Date.now(), doc }), { version: String(version) }, 'sync')
+  const [device, savedAt] = ['Firefox on Windows', Date.now()]
+  const props = { version: String(version), device, savedAt: String(savedAt), sparks: String(items.length) }
+  save('state.json', JSON.stringify({ version, device, savedAt, doc }), props, 'sync')
   if (Object.keys(icons).length) save('icons.json', JSON.stringify(icons), { stamp: `s${version}` }, 'sync')
 }

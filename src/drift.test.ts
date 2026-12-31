@@ -12,7 +12,6 @@ import { BookmarkSync } from './bookmarks.ts'
 import type { TreeNode } from './bookmark-data.ts'
 import type { BookmarkApi } from './bookmarks.ts'
 import { firefoxBookmarks } from './browser/firefox.ts'
-import type { Drive, DriveFile } from './drive.ts'
 import { addIcons, readIcons } from './icons.ts'
 import {
   allocSpark,
@@ -32,6 +31,7 @@ import type { Doc, Prefs, Spark, View } from './model.ts'
 import { addChecks, readChecks } from './offline.ts'
 import { docItems, Store } from './store.ts'
 import type { KeyValue } from './store.ts'
+import { FakeCloud } from './sync/fakecloud.ts'
 import { Sync } from './sync.ts'
 
 // What each field is changed to: anything but its value in base().
@@ -123,6 +123,13 @@ const HERE_ONLY: Readonly<Record<string, string>> = {
   bookmarkBase: 'how far the bookmarks are',
   sync: 'whether and how this browser syncs',
   syncBase: 'how far the sync is',
+  syncEdits: 'what changed here since the last sync',
+  syncLink: 'how far the sync is',
+  syncAll: 'how far the sync is',
+  syncNew: 'how far the sync is',
+  syncVersions: 'who wrote the earlier versions of state.json',
+  syncServed: 'how far state.json is',
+  syncKept: 'whether the backup before the new sync was made',
   syncIcons: 'how far the sync is',
   syncChecks: 'how far the sync is',
   syncProgress: 'only while syncing',
@@ -151,36 +158,6 @@ function memory(): Storage {
     onChanged() {
       // one tab only
     }
-  }
-}
-
-class MemoryDrive implements Drive {
-  private readonly files = new Map<string, DriveFile & { content: string }>()
-
-  list(): Promise<DriveFile[]> {
-    return Promise.resolve([...this.files.values()].map(({ id, name, props }) => ({ id, name, props })))
-  }
-  read(id: string): Promise<string> {
-    return Promise.resolve(this.files.get(id)?.content ?? '')
-  }
-  create(name: string, content: string, props: Record<string, string> = {}): Promise<DriveFile> {
-    const file = { id: `f${this.files.size}`, name, props }
-    this.files.set(file.id, { ...file, content })
-    return Promise.resolve(file)
-  }
-  update(id: string, content: string, props: Record<string, string> = {}): Promise<void> {
-    const file = this.files.get(id)
-    if (file) this.files.set(id, { ...file, content, props })
-    return Promise.resolve()
-  }
-  remove(): Promise<void> {
-    return Promise.resolve() // what's left over doesn't matter here
-  }
-  email(): Promise<string> {
-    return Promise.resolve('me@example.com')
-  }
-  backup(): Promise<void> {
-    return Promise.resolve()
   }
 }
 
@@ -324,12 +301,22 @@ async function restore(from: Device, to: Device): Promise<void> {
 
 // Two browsers with the same sparks, in sync through one Drive.
 async function pair(doc: Doc): Promise<{ here: Device; there: Device; syncHere: Sync; syncThere: Sync }> {
-  const drive = new MemoryDrive()
+  const drive = new FakeCloud({ now: Date.now })
   const [here, there] = [await device(doc), await open(memory())]
   const [syncHere, syncThere] = [new Sync(here.store, here.kv, drive), new Sync(there.store, there.kv, drive)]
   await syncHere.start('Here')
   await syncThere.start('There')
   return { here, there, syncHere, syncThere }
+}
+
+// The doc with the ids this browser's sparks and views have, by place: sync gave them new ones when it started.
+function withIdsOf(doc: Doc, here: Doc): Doc {
+  const copy = structuredClone(doc)
+  const sparks = new Map(copy.sparks.map(({ id }, at) => [id, here.sparks[at]?.id ?? id]))
+  const views = new Map(copy.views.map(({ id }, at) => [id, here.views[at]?.id ?? id]))
+  copy.sparks = copy.sparks.map((spark) => ({ ...spark, id: sparks.get(spark.id) ?? spark.id }))
+  copy.views = copy.views.map((view) => ({ ...view, id: views.get(view.id) ?? view.id, order: view.order.map((id) => sparks.get(id) ?? id) }))
+  return { ...copy, nextSparkId: here.nextSparkId, nextViewId: here.nextViewId }
 }
 
 // Each way a change takes: the browser where it has to arrive.
@@ -342,7 +329,7 @@ const WAYS: Readonly<Record<string, (change: Change) => Promise<Device>>> = {
 
   async 'Drive and OneDrive'({ before, after }) {
     const { here, there, syncHere, syncThere } = await pair(before)
-    await become(here.store, after)
+    await become(here.store, withIdsOf(after, here.store.doc))
     await syncHere.run(false)
     await syncThere.run(true)
     return there
@@ -355,7 +342,7 @@ const WAYS: Readonly<Record<string, (change: Change) => Promise<Device>>> = {
       return undefined
     })
     await syncThere.run(false)
-    await become(here.store, after)
+    await become(here.store, withIdsOf(after, here.store.doc))
     await syncHere.run(true)
     assert.equal(here.store.doc.sparks[1]?.title, 'Theirs')
     await syncThere.run(true)
@@ -429,6 +416,7 @@ function keysWritten(): string[] {
   const dir = import.meta.dirname
   const sources = readdirSync(dir, { recursive: true, encoding: 'utf8' })
     .filter((file) => file.endsWith('.ts') && !file.endsWith('.test.ts'))
+    .filter((file) => !/(fakecloud|testing|olderfiredial)\.ts$/.test(file)) // only the tests use these
     .filter((file) => !file.startsWith('mobile')) // the phone page keeps its own copy, on the phone
     .map((file) => readFileSync(join(dir, file), 'utf8').replace(/(^|\s)\/\/.*$/gm, ''))
   const all = sources.join('\n')
@@ -474,6 +462,10 @@ function keysOf(code: string, file: string, all: string): string[] {
     return [text.replace(/\$\{.*$/s, '*')]
   }
   if (code.startsWith('(') && code.endsWith(')')) return again(code.slice(1, -1))
+  const both = first(code, ' && ')
+  if (both !== code) return again(code.slice(both.length + 4))
+  // What a commit of sync brings along: whatever its callers hand over.
+  if (code === 'fromSync') return [...all.matchAll(/fromSync: (?=\w+\()/g)].flatMap((found) => again(first(all.slice(found.index + found[0].length))))
   const condition = first(code, ' ? ')
   if (condition !== code) {
     const yes = first(code.slice(condition.length + 3), ' : ')
@@ -487,14 +479,19 @@ function keysOf(code: string, file: string, all: string): string[] {
     })
   }
   if (/^(docItems|changedItems)\(/.test(code)) return Object.keys(docItems(emptyDoc()))
+  if (code.startsWith('Object.fromEntries(known.map(')) return again('stepKey(at)') // the undo steps, under their own keys
   const paired = /^Object\.fromEntries\(.*=> \[(.*)/s.exec(code)?.[1]
   if (paired) return again(first(paired))
   const called = /^(\w+)\(/.exec(code)?.[1]
   const made = called && lookUp(`function ${called}\\([^)]*\\)[^{]*\\{\\s*return (\`[^\`]*\`|'[^']*')\\s*\\}`)
   if (made) return again(made)
+  const returned = called && lookUp(`function ${called}\\([^)]*\\)[^{]*\\{\\s*return (.*)`)
+  if (returned) return again(returned.trim())
   if (/^\w+$/.test(code)) {
     const constant = lookUp(`const ${code} = ('[^']*')`)
     if (constant) return again(constant)
+    const pairs = lookUp(`const ${code} = (Object\\.fromEntries\\(.*)`)
+    if (pairs) return again(pairs.trim())
     // An object filled step by step.
     const start = [...file.matchAll(new RegExp(`const ${code}\\b[^=\\n]*= (?=\\{)`, 'g'))].map((found) =>
       first(file.slice(found.index + found[0].length), '\n')
@@ -523,7 +520,7 @@ test('what a backup and Drive carry arrives in the storage', async () => {
   await restore(from, restored)
   assert.deepEqual(missing(restored, 'backup'), [], 'backup')
 
-  const drive = new MemoryDrive()
+  const drive = new FakeCloud({ now: Date.now })
   const synced = await open(memory())
   await new Sync(from.store, from.kv, drive).start('Here')
   await new Sync(synced.store, synced.kv, drive).start('There')

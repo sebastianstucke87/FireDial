@@ -18,6 +18,9 @@ interface CloudFile {
   content: string
   props: Record<string, string>
   place: 'sync' | 'backup' // sync's own files, or the folder the user sees
+  changed: number // ms of the last change
+  version: number // the content's, from 1 on
+  earlier: { version: number; content: string; changed: number }[] // the oldest first
 }
 
 interface Cloud {
@@ -38,6 +41,9 @@ interface Cloud {
   closesWindow: boolean // the sign-in page waits for the user
   held: (() => void)[] | null // answers to written previews and deletes wait here
   holdsAll: boolean // every other answer too
+  keepsVersions: number // so many earlier versions of each file
+  ignoresRange: boolean // every download is whole
+  ranges: string[] // path and Range of each download that asked for a part
   log: string[]
   requests: string[] // method, host and path of each
 }
@@ -60,6 +66,9 @@ export const cloud: Cloud = {
   closesWindow: false,
   held: null,
   holdsAll: false,
+  keepsVersions: 30,
+  ignoresRange: false,
+  ranges: [],
   log: [],
   requests: []
 }
@@ -69,8 +78,10 @@ export function resetCloud(): void {
   cloud.files.clear()
   cloud.log.length = 0
   cloud.requests.length = 0
-  Object.assign(cloud, { token: '', email: EMAIL, signedIn: true, noFrames: false, neverWorks: false, slowFrames: 0, slowTrips: 0 })
-  Object.assign(cloud, { isDown: false, wait: 0, line: 0, busy: 0, failsBackup: false, closesWindow: false, holdsAll: false })
+  cloud.ranges.length = 0
+  cloud.ignoresRange = false
+  Object.assign(cloud, { token: '', email: cloud.email, signedIn: true, noFrames: false, neverWorks: false, slowFrames: 0, slowTrips: 0 })
+  Object.assign(cloud, { isDown: false, wait: 0, line: 0, busy: 0, failsBackup: false, closesWindow: false, holdsAll: false, keepsVersions: 30 })
 }
 export function release(): void {
   const held = cloud.held ?? []
@@ -90,7 +101,17 @@ export const inCloud = (): string => titlesIn(inSync().find((file) => file.name 
 
 export function save(name: string, content: string, props: Record<string, string>, place: CloudFile['place']): CloudFile {
   const known = [...cloud.files.values()].find((file) => file.name === name && file.place === place)
-  const file = { id: known?.id ?? `file-${cloud.nextId++}`, name, content, props: known && !Object.keys(props).length ? known.props : props, place }
+  const earlier = known ? [...known.earlier, { version: known.version, content: known.content, changed: known.changed }] : []
+  const file = {
+    id: known?.id ?? `file-${cloud.nextId++}`,
+    name,
+    content,
+    props: known && !Object.keys(props).length ? known.props : props,
+    place,
+    changed: Date.now(),
+    version: (known?.version ?? 0) + 1,
+    earlier: earlier.slice(Math.max(0, earlier.length - cloud.keepsVersions))
+  }
   cloud.files.set(file.id, file)
   cloud.log.push(`${place} ${name}`)
   return file
@@ -110,7 +131,7 @@ function propsOf(value: unknown): Record<string, string> {
 const answer = (response: ServerResponse, status: number, body: unknown = {}, headers: Record<string, string> = {}): void => {
   response.writeHead(status, {
     'access-control-allow-origin': '*',
-    'access-control-allow-headers': 'authorization,content-type,x-upload-content-type',
+    'access-control-allow-headers': 'authorization,content-type,x-upload-content-type,range',
     'access-control-allow-methods': '*',
     'access-control-expose-headers': 'location',
     ...headers
@@ -135,11 +156,24 @@ async function signInPage(url: URL, response: ServerResponse, isFrame: boolean):
   return answer(response, 302, '', { location: back.href })
 }
 
+// A file's versions, the oldest first; the last is what it holds now.
+const versionsOf = (file: CloudFile): CloudFile['earlier'] => [...file.earlier, { version: file.version, content: file.content, changed: file.changed }]
+
 // A file's content after cloud.wait, over a line all downloads share: a piece of each in turn.
 const LATE = 30 // ms a timer may come late, made up for by the next piece
 let lineFree = 0 // when it has sent all it was given
 async function download(response: ServerResponse, content: string): Promise<void> {
   await setTimeout(cloud.wait)
+  const range = /^bytes=(\d+)-(\d+)$/.exec(response.req.headers.range ?? '')
+  if (range) cloud.ranges.push(`${response.req.url ?? ''} ${range[0]}`)
+  if (range && !cloud.ignoresRange)
+    return answer(
+      response,
+      206,
+      Buffer.from(content)
+        .subarray(Number(range[1]), Number(range[2]) + 1)
+        .toString('utf8')
+    )
   if (!cloud.line) return answer(response, 200, content)
   response.writeHead(200, { 'access-control-allow-origin': '*' })
   const bytes = Buffer.from(content)
@@ -154,14 +188,40 @@ async function download(response: ServerResponse, content: string): Promise<void
 }
 
 function isBusy(file: CloudFile | undefined): boolean {
-  if (!cloud.busy || !/^(thumb|small)-/.test(file?.name ?? '')) return false
+  if (!cloud.busy || !/^(thumb|small|previews)-/.test(file?.name ?? '')) return false
   cloud.busy -= 1
   return true
 }
 
+async function googleRevisions(file: CloudFile | undefined, revision: string | undefined, response: ServerResponse): Promise<void> {
+  if (!file) return answer(response, 404)
+  const versions = versionsOf(file)
+  if (revision === undefined) {
+    const revisions = versions.map((each) => ({ id: `rev-${each.version}`, modifiedTime: new Date(each.changed).toISOString() }))
+    return answer(response, 200, { revisions })
+  }
+  const found = versions.find((each) => `rev-${each.version}` === decodeURIComponent(revision))
+  return found ? download(response, found.content) : answer(response, 404)
+}
+
+// OneDrive's times have whole seconds only.
+const seconds = (time: number): string => new Date(time).toISOString().replace(/\.\d{3}Z$/, 'Z')
+
+// The newest version comes first, and Graph refuses its content by its version URL.
+async function oneDriveVersions(file: CloudFile, version: string | undefined, response: ServerResponse): Promise<void> {
+  const versions = versionsOf(file)
+  if (version === undefined) {
+    const value = versions.toReversed().map((each) => ({ id: `${each.version}.0`, lastModifiedDateTime: seconds(each.changed) }))
+    return answer(response, 200, { value })
+  }
+  if (version === `${file.version}.0`) return answer(response, 400, { error: { code: 'invalidRequest' } })
+  const found = versions.find((each) => `${each.version}.0` === version)
+  return found ? download(response, found.content) : answer(response, 404)
+}
+
 async function googleDrive(request: IncomingMessage, url: URL, body: string, response: ServerResponse): Promise<void> {
   const id = decodeURIComponent(/\/files\/([^/]+)$/.exec(url.pathname)?.[1] ?? '')
-  const shown = (file: CloudFile): Json => ({ id: file.id, name: file.name, appProperties: file.props })
+  const shown = (file: CloudFile): Json => ({ id: file.id, name: file.name, appProperties: file.props, modifiedTime: new Date(file.changed).toISOString() })
   if (url.pathname.endsWith('/about')) return answer(response, 200, { user: { emailAddress: cloud.email } })
   if (url.pathname.startsWith('/batch/')) {
     const ids = [...body.matchAll(/^DELETE \/drive\/v3\/files\/(\S+)/gm)].map((match) => decodeURIComponent(match[1] ?? ''))
@@ -179,12 +239,19 @@ async function googleDrive(request: IncomingMessage, url: URL, body: string, res
     if (url.pathname === '/upload/session') return answer(response, 200, shown(save(url.searchParams.get('name') ?? '', body, {}, 'backup')))
     const [, metadata = '{}', content = ''] = body.split(/^--firedial-.*$/m).map((part) => part.slice(part.indexOf('\r\n\r\n') + 4).replace(/\r\n$/, ''))
     const { name, appProperties } = parse(metadata)
+    if (id && !cloud.files.has(id)) return answer(response, 404)
     const file = save(cloud.files.get(id)?.name ?? String(name), content, propsOf(appProperties), 'sync')
     if (file.name.startsWith('thumb-')) await pass()
     return answer(response, 200, shown(file))
   }
-  if (id && isBusy(cloud.files.get(id))) return answer(response, 429)
-  if (id) return download(response, cloud.files.get(id)?.content ?? '')
+  const [, of = '', revision] = /\/files\/([^/]+)\/revisions(?:\/([^/]+))?$/.exec(url.pathname) ?? []
+  if (of) return googleRevisions(cloud.files.get(decodeURIComponent(of)), revision, response)
+  if (id) {
+    const file = cloud.files.get(id)
+    if (isBusy(file)) return answer(response, 429)
+    if (!file) return answer(response, 404)
+    return url.searchParams.get('alt') === 'media' ? download(response, file.content) : answer(response, 200, shown(file))
+  }
   if (request.method === 'POST') return answer(response, 200, { id: 'folder', name: 'FireDial' })
   if (url.searchParams.get('spaces') === 'drive') return answer(response, 200, { files: [] })
   return answer(response, 200, { files: inSync().map(shown) })
@@ -192,7 +259,13 @@ async function googleDrive(request: IncomingMessage, url: URL, body: string, res
 
 async function oneDrive(request: IncomingMessage, url: URL, body: string, response: ServerResponse): Promise<void> {
   const path = decodeURIComponent(url.pathname)
-  const shown = (file: CloudFile): Json => ({ id: file.id, name: file.name, file: {}, description: JSON.stringify(file.props).replaceAll('"', '&quot;') })
+  const shown = (file: CloudFile): Json => ({
+    id: file.id,
+    name: file.name,
+    file: {},
+    description: JSON.stringify(file.props).replaceAll('"', '&quot;'),
+    lastModifiedDateTime: seconds(file.changed)
+  })
   if (path.endsWith('/me')) return answer(response, 200, { mail: cloud.email })
   if (path.endsWith('/$batch')) {
     const { requests } = parse(body)
@@ -212,9 +285,15 @@ async function oneDrive(request: IncomingMessage, url: URL, body: string, respon
   }
   const file = cloud.files.get(/\/items\/([^/]+)/.exec(path)?.[1] ?? '')
   if (!file) return answer(response, 404)
-  if (request.method === 'GET') return isBusy(file) ? answer(response, 429) : download(response, file.content)
-  if (request.method === 'PUT') save(file.name, body, {}, 'sync')
-  else file.props = propsOf(parse(String(parse(body)['description'])))
+  const [, versions, version] = /\/items\/[^/]+\/(versions)(?:\/([^/]+)\/content)?$/.exec(path) ?? []
+  if (versions) return oneDriveVersions(file, version, response)
+  if (request.method === 'GET') {
+    if (!path.endsWith('/content')) return answer(response, 200, shown(file))
+    return isBusy(file) ? answer(response, 429) : download(response, file.content)
+  }
+  if (request.method === 'PUT') return answer(response, 200, shown(save(file.name, body, {}, 'sync')))
+  file.props = propsOf(parse(String(parse(body)['description'])))
+  file.changed = Date.now()
   return answer(response, 200, shown(file))
 }
 

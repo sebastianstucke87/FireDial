@@ -4,7 +4,7 @@
 // FIREDIAL_RUNS=5000 looks for longer, FIREDIAL_FROM=880 FIREDIAL_RUNS=881 repeats one that failed.
 
 import assert from 'node:assert/strict'
-import { test } from 'vitest'
+import { test, vi } from 'vitest'
 import * as z from 'zod/mini'
 
 import { exportParts, parseBackup } from './backup.ts'
@@ -13,7 +13,6 @@ import type { TreeNode } from './bookmark-data.ts'
 import { BookmarkSync } from './bookmarks.ts'
 import type { BookmarkApi } from './bookmarks.ts'
 import { firefoxBookmarks } from './browser/firefox.ts'
-import type { Drive, DriveFile } from './drive.ts'
 import { addIcons, readIcons, sitesOf } from './icons.ts'
 import {
   addLabels,
@@ -51,6 +50,7 @@ import { addChecks, readChecks } from './offline.ts'
 import type { Check } from './offline.ts'
 import { docItems, Store } from './store.ts'
 import type { KeyValue } from './store.ts'
+import { FakeCloud } from './sync/fakecloud.ts'
 import { Sync } from './sync.ts'
 
 const RUNS = Number(process.env['FIREDIAL_RUNS'] ?? 300)
@@ -232,6 +232,7 @@ function pictureOf({ doc, images, icons, checks }: Sample): Picture {
       flat({ ...spark, id: sparks.get(spark.id), thumb: spark.thumb && (images.get(spark.thumb) ?? 'no image') }, `spark ${at}`)
     ),
     ...doc.views.flatMap((view, at) => flat({ ...view, id: views.get(view.id), order: view.order.map((id) => sparks.get(id)) }, `view ${at}`)),
+    ...doc.views.map((view, at): [string, unknown] => [`view ${at} chips`, chipOrder(view.rule)]),
     ...flat(prefs, 'setting'),
     ...Object.entries(lists),
     ...[...icons].map(([site, src]): [string, unknown] => [`icon ${site}`, src]),
@@ -248,6 +249,19 @@ function changes(before: Picture, after: Picture, isLeftOut: (key: string) => bo
 
 function assertKept(after: Picture, before: Picture, where: string, isLeftOut?: (key: string) => boolean): void {
   assert.deepEqual(changes(before, after, isLeftOut), [], where)
+}
+
+// Through sync the labels of a spark and the lists of a filter come in an order of their own: they show sorted, and a
+// filter's chips in the order the picture holds as `chips`, so rule.order may say it through the lists instead.
+function assertSynced(after: Picture, before: Picture, where: string): void {
+  const sorted = (picture: Picture): Picture =>
+    new Map(
+      [...picture].map(([key, value]) => [
+        key,
+        /^(spark \d+\.labels|view \d+\.rule\.(include|exclude|words))$/.test(key) && Array.isArray(value) ? value.map(String).toSorted() : value
+      ])
+    )
+  assertKept(sorted(after), sorted(before), where, (key) => /^view \d+\.rule\.order$/.test(key))
 }
 
 // ---- Browsers
@@ -344,51 +358,22 @@ async function restore(from: Device, to: Device): Promise<void> {
   await addChecks(to.kv, backup.checks)
 }
 
-class MemoryDrive implements Drive {
-  private readonly files = new Map<string, DriveFile & { content: string }>()
-  private next = 0
+// The cloud as these tests use it.
+const newCloud = (): FakeCloud => new FakeCloud({ now: () => 1000 })
 
-  list(): Promise<DriveFile[]> {
-    return Promise.resolve([...this.files.values()].map(({ id, name: file, props }) => ({ id, name: file, props: { ...props } })))
-  }
-  read(id: string): Promise<string> {
-    return Promise.resolve(this.files.get(id)?.content ?? '')
-  }
-  create(file: string, content: string, props: Record<string, string> = {}): Promise<DriveFile> {
-    const made = { id: `f${this.next++}`, name: file, props }
-    this.files.set(made.id, { ...made, content })
-    return Promise.resolve(made)
-  }
-  update(id: string, content: string, props: Record<string, string> = {}): Promise<void> {
-    const file = this.files.get(id)
-    if (file) this.files.set(id, { ...file, content, props })
-    return Promise.resolve()
-  }
-  remove(ids: readonly string[]): Promise<void> {
-    for (const id of ids) this.files.delete(id)
-    return Promise.resolve()
-  }
-  email(): Promise<string> {
-    return Promise.resolve('me@example.com')
-  }
-  backup(): Promise<void> {
-    return Promise.resolve()
-  }
-
-  // The doc as another FireDial writes it.
-  rewrite(change: (doc: Record<string, unknown>) => Record<string, unknown>): void {
-    const file = [...this.files.values()].find((each) => each.name === 'state.json') ?? assert.fail('no state.json')
-    const { version, doc, ...rest } = z.looseObject({ version: z.number(), doc: z.record(z.string(), z.unknown()) }).parse(JSON.parse(file.content))
-    const content = JSON.stringify({ ...rest, version: version + 1, doc: change(doc) })
-    this.files.set(file.id, { ...file, content, props: { ...file.props, version: String(version + 1) } })
-  }
+// The doc in state.json as another FireDial writes it.
+async function rewrite(cloud: FakeCloud, change: (doc: Record<string, unknown>) => Record<string, unknown>): Promise<void> {
+  const file = (await cloud.list()).find((each) => each.name === 'state.json') ?? assert.fail('no state.json')
+  const read = z.looseObject({ version: z.number(), doc: z.record(z.string(), z.unknown()) }).parse(JSON.parse(await cloud.read(file.id)))
+  const { version, doc, mark: _newer, ...rest } = read // an older one puts no mark of a newer FireDial in
+  await cloud.update(file.id, JSON.stringify({ ...rest, version: version + 1, doc: change(doc) }), { version: String(version + 1) })
 }
 
 interface Synced extends Device {
   sync: Sync
 }
 
-async function join(device: Device, drive: Drive): Promise<Synced> {
+async function join(device: Device, drive: FakeCloud): Promise<Synced> {
   const sync = new Sync(device.store, device.kv, drive, () => 1000)
   await sync.start('Firefox')
   assert.equal((await sync.state()).status, 'ok')
@@ -396,8 +381,8 @@ async function join(device: Device, drive: Drive): Promise<Synced> {
 }
 
 // Two browsers in sync, the second one new.
-async function pair(sample: Sample): Promise<{ drive: MemoryDrive; here: Synced; there: Synced }> {
-  const drive = new MemoryDrive()
+async function pair(sample: Sample): Promise<{ drive: FakeCloud; here: Synced; there: Synced }> {
+  const drive = newCloud()
   const here = await join(await deviceWith(sample), drive)
   return { drive, here, there: await join(await open(), drive) }
 }
@@ -499,15 +484,16 @@ for (const merge of [false, true]) {
   test(`all of it syncs, and is still there after a change in the other browser (${state})`, async () => {
     const sample = full(merge)
     const { here, there } = await pair(sample)
-    assertKept(await pictureIn(there), pictureOf(sample), 'there')
+    assertSynced(await pictureIn(there), pictureOf(sample), 'there')
     await edit(there.store, (doc) => (doc.sparks[0] ?? assert.fail()).labels.push(name('New')))
     await there.sync.run(false)
     await here.sync.run(true)
     const changed = structuredClone(sample)
     changed.doc.sparks[0]?.labels.push(name('New'))
-    assertKept(await pictureIn(here), pictureOf(changed), 'here')
-    await here.store.undo()
-    assertKept(await pictureIn(here), pictureOf(sample), 'undone here')
+    assertSynced(await pictureIn(here), pictureOf(changed), 'here')
+    // What sync brought is no undo step: it's taken back where it was done.
+    await there.store.undo()
+    assertSynced(await pictureIn(there), pictureOf(sample), 'undone there')
   })
 
   test(`all of it stays when both browsers change something (${state})`, async () => {
@@ -521,7 +507,7 @@ for (const merge of [false, true]) {
     const changed = structuredClone(sample)
     Object.assign(changed.doc.sparks[0] ?? assert.fail(), { title: 'Rome, theirs' })
     Object.assign(changed.doc.sparks[1] ?? assert.fail(), { title: 'Rome, mine' })
-    for (const device of [here, there]) assertKept(await pictureIn(device), pictureOf(changed), device === here ? 'here' : 'there')
+    for (const device of [here, there]) assertSynced(await pictureIn(device), pictureOf(changed), device === here ? 'here' : 'there')
   })
 
   test(`the bookmarks carry all but images and settings, and take nothing away here (${state})`, async () => {
@@ -541,6 +527,25 @@ test('a setting changed here and another one changed there are both kept', async
   await here.sync.run(false)
   const { columns, theme } = here.store.doc.prefs
   assert.deepEqual({ columns, theme }, { columns: 4, theme: 'light' })
+})
+
+// Only chance keeps their ids apart, over a day's seconds: here one shows 5, the other one 6.
+test('a view made in each of two browsers at the same time stays two', async () => {
+  const { here, there } = await pair(full(false))
+  let shown = 4
+  const dice = vi.spyOn(Math, 'random').mockImplementation(() => (++shown + 0.5) / 86_400)
+  try {
+    await edit(there.store, (doc) => allocView(doc, 'Theirs'))
+    await edit(here.store, (doc) => allocView(doc, 'Mine'))
+  } finally {
+    dice.mockRestore()
+  }
+  for (const { sync } of [there, here, there]) await sync.run(true)
+  const titles = here.store.doc.views.map((view) => view.title)
+  assert.deepEqual(
+    ['Mine', 'Theirs'].filter((title) => titles.includes(name(title))),
+    ['Mine', 'Theirs']
+  )
 })
 
 // The backup made before Start over may be one of these.
@@ -611,9 +616,9 @@ const renamed = (sample: Sample): Sample => {
 test('an older FireDial on another device takes nothing away through sync', async () => {
   const sample = full(false)
   const { drive, here } = await pair(sample)
-  drive.rewrite(writtenByOld)
+  await rewrite(drive, writtenByOld)
   await here.sync.run(true)
-  assertKept(await pictureIn(here), pictureOf(renamed(sample)), 'here')
+  assertSynced(await pictureIn(here), pictureOf(renamed(sample)), 'here')
 })
 
 test('the order of a view that searches for a text stays when an older FireDial wrote', async () => {
@@ -624,16 +629,18 @@ test('the order of a view that searches for a text stays when an older FireDial 
   Object.assign(view, { sort: 'manual', order: [b.id, a.id], rule: { ...view.rule, words: ['example'] } })
   canonicalize(sample.doc)
   const { drive, here } = await pair(sample)
-  drive.rewrite(writtenByOld)
+  await rewrite(drive, writtenByOld)
   await here.sync.run(true)
-  assert.deepEqual(viewCalled(here.store.doc, 'Trip').order, [b.id, a.id])
+  const { sparks } = here.store.doc // with new ids since sync started
+  const titles = viewCalled(here.store.doc, 'Trip').order.map((id) => sparks.find((spark) => spark.id === id)?.title)
+  assert.deepEqual(titles, ['b', 'Theirs']) // the older one renamed a
 })
 
 test('a layout an older FireDial does not know is still there after it wrote', async () => {
   const sample = full(false)
   sample.doc.prefs.layout = 'rows'
   const { drive, here } = await pair(sample)
-  drive.rewrite(writtenByOld)
+  await rewrite(drive, writtenByOld)
   await here.sync.run(true)
   assert.equal(here.store.doc.prefs.layout, 'rows')
 })
@@ -877,6 +884,19 @@ function randomSample(seed: number): Sample {
   return { doc, images, icons, checks }
 }
 
+// The two views made last, by name: made in two browsers at once, either may come first.
+function lastTwoByName(sample: Sample): Sample {
+  const copy = structuredClone(sample)
+  const { views } = copy.doc
+  const last = views.toSorted((a, b) => b.id - a.id).slice(0, 2)
+  const places = last.map((view) => views.indexOf(view)).toSorted((a, b) => a - b)
+  const ids = last.map((view) => view.id).toSorted((a, b) => a - b)
+  last
+    .toSorted((a, b) => a.title.localeCompare(b.title))
+    .forEach((view, at) => (views[places[at] ?? assert.fail()] = { ...view, id: ids[at] ?? assert.fail() }))
+  return copy
+}
+
 const WAYS: Readonly<Record<string, (sample: Sample, seed: number) => Promise<void>>> = {
   async 'storage and backup'(sample) {
     const [from, to, wanted] = [await deviceWith(sample), await open(), pictureOf(sample)]
@@ -887,15 +907,15 @@ const WAYS: Readonly<Record<string, (sample: Sample, seed: number) => Promise<vo
 
   async sync(sample) {
     const { here, there } = await pair(sample)
-    assertKept(await pictureIn(there), pictureOf(sample), 'there')
+    assertSynced(await pictureIn(there), pictureOf(sample), 'there')
     await edit(there.store, (doc) => allocView(doc, '+'))
     await edit(here.store, (doc) => allocView(doc, '-'))
     for (const { sync } of [there, here, there]) await sync.run(true)
-    assertKept(await pictureIn(there), await pictureIn(here), 'both the same')
+    assertSynced(await pictureIn(there), await pictureIn(here), 'both the same')
     const added = structuredClone(sample)
     for (const title of ['+', '-']) allocView(added.doc, title)
     canonicalize(added.doc)
-    assertKept(await pictureIn(here), pictureOf(added), 'with a view of each')
+    assertSynced(pictureOf(lastTwoByName(await read(here))), pictureOf(lastTwoByName(added)), 'with a view of each')
   },
 
   async bookmarks(sample) {

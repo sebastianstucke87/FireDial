@@ -46,6 +46,9 @@ export function currentDrive(cloud: () => Promise<CloudId>, hint: () => Promise<
   return {
     list: async () => (await drive()).list(),
     read: async (id) => (await drive()).read(id),
+    find: async (id) => (await drive()).find(id),
+    versions: async (id) => (await drive()).versions(id),
+    readVersion: async (id, version, isNewest, isHead) => (await drive()).readVersion(id, version, isNewest, isHead),
     create: async (name, content, props) => (await drive()).create(name, content, props),
     update: async (id, content, props) => (await drive()).update(id, content, props),
     remove: async (ids) => (await drive()).remove(ids),

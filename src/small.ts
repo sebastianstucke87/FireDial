@@ -1,12 +1,12 @@
-// The small previews sync writes for the phone, 25 sparks to a file: which previews belong in which
-// file, and which files in the cloud are out of date. A file's stamp says which previews it was
+// The small previews sync writes for the phone, those of some 20 sparks to a file: which previews belong in
+// which file, and which files in the cloud are out of date. A file's stamp says which previews it was
 // made for, so the list of files alone tells.
 
 import { OfflineError, SignInError } from './drive.ts'
 import type { Drive, DriveFile } from './drive.ts'
 import { isStoredImage } from './images.ts'
-import type { Spark, ThumbId } from './model.ts'
-import { smallName, smallPrefix } from './remote.ts'
+import type { Spark, SparkId, ThumbId } from './model.ts'
+import { previewsName, previewsPrefix } from './remote.ts'
 import type { Store } from './store.ts'
 
 export const SMALL_WIDTH = 480 // px: sharp on a phone, where a tile is about 160 wide and a pixel 3
@@ -22,6 +22,32 @@ interface SmallFile {
   stamp: string
 }
 
+// Every bit of the id counts, also those above 32. The same in every browser and version: another hash, other files.
+function hashOf(id: SparkId): number {
+  let hash = Math.imul(Math.floor(id / 2 ** 32), 0x9e3779b1) ^ (id % 2 ** 32)
+  hash = Math.imul(hash ^ (hash >>> 16), 0x85ebca6b)
+  hash = Math.imul(hash ^ (hash >>> 13), 0xc2b2ae35)
+  return (hash ^ (hash >>> 16)) >>> 0
+}
+
+export interface PreviewGroup {
+  name: string // of its file
+  sparks: Spark[]
+}
+
+// Which sparks share a file, the oldest first. The sparks themselves say where a group ends, so one more or less changes
+// the group it's in and at most a few after it, and all browsers have the same ones. 8 to 40 sparks, about 20 on average.
+export function previewGroups(sparks: readonly Spark[]): PreviewGroup[] {
+  const groups: PreviewGroup[] = []
+  let open: Spark[] = []
+  for (const spark of sparks.toSorted((a, b) => a.id - b.id)) {
+    if (!open.length) groups.push({ name: previewsName(spark.id), sparks: open })
+    open.push(spark)
+    if (open.length === 40 || (open.length >= 8 && hashOf(spark.id) % 14 === 0)) open = []
+  }
+  return groups
+}
+
 // SHA-256 as 64 hex digits: with its key well within the 124 bytes Google takes for a value.
 async function stampOf(thumbs: readonly ThumbId[]): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(thumbs)))
@@ -33,14 +59,13 @@ async function stampOf(thumbs: readonly ThumbId[]): Promise<string> {
 // too: it isn't tried again with each sync.
 export async function outdated(sparks: readonly Spark[], files: readonly DriveFile[]): Promise<{ write: SmallFile[]; remove: string[] }> {
   const wanted = new Map<string, Set<ThumbId>>()
-  for (const { id, thumb } of sparks) {
-    if (thumb === null) continue
-    const name = smallName(id)
-    wanted.set(name, (wanted.get(name) ?? new Set()).add(thumb))
+  for (const group of previewGroups(sparks)) {
+    const thumbs = new Set(group.sparks.flatMap(({ thumb }) => thumb ?? []))
+    if (thumbs.size) wanted.set(group.name, thumbs)
   }
   const known = new Map<string, DriveFile>()
   const remove: string[] = []
-  for (const file of files.filter(({ name }) => name.startsWith(smallPrefix()))) {
+  for (const file of files.filter(({ name }) => name.startsWith(previewsPrefix()))) {
     if (!wanted.has(file.name) || known.has(file.name)) remove.push(file.id)
     else known.set(file.name, file)
   }
@@ -67,14 +92,14 @@ export class SmallPreviews {
     this.shrink = shrink
   }
 
-  // What write is to do for these sparks, instead of what was left. isOld: the list of files is from
-  // before the sync moved previews, so what's wrong in it is looked at again.
-  plan(sparks: readonly Spark[], files: readonly DriveFile[], isOld = false): void {
+  // What write is to do for these sparks, instead of what was left. The list of files is from before the sync, and another
+  // browser may have written some since: what's wrong in it is looked at again.
+  plan(sparks: readonly Spark[], files: readonly DriveFile[]): void {
     const { shrink } = this
     if (!shrink) return
     const look = async (): Promise<void> => {
       let { write, remove } = await outdated(sparks, files)
-      if (isOld && [...write, ...remove].length) ({ write, remove } = await outdated(sparks, await this.drive.list()))
+      if ([...write, ...remove].length) ({ write, remove } = await outdated(sparks, await this.drive.list()))
       this.steps = [() => this.drive.remove(remove), ...write.map((file) => () => this.writeFile(file, shrink))]
     }
     this.steps = [look]

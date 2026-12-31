@@ -10,28 +10,41 @@
 // takes in what changed in the folder.
 // Push never removes what it doesn't know: only bookmarks it made or adopted. Folders inside
 // FireDial's folder are left alone.
+// While cloud sync is on, FireDial only writes the folder and reads nothing from it: a spark that comes
+// through the browser's bookmark sync as well would be there twice, and two browsers would hand outdated
+// states back and forth. The folder is put right again, and bookmarks FireDial doesn't know stay in it.
 
 import * as z from 'zod/mini'
 
 import {
   arrangedKey,
+  byAge,
   childBookmarks,
   childrenOf,
   commasKey,
   dataOf,
+  doublesOf,
   isBookmark,
   isSpark,
   labelData,
   labelDataUrls,
   listedKey,
+  lookOf,
+  matchViews,
+  mergeByAge,
+  parseMap,
   readData,
   readLabelData,
   readViewData,
+  sameUrl,
+  serializeMap,
+  shows,
+  sparksByAge,
   urlOf,
   viewData,
   viewDataUrls
 } from './bookmark-data.ts'
-import type { SyncedView, TreeNode } from './bookmark-data.ts'
+import type { BookmarkMap, SyncedView, TreeNode } from './bookmark-data.ts'
 import { diff } from './history.ts'
 import {
   allocSpark,
@@ -41,11 +54,9 @@ import {
   keepLabels,
   keepPlaces,
   knowsExtra,
-  listOf,
   makeView,
   normalViews,
   onceEach,
-  sameAddress,
   sameLabel,
   SparkId,
   toLabel,
@@ -54,11 +65,13 @@ import {
   ViewId
 } from './model.ts'
 import type { Doc, LabelName, Spark, View } from './model.ts'
-import { hasCommas, isCalledView, keepSparkCommas, keepViewCommas, labelsLeft } from './older.ts'
+import { hasCommas, keepSparkCommas, keepViewCommas, labelsLeft } from './older.ts'
 import type { BookmarkTree } from './browser/index.ts'
 import { docItems, parseDoc } from './store.ts'
 import type { KeyValue, Store } from './store.ts'
-import { becomes, rebase } from './sync.ts'
+import { becomes, rebase } from './rebase.ts'
+
+export { parseMap } from './bookmark-data.ts'
 
 function rootTitle(): string {
   return 'FireDial'
@@ -76,36 +89,6 @@ export interface BookmarkApi {
   move(id: string, destination: { parentId: string; index: number }): Promise<unknown>
   remove(id: string): Promise<void>
   removeTree(id: string): Promise<void>
-}
-
-interface BookmarkMap {
-  root: string | null
-  sparks: Map<SparkId, string>
-  views: Map<ViewId, string> | null // what each is called by in the bookmarks; null in a map from before that
-}
-
-function emptyMap(): BookmarkMap {
-  return { root: null, sparks: new Map(), views: new Map() }
-}
-
-function entries<S extends z.ZodMiniType>(key: S) {
-  return z.catch(listOf(z.tuple([key, z.string()])), [])
-}
-
-export function parseMap(raw: unknown): BookmarkMap {
-  const result = z.object({ root: z.catch(z.nullable(z.string()), null), sparks: entries(SparkId), views: z.optional(entries(ViewId)) }).safeParse(raw)
-  if (!result.success) return emptyMap()
-  const { root, sparks, views } = result.data
-  return { root, sparks: new Map(sparks), views: views ? new Map(views) : root === null ? new Map() : null }
-}
-
-function serializeMap(map: BookmarkMap): Record<string, unknown> {
-  return { root: map.root, sparks: [...map.sparks], ...(map.views && { views: [...map.views] }) }
-}
-
-// Firefox stores URLs normalized: https://a.example becomes https://a.example/.
-function sameUrl(a: string, b: string): boolean {
-  return sameAddress(a) === sameAddress(b)
 }
 
 // What's left of an address once a site's redirects don't matter: to https, to or from www.
@@ -140,56 +123,8 @@ function inOrder<Item>(items: readonly Item[], keys: readonly string[], keyOf: (
   return items.toSorted((a, b) => rankOf(a) - rankOf(b))
 }
 
-// What's known about the age stays, so browsers that disagree don't rewrite each other's. What's
-// missing goes before the next newer one here, or to the end.
-function mergeByAge(known: readonly string[], own: readonly string[]): string[] {
-  const kept = new Set(known)
-  const before = new Map<string, string[]>()
-  let missing: string[] = []
-  for (const key of own) {
-    if (kept.has(key)) {
-      before.set(key, missing)
-      missing = []
-    } else missing.push(key)
-  }
-  return [...[...kept].flatMap((key) => [...(before.get(key) ?? []), key]), ...missing]
-}
-
 function byId(a: { id: number }, b: { id: number }): number {
   return a.id - b.id
-}
-
-// Which view here each of the synced ones is: by the key it has in the bookmarks, else by its name, for
-// one that another browser made or that a FireDial from before the keys wrote. Each view once. One made
-// here that the bookmarks never had is only the same with the same filter.
-// isOlder: the synced ones are from a FireDial that calls views with a comma View, and has only the first.
-function matchViews(views: readonly View[], synced: readonly SyncedView[], keys: ReadonlyMap<ViewId, string> | null, isOlder = false): Map<SyncedView, View> {
-  const left = new Set(views)
-  const found = new Map<SyncedView, View>()
-  const match = (isIt: (item: SyncedView, view: View) => boolean): void => {
-    for (const item of synced) {
-      const view = found.has(item) ? undefined : [...left].find((each) => each.kind === item.kind && isIt(item, each))
-      if (!view) continue
-      found.set(item, view)
-      left.delete(view)
-    }
-  }
-  match((item, view) => item.key !== undefined && item.key === keys?.get(view.id))
-  const first = isOlder ? views.find((view) => isCalledView(view) && keys?.has(view.id)) : undefined
-  match((item, view) => view === first && item.title === 'View')
-  match((item, view) => sameLabel(item.title, view.title) && isSameFilter(item.rule, view.rule))
-  match((item, view) => sameLabel(item.title, view.title) && (keys === null || keys.has(view.id)))
-  match((item) => item.kind !== 'normal')
-  return found
-}
-
-function byAge(synced: readonly SyncedView[]): SyncedView[] {
-  const known = synced.filter((view) => view.age !== undefined).sort((a, b) => (a.age ?? 0) - (b.age ?? 0))
-  return [...known, ...synced.filter((view) => view.age === undefined)]
-}
-
-function sparksByAge(synced: readonly SyncedView[]): string[] {
-  return synced.find((view) => view.kind === 'all')?.sparksByAge ?? []
 }
 
 // The views as the bookmarks have them, each with the id it has here. One the bookmarks never had
@@ -414,6 +349,20 @@ class Pusher {
     }
   }
 
+  // Two browsers each made a bookmark for the same spark before they saw the other's: the older one stays,
+  // the same one in every browser. What isn't in the folder any more is no spark's bookmark.
+  private async tidy(doc: Doc, root: TreeNode): Promise<TreeNode> {
+    const { kept, extra } = doublesOf(this.tree, root, doc.sparks)
+    for (const [id, bookmarkId] of kept) this.map.sparks.set(id, bookmarkId)
+    for (const id of extra) await this.attempt(() => this.api.remove(id))
+    const now = await ensureRoot(this.api, this.tree, this.map)
+    const present = new Set(childBookmarks(this.tree, now).map((node) => node.id))
+    for (const [id, bookmarkId] of this.map.sparks) {
+      if (!present.has(bookmarkId)) this.map.sparks.delete(id)
+    }
+    return now
+  }
+
   // The bookmarks in All's order at the top of the folder, from a fresh look at it; data
   // bookmarks and folders follow.
   private async arrange(doc: Doc, rootId: string): Promise<void> {
@@ -509,7 +458,8 @@ class Pusher {
   async push(doc: Doc): Promise<void> {
     const fresh = this.map.root === null
     await this.removeStale(doc, await ensureRoot(this.api, this.tree, this.map))
-    const root = await ensureRoot(this.api, this.tree, this.map) // what's left: nothing removed may be adopted
+    const left = await ensureRoot(this.api, this.tree, this.map) // nothing removed may be adopted
+    const root = this.map.isMirror ? await this.tidy(doc, left) : left
     await this.pushSparks(doc, root)
     await this.arrange(doc, root.id)
     const now = await fetchRoot(this.api, root.id)
@@ -525,16 +475,27 @@ export class BookmarkSync {
   private readonly kv: KeyValue
   private readonly api: BookmarkApi
   private readonly tree: BookmarkTree
+  private readonly isCloudOn: () => Promise<boolean>
   private running = false
   private wantPush = false
   private wantPull = false
   private pullTimer: ReturnType<typeof setTimeout> | undefined
 
-  constructor(store: Store, kv: KeyValue, api: BookmarkApi, tree: BookmarkTree) {
+  constructor(store: Store, kv: KeyValue, api: BookmarkApi, tree: BookmarkTree, isCloudOn = () => Promise.resolve(false)) {
     this.store = store
     this.kv = kv
     this.api = api
     this.tree = tree
+    this.isCloudOn = isCloudOn
+    // At once when cloud sync goes on or off, else the next change in the folder would still count the old way.
+    kv.onChanged((keys) => {
+      if (keys.has('sync')) void this.followCloud()
+    })
+  }
+
+  private async followCloud(): Promise<void> {
+    const { map } = await this.readSyncState()
+    if (this.running || map.isMirror !== (await this.isCloudOn())) await this.requestPush()
   }
 
   requestPush(): Promise<void> {
@@ -586,14 +547,24 @@ export class BookmarkSync {
   private async push(): Promise<void> {
     await this.store.load()
     const { map, syncedRev } = await this.readSyncState()
-    if (this.store.revision === syncedRev && map.root !== null) return
-    if (!(await this.takeFolder(map))) {
+    const isSwitched = map.isMirror !== (await this.isCloudOn())
+    // Cloud sync went on: the folder is read a last time. It went off: read again, once it shows the sparks.
+    if (isSwitched) this.wantPull = true
+    if (this.store.revision === syncedRev && map.root !== null && !(isSwitched && map.isMirror)) return
+    if (!map.isMirror && !(await this.takeFolder(map))) {
       this.wantPush = true // changed meanwhile: once more
       return
     }
+    map.mended.length = 0
+    await this.write(map, map.isMirror && !isSwitched)
+  }
+
+  // isMirror: whether the folder is only written from now on.
+  private async write(map: BookmarkMap, isMirror: boolean): Promise<void> {
     const { doc, revision } = this.store
     const save = (): Promise<void> => this.kv.set({ bookmarkMap: serializeMap(map) })
     await new Pusher(this.api, this.tree, map, save).push(doc)
+    map.isMirror = isMirror
     await this.kv.set({ bookmarkMap: serializeMap(map), syncedRev: revision, bookmarkBase: docItems(doc) })
   }
 
@@ -609,9 +580,33 @@ export class BookmarkSync {
     return !merged || this.store.commit(becomes(merged), { unchecked: true, ifRevision: this.store.revision })
   }
 
+  // Puts the folder right after a change in it. A browser that lacks the newest changes writes its older
+  // state, and both would answer each other forever: what was put right once since the last change in
+  // FireDial stays when it comes again. A bookmark that's missing or there twice is no such answer.
+  private async mend(map: BookmarkMap): Promise<void> {
+    const { sparks } = this.store.doc
+    const root = await mappedRoot(this.api, map)
+    if (root) {
+      const isWhole =
+        !doublesOf(this.tree, root, sparks).extra.length && sparks.every(({ id }) => childrenOf(root).some((node) => node.id === map.sparks.get(id)))
+      if (isWhole && shows(root, sparks, map)) return
+      const look = await lookOf(root, map)
+      if (isWhole && map.mended.includes(look)) return
+      map.mended.push(look)
+    }
+    await this.write(map, true)
+  }
+
   private async pull(): Promise<void> {
     await this.store.load()
     const { map, syncedRev } = await this.readSyncState()
+    const isCloudOn = await this.isCloudOn()
+    if (map.isMirror) {
+      if (isCloudOn && this.store.revision === syncedRev) return this.mend(map)
+      this.wantPush = true // that goes first, and asks for a pull where cloud sync went off
+      this.wantPull = isCloudOn
+      return
+    }
     const root = await mappedRoot(this.api, map)
     if (!root) {
       map.root = null // gone: push puts it back
@@ -640,6 +635,7 @@ export class BookmarkSync {
     const isBehind =
       folder.isBehind || [...map.sparks.keys()].some((id) => !ids.has(id)) || normalViews(views).some(({ id }) => map.views && !map.views.has(id))
     const { doc, revision } = this.store
+    map.isMirror = isCloudOn
     await this.kv.set({
       bookmarkMap: serializeMap(map),
       syncedRev: isBehind ? 0 : revision,

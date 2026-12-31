@@ -7,13 +7,17 @@ import {
   addTo,
   allocSpark,
   allocView,
+  canonicalize,
   defaultPrefs,
   emptyDoc,
+  joinLabels,
   LabelName,
   LimitError,
   LIMITS,
   makeView,
   newThumbId,
+  renameLabel,
+  renameView,
   SparkId,
   SparkUrl,
   toLabel,
@@ -21,7 +25,9 @@ import {
 } from './model.ts'
 import type { Doc, Filter, Spark } from './model.ts'
 import { Store, thumbKey } from './store.ts'
-import type { KeyValue, Lock } from './store.ts'
+import type { ImportedData, KeyValue, Lock } from './store.ts'
+import { parseEdits } from './sync/edits.ts'
+import type { Edits } from './sync/edits.ts'
 
 // Small limits: the limit tests then build 1,000 sparks, not 100,000, which matters for mutation testing.
 Object.assign(LIMITS, { views: 20, sparks: 1000 })
@@ -1283,4 +1289,388 @@ test('a change that would join a lost step is a step of its own', async () => {
   await joining(store, 'b')
   assert.equal(store.position, 2)
   assert.deepEqual(titles(store), ['a', 'b'])
+})
+
+// ---- while sync is on ----
+
+// 2027-01-01, a year after the view ids' start.
+const NOW = 1_798_761_600_000
+const FAR = NOW * 1024
+const VIEW_SECONDS = 31_536_000
+
+const notes = (kv: ReturnType<typeof memory>): unknown => kv.data.get('syncEdits')
+const edited = (kv: ReturnType<typeof memory>): Edits => parseEdits(notes(kv)) ?? assert.fail('sync is off')
+
+async function synced(kv = spied()): Promise<{ kv: ReturnType<typeof spied>; store: Store }> {
+  const store = new Store(
+    kv,
+    queue(),
+    () => Promise.resolve(0),
+    () => NOW
+  )
+  await store.load()
+  await merging(kv, store, false)
+  kv.data.set('syncEdits', { rev: 1, seen: 1, gone: [], renames: [] })
+  return { kv, store }
+}
+
+const sync = (store: Store, mutate: (doc: Doc) => void = () => undefined, items: Record<string, unknown> = {}): Promise<boolean> =>
+  store.commit(
+    (doc) => {
+      mutate(doc)
+      canonicalize(doc) // as sync brings it
+      return undefined
+    },
+    { fromSync: items }
+  )
+
+const change = (store: Store, mutate: (doc: Doc) => void): Promise<boolean> =>
+  store.commit((doc) => {
+    mutate(doc)
+    return undefined
+  })
+
+const backup = (): ImportedData => ({
+  views: [{ key: 1, kind: 'normal', title: label('Work'), sort: 'manual', rule: { all: false, include: [], exclude: [], words: [], order: [] }, order: [] }],
+  sparks: [{ key: 1, title: toLabel('new'), url: url('https://new.example/'), src: '', labels: [] }],
+  labels: [],
+  arranged: [],
+  prefs: { ...defaultPrefs(), mergeDuplicates: false }
+})
+
+test('without sync nothing is noted and ids count on by one', async () => {
+  const kv = memory()
+  const [store = assert.fail()] = await tabs(1, kv)
+  await change(store, (doc) => {
+    addSpark(doc, 'a')
+    addSpark(doc, 'b')
+    allocView(doc, 'Work')
+  })
+  await store.undo()
+  await store.redo()
+  await store.addThumbs(new Map([[newThumbId(), 'data:a']]))
+  assert.deepEqual(
+    store.doc.sparks.map((spark) => spark.id),
+    [0, 1]
+  )
+  assert.equal(store.doc.nextSparkId, 2)
+  assert.ok(store.doc.nextViewId < 10)
+  await store.replaceAll(backup())
+  assert.deepEqual(
+    store.doc.sparks.map((spark) => spark.id),
+    [2]
+  )
+  assert.equal(kv.data.has('syncEdits'), false)
+})
+
+test('sparks and views that go are noted in the same write as the doc, and undo and redo follow', async () => {
+  const { kv, store } = await synced()
+  let view = ViewId.parse(0)
+  await change(store, (doc) => {
+    addSpark(doc, 'a')
+    view = allocView(doc, 'Work').id
+  })
+  const spark = store.doc.sparks[0]?.id ?? assert.fail()
+  assert.deepEqual(notes(kv), { rev: 2, seen: 1, gone: [], renames: [] })
+  await change(store, (doc) => {
+    doc.sparks = []
+    doc.views = doc.views.filter((each) => each.id !== view)
+  })
+  const gone = [`s${spark}`, `v${view}`]
+  assert.deepEqual(notes(kv), { rev: 3, seen: 1, gone, renames: [] })
+  assert.ok(kv.writes.at(-1)?.includes('syncEdits') && kv.writes.at(-1)?.includes('sparks'))
+  await store.undo()
+  assert.deepEqual(notes(kv), { rev: 4, seen: 1, gone: [], renames: [] })
+  assert.ok(kv.writes.at(-1)?.includes('syncEdits') && kv.writes.at(-1)?.includes('sparks'))
+  await store.redo()
+  assert.deepEqual(notes(kv), { rev: 5, seen: 1, gone, renames: [] })
+})
+
+test('labels that get another name are noted: joined, renamed and by the view of that name', async () => {
+  const { kv, store } = await synced()
+  await change(store, (doc) => {
+    addSpark(doc, 'a').labels = [label('one'), label('two'), label('three')]
+    allocView(doc, 'Work')
+  })
+  await change(store, (doc) => joinLabels(doc, ['one'], label('uno')))
+  await change(store, (doc) => void renameLabel(doc, 'two', 'dos'))
+  await change(store, (doc) => renameView(doc, doc.views.find((view) => view.title === 'Work') ?? assert.fail(), 'Job'))
+  assert.deepEqual(edited(kv).renames, [
+    ['one', 'uno'],
+    ['two', 'dos'],
+    ['Work', 'Job']
+  ])
+  assert.equal('renames' in store.doc, false)
+})
+
+test('a change that changes nothing notes nothing and leaves the ids alone', async () => {
+  const { kv, store } = await synced()
+  const writes = kv.writes.length
+  await change(store, () => undefined)
+  assert.equal(kv.writes.length, writes)
+  assert.deepEqual(notes(kv), { rev: 1, seen: 1, gone: [], renames: [] })
+})
+
+test('once an older FireDial changed the store, the noted revision stays behind', async () => {
+  const { kv, store } = await synced()
+  await change(store, (doc) => void addSpark(doc, 'a'))
+  kv.data.set('rev', 10)
+  await change(store, (doc) => void addSpark(doc, 'b'))
+  await store.undo()
+  await store.redo()
+  await store.addThumbs(new Map([[newThumbId(), 'data:a']]))
+  await store.replaceAll(backup())
+  assert.equal(edited(kv).rev, 2)
+  assert.equal(edited(kv).seen, 1)
+})
+
+test('new sparks and views get ids far above all others, those of one change after each other', async () => {
+  const { store } = await synced()
+  await change(store, (doc) => {
+    addSpark(doc, 'a')
+    addSpark(doc, 'b')
+    allocView(doc, 'One')
+    allocView(doc, 'Two')
+  })
+  const [first = 0, second] = store.doc.sparks.map((spark) => spark.id)
+  assert.ok(first >= FAR && first < FAR + 2 ** 30)
+  assert.equal(second, first + 1)
+  assert.equal(store.doc.nextSparkId, first + 2)
+  const [one = 0, two = 0] = store.doc.views.filter((view) => view.kind === 'normal').map((view) => view.id)
+  assert.ok(one >= VIEW_SECONDS && one < VIEW_SECONDS + 86_410)
+  assert.ok(two > one && two < one + 10)
+  assert.ok(two < 900_000_000)
+  assert.equal(store.doc.nextViewId, two + 1)
+})
+
+test('new ids come after the highest one where that is further than the clock', async () => {
+  const { kv, store } = await synced()
+  kv.data.set('nextIds', { spark: 3 * FAR, view: 40_000_000 })
+  await change(store, (doc) => {
+    addSpark(doc, 'a')
+    allocView(doc, 'One')
+  })
+  assert.ok((store.doc.sparks[0]?.id ?? 0) >= 3 * FAR)
+  assert.ok((store.doc.views.find((view) => view.kind === 'normal')?.id ?? 0) >= 40_000_000)
+})
+
+test('a change that makes no spark or view leaves their counters alone', async () => {
+  const { store } = await synced()
+  await change(store, (doc) => void addSpark(doc, 'a'))
+  const { nextSparkId, nextViewId } = store.doc
+  assert.ok(nextViewId < 10)
+  await change(store, (doc) => void (doc.prefs.columns = 3))
+  assert.equal(store.doc.nextSparkId, nextSparkId)
+  assert.equal(store.doc.nextViewId, nextViewId)
+  await change(store, (doc) => void allocView(doc, 'One'))
+  assert.equal(store.doc.nextSparkId, nextSparkId)
+})
+
+test('a store without a clock of its own takes the time of day', async () => {
+  const kv = memory()
+  const [store = assert.fail()] = await tabs(1, kv)
+  kv.data.set('syncEdits', { rev: 1, seen: 1, gone: [], renames: [] })
+  const before = Date.now()
+  await add(store, 'a')
+  assert.ok((store.doc.sparks[0]?.id ?? 0) >= before * 1024)
+})
+
+test('an import while sync is on notes what went, in one write, and leaps the ids', async () => {
+  const { kv, store } = await synced()
+  await change(store, (doc) => void addSpark(doc, 'a'))
+  const old = store.doc.sparks[0]?.id ?? assert.fail()
+  await store.replaceAll(backup())
+  assert.deepEqual(notes(kv), { rev: 3, seen: 1, gone: [`s${old}`, 'v0'], renames: [] })
+  assert.ok(kv.writes.at(-1)?.includes('syncEdits') && kv.writes.at(-1)?.includes('sparks'))
+  assert.ok((store.doc.sparks[0]?.id ?? 0) >= FAR)
+  assert.ok((store.doc.views.find((view) => view.kind === 'normal')?.id ?? 0) >= VIEW_SECONDS)
+})
+
+test('what sync brings is stored with its own things, the notes empty and all seen, without a leap', async () => {
+  const { kv, store } = await synced()
+  await change(store, (doc) => void addSpark(doc, 'a'))
+  await change(store, (doc) => void (doc.sparks = []))
+  await sync(store, (doc) => void addSpark(doc, 'b'), { syncMark: 1 })
+  assert.deepEqual(notes(kv), { rev: 4, seen: 4, gone: [], renames: [] })
+  assert.ok(kv.writes.at(-1)?.includes('syncMark') && kv.writes.at(-1)?.includes('sparks'))
+  const spark = store.doc.sparks[0]?.id ?? assert.fail()
+  // counted on from the last id, not after the clock again
+  assert.ok(spark < FAR + 2 ** 30 + 2)
+  assert.equal(store.doc.nextSparkId, spark + 1)
+})
+
+test('what sync brings is stored also when the doc stays as it is', async () => {
+  const { kv, store } = await synced()
+  await change(store, (doc) => void addSpark(doc, 'a'))
+  await sync(store, undefined, { syncMark: 1 })
+  assert.equal(kv.data.get('syncMark'), 1)
+  assert.equal(kv.data.get('rev'), 2)
+  assert.equal(store.revision, 2)
+  assert.deepEqual(notes(kv), { rev: 2, seen: 2, gone: [], renames: [] })
+})
+
+test('duplicates merged out of what sync brought are noted, and not seen yet', async () => {
+  const { kv, store } = await synced()
+  await change(store, (doc) => void (doc.prefs.mergeDuplicates = true))
+  await sync(store, (doc) => {
+    addSpark(doc, 'same')
+    addSpark(doc, 'same')
+  })
+  assert.equal(store.doc.sparks.length, 1)
+  assert.deepEqual(notes(kv), { rev: 3, seen: -1, gone: ['s0'], renames: [] })
+})
+
+test('what canonicalizing changes in what sync brought is not seen yet', async () => {
+  const { kv, store } = await synced()
+  await store.commit(
+    (doc) => {
+      addSpark(doc, 'a') // not yet in the order of All
+      return undefined
+    },
+    { fromSync: {} }
+  )
+  assert.deepEqual(notes(kv), { rev: 2, seen: -1, gone: [], renames: [] })
+})
+
+test('redo stays possible after what sync brought, step after step', async () => {
+  const { store } = await synced()
+  for (const title of ['a', 'b', 'c']) await change(store, (doc) => void addSpark(doc, title))
+  await store.undo()
+  await store.undo()
+  await sync(store, (doc) => void addSpark(doc, 'x'))
+  assert.equal(store.position, 2)
+  await store.redo()
+  await store.redo()
+  assert.equal(store.canRedo, false)
+  assert.deepEqual(titles(store).toSorted(), ['a', 'b', 'c', 'x'])
+  for (let count = 0; count < 4; count++) await store.undo()
+  assert.deepEqual(titles(store), [])
+})
+
+test('a lost redo step is left out after what sync brought', async () => {
+  const { kv, store } = await synced()
+  for (const title of ['a', 'b', 'c']) await change(store, (doc) => void addSpark(doc, title))
+  await store.undo()
+  await store.undo()
+  kv.data.delete('step:1')
+  await sync(store, (doc) => void addSpark(doc, 'x'))
+  assert.deepEqual(kv.data.get('history'), { first: 0, cursor: 2, end: 3 })
+  assert.equal(stepCount(kv), 3)
+  await store.redo()
+  assert.deepEqual(titles(store).toSorted(), ['a', 'c', 'x'])
+})
+
+test('at the undo limit what sync brought drops the oldest step and keeps redo', async () => {
+  const limit = LIMITS.undo
+  Object.assign(LIMITS, { undo: 2 })
+  try {
+    const { kv, store } = await synced()
+    for (const title of ['a', 'b']) await change(store, (doc) => void addSpark(doc, title))
+    await store.undo()
+    await sync(store, (doc) => void addSpark(doc, 'x'))
+    assert.deepEqual(kv.data.get('history'), { first: 1, cursor: 2, end: 3 })
+    assert.equal(kv.data.has('step:0'), false)
+    await sync(store, (doc) => void addSpark(doc, 'y'))
+    assert.deepEqual(kv.data.get('history'), { first: 2, cursor: 3, end: 4 })
+    await store.redo()
+    assert.deepEqual(titles(store).toSorted(), ['a', 'b', 'x', 'y'])
+  } finally {
+    Object.assign(LIMITS, { undo: limit })
+  }
+})
+
+test('undo and redo keep what another browser changed in between', async () => {
+  const { store } = await synced()
+  await change(store, (doc) => void addSpark(doc, 'a'))
+  const spark = (doc: Doc): Spark => doc.sparks[0] ?? assert.fail()
+  await change(store, (doc) => void (spark(doc).title = toLabel('mine')))
+  await sync(store, (doc) => void (spark(doc).url = url('https://theirs.example/')))
+  // the step of sync itself comes first
+  await store.undo()
+  await store.undo()
+  await store.redo()
+  await store.redo()
+  await sync(store, (doc) => void (spark(doc).labels = [label('far')]))
+  await store.undo()
+  await store.undo()
+  await store.undo()
+  await store.redo()
+  assert.equal(spark(store.doc).title, 'mine')
+})
+
+test('previews that come later are stored once each, and move the revision for every page', async () => {
+  const kv = spied()
+  const [store, other] = await tabs(2, kv)
+  assert.ok(store && other)
+  const [zero, one, two] = [newThumbId(), newThumbId(), newThumbId()]
+  await store.addThumbs(new Map([[zero, 'data:zero']]))
+  await store.addThumbs(new Map([[one, 'data:one']]))
+  await store.addThumbs(
+    new Map([
+      [one, 'data:one'],
+      [two, 'data:two']
+    ])
+  )
+  assert.deepEqual(kv.data.get('thumbIndex'), [zero, one, two])
+  assert.deepEqual([...(await store.thumbs([one, two])).values()], ['data:one', 'data:two'])
+  assert.equal(kv.data.get('rev'), 4)
+  assert.equal(await other.refresh(), true)
+  assert.equal(kv.data.has('syncEdits'), false)
+})
+
+test('later previews move what sync has seen along only if it had seen everything', async () => {
+  const { kv, store } = await synced()
+  await store.addThumbs(new Map([[newThumbId(), 'data:a']]))
+  assert.deepEqual(notes(kv), { rev: 2, seen: 2, gone: [], renames: [] })
+  assert.ok(kv.writes.at(-1)?.includes('syncEdits') && kv.writes.at(-1)?.includes('rev'))
+  await change(store, (doc) => void addSpark(doc, 'a'))
+  await store.addThumbs(new Map([[newThumbId(), 'data:b']]))
+  assert.deepEqual(notes(kv), { rev: 4, seen: 2, gone: [], renames: [] })
+})
+
+test('before sync starts all sparks and views get new ids, and undo goes on working', async () => {
+  const { kv, store } = await synced()
+  kv.data.delete('syncEdits')
+  await add(store, 'a')
+  await add(store, 'b')
+  await change(store, (doc) => void allocView(doc, 'Work'))
+  await store.undo()
+  await store.renumber()
+  assert.equal(store.revision, 6)
+  assert.equal(store.position, 2)
+  const ids = store.doc.sparks.map((spark) => spark.id)
+  assert.ok(ids.every((id) => id >= FAR))
+  await store.redo()
+  assert.ok((store.doc.views.find((view) => view.kind === 'normal')?.id ?? 0) >= VIEW_SECONDS)
+  await store.undo()
+  await store.undo()
+  assert.deepEqual(
+    store.doc.sparks.map((spark) => spark.id),
+    ids.slice(0, 1)
+  )
+  await store.undo()
+  assert.deepEqual(titles(store), [])
+})
+
+test('a lost undo step is left as it is when the ids change', async () => {
+  const { kv, store } = await synced()
+  await add(store, 'a')
+  await add(store, 'b')
+  kv.data.delete('step:0')
+  await store.renumber()
+  assert.equal(kv.data.has('step:0'), false)
+  await store.undo()
+  assert.deepEqual(titles(store), ['a'])
+})
+
+test('a step older than the oldest to undo is not joined', async () => {
+  const kv = memory()
+  const [store = assert.fail()] = await tabs(1, kv)
+  await add(store, 'a')
+  kv.data.set('history', { first: 1, cursor: 1, end: 1 })
+  await joining(store, 'b')
+  assert.equal(store.position, 2)
+  await store.undo()
+  assert.deepEqual(titles(store), ['a'])
+  assert.equal(store.canUndo, false)
 })

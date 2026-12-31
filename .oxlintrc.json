@@ -6,10 +6,10 @@
   "overrides": [
     { "files": ["**/*.test.ts"], "rules": { "no-script-url": "off" } },
     { "files": ["**/*.test.ts", "e2e/*.ts"], "rules": { "max-lines": "off", "complexity": "off" } },
-    { "files": ["src/model.ts"], "rules": { "max-lines": ["error", 1239] } },
+    { "files": ["src/model.ts"], "rules": { "max-lines": ["error", 1243] } },
     { "files": ["src/bookmarks.ts"], "rules": { "max-lines": ["error", 650] } },
     { "files": ["src/sync.ts"], "rules": { "max-lines": ["error", 664] } },
-    { "files": ["src/store.ts"], "rules": { "max-lines": ["error", 502] } },
+    { "files": ["src/store.ts"], "rules": { "max-lines": ["error", 603] } },
     { "files": ["src/upscale.ts"], "rules": { "complexity": ["error", 45] } },
     { "files": ["src/page/input.ts", "scripts/check-words.ts"], "rules": { "complexity": ["error", 37] } },
     { "files": ["scripts/check-gaps.ts"], "rules": { "complexity": ["error", 30] } },

@@ -22,11 +22,19 @@ function stateSchema() {
 function iconsSchema() {
   return z.object({ file: z.string(), stamp: z.string(), icons: z.record(z.string(), z.unknown()) })
 }
+// One of sync's files as it came, the last that could be read.
+function syncFileSchema() {
+  return z.object({ file: z.string(), stamp: z.string(), content: z.string() })
+}
 export type KeptState = z.infer<ReturnType<typeof stateSchema>>
 export type KeptIcons = z.infer<ReturnType<typeof iconsSchema>>
+export type KeptSyncFile = z.infer<ReturnType<typeof syncFileSchema>>
 
 function prefix(): string {
   return 'preview:'
+}
+function syncPrefix(): string {
+  return 'sync:'
 }
 
 export class Copy {
@@ -52,6 +60,14 @@ export class Copy {
     return this.shelf.set('icons', icons)
   }
 
+  async syncFile(id: string): Promise<KeptSyncFile | null> {
+    return syncFileSchema().safeParse(await this.shelf.get(`${syncPrefix()}${id}`)).data ?? null
+  }
+
+  saveSyncFile(file: KeptSyncFile): Promise<void> {
+    return this.shelf.set(`${syncPrefix()}${file.file}`, file)
+  }
+
   // '' for one that isn't here.
   async preview(id: ThumbId): Promise<string> {
     const src = await this.shelf.get(`${prefix()}${id}`)
@@ -62,11 +78,12 @@ export class Copy {
     return this.shelf.set(`${prefix()}${id}`, src)
   }
 
-  // An image never changes under its id: those no spark has any more go.
-  async keepPreviews(used: ReadonlySet<ThumbId>): Promise<void> {
+  // An image never changes under its id: those no spark has any more go. So do sync's files the cloud has no more.
+  async keepOnly(previews: ReadonlySet<ThumbId>, syncFiles: ReadonlySet<string>): Promise<void> {
     const unused = (await this.shelf.keys()).filter((key) => {
+      if (key.startsWith(syncPrefix())) return !syncFiles.has(key.slice(syncPrefix().length))
       const id = key.slice(prefix().length)
-      return key.startsWith(prefix()) && !(isThumbId(id) && used.has(id))
+      return key.startsWith(prefix()) && !(isThumbId(id) && previews.has(id))
     })
     await this.shelf.remove(unused)
   }

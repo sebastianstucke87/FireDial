@@ -5,8 +5,8 @@
 
 import * as z from 'zod/mini'
 
-import type { Auth, Drive, DriveFile } from './drive.ts'
-import { OfflineError, SignInError } from './drive.ts'
+import type { Auth, Drive, DriveFile, FileVersion } from './drive.ts'
+import { answerOf, MissingError, OfflineError, SignInError, timeOf, rangeOf } from './drive.ts'
 
 const BATCH_SIZE = 20 // requests in one $batch, Graph's most
 
@@ -20,13 +20,29 @@ function syncFolder(): string {
   return 'Sync'
 }
 
+function fields(): string {
+  return 'id,name,description,file,lastModifiedDateTime'
+}
+
 function itemSchema() {
-  return z.object({ id: z.string(), name: z.catch(z.string(), ''), description: z.catch(z.string(), ''), file: z.optional(z.unknown()) })
+  return z.object({
+    id: z.string(),
+    name: z.catch(z.string(), ''),
+    description: z.catch(z.string(), ''),
+    file: z.optional(z.unknown()),
+    lastModifiedDateTime: z.catch(z.string(), '')
+  })
 }
 type Item = z.infer<ReturnType<typeof itemSchema>>
 
 function pageSchema() {
-  return z.object({ value: z.catch(z.array(itemSchema()), []), '@odata.nextLink': z.catch(z.string(), '') })
+  return z.object({ value: z.array(itemSchema()), '@odata.nextLink': z.catch(z.string(), '') })
+}
+function versionPageSchema() {
+  return z.object({
+    value: z.array(z.object({ id: z.string(), lastModifiedDateTime: z.catch(z.string(), '') })),
+    '@odata.nextLink': z.catch(z.string(), '')
+  })
 }
 
 // Graph gives the description back with HTML's escapes: &quot; for ", &#58; for :.
@@ -50,11 +66,8 @@ export function propsOf(description: string): Record<string, string> {
 }
 
 function toFile(item: Item): DriveFile {
-  return { id: item.id, name: item.name, props: propsOf(item.description) }
+  return { id: item.id, name: item.name, props: propsOf(item.description), changed: timeOf(item.lastModifiedDateTime) }
 }
-
-// Not there: for the list, no Sync folder yet.
-class MissingError extends Error {}
 
 function item(id: string): string {
   return `${graph()}/me/drive/items/${encodeURIComponent(id)}`
@@ -72,7 +85,7 @@ export class OneDrive implements Drive {
   private async send(url: string, init: RequestInit = {}, headers: Record<string, string> = {}): Promise<Response> {
     const attempt = async (token: string): Promise<Response> => {
       try {
-        return await this.fetch(url, { ...init, headers: { ...headers, Authorization: `Bearer ${token}` } })
+        return await this.fetch(url, { ...init, cache: 'no-store', headers: { ...headers, Authorization: `Bearer ${token}` } })
       } catch (error) {
         throw new OfflineError('No connection to OneDrive', { cause: error })
       }
@@ -92,7 +105,7 @@ export class OneDrive implements Drive {
   // Only files: the Sync folder holds nothing else, but a folder made there is none of sync's.
   async list(): Promise<DriveFile[]> {
     const files: DriveFile[] = []
-    let url = `${appFolder()}:/${syncFolder()}:/children?${new URLSearchParams({ $select: 'id,name,description,file', $top: '1000' })}`
+    let url = `${appFolder()}:/${syncFolder()}:/children?${new URLSearchParams({ $select: fields(), $top: '1000' })}`
     while (url) {
       let response: Response
       try {
@@ -101,7 +114,7 @@ export class OneDrive implements Drive {
         if (error instanceof MissingError) break // no Sync folder yet: nothing synced
         throw error
       }
-      const page = pageSchema().parse(await response.json())
+      const page = await answerOf(response, pageSchema(), 'OneDrive')
       files.push(...page.value.filter((each) => each.file !== undefined).map(toFile))
       url = page['@odata.nextLink']
     }
@@ -110,6 +123,34 @@ export class OneDrive implements Drive {
 
   async read(id: string): Promise<string> {
     return (await this.send(`${item(id)}/content`)).text()
+  }
+
+  async find(id: string): Promise<DriveFile | null> {
+    try {
+      const response = await this.send(`${item(id)}?${new URLSearchParams({ $select: fields() })}`)
+      return toFile(await answerOf(response, itemSchema(), 'OneDrive'))
+    } catch (error) {
+      if (error instanceof MissingError) return null
+      throw error
+    }
+  }
+
+  // The version ids are numbers like 12.0. They give the order: the times have whole seconds only.
+  async versions(id: string): Promise<FileVersion[]> {
+    const versions: FileVersion[] = []
+    let url = `${item(id)}/versions`
+    while (url) {
+      const page = await answerOf(await this.send(url), versionPageSchema(), 'OneDrive')
+      versions.push(...page.value.map((each) => ({ id: each.id, order: Number(each.id), changed: timeOf(each.lastModifiedDateTime) })))
+      url = page['@odata.nextLink']
+    }
+    return versions.toSorted((a, b) => a.order - b.order)
+  }
+
+  // Graph refuses the newest version by its id: that one is the file itself.
+  async readVersion(id: string, version: string, isNewest: boolean, isHead = false): Promise<string> {
+    const url = isNewest ? item(id) : `${item(id)}/versions/${encodeURIComponent(version)}`
+    return (await this.send(`${url}/content`, {}, rangeOf(isHead))).text()
   }
 
   private async describe(id: string, props: Record<string, string>): Promise<void> {
@@ -121,7 +162,7 @@ export class OneDrive implements Drive {
     const url = `${appFolder()}:/${syncFolder()}/${encodeURIComponent(name)}:/content`
     const created = itemSchema().parse(await (await this.send(url, { method: 'PUT', body: content }, { 'Content-Type': 'text/plain' })).json())
     await this.describe(created.id, props)
-    return { id: created.id, name: created.name, props }
+    return { id: created.id, name: created.name, props, changed: timeOf(created.lastModifiedDateTime) }
   }
 
   async update(id: string, content: string, props: Record<string, string> = {}): Promise<void> {
