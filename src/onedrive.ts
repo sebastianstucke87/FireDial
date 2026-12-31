@@ -6,7 +6,7 @@
 import * as z from 'zod/mini'
 
 import type { Auth, Drive, DriveFile, FileVersion } from './drive.ts'
-import { answerOf, MissingError, OfflineError, SignInError, timeOf } from './drive.ts'
+import { answerOf, MissingError, OfflineError, SignInError, timeOf, rangeOf } from './drive.ts'
 
 const BATCH_SIZE = 20 // requests in one $batch, Graph's most
 
@@ -148,9 +148,9 @@ export class OneDrive implements Drive {
   }
 
   // Graph refuses the newest version by its id: that one is the file itself.
-  async readVersion(id: string, version: string, isNewest: boolean): Promise<string> {
-    if (isNewest) return this.read(id)
-    return (await this.send(`${item(id)}/versions/${encodeURIComponent(version)}/content`)).text()
+  async readVersion(id: string, version: string, isNewest: boolean, isHead = false): Promise<string> {
+    const url = isNewest ? item(id) : `${item(id)}/versions/${encodeURIComponent(version)}`
+    return (await this.send(`${url}/content`, {}, rangeOf(isHead))).text()
   }
 
   private async describe(id: string, props: Record<string, string>): Promise<void> {

@@ -103,15 +103,16 @@ export class FakeCloud implements Drive {
     })
   }
 
-  readVersion(id: string, version: string, isNewest: boolean): Promise<string> {
-    return this.request('readVersion', this.nameOf(id), () => {
+  readVersion(id: string, version: string, isNewest: boolean, isHead = false): Promise<string> {
+    const part = (content: string): string => (isHead ? content.slice(0, 300) : content)
+    return this.request(isHead ? 'readHead' : 'readVersion', this.nameOf(id), () => {
       const file = this.file(id)
       // OneDrive's adapter reads the newest one as the file, and Graph refuses it by its version.
-      if (this.options.wholeSeconds && isNewest) return file.content
+      if (this.options.wholeSeconds && isNewest) return part(file.content)
       const found = file.versions.find((each) => this.idOf(each) === version)
       if (!found) throw new MissingError(`Fake cloud: no version ${version} of ${file.name}`)
       if (this.options.wholeSeconds && found === file.versions.at(-1)) throw new Error('Fake cloud: 400, the current version')
-      return found.content
+      return part(found.content)
     })
   }
 

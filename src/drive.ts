@@ -30,7 +30,8 @@ export interface Drive {
   // null only when the cloud says there is no file with this id: a list may leave one out.
   find(id: string): Promise<DriveFile | null>
   versions(id: string): Promise<FileVersion[]> // the oldest first
-  readVersion(id: string, version: string, isNewest: boolean): Promise<string>
+  // isHead: only how it begins, which says who wrote it.
+  readVersion(id: string, version: string, isNewest: boolean, isHead?: boolean): Promise<string>
   create(name: string, content: string, props?: Record<string, string>): Promise<DriveFile>
   update(id: string, content: string, props?: Record<string, string>): Promise<void>
   // Files gone already count as removed.
@@ -61,6 +62,10 @@ export async function answerOf<T>(response: Response, schema: z.ZodMiniType<T>, 
 export interface Auth {
   token(): Promise<string> // the one in hand
   renew(): Promise<string> // a fresh one, without asking the user; SignInError if that needs them
+}
+
+export function rangeOf(isHead: boolean): Record<string, string> {
+  return isHead ? { Range: 'bytes=0-299' } : {}
 }
 
 const BATCH_SIZE = 100 // requests in one batch, Google's most
@@ -197,8 +202,9 @@ export class GoogleDrive implements Drive {
       })
   }
 
-  async readVersion(id: string, version: string): Promise<string> {
-    return (await this.send(`${api()}/files/${encodeURIComponent(id)}/revisions/${encodeURIComponent(version)}?alt=media`)).text()
+  async readVersion(id: string, version: string, _isNewest: boolean, isHead = false): Promise<string> {
+    const url = `${api()}/files/${encodeURIComponent(id)}/revisions/${encodeURIComponent(version)}?alt=media`
+    return (await this.send(url, {}, rangeOf(isHead))).text()
   }
 
   async create(name: string, content: string, props: Record<string, string> = {}): Promise<DriveFile> {

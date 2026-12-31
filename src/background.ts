@@ -173,7 +173,7 @@ async function dailyCleanup(): Promise<void> {
   await browserKeyValue.set({ cleanedAt: Date.now() })
 }
 
-const sync = new BookmarkSync(store, browserKeyValue, browser.bookmarks, thisBrowser.bookmarks)
+const sync = new BookmarkSync(store, browserKeyValue, browser.bookmarks, thisBrowser.bookmarks, async () => (await driveSync.state()).on)
 
 // Drive sync: changes go up a moment after they're made, so a burst of them goes as one. Newer
 // ones come down when a new tab opens or gets focus, at most every PULL_COOLDOWN; Sync now in

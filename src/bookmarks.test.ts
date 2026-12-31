@@ -2266,3 +2266,379 @@ test('a pull that finds nothing changed leaves what was in step as it is', async
   await context.settle()
   assert.ok(!context.kv.sets.flat().includes('bookmarkBase'))
 })
+
+// A browser that can turn cloud sync on and off. cloud(on) is what the sync does: it stores its state, and the listeners hear of it.
+async function cloudDevice(api = new FakeBookmarks()): Promise<Setup & { cloud: (on: boolean, key?: string) => Promise<void>; set: (on: boolean) => void }> {
+  let isOn = false
+  const kv = memory()
+  const listeners: ((keys: ReadonlySet<string>) => void)[] = []
+  kv.onChanged = (listener) => void listeners.push(listener)
+  const store = new Store(kv, noLock)
+  await store.load()
+  const sync = new BookmarkSync(store, kv, api, api.browserTree, () => Promise.resolve(isOn))
+  const cloud = async (on: boolean, key = 'sync'): Promise<void> => {
+    isOn = on
+    for (const listener of listeners) listener(new Set([key]))
+    for (let turn = 0; turn < 100; turn++) await new Promise(setImmediate)
+  }
+  return { kv, store, api, sync, settle: () => sync.start(), cloud, set: (on) => (isOn = on) }
+}
+
+const change = (store: Store, edit: (doc: Doc) => void): Promise<boolean> =>
+  store.commit((doc) => {
+    edit(doc)
+    return undefined
+  })
+
+// Sparks a, b and c in step with the folder, then cloud sync is on.
+async function mirrored(api?: FakeBookmarks): Promise<Awaited<ReturnType<typeof cloudDevice>>> {
+  const context = await cloudDevice(api)
+  await change(context.store, (doc) => void ['a', 'b', 'c'].map((title) => spark(doc, title)))
+  await context.settle()
+  await context.cloud(true)
+  return context
+}
+
+const linksOf = (api: FakeBookmarks): string[] =>
+  (api.folder().children ?? []).filter(({ title }) => !DATA.includes(title)).map(({ title, url }) => `${title} ${url ?? 'none'}`)
+const ABC = ['a https://a.example/', 'b https://b.example/', 'c https://c.example/']
+const byHand = (api: FakeBookmarks, title: string, url: string): Promise<{ id: string }> => api.create({ parentId: api.folder().id, title, url })
+
+test('while cloud sync is on, no change in the folder reaches the sparks, and the folder is put right again', async () => {
+  const edits: Record<string, (api: FakeBookmarks) => unknown> = {
+    renamed: (api) => (api.child('b').title = 'renamed'),
+    'another URL': (api) => (api.child('b').url = 'https://other.example/'),
+    deleted: (api) => api.remove(api.child('b').id),
+    moved: (api) => api.move(api.child('c').id, { parentId: api.folder().id, index: 0 }),
+    'the whole folder deleted': (api) => api.remove(api.folder().id)
+  }
+  for (const [what, edit] of Object.entries(edits)) {
+    const { store, api, settle } = await mirrored()
+    const { doc, revision } = store
+    await edit(api)
+    assert.notDeepEqual(api.root.children?.length ? linksOf(api) : [], ABC, what)
+    await settle()
+    assert.deepEqual(linksOf(api), ABC, what)
+    assert.deepEqual([store.doc, store.revision], [doc, revision], what)
+    const { writes } = api
+    await settle()
+    assert.equal(api.writes, writes, `${what}: nothing left to do`)
+  }
+})
+
+test('while cloud sync is on, a folder that shows the sparks costs no write, and a bookmark deleted twice comes back twice', async () => {
+  const { api, settle } = await mirrored()
+  const { writes } = api
+  await settle()
+  assert.equal(api.writes, writes)
+  for (let time = 0; time < 2; time++) {
+    await api.remove(api.child('c').id)
+    await settle()
+    assert.deepEqual(linksOf(api), ABC)
+  }
+})
+
+test('while cloud sync is on, bookmarks of the user stay as they are, in the folder and outside', async () => {
+  const { store, api, settle } = await mirrored()
+  await api.create({ parentId: 'unfiled_____', title: 'a', url: 'https://a.example/' })
+  await byHand(api, 'mine', 'https://mine.example/')
+  await byHand(api, 'my own title', 'https://a.example/')
+  await api.create({ parentId: api.folder().id, title: 'Old group' })
+  await settle()
+  await change(store, (doc) => {
+    spark(doc, 'd')
+    doc.sparks.shift()
+  })
+  await settle()
+  assert.deepEqual(titles(store), ['b', 'c', 'd'])
+  assert.deepEqual(linksOf(api), [
+    'b https://b.example/',
+    'c https://c.example/',
+    'd https://d.example/',
+    'mine https://mine.example/',
+    'my own title https://a.example/',
+    'Old group none'
+  ])
+  assert.equal(api.child('a', api.root).url, 'https://a.example/')
+})
+
+test('cloud sync goes on: what changed in the folder before is read a last time, at once', async () => {
+  const { store, api, settle, cloud } = await cloudDevice()
+  await change(store, (doc) => void ['a', 'b', 'c'].map((title) => spark(doc, title)))
+  await settle()
+  api.child('a').title = 'renamed'
+  await api.remove(api.child('b').id)
+  await byHand(api, 'mine', 'https://mine.example/')
+  await cloud(true, 'rev') // some other key: nobody looks
+  assert.deepEqual(titles(store), ['a', 'b', 'c'])
+  await cloud(true)
+  assert.deepEqual(titles(store), ['renamed', 'c', 'mine'])
+  api.child('mine').title = 'later'
+  await settle()
+  assert.deepEqual(titles(store), ['renamed', 'c', 'mine'])
+  assert.deepEqual(api.shape(), ['renamed', 'c', 'mine', 'FireDial views'])
+})
+
+test('cloud sync goes on with a change in FireDial not pushed yet: both sides stay', async () => {
+  const { store, api, settle, set } = await cloudDevice()
+  await change(store, (doc) => void ['a', 'b'].map((title) => spark(doc, title)))
+  await settle()
+  await byHand(api, 'mine', 'https://mine.example/')
+  api.child('a').title = 'renamed'
+  await change(store, (doc) => void spark(doc, 'c'))
+  set(true)
+  await settle()
+  assert.deepEqual(titles(store).toSorted(), ['b', 'c', 'mine', 'renamed'])
+  assert.deepEqual(api.shape().toSorted(), ['FireDial views', 'b', 'c', 'mine', 'renamed'])
+})
+
+test('cloud sync goes off: the folder shows the sparks first, then what is done in it counts again', async () => {
+  const { store, api, settle, cloud, set } = await mirrored()
+  await byHand(api, 'mine', 'https://mine.example/')
+  api.child('a').title = 'renamed'
+  await api.remove(api.child('b').id)
+  await cloud(false)
+  assert.deepEqual(titles(store), ['a', 'b', 'c', 'mine'], 'only what FireDial never had is new')
+  assert.deepEqual(linksOf(api), [...ABC, 'mine https://mine.example/'])
+  api.child('a').title = 'renamed'
+  await api.remove(api.child('b').id)
+  await settle()
+  assert.deepEqual(titles(store), ['renamed', 'c', 'mine'])
+  set(true)
+  await settle()
+  set(false)
+  api.child('c').title = 'old difference'
+  await settle()
+  assert.deepEqual(titles(store), ['renamed', 'c', 'mine'], 'the same when only a new start finds out')
+})
+
+test('cloud sync goes off while a change in the folder waits: that is an old difference', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
+  const { store, api, sync, set } = await mirrored()
+  api.child('a').title = 'renamed'
+  await byHand(api, 'mine', 'https://mine.example/')
+  set(false)
+  sync.requestPull()
+  vi.advanceTimersByTime(300)
+  for (let turn = 0; turn < 100; turn++) await new Promise(setImmediate)
+  assert.deepEqual(titles(store), ['a', 'b', 'c', 'mine'])
+})
+
+test('cloud sync goes off, and a bookmark that was gone can not be made again: its spark stays', async () => {
+  const warnings = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+  onTestFinished(() => warnings.mockRestore())
+  const { store, api, cloud } = await mirrored()
+  await api.remove(api.child('b').id)
+  const create = vi.spyOn(api, 'create').mockRejectedValue(new Error('no'))
+  await cloud(false)
+  create.mockRestore()
+  assert.deepEqual(titles(store).toSorted(), ['a', 'b', 'c'])
+  assert.ok(warnings.mock.calls.length)
+})
+
+test('cloud sync goes on and off again while the folder is read: it counts as off', async () => {
+  const { store, api, cloud, set, settle } = await cloudDevice()
+  await change(store, (doc) => void ['a', 'b'].map((title) => spark(doc, title)))
+  await settle()
+  const getSubTree = api.getSubTree.bind(api)
+  let off: Promise<void> | undefined
+  vi.spyOn(api, 'getSubTree').mockImplementation((id) => {
+    off ??= cloud(false)
+    return getSubTree(id)
+  })
+  set(true)
+  await settle()
+  await off
+  api.child('a').title = 'renamed'
+  await settle()
+  assert.deepEqual(titles(store), ['renamed', 'b'])
+})
+
+test('without cloud sync the map says nothing about it; with it, a new start knows', async () => {
+  const { kv, store, api, cloud } = await mirrored()
+  assert.equal(parseMap(kv.data.get('bookmarkMap')).isMirror, true)
+  api.child('a').title = 'renamed'
+  await new BookmarkSync(store, kv, api, api.browserTree, () => Promise.resolve(true)).start()
+  assert.deepEqual(titles(store), ['a', 'b', 'c'])
+  await cloud(false)
+  assert.deepEqual(Object.keys(z.record(z.string(), z.unknown()).parse(kv.data.get('bookmarkMap'))), ['root', 'sparks', 'views'])
+  const map = parseMap({ root: 'r', sparks: [], isMirror: 'x', mended: 'x' })
+  assert.deepEqual([map.root, map.isMirror, map.mended], ['r', false, []])
+  assert.deepEqual([parseMap(null).isMirror, parseMap(null).mended], [false, []])
+})
+
+test('two bookmarks for one spark: the older one stays, the same in every browser', async () => {
+  for (const [dates, stays] of [
+    [[1, 2], 0],
+    [[2, 1], 1],
+    [[undefined, 1], 0],
+    [[1, undefined], 1],
+    [[3, 3], 0]
+  ] as const) {
+    for (const mine of [0, 1]) {
+      const { kv, store, api, settle } = await mirrored()
+      const first = api.child('b')
+      const { id } = await byHand(api, 'b', 'https://b.example')
+      const second = api.folder().children?.find((node) => node.id === id) ?? assert.fail()
+      Object.assign(first, { dateAdded: dates[0] })
+      Object.assign(second, { dateAdded: dates[1] })
+      const map = parseMap(kv.data.get('bookmarkMap'))
+      const b = store.doc.sparks[1] ?? assert.fail()
+      map.sparks.set(b.id, mine ? second.id : first.id)
+      kv.data.set('bookmarkMap', { ...map, sparks: [...map.sparks], views: [...(map.views ?? [])] })
+      await settle()
+      assert.deepEqual(linksOf(api), ABC)
+      assert.equal(api.child('b').id, stays ? second.id : first.id, `${dates.join()} ${mine}`)
+      assert.equal(parseMap(kv.data.get('bookmarkMap')).sparks.get(b.id), api.child('b').id)
+    }
+  }
+})
+
+test('two sparks that are alike keep two bookmarks, and only a third one goes', async () => {
+  const { kv, store, api, settle, cloud } = await cloudDevice()
+  kv.data.set('prefs', { ...defaultPrefs(), mergeDuplicates: false })
+  await store.load()
+  await change(store, (doc) => void ['a', 'a'].map((title) => spark(doc, title)))
+  await settle()
+  await cloud(true)
+  const ids = (): string[] => (api.folder().children ?? []).filter(({ title }) => title === 'a').map(({ id }) => id)
+  const pair = ids()
+  assert.equal(pair.length, 2)
+  await byHand(api, 'a', 'https://a.example')
+  await settle()
+  assert.deepEqual(titles(store), ['a', 'a'])
+  assert.deepEqual(ids(), pair)
+})
+
+test('without cloud sync, two bookmarks that are alike both stay', async () => {
+  const { store, api, settle } = await seeded(false)
+  await byHand(api, 'b', 'https://b.example')
+  await settle()
+  await change(store, (doc) => void spark(doc, 'd'))
+  await settle()
+  assert.deepEqual(titles(store).toSorted(), ['a', 'b', 'b', 'c', 'd'])
+  assert.equal(api.shape().filter((title) => title === 'b').length, 2)
+})
+
+test('a browser that lacks the newest change and one that has it do not answer each other forever', async () => {
+  const api = new FakeBookmarks()
+  const here = await mirrored(api)
+  const there = await cloudDevice(api)
+  await there.settle()
+  await there.cloud(true)
+  assert.deepEqual(titles(there.store), ['a', 'b', 'c'])
+  await change(here.store, (doc) => {
+    Object.assign(doc.sparks[1] ?? assert.fail(), { title: 'newest' })
+    doc.sparks.reverse()
+  })
+  for (let round = 0; round < 4; round++) for (const { settle } of [here, there]) await settle()
+  const { writes } = api
+  for (let round = 0; round < 4; round++) for (const { settle } of [here, there]) await settle()
+  assert.equal(api.writes, writes)
+  assert.deepEqual(api.shape(), ['c', 'newest', 'a', 'FireDial views'], 'the newer state counts')
+  assert.deepEqual(
+    [titles(here.store), titles(there.store)],
+    [
+      ['c', 'newest', 'a'],
+      ['a', 'b', 'c']
+    ]
+  )
+})
+
+test('what was put right is put right again after the next change in FireDial, and so is another difference before it', async () => {
+  const { kv, store, api, settle } = await mirrored()
+  const rename = async (title: string): Promise<string | undefined> => {
+    Object.assign(api.folder().children?.[0] ?? assert.fail(), { title })
+    await settle()
+    return api.shape()[0]
+  }
+  assert.equal(await rename('x'), 'a')
+  const [look] = parseMap(kv.data.get('bookmarkMap')).mended
+  assert.match(look ?? '', /^[0-9a-f]{64}$/)
+  assert.equal(await rename('y'), 'a')
+  assert.equal(await rename('x'), 'x', 'another browser says so')
+  await byHand(api, 'mine', 'https://mine.example/')
+  assert.equal(await rename('x'), 'x', "the user's own bookmark makes no difference")
+  await change(store, (doc) => void spark(doc, 'd'))
+  await settle()
+  assert.equal(api.shape()[0], 'a')
+  assert.equal(await rename('x'), 'a')
+})
+
+test('while cloud sync is on, a folder that is right is only looked at, and other news of the sync are none here', async () => {
+  const { kv, store, settle, cloud } = await mirrored()
+  kv.sets.length = 0
+  await settle()
+  assert.deepEqual(kv.sets, [])
+  const load = vi.spyOn(store, 'load')
+  await cloud(true)
+  assert.equal(load.mock.calls.length, 0)
+})
+
+test('while cloud sync is on, the deleted folder comes back without any spark as well', async () => {
+  const { api, settle, cloud } = await cloudDevice()
+  await settle()
+  await cloud(true)
+  await api.remove(api.folder().id)
+  await settle()
+  assert.deepEqual(api.shape(), ['FireDial views'])
+})
+
+test('of two bookmarks for one spark the older one is kept, not one with a title of its own', async () => {
+  const { kv, store, api, settle } = await mirrored()
+  const first = api.child('b')
+  const { id } = await byHand(api, 'b', 'https://b.example')
+  const own = await byHand(api, 'my own title', 'https://b.example')
+  await api.move(own.id, { parentId: api.folder().id, index: 0 })
+  const map = parseMap(kv.data.get('bookmarkMap'))
+  map.sparks.set(store.doc.sparks[1]?.id ?? assert.fail(), id) // the younger one
+  kv.data.set('bookmarkMap', { ...map, sparks: [...map.sparks], views: [...(map.views ?? [])] })
+  await settle()
+  assert.deepEqual(linksOf(api), [...ABC, 'my own title https://b.example/'])
+  assert.equal(api.child('b').id, first.id)
+})
+
+test("a spark keeps its bookmark, renamed by hand, over a new one like the spark's", async () => {
+  const { api, settle } = await mirrored()
+  const { id } = api.child('a')
+  api.child('a').title = 'renamed'
+  await byHand(api, 'a', 'https://a.example')
+  await settle()
+  await settle()
+  assert.deepEqual(linksOf(api), ABC)
+  assert.equal(api.child('a').id, id)
+})
+
+test('two sparks that are alike each get a bookmark again when one of theirs is deleted', async () => {
+  const { kv, store, api, settle, cloud } = await cloudDevice()
+  kv.data.set('prefs', { ...defaultPrefs(), mergeDuplicates: false })
+  await store.load()
+  await change(store, (doc) => void ['a', 'a'].map((title) => spark(doc, title)))
+  await settle()
+  await cloud(true)
+  await api.remove(api.child('a').id)
+  await settle()
+  assert.deepEqual(api.shape(), ['a', 'a', 'FireDial views'])
+  assert.equal(new Set(parseMap(kv.data.get('bookmarkMap')).sparks.values()).size, 2)
+})
+
+test('a change in FireDial not pushed yet goes before the look at the folder', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
+  const { store, api, sync } = await mirrored()
+  const rename = async (): Promise<void> => {
+    Object.assign(api.folder().children?.[0] ?? assert.fail(), { title: 'x' })
+    sync.requestPull()
+    vi.advanceTimersByTime(300)
+    for (let turn = 0; turn < 100; turn++) await new Promise(setImmediate)
+  }
+  await rename()
+  await change(store, (doc) => void Object.assign(doc.sparks[2] ?? assert.fail(), { title: 'new' }))
+  await rename()
+  assert.deepEqual(api.shape(), ['a', 'b', 'new', 'FireDial views'])
+})
