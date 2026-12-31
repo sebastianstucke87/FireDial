@@ -64,6 +64,7 @@ export class Extras {
   private readonly drive: Drive
   private readonly now: () => number
   private lookedAt = -Infinity
+  private isShown = false // the card is there for the whole sync, not only for the previews
 
   constructor(store: Store, kv: KeyValue, drive: Drive, now: () => number) {
     this.store = store
@@ -77,7 +78,19 @@ export class Extras {
     await this.kv.remove(['syncIcons', 'syncChecks'])
   }
 
-  // Many previews take a while (the first sync): FireDial pages show how far it is from syncProgress.
+  // The first sync: the card is there from the start to the end of it, without a number while no previews move.
+  async showing(task: () => Promise<void>): Promise<void> {
+    this.isShown = true
+    await this.kv.set({ syncProgress: { done: 0, total: 0 } })
+    try {
+      await task()
+    } finally {
+      this.isShown = false
+      await this.kv.remove('syncProgress')
+    }
+  }
+
+  // Many previews take a while: FireDial pages show how far it is from syncProgress.
   private async transfer<T>(items: readonly T[], limit: number, task: (item: T) => Promise<void>): Promise<void> {
     if (items.length < SHOWN_FROM) return inParallel(items, limit, task)
     let done = 0
@@ -93,7 +106,8 @@ export class Extras {
         await this.kv.set({ syncProgress: { done, total } })
       })
     } finally {
-      await this.kv.remove('syncProgress')
+      if (this.isShown) await this.kv.set({ syncProgress: { done: 0, total: 0 } })
+      else await this.kv.remove('syncProgress')
     }
   }
 

@@ -294,6 +294,57 @@ test('the question goes as soon as it is answered', async () => {
   assert.equal(parseSyncState(seen[0]).choice, null)
 })
 
+test('the first sync shows its card from the answer to the end, whichever side is picked', async () => {
+  for (const from of ['drive', 'local'] as const) {
+    const { cloud, b } = await asked()
+    assert.equal(b.kv.data.has('syncProgress'), false, 'not behind the question')
+    const seen = written(b, 'syncProgress')
+    const requests: boolean[] = []
+    cloud.before = (request) => {
+      if (!request.includes('previews-')) requests.push(b.kv.data.has('syncProgress'))
+      return Promise.resolve()
+    }
+    await b.sync.choose(from)
+    assert.ok(requests.length > 2)
+    assert.deepEqual([...new Set(requests)], [true], from)
+    assert.deepEqual(seen, [{ done: 0, total: 0 }])
+    assert.equal(b.kv.data.has('syncProgress'), false)
+  }
+})
+
+test('a first sync without a question shows its card too, a later one none', async () => {
+  const { browser } = world()
+  const a = await browser()
+  await add(a.store, 'a')
+  const seen = written(a, 'syncProgress')
+  await a.sync.start('Firefox on Windows')
+  assert.deepEqual(seen, [{ done: 0, total: 0 }])
+  assert.equal(a.kv.data.has('syncProgress'), false)
+  await rename(a.store, 'b')
+  await a.sync.run(true)
+  assert.equal(seen.length, 1)
+})
+
+test('the card of a sync cut off by closing the browser is gone at the next start', async () => {
+  const { browser, cloud, clock } = world()
+  const a = await browser()
+  await a.kv.set({ syncProgress: { done: 3, total: 9 } })
+  const again = new Sync(a.store, a.kv, cloud, () => clock.now)
+  await again.run(true)
+  assert.equal(a.kv.data.has('syncProgress'), false)
+})
+
+test('sync runs also when the card of the last one can not be taken away', async () => {
+  const { browser, cloud, clock } = world()
+  const a = await browser()
+  const remove = a.kv.remove.bind(a.kv)
+  a.kv.remove = () => Promise.reject(new Error('full'))
+  const again = new Sync(a.store, a.kv, cloud, () => clock.now)
+  a.kv.remove = remove
+  await again.start('Firefox on Windows')
+  assert.equal((await again.state()).status, 'ok')
+})
+
 test('a failing backup replaces nothing and turns sync off', async () => {
   for (const from of ['drive', 'local'] as const) {
     const { cloud, b } = await asked({ keep: () => Promise.reject(new Error('quota')) })

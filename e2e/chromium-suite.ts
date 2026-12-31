@@ -25,6 +25,7 @@ import {
 import { startChromium, until as untilIn } from './chromium.ts'
 import { startClouds, stopClouds } from './clouds.ts'
 import type { Chromium } from './chromium.ts'
+import { checkHeights } from './heights.ts'
 import { checkSmallPreviews } from './small.ts'
 
 // name: the browser as the test titles call it.
@@ -245,6 +246,8 @@ export function chromiumTests(browser: Chromium, name: string): void {
       await home()
     }
   })
+
+  test(`in ${name}, at every height of the window everything is in reach, without a second scrollbar`, () => withOwn(checkHeights))
 
   test(`${name} writes small previews for the phone, to Google Drive and to OneDrive`, async () => {
     const port = await startClouds()

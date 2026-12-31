@@ -280,6 +280,7 @@ export interface Prefs {
   showEmpty: boolean
   showOffline: boolean
   showUnlabeled: boolean
+  builtInIcons: boolean // the built-in views as icons in one row, without their names
   viewSort: ViewSort // of the views in the sidebar
   labelListSort: ViewSort // of the labels in the sidebar
   labelSort: LabelSort // of the sparks in every label
@@ -319,6 +320,7 @@ export function defaultPrefs(): Prefs {
     showEmpty: true,
     showOffline: true,
     showUnlabeled: true,
+    builtInIcons: false,
     viewSort: 'manual',
     labelListSort: 'name',
     labelSort: 'name',
@@ -350,12 +352,6 @@ export function clamp(value: number, min: number, max: number): number {
 }
 export function plural(count: number, word: string): string {
   return `${count} ${word}${count === 1 ? '' : 's'}`
-}
-
-// What a progress bar says: "Syncing 42%", rounded down so 100% means done. Without a total yet,
-// just what is going on.
-export function percent(doing: string, done: number, total: number): string {
-  return total ? `${doing} ${Math.floor((done / total) * 100)}%` : doing
 }
 
 export function isSparkId(value: unknown): value is SparkId {
@@ -489,6 +485,7 @@ function prefsSchema() {
       showEmpty: z.catch(z.boolean(), fallback.showEmpty),
       showOffline: z.catch(z.boolean(), fallback.showOffline),
       showUnlabeled: z.catch(z.boolean(), fallback.showUnlabeled),
+      builtInIcons: z.catch(z.boolean(), fallback.builtInIcons),
       viewSort: z.catch(z.enum(VIEW_SORTS), fallback.viewSort),
       labelListSort: z.catch(z.enum(VIEW_SORTS), fallback.labelListSort),
       labelSort: z.catch(z.enum(LABEL_SORTS), fallback.labelSort),

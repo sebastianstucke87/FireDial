@@ -1,7 +1,8 @@
 // Check: which sparks are offline.
 
 import { originOf, originOfKey } from '../icons.ts'
-import { percent, plural } from '../model.ts'
+import { plural } from '../model.ts'
+import { percent } from '../said.ts'
 import { checkAll, checkUrl, isCheckable, urlOfKey } from '../offline.ts'
 import { browserKeyValue } from '../store.ts'
 import { $, html } from '../ui/dom.ts'

@@ -10,7 +10,7 @@ const LAWS = {
   cut: 'no text is cut off without an ellipsis, and no control is partly outside the window, its box or its dialog',
   overlap: 'nothing lies over something else',
   sideways: 'nothing scrolls sideways',
-  search: 'the search is as wide as its hint at least, and stands in the column of the sparks'
+  search: 'the search is as wide as its hint at least, and stands in the column of the sparks, with the selector if there is one'
 } as const
 type Law = keyof typeof LAWS
 
@@ -87,12 +87,12 @@ const LOOK = `
   if (bounds && (bounds.left < -1 || bounds.right > innerWidth + 1 || bounds.top < -1 || bounds.bottom > innerHeight + 1))
     fail('cut', name(dialog).split(' ')[0] + ' is partly outside the window: ' + at(bounds))
   for (const node of controls) {
+    // the search's chips scroll in their field
+    if (node.closest('#searchChips')) continue
     const box = node.getBoundingClientRect()
     if (box.left < -1 || box.right > innerWidth + 1) fail('cut', name(node) + ' is partly outside the window: ' + at(box))
     if (bounds && (box.left < bounds.left - 1 || box.right > bounds.right + 1))
       fail('cut', name(node) + ' is partly outside its dialog (' + at(bounds) + '): ' + at(box))
-    // the search's chips scroll in their field
-    if (node.closest('#searchChips')) continue
     for (let around = node.parentElement; around && around !== document.body; around = around.parentElement) {
       if (!['hidden', 'clip'].includes(style(around).overflowX)) continue
       const edge = around.getBoundingClientRect()
@@ -166,7 +166,11 @@ const LOOK = `
     const edge = main.getBoundingClientRect()
     const left = edge.left + parseFloat(getComputedStyle(main).paddingLeft)
     const right = edge.right - parseFloat(getComputedStyle(main).paddingRight)
-    const { left: start, width } = field.getBoundingClientRect()
+    // in a narrow window the selector stands before it, and the two take the column together
+    const pick = document.querySelector('#viewPick')
+    const { left: start, width } = shown(pick)
+      ? { left: pick.getBoundingClientRect().left, width: field.getBoundingClientRect().right - pick.getBoundingClientRect().left }
+      : field.getBoundingClientRect()
     const off = start + width / 2 - (left + right) / 2
     const hasMiddle = document.querySelector('.Content').clientWidth >= 880 || width >= 599
     if (!beside && Math.abs(start - left) > 1 && !(hasMiddle && Math.abs(off) <= 61))

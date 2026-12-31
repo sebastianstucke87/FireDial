@@ -209,6 +209,14 @@
 | E99  | Edit is on | in the menu of the spark `Alpha` pick `Edit spark`; name the spark `+a, <b> "c"`; click `Save`            | a spark is called `+a, <b> "c"`                                                                                                                      |
 | E102 | Edit is on | in the menu of the spark `Alpha` pick `Edit spark`; give the spark a name of 401 characters; click `Save` | it says `Names can't be over 400 characters`; the dialog is `Edit spark`; it shows `Alpha`, `Beta`, `Gamma`, `Delta`, `Docs`, `Docs`, `Wiki`, `Wiki` |
 
+## Deleting in the dialog
+
+| Rule | Given                      | Do                                                                                               | Then                                                                                                          |
+| ---- | -------------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| E157 | Edit is on                 | in the menu of the spark `Alpha` pick `Edit spark`; click `Delete`                               | no dialog; beside Undo it says `1 deleted`; it shows `Beta`, `Gamma`, `Delta`, `Docs`, `Docs`, `Wiki`, `Wiki` |
+| E158 | Edit is on; `news` is open | in the menu of the spark `Alpha` pick `Edit spark`; click `Delete`; undo                         | it shows `Alpha`, `Gamma`; `Alpha` has the labels `news`                                                      |
+| E159 | Edit is on                 | in the menu of the spark `Alpha` pick `Edit spark`; name the spark `Other`; click `Delete`; undo | it shows `Alpha`, `Beta`, `Gamma`, `Delta`, `Docs`, `Docs`, `Wiki`, `Wiki`                                    |
+
 ## A URL over the limit
 
 | Rule | Given      | Do                                                                       | Then                                                                                  |

@@ -3,7 +3,6 @@ import { readFileSync } from 'node:fs'
 import { test, vi } from 'vitest'
 
 import {
-  percent,
   isBlocked,
   isColor,
   isLabelColor,
@@ -216,6 +215,7 @@ test('the default settings, and the accent of each color', () => {
     showEmpty: true,
     showOffline: true,
     showUnlabeled: true,
+    builtInIcons: false,
     viewSort: 'manual',
     labelListSort: 'name',
     labelSort: 'name',
@@ -806,13 +806,6 @@ test('the checks tell valid ids and choices from anything else', () => {
     [isLabelColor, 'solid', 'rainbow']
   ] as const
   for (const [check, valid, other] of checks) assert.deepEqual([check(valid), check(other), check(undefined)], [true, false, false])
-})
-
-test('a progress text is in whole percent, rounded down, and without a total just what is going on', () => {
-  assert.equal(percent('Syncing', 1, 3), 'Syncing 33%')
-  assert.equal(percent('Deleting', 199, 200), 'Deleting 99%')
-  assert.equal(percent('Importing', 5, 5), 'Importing 100%')
-  assert.equal(percent('Deleting', 0, 0), 'Deleting')
 })
 
 test('without a title, only the scheme and a leading www. drop from the shown address', () => {

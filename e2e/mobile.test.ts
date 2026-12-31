@@ -949,7 +949,6 @@ test('another view or label brings no preview from the cloud a second time', asy
   await signIn()
   for (const [group, name, expected] of [
     ['Labels', 'news', ['Alpha']],
-    ['Views', 'Unlabeled', ['Gamma', 'Notes']],
     ['Views', 'All', ['Alpha', 'Beta', 'Gamma', 'Notes']],
     ['Views', 'web', ['Beta']],
     ['Views', 'All', ['Alpha', 'Beta', 'Gamma', 'Notes']]

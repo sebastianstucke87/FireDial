@@ -84,7 +84,7 @@ export class Sync {
   private readonly extras: Extras
   private readonly engine: Engine
   private readonly bridge: Bridge
-  private queue: Promise<unknown> = Promise.resolve()
+  private queue: Promise<unknown>
   private refused: { error: unknown; at: number } | null = null // the backup before the first sync the new way
   private waiting = 0 // tasks in the queue behind the one that runs
 
@@ -101,6 +101,8 @@ export class Sync {
       Object.fromEntries(await this.extras.missing(doc, files))
     this.engine = new Engine({ store, kv, drive, now, previews, device })
     this.bridge = new Bridge({ engine: this.engine, store, kv, drive, now, device })
+    // The card of a sync that was cut off, by closing the browser: it isn't running any more.
+    this.queue = kv.remove('syncProgress').catch(() => undefined)
   }
 
   async state(): Promise<SyncState> {
@@ -160,9 +162,11 @@ export class Sync {
       const choice = { ...stampOf(files), sparks: found.doc.sparks.length, local: local.sparks.length }
       return this.update({ status: 'choose', choice })
     }
-    if (found) await this.engine.take(found, files)
-    else await this.engine.replace(null)
-    return this.cycle(files)
+    return this.extras.showing(async () => {
+      if (found) await this.engine.take(found, files)
+      else await this.engine.replace(null)
+      await this.cycle(files)
+    })
   }
 
   // The answer to the first sync's question.
@@ -170,25 +174,30 @@ export class Sync {
     return this.serial(async () => {
       const state = await this.state()
       if (state.status !== 'choose') return
-      await this.update({ status: 'syncing', choice: null })
-      const files = await this.drive.list()
-      await this.store.load()
-      const local = this.store.doc
-      const found = await this.bridge.look(files, local)
-      // The side that gets replaced is kept as a backup first; without one, nothing is replaced.
-      try {
-        const replaced = from === 'drive' ? await this.extras.backup(local) : found && (await this.extras.backupOf(found.doc, files))
-        if (replaced) await this.keep?.(this.nameOfBackup(), replaced)
-      } catch (error) {
-        console.warn('FireDial sync: no backup, so not started', error)
-        await this.forget()
-        await this.kv.set({ sync: { ...parseSyncState({}), problem: 'Sync not started: the backup failed' } })
-        return
-      }
-      if (from === 'drive' && found) await this.engine.take(found, files)
-      else await this.engine.replace(found)
-      return this.cycle(files)
+      await this.extras.showing(async () => {
+        await this.update({ status: 'syncing', choice: null })
+        await this.replaceBy(from)
+      })
     })
+  }
+  private async replaceBy(from: 'drive' | 'local'): Promise<void> {
+    const files = await this.drive.list()
+    await this.store.load()
+    const local = this.store.doc
+    const found = await this.bridge.look(files, local)
+    // The side that gets replaced is kept as a backup first; without one, nothing is replaced.
+    try {
+      const replaced = from === 'drive' ? await this.extras.backup(local) : found && (await this.extras.backupOf(found.doc, files))
+      if (replaced) await this.keep?.(this.nameOfBackup(), replaced)
+    } catch (error) {
+      console.warn('FireDial sync: no backup, so not started', error)
+      await this.forget()
+      await this.kv.set({ sync: { ...parseSyncState({}), problem: 'Sync not started: the backup failed' } })
+      return
+    }
+    if (from === 'drive' && found) await this.engine.take(found, files)
+    else await this.engine.replace(found)
+    await this.cycle(files)
   }
   private nameOfBackup(): string {
     return backupName(new Date(this.now()), true)

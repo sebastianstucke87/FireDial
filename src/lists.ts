@@ -45,6 +45,9 @@ export function iconOfView(view: View): string {
   return isLabelId(view.id) ? 'tag' : 'sidebar'
 }
 
+// Duplicates, Empty, Offline and Unlabeled are there to tidy up: where nothing can be changed they aren't listed.
+export const isToTidy = (view: View): boolean => entryOf(view.id) !== undefined
+
 function nameOfEntry(entry: EntryKind): LabelName {
   return LabelName.parse(entry.slice(0, 1).toUpperCase() + entry.slice(1))
 }

@@ -15,6 +15,10 @@ const sparksGroup = "//aside[@id='options']//section[h3[normalize-space()='Spark
 const button = (text: string): string => `button[normalize-space()='${text}']`
 const pressed = (xpath: string): Promise<string> => driver.findElement(By.xpath(`${xpath}/button[@aria-pressed='true']`)).getText()
 
+// Of each built-in view, how wide its row is and whether its name can be read.
+const builtIn =
+  "[...document.querySelectorAll('#entries .Row')].map((row) => [row.clientWidth, parseFloat(getComputedStyle(row.querySelector('.Name')).fontSize) > 0])"
+
 const SLIDERS: Readonly<Record<string, string>> = { Columns: 'columns', Spacing: 'density' }
 const sliderId = (name: string): string => SLIDERS[name] ?? ''
 
@@ -279,6 +283,8 @@ runRules('settings.md', {
           js(`const tops = [...document.querySelectorAll('${spark}')].map((each) => each.offsetTop); return new Set(tops).size === tops.length`)
         )
     ],
+    ['the built-in views show only their icons', () => until('only icons', () => js(`return ${builtIn}.every(([width, letters]) => width < 60 && !letters)`))],
+    ['the built-in views show their names', () => until('names', () => js(`return ${builtIn}.every(([width, letters]) => width > 150 && letters)`))],
     [`the shapes are ${NAMES}`, (names = '') => is('the shapes', () => page.texts('#layoutPick .Dropdown__option'), namesIn(names))],
     [`the shape shows ${NAME}`, (name = '') => is('the shape', () => js("return document.querySelector('#layoutPick button').textContent"), name)],
     [`off are ${NAMES}`, (names = '') => is('the settings off', offSettings, namesIn(names))],

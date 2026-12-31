@@ -65,6 +65,7 @@
 
     <section class="Content">
       <div class="Top">
+        <nav class="ViewPick" id="viewPick" aria-label="View"></nav>
         <search class="SearchWrap">
           <div class="Input Search">
             <svg class="icon"><use href="#i-search"/></svg>
@@ -74,7 +75,6 @@
           <!-- [html-validate-disable-next prefer-native-element: search suggestions, not a select] -->
           <div class="Suggest" id="suggest" role="listbox" hidden></div>
         </search>
-        <nav class="ViewPick" id="viewPick" aria-label="View"></nav>
         <div class="TopEnd">
           <button type="button" class="Button ViewFilter" id="viewFilter" data-action="filter-view" hidden><svg class="icon"><use href="#i-funnel"/></svg><span>Edit view</span></button>
           <div class="ViewSort" id="viewSort"></div>
@@ -143,6 +143,10 @@
         </section>
         <section class="Section">
           <h3 class="Section__head"><svg class="icon"><use href="#i-sidebar"/></svg>Views</h3>
+          <div class="Setting">
+            <span class="Setting__name">Built-in views</span>
+            <div class="Segmented" role="group" aria-label="Built-in views" data-setting="built-in"><button type="button" data-value="names">Names</button><button type="button" data-value="icons">Icons</button></div>
+          </div>
           <div class="Setting">
             <span class="Setting__name ViewName"><svg class="icon"><use href="#i-grid"/></svg>All</span>
             <div class="Segmented" role="group" aria-label="All" data-setting="all"><button type="button" data-value="on">Show</button><button type="button" data-value="off">Hide</button></div>
@@ -284,6 +288,7 @@
       </div>
       <div class="Modal__actions">
         <button type="button" class="Button" data-close>Cancel</button>
+        <button type="button" class="Button" id="sparkDelete">Delete</button>
         <span class="Spacer"></span>
         <button type="submit" value="save" class="Button Button--primary" id="sparkSave">Save</button>
       </div>

@@ -57,18 +57,18 @@ firedial.org/mobile shows what is synced, read-only.
 
 ## Views and labels
 
-| Rule | Given                                                           | Do                                 | Then                                                                                                                   |
-| ---- | --------------------------------------------------------------- | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| P22  | signed in                                                       | open the view list                 | the views listed are `All`, `Unlabeled`, `web`, `Later`; the labels listed are `Later`, `news`, `web`; `All` is picked |
-| P23  | signed in                                                       | pick the label `news`              | the sparks are `Alpha`; the view button is `View: news`; the view list is closed                                       |
-| P24  | signed in                                                       | pick the view `Unlabeled`          | the sparks are `Gamma`, `Notes`; the view button is `View: Unlabeled`                                                  |
-| P25  | signed in                                                       | pick the view `web`                | the sparks are `Beta`; the view button is `View: web`                                                                  |
-| P26  | signed in                                                       | pick the view `Later`              | the sparks are nothing; the page says `No sparks`                                                                      |
-| P27  | signed in; pick the label `news`                                | type `bet`                         | the sparks are `Beta`                                                                                                  |
-| P28  | signed in; pick the label `news`                                | open the page                      | the sparks are `Alpha`; the view button is `View: news`                                                                |
-| P29  | signed in; pick the label `news`; `Delta` is all that is synced | open the page                      | the sparks are `Delta`; the view button is `View: All`                                                                 |
-| P30  | signed in                                                       | open the view list; tap outside    | the view list is closed                                                                                                |
-| P31  | signed in                                                       | open the view list; press `Escape` | the view list is closed                                                                                                |
+| Rule | Given                                                           | Do                                       | Then                                                                                                      |
+| ---- | --------------------------------------------------------------- | ---------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| P22  | signed in                                                       | open the view list                       | the views listed are `All`, `web`, `Later`; the labels listed are `Later`, `news`, `web`; `All` is picked |
+| P23  | signed in                                                       | pick the label `news`                    | the sparks are `Alpha`; the view button is `View: news`; the view list is closed                          |
+| P24  | signed in                                                       | pick the view `web`; pick the view `All` | the sparks are `Alpha`, `Beta`, `Gamma`, `Notes`; the view button is `View: All`                          |
+| P25  | signed in                                                       | pick the view `web`                      | the sparks are `Beta`; the view button is `View: web`                                                     |
+| P26  | signed in                                                       | pick the view `Later`                    | the sparks are nothing; the page says `No sparks`                                                         |
+| P27  | signed in; pick the label `news`                                | type `bet`                               | the sparks are `Beta`                                                                                     |
+| P28  | signed in; pick the label `news`                                | open the page                            | the sparks are `Alpha`; the view button is `View: news`                                                   |
+| P29  | signed in; pick the label `news`; `Delta` is all that is synced | open the page                            | the sparks are `Delta`; the view button is `View: All`                                                    |
+| P30  | signed in                                                       | open the view list; tap outside          | the view list is closed                                                                                   |
+| P31  | signed in                                                       | open the view list; press `Escape`       | the view list is closed                                                                                   |
 
 ## The account menu
 

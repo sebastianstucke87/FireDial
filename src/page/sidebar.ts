@@ -1,7 +1,7 @@
 // The sidebar: the views or labels, the switch between the two, their counts and order.
 
 import { labelColor, textOn } from '../color.ts'
-import { entryOf, iconOfView, isLabelId, isListedId } from '../lists.ts'
+import { entryOf, iconOfView, isLabelId, isListedId, isToTidy } from '../lists.ts'
 import type { Side } from '../lists.ts'
 import { accentOf, arrange, knownLabels, LabelName, membersOf, sameLabel, ViewId, viewTitled } from '../model.ts'
 import type { LabelSort, Sort, Spark, View, ViewSort } from '../model.ts'
@@ -15,7 +15,7 @@ import { nameField } from '../ui/namefield.ts'
 import * as z from 'zod/mini'
 import { rememberView } from './back.ts'
 import { dragRow, lent, sideAt } from './dragging.ts'
-import { showsResult } from './look.ts'
+import { showsIcons, showsResult } from './look.ts'
 import { renderGoing, renderSelection, unmarkUnseen, viewRows } from './marking.ts'
 import { openView, setLabelListSort, setLabelSort, setSort, setViewSort, viewReveal } from './sparks.ts'
 import { activeView, isOwn, listing, lists, markedLabels, markedViews, pageLabel, searching, selection, state, store, viewIdOf } from './state.ts'
@@ -80,11 +80,7 @@ export function renderViews(): void {
   newButton.title = state.side === 'labels' ? 'Add label' : 'Add view'
   newButton.setAttribute('aria-label', newButton.title)
   listNav.setAttribute('aria-label', state.side === 'labels' ? 'Labels' : 'Views')
-  const choices = (views: readonly View[]): Choice<ViewId>[] => views.map((view) => ({ value: view.id, label: view.title }))
-  viewPick.setParts([
-    part('Views', choices([...builtIn, ...own]), state.active, openView),
-    ...(labels.length ? [part('Labels', choices(labels), state.active, openView)] : [])
-  ])
+  renderPick(builtIn, own, labels)
   const isFound = searching() // by name, whatever is open behind the search
   const sparksPart = isLabelId(state.active)
     ? part('Sparks', LABEL_SORT_CHOICES, isFound ? 'name' : store.doc.prefs.labelSort, setLabelSort)
@@ -98,6 +94,18 @@ export function renderViews(): void {
   sortPick.disabled = isListedId(state.active) && !isLabelId(state.active) // always by name
   renderGoing()
   viewReveal.redraw()
+}
+
+// The selector of the read-only window. What's there to tidy up is listed only while it's open.
+function renderPick(builtIn: readonly View[], own: readonly View[], labels: readonly View[]): void {
+  const choices = (views: readonly View[]): Choice<ViewId>[] => views.map((view) => ({ value: view.id, label: view.title }))
+  const kept = builtIn.filter((view) => !isToTidy(view) || view.id === state.active)
+  viewPick.setParts([
+    part('Views', choices([...kept, ...own]), state.active, openView),
+    ...(labels.length ? [part('Labels', choices(labels), state.active, openView)] : [])
+  ])
+  const open = activeView()
+  if (open) viewPick.lead = iconOfView(open)
 }
 
 export function chipStyle(label: LabelName): string {
@@ -145,7 +153,11 @@ function builtInItem(view: View, count: number | null): HTMLElement {
     'div',
     { class: `Row Row--fixed${isActive ? ' Row--active' : ''}`, 'data-id': view.id, 'data-kind': view.kind },
     el('span', { class: 'Row__icon', 'aria-hidden': 'true' }, icon(iconOfView(view))),
-    el('button', { type: 'button', class: 'Name', ...(isActive ? { 'aria-current': 'true' } : {}) }, view.title),
+    el(
+      'button',
+      { type: 'button', class: 'Name', ...(isActive ? { 'aria-current': 'true' } : {}), ...(showsIcons() ? { title: view.title } : {}) },
+      view.title
+    ),
     count !== null && el('small', {}, String(count))
   )
 }
@@ -236,7 +248,7 @@ function focusView(id: ViewId): void {
 export const listNav = html('#rows')
 export const grid = html('#sparks')
 
-export const viewPick = new Dropdown(html('#viewPick'), 'View')
+export const viewPick = new Dropdown(html('#viewPick'), 'View', { lead: 'grid' })
 export const sortPick = new Dropdown(html('#viewSort'), 'Sort', { lead: 'sort', named: true })
 
 export const newButton = html('#addRow')

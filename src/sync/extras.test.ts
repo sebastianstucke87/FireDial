@@ -236,6 +236,34 @@ test('how far it is goes also when a preview fails', async () => {
   assert.equal(a.kv.data.has('syncProgress'), false)
 })
 
+test('during the first sync the card stays, without a number while no previews move', async () => {
+  const made = world()
+  const a = await join(made)
+  const doc = await previews(a, 10)
+  const few = await previews(await join(made), 1)
+  const running = { done: 0, total: 0 }
+  await a.extras.showing(async () => {
+    assert.deepEqual(a.kv.data.get('syncProgress'), running, 'from the start')
+    await a.extras.send(few, [])
+    assert.deepEqual(a.shown, [running], 'a few previews need no number')
+    await a.extras.send(doc, [])
+    assert.deepEqual(a.kv.data.get('syncProgress'), running, 'not gone after the previews')
+  })
+  assert.deepEqual(a.shown, [running, { done: 0, total: 10 }, { done: 10, total: 10 }, running])
+  assert.equal(a.kv.data.has('syncProgress'), false)
+  await a.extras.send(doc, [])
+  assert.equal(a.kv.data.has('syncProgress'), false, 'a later sync shows only its previews')
+})
+
+test('the card of the first sync goes also when the sync fails', async () => {
+  const a = await join(world())
+  await assert.rejects(
+    a.extras.showing(() => Promise.reject(new OfflineError('x'))),
+    OfflineError
+  )
+  assert.equal(a.kv.data.has('syncProgress'), false)
+})
+
 // ---- unused previews
 
 test('an unused preview goes only when it was uploaded more than 30 days before the newest time in the cloud', async () => {

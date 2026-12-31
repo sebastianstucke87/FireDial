@@ -102,7 +102,8 @@ export const DENSITIES: readonly (readonly [string, number])[] = [
 export const WIDTH_STEP = 10 // px per arrow key, for the sidebar
 export const byLabel = labelOrder() // made once: making a comparer is slow
 export const darkScheme = matchMedia('(prefers-color-scheme: dark)')
-export const narrow = matchMedia('(max-width: 700px)') // read-only view; the same width as in newtab.css
+export const narrow = matchMedia('(max-width: 700px), (max-height: 440px)') // read-only view; the same sizes as in newtab.css
+export const low = matchMedia('(max-height: 680px)') // the built-in views leave their room to the list
 
 export const store = new Store(browserKeyValue, webLock)
 export const thumbs = new Map<ThumbId, string>() // images never change, so this never goes stale

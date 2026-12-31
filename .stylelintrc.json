@@ -21,7 +21,7 @@
         "outline": ["2px solid var(--focus)", "3px solid transparent", "0", "none"],
         "outline-offset": ["2px", "-2px", "8px"],
         "/radius$/": ["/^((0|1px|2px|3px|4px|6px|8px|9px|10px|12px|14px|18px|22px|24px|999px|50%|inherit|var\\(--round\\))(\\s+|$))+$/"],
-        "font-size": ["/^(11|12|12\\.5|13|13\\.5|14|15|16|17|18)px$/", "inherit", "var(--letter, 34px)"],
+        "font-size": ["0", "/^(11|12|12\\.5|13|13\\.5|14|15|16|17|18)px$/", "inherit", "var(--letter, 34px)"],
         "font": ["inherit", "12px var(--font)", "14px var(--font)", "15px/1.4 var(--font)", "/^500\\s+14px\\s+ui-monospace,\\s*monospace$/"],
         "font-weight": ["400", "500", "600", "700", "inherit", "100 900"]
       },

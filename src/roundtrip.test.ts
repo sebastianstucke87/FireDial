@@ -60,6 +60,7 @@ const PREFS: { readonly [Name in keyof Prefs]: readonly Prefs[Name][] } = {
   showEmpty: BOTH,
   showOffline: BOTH,
   showUnlabeled: BOTH,
+  builtInIcons: BOTH,
   viewSort: VIEW_SORTS,
   labelListSort: VIEW_SORTS,
   labelSort: LABEL_SORTS,

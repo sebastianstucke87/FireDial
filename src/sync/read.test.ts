@@ -308,7 +308,7 @@ test("plain: all that counts of a doc, a label's spelling doesn't", () => {
     names: ['art', 'mine', 'zoo', 'épée']
   })
   assert.equal(prefs.length, Object.keys(defaultPrefs()).length)
-  assert.deepEqual(prefs[1], ['columns', columns])
+  assert.deepEqual(prefs[2], ['columns', columns])
   assert.deepEqual(prefs.at(-2), ['theme', theme])
 })
 

@@ -8,7 +8,8 @@ import { currentBrowser } from '../browser/index.ts'
 import { cloudFor } from '../cloud.ts'
 import { cloudSchema } from '../drive.ts'
 import type { CloudId } from '../drive.ts'
-import { percent, plural } from '../model.ts'
+import { plural } from '../model.ts'
+import { percent } from '../said.ts'
 import { browserKeyValue } from '../store.ts'
 import { Pace } from '../sync/pace.ts'
 import { parseSyncState } from '../sync.ts'
@@ -66,8 +67,9 @@ const send = (command: SyncCommand, to?: CloudId): Promise<unknown> =>
 
 const Progress = z.catch(z.nullable(z.object({ done: z.number(), total: z.number(), deleting: z.catch(z.boolean(), false) })), null)
 
-// The card of Refresh previews, while many previews move (the first sync) or go (Delete from Drive).
-// Deleting goes in about ten steps: until the first is done, the bar just runs.
+// The card of Refresh previews, during the first sync, while many previews move and while they go
+// (Delete from Drive). The bar just runs while there is no number, and until the first of about ten
+// steps of deleting is done.
 // What Delete from Drive shows on the page that asked: the same modal as Delete all.
 export interface Work {
   open(title: string, detail: string): void
@@ -92,7 +94,7 @@ async function showProgress(): Promise<void> {
   const text = percent(deleting ? 'Deleting' : 'Syncing', done, total)
   html('#syncCardText').textContent = text
   const bar = $('#syncBar', HTMLProgressElement)
-  if (deleting && !done) bar.removeAttribute('value')
+  if (!total || (deleting && !done)) bar.removeAttribute('value')
   else bar.value = share
   if (deleting && deleteAsked) work?.show(text, done ? share : undefined)
 }
@@ -162,7 +164,7 @@ export function initSync(
   async function ask(): Promise<void> {
     const { choice } = state
     if (!choice) return
-    html('#syncDrive').textContent = `${choice.device} · ${ago(choice.at)} · ${plural(choice.sparks, 'spark')}`
+    html('#syncDrive').textContent = `${plural(choice.sparks, 'spark')} · ${choice.device} · ${ago(choice.at)}`
     html('#syncLocal').textContent = plural(choice.local, 'spark')
     $('input[value=drive]', HTMLInputElement, modal.form).checked = true
     showOutcome()
