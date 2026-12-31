@@ -119,12 +119,12 @@
           <div class="Setting">
             <div class="Swatches" role="group" aria-label="Color" data-setting="color">
               <button type="button" class="Swatch" data-value="firedial"><i></i>FireDial</button>
-              <button type="button" class="Swatch" data-value="rose"><i></i>Rose</button>
-              <button type="button" class="Swatch" data-value="berry"><i></i>Berry</button>
-              <button type="button" class="Swatch" data-value="violet"><i></i>Violet</button>
-              <button type="button" class="Swatch" data-value="ocean"><i></i>Ocean</button>
-              <button type="button" class="Swatch" data-value="teal"><i></i>Teal</button>
               <button type="button" class="Swatch" data-value="forest"><i></i>Forest</button>
+              <button type="button" class="Swatch" data-value="ocean"><i></i>Ocean</button>
+              <button type="button" class="Swatch" data-value="violet"><i></i>Violet</button>
+              <button type="button" class="Swatch" data-value="rose"><i></i>Rose</button>
+              <button type="button" class="Swatch" data-value="teal"><i></i>Teal</button>
+              <button type="button" class="Swatch" data-value="berry"><i></i>Berry</button>
               <button type="button" class="Swatch Swatch--custom" data-value="custom"><span><i></i></span><span>Custom</span></button>
             </div>
             <div class="Honeycomb" id="honeycomb" hidden>
@@ -212,6 +212,12 @@
           </div>
         </section>
         <section class="Section">
+          <h3 class="Section__head"><svg class="icon"><use href="#i-lock"/></svg>Permissions</h3>
+          <div class="Setting">
+            <button type="button" class="Button" data-action="allow-sites" id="allowSites">Allow site access</button>
+          </div>
+        </section>
+        <section class="Section">
           <h3 class="Section__head"><svg class="icon"><use href="#i-archive"/></svg>Backup</h3>
           <div class="Setting">
             <button type="button" class="Button" data-action="export">Export</button>
@@ -224,12 +230,6 @@
           <div class="Setting">
             <button type="button" class="Button" data-action="import-bookmarks">Import bookmarks</button>
             <button type="button" class="Button Button--warn" data-action="load-examples"><svg class="icon"><use href="#i-alert"/></svg>Load examples</button>
-          </div>
-        </section>
-        <section class="Section">
-          <h3 class="Section__head"><svg class="icon"><use href="#i-lock"/></svg>Permissions</h3>
-          <div class="Setting">
-            <button type="button" class="Button" data-action="allow-sites" id="allowSites">Allow site access</button>
           </div>
         </section>
         <section class="Section">
@@ -368,6 +368,7 @@
       </div>
       <div class="Modal__actions">
         <button type="button" class="Button" data-close>Cancel</button>
+        <button type="button" class="Button" id="viewDelete">Delete</button>
         <span class="Spacer"></span>
         <button type="submit" class="Button Button--primary">Save</button>
       </div>

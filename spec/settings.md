@@ -24,6 +24,13 @@ button of the question has the same name.
 | ----- |
 | Idle  |
 
+## The panel
+
+| Rule | Given      | Do  | Then                                                                                                 |
+| ---- | ---------- | --- | ---------------------------------------------------------------------------------------------------- |
+| T71  | Edit is on |     | the sections are `Look`, `Views`, `Sparks`, `Sync`, `Permissions`, `Backup`, `Import`, `Start fresh` |
+| T72  | Edit is on |     | the colors are `FireDial`, `Forest`, `Ocean`, `Violet`, `Rose`, `Teal`, `Berry`, `Custom`            |
+
 ## Look
 
 | Rule | Given      | Do                                                                         | Then                                                                           |

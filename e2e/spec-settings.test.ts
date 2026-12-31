@@ -195,6 +195,8 @@ runRules('settings.md', {
     ['click the site access button', () => driver.findElement(By.id('allowSites')).click()]
   ],
   then: [
+    [`the sections are ${NAMES}`, (names = '') => is('the sections', () => page.texts('#options .Section__head'), namesIn(names))],
+    [`the colors are ${NAMES}`, (names = '') => is('the colors', () => page.texts('.Swatches .Swatch'), namesIn(names))],
     ['there are sparks', () => until('sparks', async () => (await page.count(spark)) > 0)],
     [
       `the welcome's ${NAME} has (a|no) \`!\``,

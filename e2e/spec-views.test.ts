@@ -107,6 +107,7 @@ runRules('views.md', {
   given: FILTERS,
   do: [
     ...NAMING,
+    [`in Edit view of ${NAME} type the name ${NAME}`, (name = '', to = '') => inViewName(name, to)],
     [`in Edit view of ${NAME} empty the name`, (name = '') => inViewName(name, Key.BACK_SPACE)],
     [`in Edit view of ${NAME} type a name of (\\d+) characters`, (name = '', length = '') => inViewName(name, 'x'.repeat(Number(length)))],
     [`open the (first|second) view ${NAME}`, (at = '', name = '') => openAt(name, at)],
