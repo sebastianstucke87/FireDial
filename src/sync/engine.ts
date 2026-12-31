@@ -2,7 +2,7 @@
 // previews, sign-ins or what's shown. Every step may be the last one, as the browser may close: what's stored is always
 // enough to go on from.
 
-import { OfflineError } from '../drive.ts'
+import { OfflineError, SignInError } from '../drive.ts'
 import type { Drive, DriveFile } from '../drive.ts'
 import type { Doc, ThumbId } from '../model.ts'
 import type { KeyValue, Store } from '../store.ts'
@@ -10,6 +10,7 @@ import { becomes } from '../rebase.ts'
 import { decode, encode, syncFileName, syncFileOf } from './cloudfiles.ts'
 import type { Part } from './cloudfiles.ts'
 import { editsKey, parseEdits } from './edits.ts'
+import { FORMAT } from './file.ts'
 import { linkItems, memoryItems, newLink, readLink, readMemory } from './memory.ts'
 import type { Link, Memory } from './memory.ts'
 import { read } from './read.ts'
@@ -36,11 +37,17 @@ export interface EngineOptions {
 
 const copyOf = (state: State): State => new Map([...state].map(([entity, fields]) => [entity, new Map(fields)]))
 const versionOf = (file: DriveFile): string => file.props['version'] ?? ''
+// Written by a newer FireDial: read again once this one is updated.
+const unreadable = (file: DriveFile): string => `${versionOf(file)} is newer than ${FORMAT}`
 const isOwn = (file: DriveFile, client: string): boolean => syncFileOf(file.name)?.client === client
 
 // The doc changed each time again: the next look tries once more.
 class BusyError extends OfflineError {}
 
+interface Saved {
+  memory: Memory
+  revision: number // the store's that it belongs to
+}
 export interface Found {
   state: State
   doc: Doc
@@ -66,7 +73,7 @@ export class Engine {
     return !edits || edits.seen !== store.revision
   }
   private async link(): Promise<Link> {
-    return (await readLink(this.options.kv)) ?? newLink()
+    return (await readLink(this.options.kv)) ?? { ...newLink(), isUnsent: true }
   }
 
   // What the cloud has, for the question which side to keep. null: nothing.
@@ -75,7 +82,11 @@ export class Engine {
     const state: State = new Map()
     for (const each of contents) mergeInto(state, each.state ?? new Map())
     if (!state.size) return null
-    return { state, doc: read(state), known: Object.fromEntries(contents.map(({ file }) => [file.id, versionOf(file)])) }
+    return {
+      state,
+      doc: read(state),
+      known: Object.fromEntries(contents.map(({ file, state: theirs }) => [file.id, theirs ? versionOf(file) : unreadable(file)]))
+    }
   }
 
   // Sync starts here. With the cloud's doc in place of the one here, or this one in the cloud: what was there goes.
@@ -111,8 +122,7 @@ export class Engine {
   // Changes from elsewhere than the other browsers' files: they go to those too.
   async apply(change: (memory: Memory) => void, files: readonly DriveFile[]): Promise<void> {
     for (let round = 0; round < ROUNDS; round++) {
-      const memory = await this.save()
-      const { revision } = this.options.store
+      const { memory, revision } = await this.save()
       change(memory)
       memory.link.isUnsent = true
       if (await this.adopt(memory, revision, files)) return
@@ -127,14 +137,13 @@ export class Engine {
   }
 
   // The state can't be read any more: what's here counts as old as can be, so whatever the cloud says counts more.
-  private async restart(): Promise<Memory> {
+  private async restart(): Promise<void> {
     const memory: Memory = { link: { ...newLink(), isUnsent: true }, state: new Map(), recent: new Map() }
     await this.commit((doc) => {
       memory.state = new Map()
       write(memory.state, doc, { at: { time: OLDEST, by: memory.link.client } })
       return doc
     }, memory)
-    return memory
   }
   private async commit(make: (doc: Doc) => Doc, memory: Memory, files: readonly DriveFile[] = []): Promise<void> {
     const { store, previews } = this.options
@@ -148,23 +157,31 @@ export class Engine {
     throw new BusyError()
   }
 
-  // Changes made here go into the state, always before anything else does: the doc is the one the state gave then.
-  private async save(): Promise<Memory> {
+  // Changes made here get their time now, even if the cloud can't be reached until later.
+  async note(): Promise<void> {
+    if ((await this.known()) && (await this.isChanged())) await this.save()
+  }
+  // Changes made here go into the state, always before anything else does: the doc is the one the state gave then. Read again
+  // after each step, as something may have changed here meanwhile.
+  private async save(): Promise<Saved> {
     const { store, kv, now } = this.options
     for (let round = 0; round < ROUNDS; round++) {
       await store.load()
       const { doc, revision } = store
       const edits = parseEdits((await kv.get(editsKey()))[editsKey()])
       const memory = await readMemory(kv)
-      if (!memory || !edits) return this.restart()
-      if (edits.seen === revision) return memory
+      if (!memory || !edits) {
+        await this.restart()
+        continue
+      }
+      if (edits.seen === revision) return { memory, revision }
       const { link, state, recent } = memory
       const healed = heal(state, doc, new Set(edits.gone))
       const at = { time: Math.max(now(), latest(state) + 1), by: link.client }
       const patch = write(state, healed, { at, renames: edits.renames })
       mergeInto(recent, patch)
       if (patch.size) link.isUnsent = true
-      if (await store.commit(becomes(healed), { unchecked: true, ifRevision: revision, fromSync: memoryItems(memory) })) return memory
+      await store.commit(becomes(healed), { unchecked: true, ifRevision: revision, fromSync: memoryItems(memory) })
     }
     throw new BusyError()
   }
@@ -221,17 +238,18 @@ export class Engine {
   // What others wrote since the last look.
   private async takeIn(files: readonly DriveFile[]): Promise<void> {
     const { client, known } = await this.link()
-    const changed = files.filter((file) => syncFileOf(file.name) && !isOwn(file, client) && known[file.id] !== versionOf(file))
+    const isKnown = (file: DriveFile): boolean => known[file.id] === versionOf(file) || known[file.id] === unreadable(file)
+    const changed = files.filter((file) => syncFileOf(file.name) && !isOwn(file, client) && !isKnown(file))
     if (changed.length) await this.merge(await this.contentsOf(changed), files)
   }
   // The files that can be read. One that's broken or only half there is left for the next look.
   async contentsOf(files: readonly DriveFile[]): Promise<{ file: DriveFile; state: State | null }[]> {
     const read = await Promise.all(
       files.map(async (file) => {
-        const content = await this.options.drive.read(file.id)
         try {
-          return [{ file, state: await decode(content) }]
+          return [{ file, state: await decode(await this.options.drive.read(file.id)) }]
         } catch (error) {
+          if (error instanceof OfflineError || error instanceof SignInError) throw error
           console.warn(`FireDial sync: ${file.name} can't be read`, error)
           return []
         }
@@ -241,15 +259,14 @@ export class Engine {
   }
 
   private async merge(contents: readonly { file: DriveFile; state: State | null }[], files: readonly DriveFile[]): Promise<void> {
-    const { store, kv } = this.options
+    const { kv } = this.options
     for (let round = 0; round < ROUNDS; round++) {
-      const memory = await this.save() // something may have changed here while it was reading
+      const { memory, revision } = await this.save() // something may have changed here while it was reading
       const { link } = memory
       const state = copyOf(memory.state)
       const isNew = contents.map((each) => each.state !== null && mergeInto(state, each.state)).includes(true)
-      for (const { file } of contents) link.known[file.id] = versionOf(file)
+      for (const { file, state: theirs } of contents) link.known[file.id] = theirs ? versionOf(file) : unreadable(file)
       if (!isNew) return kv.set(linkItems(link))
-      const { revision } = store
       if (await this.adopt({ ...memory, state }, revision, files)) return
     }
     throw new BusyError()
@@ -259,7 +276,7 @@ export class Engine {
   private async push(): Promise<boolean> {
     if (!(await this.hasNews())) return false
     const { kv, drive, device, now } = this.options
-    const memory = await this.save() // merging may have made duplicates one
+    const { memory } = await this.save() // merging may have made duplicates one
     const { link, state, recent } = memory
     if (!link.isUnsent) return false
     const isAll = link.isWholeDue || !link.all || [...recent.values()].reduce((sum, fields) => sum + fields.size, 0) > MANY

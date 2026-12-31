@@ -15,7 +15,6 @@ const link = (): Link => ({
   known: { 'file-9': 'v9' },
   isUnsent: true,
   isWholeDue: false,
-  isKept: true,
   tidiedAt: 12
 })
 const full = (): Memory => ({ link: link(), state: stateWith('all of it'), recent: stateWith('recent') })
@@ -40,7 +39,7 @@ test('a new browser knows no files, has nothing to send and writes everything fi
   const { client, ...rest } = newLink()
   assert.match(client, /^[\da-f-]{36}$/)
   assert.notEqual(newLink().client, client)
-  assert.deepEqual(rest, { trying: null, known: {}, isUnsent: false, isWholeDue: true, isKept: false, tidiedAt: 0 })
+  assert.deepEqual(rest, { trying: null, known: {}, isUnsent: false, isWholeDue: true, tidiedAt: 0 })
 })
 
 test('a browser that wrote nothing yet has no files of its own', async () => {

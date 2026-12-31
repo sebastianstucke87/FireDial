@@ -246,6 +246,7 @@ export class Sync {
   private async look(state: SyncState, isPull: boolean): Promise<void> {
     const isBefore = await this.bridge.isDue(state.version)
     if (!isBefore && !isPull && !(await this.engine.hasNews())) return
+    if (!isBefore) await this.engine.note()
     if (state.status !== 'ok') await this.update({ status: 'syncing' })
     // Closed in the middle of the start: nothing here has changed yet, so it starts over.
     if (!isBefore && !(await readLink(this.kv))) return this.begin()

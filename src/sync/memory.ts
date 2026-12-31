@@ -19,7 +19,6 @@ function linkSchema() {
     known: z.record(z.string(), z.string()), // the others' files by id: the version last read
     isUnsent: z.boolean(),
     isWholeDue: z.boolean(), // the next file has to hold everything: maybe nobody else has it any more
-    isKept: z.boolean(), // the backup from before its first sync this way is there
     tidiedAt: z.number() // when it last looked for files of browsers that are gone
   })
 }
@@ -34,7 +33,7 @@ export function memoryKeys(): string[] {
   return ['syncLink', 'syncAll', 'syncNew']
 }
 export function newLink(): Link {
-  return { client: crypto.randomUUID(), trying: null, known: {}, isUnsent: false, isWholeDue: true, isKept: false, tidiedAt: 0 }
+  return { client: crypto.randomUUID(), trying: null, known: {}, isUnsent: false, isWholeDue: true, tidiedAt: 0 }
 }
 
 export function memoryItems({ link, state, recent }: Memory): Record<string, unknown> {
@@ -45,9 +44,8 @@ export function linkItems(link: Link): Record<string, unknown> {
 }
 
 function stateIn(text: unknown): State | null {
-  if (typeof text !== 'string') return null
   try {
-    return unpack(text)?.state ?? null
+    return unpack(z.string().parse(text))?.state ?? null
   } catch {
     return null
   }

@@ -8,7 +8,10 @@ import { By, Key } from 'selenium-webdriver'
 import type chromium from 'selenium-webdriver/chromium.js'
 import { cloud, release, resetCloud, save } from './clouds.ts'
 import { Lists } from '../src/lists.ts'
-import { LabelName } from '../src/model.ts'
+import { LabelName, sparkSchema } from '../src/model.ts'
+import { previewGroups } from '../src/small.ts'
+import { encode, syncFileName } from '../src/sync/cloudfiles.ts'
+import type { Entity, State, Value } from '../src/sync/state.ts'
 import { until as waitFor } from './chromium.ts'
 import { PHONE, site, startPhone, syncedIs } from './phone.ts'
 import type { Given, Phone } from './phone.ts'
@@ -694,6 +697,23 @@ test('with a copy on the phone, no skeleton shows up, also after a sign-in', asy
   assert.equal(await seen(), true) // the first time again
 })
 
+// The new sync's file of one browser; state.json is what an older FireDial left before it.
+test('the sync files count, not the outdated state.json next to them', async () => {
+  const client = '11111111-1111-4111-8111-111111111111'
+  const at = { time: Date.now(), by: client }
+  const sparkOf = (title: string, pos: string): Entity =>
+    new Map(Object.entries<Value>({ title, url: `https://${title.toLowerCase()}.example/`, pos, thumb: 't0' }).map(([prop, value]) => [prop, { value, at }]))
+  const state: State = new Map([
+    ['s0', sparkOf('Delta', 'aaaaaaaa')],
+    ['s1', sparkOf('Zeta', 'bbbbbbbb')]
+  ])
+  save(syncFileName(client, 'all'), await encode(state, client), { version: 'v1' }, 'sync')
+  await signIn()
+  assert.deepEqual(await sparks(), ['Delta', 'Zeta'])
+  assert.deepEqual(readsOf('state.json'), [])
+  assert.deepEqual(readsOf('sync-'), [syncFileName(client, 'all')])
+})
+
 // ---- The open view's name ----
 
 test("a view's name is plain text on one line, on the tiles' left edge, and moves nothing", async () => {
@@ -1079,6 +1099,30 @@ for (const name of ['Google Drive', 'OneDrive'])
     await is('offline', status, 'Offline')
     await toEnd()
   })
+
+// As FireDial names them now: by the oldest spark in each.
+test("the new files of small previews fill the previews, and an older FireDial's are not asked for", async () => {
+  manySynced(100)
+  smallPreviewsOf(100)
+  const groups = previewGroups(
+    Array.from({ length: 100 }, (_, id) => sparkSchema().parse({ id, title: 'Spark', url: 'https://spark.example/', labels: [], thumb: null }))
+  )
+  for (const { name, sparks } of groups) save(name, JSON.stringify(Object.fromEntries(sparks.map(({ id }) => [`t${id}`, picture('#be123c')]))), {}, 'sync')
+  cloud.wait = 100 // else the first screen's come one after another
+  await open()
+  await tap('Sign in with OneDrive')
+  await is('synced', status, 'Synced just now')
+  await until('the first screen', allFilled)
+  await toEnd()
+  // Not previews-99.json: a file isn't worth reading for its one spark.
+  assert.deepEqual(
+    readsOf('previews-').toSorted(),
+    [0, 14, 23, 33, 49, 68, 78, 89].map((first) => `previews-${first}.json`)
+  )
+  assert.deepEqual(readsOf('small-'), [])
+  assert.ok(readsOf('thumb-').length <= 14, `${readsOf('thumb-').length} read by themselves`)
+  assert.ok((await js<string>("return document.querySelector('.Spark:nth-last-child(2) img').src")).includes('be123c'))
+})
 
 test('files of small previews that are missing, broken or incomplete, or too many requests, leave no preview empty', async () => {
   manySynced(100)
