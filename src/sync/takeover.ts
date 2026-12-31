@@ -2,13 +2,13 @@
 // it started from, with the time of its own version. Done twice, or by two browsers, it does no harm.
 
 import { FILTER_EXTRAS, keepExtra, knowsExtra, normalViews } from '../model.ts'
-import type { Doc } from '../model.ts'
+import type { Doc, View } from '../model.ts'
 import { keepSparkCommas, keepViewCommas, labelsLeft } from '../older.ts'
 import { rebase } from '../rebase.ts'
 import { StoredDoc } from '../remote.ts'
 import { parseDoc } from '../store.ts'
 import { read } from './read.ts'
-import { mergeInto } from './state.ts'
+import { mergeInto, textOf } from './state.ts'
 import type { State } from './state.ts'
 import type { OldWrite, Stored, Version } from './versions.ts'
 import { write } from './write.ts'
@@ -17,6 +17,8 @@ export interface Both {
   state: State
   recent: State // what goes to the other browsers
 }
+
+const OLD = 'old' // who made its changes, in the state
 
 // With what an older FireDial can't know put back from here.
 export function understood(stored: Stored, own: Doc, synced: Doc | null): Doc {
@@ -50,7 +52,7 @@ export function setTaken({ state, recent }: Both, file: string, order: number, t
 // Changes from another time: what was changed later stays.
 export function writeAt({ state, recent }: Both, doc: Doc, time: number): void {
   const copy: State = new Map([...state].map(([entity, fields]) => [entity, new Map(fields)]))
-  const patch = write(copy, doc, { at: { time, by: 'old' } })
+  const patch = write(copy, doc, { at: { time, by: OLD } })
   for (const fields of patch.values()) for (const [prop, { gone }] of fields) if (gone && gone.time > time) fields.delete(prop)
   for (const target of [state, recent]) mergeInto(target, patch)
 }
@@ -58,7 +60,8 @@ export function writeAt({ state, recent }: Both, doc: Doc, time: number): void {
 // Two older ones may have given the same id to two new sparks or views at the same moment. One of them has another id here: what
 // the older one did to it from then on goes there, and never to the other one.
 export function sameIds(was: Doc, theirs: Doc, current: Doc): void {
-  const known = new Set([...was.sparks, ...was.views].map(({ id }) => id))
+  // One it wrote by that id as well is no other one: it knew both.
+  const known = new Set([...was.sparks, ...was.views, ...theirs.sparks, ...theirs.views].map(({ id }) => id))
   const others = new Set<number>()
   for (const spark of was.sparks) {
     const { id, url, title } = spark
@@ -78,17 +81,20 @@ export function sameIds(was: Doc, theirs: Doc, current: Doc): void {
 }
 
 // New sparks keep their ids, as others may have them by these already; only one that another spark has is changed, the same
-// whoever does it.
-export function keepIds(state: State, was: Doc, theirs: Doc, current: Doc, { seed, now }: { seed: number; now: number }): void {
-  // A view both have by the same id came through the new sync before: it's not a new one here, only maybe changed.
+// whoever does it. seed: a time that goes with the change.
+export function keepIds(state: State, was: Doc, theirs: Doc, current: Doc, seed: number): void {
+  // A view both have by the same id came through the new sync before: it's not a new one here, only maybe changed. But two older
+  // ones may have made one each: then the one that's here came from such a write, under another name.
   const known = new Set(was.views.map(({ id }) => id))
-  const both = new Set(normalViews(theirs.views).flatMap(({ id }) => (known.has(id) ? [] : [id])))
-  was.views.push(...structuredClone(normalViews(current.views).filter(({ id }) => both.has(id))))
+  const written = new Map(theirs.views.map(({ id, title }) => [id, title]))
+  const madeByOld = new Set([...state].filter(([, fields]) => fields.get('kind')?.at.by === OLD).map(([entity]) => entity))
+  const isSame = ({ id, title }: View): boolean => written.get(id) === title || !madeByOld.has(`v${id}`)
+  was.views.push(...structuredClone(normalViews(current.views).filter((view) => written.has(view.id) && !known.has(view.id) && isSame(view))))
   const had = new Set(was.views.map(({ id }) => id))
   const isViewUsed = normalViews(theirs.views).some(({ id }) => !had.has(id) && state.has(`v${id}`))
-  current.nextViewId = isViewUsed ? Math.max(current.nextViewId, Math.floor((now - Date.UTC(2026, 0)) / 1000)) : 0
+  current.nextViewId = isViewUsed ? Math.max(current.nextViewId, Math.floor((seed - Date.UTC(2026, 0)) / 1000)) : 0
   const old = new Set(was.sparks.map(({ id }) => id))
-  const isUsed = theirs.sparks.some(({ id, url }) => !old.has(id) && state.has(`s${id}`) && state.get(`s${id}`)?.get('url')?.value !== url)
+  const isUsed = theirs.sparks.some(({ id, url }) => !old.has(id) && state.has(`s${id}`) && textOf(state.get(`s${id}`), 'url') !== url)
   current.nextSparkId = isUsed ? Math.max(was.nextSparkId, theirs.nextSparkId, seed * 1024) + 1 + ((seed * 7919) % 2 ** 30) : 0
 }
 
@@ -127,7 +133,7 @@ export interface Served {
 }
 
 // One of them; served: what state.json held when it was last known to be as here.
-export function takeOver(both: Both, old: OldWrite, file: string, served: Served | null, now: number): void {
+export function takeOver(both: Both, old: OldWrite, file: string, served: Served | null): void {
   const { state } = both
   const { version, doc, base } = old
   const time = timeOf(old, takenIn(state, file).time, served?.latest ?? 0)
@@ -135,9 +141,9 @@ export function takeOver(both: Both, old: OldWrite, file: string, served: Served
   if (from) {
     const [was, current] = [parseDoc(from), read(state)]
     const theirs = understood(doc, was, was)
-    if (!base) withoutBase(theirs, was, version.order > (served?.order ?? 0))
+    if (!base && served) withoutBase(theirs, was, version.order > served.order)
     sameIds(was, theirs, current)
-    keepIds(state, was, theirs, current, { seed: seedOf(version), now })
+    keepIds(state, was, theirs, current, seedOf(version))
     writeAt(both, rebase(was, theirs, current), time)
   }
   setTaken(both, file, version.order, time)

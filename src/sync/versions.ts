@@ -10,6 +10,7 @@ import type { KeyValue } from '../store.ts'
 
 export type Stored = Record<string, unknown> // a doc as it was written: what isn't in it, its writer didn't know
 export interface Version {
+  id: string // the cloud's name for it
   order: number // which came first
   at: number // the cloud's time
   number: number
@@ -46,73 +47,67 @@ export class Versions {
   private readonly drive: Drive
   private readonly file: DriveFile
   private readonly list: readonly FileVersion[]
-  private readonly known: Map<number, Version>
+  private readonly known: readonly Version[]
+  readonly newest: Version | null
   private readonly docs = new Map<number, Promise<Stored>>()
 
   private constructor(drive: Drive, file: DriveFile, list: readonly FileVersion[], known: Map<number, Version>) {
     this.drive = drive
     this.file = file
     this.list = list
-    this.known = known
+    this.known = [...known.values()]
+    const last = list.at(-1)
+    this.newest = (last && known.get(last.order)) ?? null
   }
 
   // Who wrote each one is read once, and only the start of it; what's known is kept here.
-  static async of(drive: Drive, kv: KeyValue, file: DriveFile, after = -1): Promise<Versions> {
+  static async of(drive: Drive, kv: KeyValue, file: DriveFile): Promise<Versions> {
     const list = await drive.versions(file.id)
-    const schema = z.catch(z.object({ file: z.string(), versions: z.array(z.tuple([z.number(), z.number(), z.nullable(z.number())])) }), {
-      file: '',
-      versions: []
-    })
-    const kept = schema.parse((await kv.get('syncVersions'))['syncVersions'])
-    const heads = new Map(kept.file === file.id ? kept.versions.map(([order, number, mark]) => [order, { number, mark }]) : [])
-    const queue = list.filter(({ order }) => order > after && !heads.has(order))
+    const schema = z.object({ file: z.string(), versions: z.array(z.tuple([z.number(), z.number(), z.nullable(z.number())])) })
+    const kept = schema.safeParse((await kv.get('syncVersions'))['syncVersions']).data
+    const heads = new Map(kept?.file === file.id ? kept.versions.map(([order, number, mark]) => [order, { number, mark }]) : [])
+    const queue = list.filter(({ order }) => !heads.has(order))
     const newest = list.at(-1)
     const worker = async (): Promise<void> => {
       for (let next = queue.pop(); next; next = queue.pop()) heads.set(next.order, headOf(await drive.readVersion(file.id, next.id, next === newest, true)))
     }
     await Promise.all(Array.from({ length: READS }, worker))
     const known = new Map<number, Version>()
-    for (const { order, changed } of list) {
-      const head = heads.get(order)
-      if (head) known.set(order, { order, at: changed, ...head })
+    for (const { id, order, changed } of list) {
+      known.set(order, { id, order, at: changed, number: 0, mark: null, ...heads.get(order) })
     }
     await kv.set({ syncVersions: { file: file.id, versions: [...known.values()].map(({ order, number, mark }) => [order, number, mark]) } })
     return new Versions(drive, file, list, known)
   }
 
-  get newest(): Version | null {
-    return this.known.get(this.list.at(-1)?.order ?? -1) ?? null
-  }
   get oldestOrder(): number {
     return this.list[0]?.order ?? 0
   }
   writtenByOld(after: number): Version[] {
-    return [...this.known.values()].filter(({ order, mark }) => order > after && mark === null)
+    return this.known.filter(({ order, mark }) => order > after && mark === null)
   }
 
   doc(version: Version): Promise<Stored> {
-    const { order } = version
-    const read = this.docs.get(order) ?? this.read(order)
-    this.docs.set(order, read)
+    const read = this.docs.get(version.order) ?? this.read(version)
+    this.docs.set(version.order, read)
     return read
   }
-  private async read(order: number): Promise<Stored> {
-    const found = this.list.find((each) => each.order === order)
-    const text = await this.drive.readVersion(this.file.id, found?.id ?? '', found === this.list.at(-1))
+  private async read(version: Version): Promise<Stored> {
+    const text = await this.drive.readVersion(this.file.id, version.id, version === this.newest)
     return z.object({ doc: StoredDoc }).parse(JSON.parse(text)).doc
   }
 
-  withNumber(number: number, before = Infinity): Version[] {
-    return [...this.known.values()].filter((each) => each.number === number && each.order < before)
+  withNumber(number: number): Version[] {
+    return this.known.filter((each) => each.number === number)
   }
   // Two older ones at the same moment write the same number: then it started from the one it's most like.
   private async baseOf(version: Version, doc: Stored): Promise<OldWrite['base']> {
-    const candidates = this.withNumber(version.number - 1, version.order)
-    const lines = candidates.length > 1 ? linesOf(doc) : []
+    const lines = linesOf(doc)
+    const earlier = this.known.slice(0, this.known.indexOf(version)).filter(({ number }) => number === version.number - 1)
     let best: { version: Version; doc: Stored; far: number } | null = null
-    for (const each of candidates.toReversed()) {
+    for (const each of earlier.toReversed()) {
       const stored = await this.doc(each)
-      const far = candidates.length > 1 ? difference(lines, linesOf(stored)) : 0
+      const far = difference(lines, linesOf(stored))
       if (!best || far < best.far) best = { version: each, doc: stored, far }
     }
     return best && { version: best.version, doc: best.doc }

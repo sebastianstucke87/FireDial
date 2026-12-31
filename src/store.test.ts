@@ -1437,7 +1437,7 @@ test('new sparks and views get ids far above all others, those of one change aft
   assert.equal(second, first + 1)
   assert.equal(store.doc.nextSparkId, first + 2)
   const [one = 0, two = 0] = store.doc.views.filter((view) => view.kind === 'normal').map((view) => view.id)
-  assert.ok(one >= VIEW_SECONDS && one < VIEW_SECONDS + 1010)
+  assert.ok(one >= VIEW_SECONDS && one < VIEW_SECONDS + 86_410)
   assert.ok(two > one && two < one + 10)
   assert.ok(two < 900_000_000)
   assert.equal(store.doc.nextViewId, two + 1)
