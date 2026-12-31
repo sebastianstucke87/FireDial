@@ -357,7 +357,7 @@ export class Store {
       const rev = state.rev + (step ? 1 : 0)
       const next = (edits ?? fromSync) && withChange(edits ?? noEdits(state.rev), brought ?? state.doc, after, [state.rev, rev], renames)
       const noted = { ...fromSync, ...notedAs(next, brought !== null && !diff(brought, after, null, null)) }
-      if (step) await this.save(state, after, step, { ...options, ...(activeAfter === null ? {} : { active: activeAfter }) }, noted)
+      if (step) await this.save(state, after, step, { ...options, activeAfter }, noted)
       else {
         if (fromSync) await this.kv.set(noted)
         this.adopt(state)
@@ -367,10 +367,15 @@ export class Store {
   }
 
   // The doc as it is after a step, with what's stored along.
-  private async save(state: State, after: Doc, step: Step, options: CommitOptions, noted: Readonly<Record<string, unknown>>): Promise<void> {
+  private async save(
+    state: State,
+    after: Doc,
+    step: Step,
+    options: CommitOptions & { activeAfter: ViewId | null },
+    noted: Readonly<Record<string, unknown>>
+  ): Promise<void> {
     const { first, cursor, end } = state.history
-    const joined =
-      options.joins === state.rev && cursor === end && cursor > first ? await this.joined(state.doc, after, cursor - 1, options.active ?? null) : null
+    const joined = options.joins === state.rev && cursor === end && cursor > first ? await this.joined(state.doc, after, cursor - 1, options.activeAfter) : null
     const at = joined ? cursor - 1 : cursor
     const overflow = at + 1 - first > LIMITS.undo
     const redo = options.fromSync ? await this.kv.get(stepKeys(at, end)) : {}
