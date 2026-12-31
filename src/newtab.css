@@ -4130,3 +4130,206 @@ body:has(#welcomeModal[open]) .Empty {
 .Touring :is(#syncSection, #syncSection ~ .Section) {
   display: none;
 }
+
+/* the pointer's rim and the dark around the spotlight, the same in light and dark */
+.Spot,
+.Pointer {
+  --tour-dim: rgb(10 10 14 / 50%);
+  --tour-rim: #fff;
+}
+
+/* one place, whether the settings are open or not */
+.RefreshCard.Tour {
+  position: fixed;
+  right: calc(var(--options) + 16px);
+  bottom: 76px;
+}
+
+@media (width <= 800px) {
+  .RefreshCard.Tour {
+    right: 16px;
+  }
+}
+
+.Tour__flames {
+  display: flex;
+  gap: 4px;
+}
+
+.Tour__flames .icon {
+  color: var(--disabled);
+}
+
+.Tour__flames .lit {
+  color: var(--accent-mark);
+  animation: tour-light 0.4s ease-out;
+}
+
+@keyframes tour-light {
+  40% {
+    transform: scale(1.5);
+  }
+}
+
+.Tour__end--unseen {
+  visibility: hidden;
+}
+
+.Tour__step {
+  grid-column: 1 / -1;
+  font-size: 16px;
+}
+
+.Tour__line {
+  grid-column: 1 / -1;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--surface-2);
+}
+
+.Tour__line i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--accent-mark);
+  transform: scaleX(0);
+  transform-origin: left;
+}
+
+.Tour.paused .Tour__line i {
+  background: var(--disabled);
+}
+
+.Tour__move {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 8px;
+}
+
+.Tour__hold {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding-inline: 4px; /* End tour and its icon on one line */
+  white-space: nowrap;
+}
+
+/* everything but the place goes dark */
+.Spot {
+  position: fixed;
+  z-index: 44;
+  border-radius: 18px;
+  opacity: 0;
+  box-shadow: 0 0 0 200vmax var(--tour-dim);
+  pointer-events: none;
+  transition:
+    left 1s ease-in-out,
+    top 1s ease-in-out,
+    width 1s ease-in-out,
+    height 1s ease-in-out,
+    opacity 0.35s;
+}
+
+.Spot.on,
+.Pointer.on {
+  opacity: 1;
+}
+
+.Pointer {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 60;
+  opacity: 0;
+  filter: drop-shadow(0 2px 4px var(--shade-deep));
+  pointer-events: none;
+  transition: opacity 0.4s;
+}
+
+.Pointer::before {
+  position: absolute;
+  top: -28px;
+  left: -22px;
+  width: 68px;
+  height: 68px;
+  border: 4px solid var(--tour-rim);
+  border-radius: 50%;
+  opacity: 0;
+  content: '';
+}
+
+.Pointer.pressing::before {
+  animation: tour-press 1s ease-out;
+}
+
+@keyframes tour-press {
+  from {
+    transform: scale(0.2);
+    opacity: 1;
+  }
+
+  to {
+    transform: scale(1.4);
+    opacity: 0;
+  }
+}
+
+.Pointer > svg {
+  display: block;
+  margin: -6px 0 0 -12px;
+  fill: var(--accent);
+  stroke: var(--tour-rim);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+.Pointer__name {
+  position: absolute;
+  top: 46px;
+  left: 30px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 12px 5px 8px;
+  border: 2px solid var(--tour-rim);
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.Pointer.low .Pointer__name {
+  top: -40px;
+}
+
+.TourGhost {
+  position: fixed;
+  z-index: 50;
+  display: block;
+  margin: 0;
+  padding: 0;
+  border-radius: 14px;
+  box-shadow: 0 10px 30px var(--shade-deep);
+  pointer-events: none;
+}
+
+.TourGhost > * {
+  width: 100%;
+  height: 100%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .Tour__flames .lit,
+  .Pointer.pressing::before {
+    animation: none;
+  }
+
+  .Spot {
+    transition: none;
+  }
+}
