@@ -1,7 +1,7 @@
 // The start of the page, and what comes from other tabs.
 
 import { allSites } from '../browser/index.ts'
-import { isSparkId, isViewId, normalizePrefs } from '../model.ts'
+import { duplicateGroups, isSparkId, isViewId, normalizePrefs } from '../model.ts'
 import { Confirm } from '../ui/confirm.ts'
 import { $, html } from '../ui/dom.ts'
 import { Modal } from '../ui/modal.ts'
@@ -60,7 +60,9 @@ async function start(): Promise<void> {
   ])
   if (Object.keys(tourPrefs).length)
     await store.commit((doc) => {
-      doc.prefs = normalizePrefs({ ...doc.prefs, ...tourPrefs })
+      // Merge picked on the examples mustn't merge the user's own duplicates unasked.
+      const merging = duplicateGroups(doc.sparks).length ? { mergeDuplicates: doc.prefs.mergeDuplicates } : {}
+      doc.prefs = normalizePrefs({ ...doc.prefs, ...tourPrefs, ...merging })
       return undefined
     })
   state.revealing = isSparkId(reveal) ? reveal : null

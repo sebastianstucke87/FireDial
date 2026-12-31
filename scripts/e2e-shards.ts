@@ -39,6 +39,7 @@ const MEASURED: Readonly<Record<string, number>> = {
   'spec-settings.test.ts': 86,
   'spec-views.test.ts': 67,
   'spec.test.ts': 67,
+  'tour.test.ts': 42,
   'sync.test.ts': 34,
   'usertext.test.ts': 9,
   'views.test.ts': 29,
