@@ -1,6 +1,7 @@
 // The dialog for a view's name and filter.
 
 import { openedFilter, savedFilter } from '../dialogs.ts'
+import { asMarks } from '../marks.ts'
 import { carries, keepingLabels, knownLabels, LabelName, labelProblem, membersOf, mentions, plural, renameView, ViewId } from '../model.ts'
 import type { Filter, View } from '../model.ts'
 import { clearable } from '../ui/clearable.ts'
@@ -11,7 +12,7 @@ import { change, findView } from './changes.ts'
 import { searchChip, searchText } from './searchbox.ts'
 import { renderViews, shownDoc } from './sidebar.ts'
 import { markField } from './sparkdialog.ts'
-import { openView, revealViews } from './sparks.ts'
+import { deleteItems, openView, revealViews } from './sparks.ts'
 import { searching, state, store, viewById } from './state.ts'
 import { render, renderSparks } from './tiles.ts'
 import { tellLabelsMerged } from './views.ts'
@@ -27,6 +28,7 @@ const markViewName = (problem: string | null): void => {
 }
 let filteredView: ViewId | null = null
 let filterBefore: Filter | null = null // what the dialog opened with
+let edited: View | null = null // the view Delete takes
 
 export const labelCount = (label: LabelName): number => store.doc.sparks.filter((spark) => carries(spark, label)).length
 // The same chips and the same Enter as in the search; below them every label, to include or exclude.
@@ -70,6 +72,7 @@ function previewFilter(): void {
 export async function openViewModal(view: View): Promise<void> {
   if (view.kind !== 'normal') return
   if (view.id !== state.active || searching()) openView(view.id)
+  edited = view
   filteredView = null // no preview while the fields are filled
   viewNameField.value = view.title
   markViewName(null)
@@ -131,6 +134,11 @@ export function setUpViewdialog(): void {
     event.stopImmediatePropagation()
     markViewName(problem)
     viewNameField.focus()
+  })
+  // Closing first drops what was typed; from there it's the menu's Delete.
+  html('#viewDelete', viewModal.form).addEventListener('click', () => {
+    viewModal.close()
+    if (edited) void deleteItems(asMarks([edited]))
   })
   viewNameField.addEventListener('input', () => {
     markViewName(null)

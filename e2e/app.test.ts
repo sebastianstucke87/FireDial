@@ -248,9 +248,9 @@ test('the sidebar is called Settings, with an icon and a title per section', asy
       'Views #i-sidebar',
       'Sparks #i-flame',
       'Sync #i-sync',
+      'Permissions #i-lock',
       'Backup #i-archive',
       'Import #i-download',
-      'Permissions #i-lock',
       'Start fresh #i-eraser'
     ]
   )
