@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { onTestFinished, test, vi } from 'vitest'
+import { createHash } from 'node:crypto'
+import { beforeEach, onTestFinished, test, vi } from 'vitest'
 import * as z from 'zod/mini'
 
 import { labelDataUrls, readLabelData, readViewData, viewDataUrls } from './bookmark-data.ts'
@@ -34,6 +35,14 @@ import type { KeyValue, Lock } from './store.ts'
 
 // Small limits: the limit tests then build 1,000 sparks, not 100,000, which matters for mutation testing.
 Object.assign(LIMITS, { views: 20, sparks: 1000 })
+
+// The same hash, but not on another thread: on a busy computer that took longer than the turns some tests wait.
+beforeEach(() => {
+  vi.spyOn(crypto.subtle, 'digest').mockImplementation((_, data) => {
+    const bytes = ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : new Uint8Array(data)
+    return Promise.resolve(new Uint8Array(createHash('sha256').update(bytes).digest()).buffer)
+  })
+})
 
 const firefoxAreas = (): TreeNode[] => [
   { id: 'toolbar_____', title: 'Bookmarks Toolbar', type: 'folder', children: [] },
