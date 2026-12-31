@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict'
 import { beforeEach, test, vi } from 'vitest'
 
-import { OfflineError } from '../drive.ts'
+import { OfflineError, SignInError } from '../drive.ts'
 import type { DriveFile } from '../drive.ts'
 import { allocSpark, allocView, emptyDoc, joinLabels, LabelName, LIMITS, normalViews, SparkUrl, ThumbId, toLabel } from '../model.ts'
 import type { Doc } from '../model.ts'
@@ -594,6 +594,20 @@ test("a broken file is skipped, the others are read, and it's looked at again ne
   file.content = whole
   assert.deepEqual(await world.log(() => a.pass()), ['read B-new'])
   assert.deepEqual(await a.titles(), ['from b', 'from c', 'one', 'three', 'two'])
+})
+
+test('offline or signed out while reading: the pass says so, and the file is no broken one', async () => {
+  for (const failure of [OfflineError, SignInError]) {
+    const { world, a, b } = await both()
+    await b.add('from b')
+    await b.pass()
+    const read = vi.spyOn(world.cloud, 'read').mockRejectedValue(new failure('no'))
+    await assert.rejects(a.pass(), failure)
+    assert.equal(vi.mocked(console.warn).mock.calls.length, 0)
+    read.mockRestore()
+    await a.pass()
+    assert.deepEqual(await a.titles(), ['from b', 'one', 'three', 'two'])
+  }
 })
 
 test('a file in a newer format is left alone: not overwritten, not cleaned up', async () => {
