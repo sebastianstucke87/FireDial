@@ -13,7 +13,7 @@ import { cloud, inSync, resetCloud } from './clouds.ts'
 
 const WIDTH = 480 // px, at most
 
-export const smallFiles = (): ReturnType<typeof inSync> => inSync().filter((file) => file.name.startsWith('previews-'))
+const smallFiles = (): ReturnType<typeof inSync> => inSync().filter((file) => file.name.startsWith('previews-'))
 // Preview id to image, of all files.
 export const smallImages = (): Map<string, string> =>
   new Map(smallFiles().flatMap((file) => Object.entries(z.record(z.string(), z.string()).parse(JSON.parse(file.content)))))
