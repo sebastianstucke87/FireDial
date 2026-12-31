@@ -160,8 +160,8 @@ test('the first sync of many previews shows how far it is', async () => {
   cloud.held = []
   await real(GOOGLE)
   await until('the card', () => visible('#syncCard'))
-  await is('its text', () => texts('#syncCardText'), ['Syncing'])
-  assert.equal(await js("return document.querySelector('#syncCard progress').hasAttribute('value')"), false, 'a running bar')
+  // Without a number for a moment first, too short to rely on: W29 in spec/welcome.md holds the cloud there.
+  await is('its text', () => texts('#syncCardText'), ['Syncing 0%'])
   assert.equal(await status(), 'Syncing…')
   await until('previews on their way', () => Promise.resolve((cloud.held?.length ?? 0) > 1))
   // One after the other: the card moves at most every 250 ms.
