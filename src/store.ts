@@ -356,7 +356,7 @@ export class Store {
       if (!options.unchecked) checkLimits(after)
       const step = diff(state.doc, after, options.active ?? null, activeAfter)
       const rev = state.rev + (step ? 1 : 0)
-      const next = (edits ?? fromSync) && withChange(edits ?? noEdits(state.rev), brought ?? state.doc, after, [state.rev, rev], renames)
+      const next = (edits ?? fromSync) && withChange(edits ?? { ...noEdits(state.rev), seen: -1 }, brought ?? state.doc, after, [state.rev, rev], renames)
       const noted = { ...fromSync, ...notedAs(next, brought !== null && !diff(brought, after, null, null)) }
       if (step) await this.save(state, after, step, { ...options, activeAfter }, noted)
       else {
@@ -378,9 +378,9 @@ export class Store {
     const { first, cursor, end } = state.history
     const joined = options.joins === state.rev && cursor === end && cursor > first ? await this.joined(state.doc, after, cursor - 1, options.activeAfter) : null
     const at = joined ? cursor - 1 : cursor
-    const overflow = at + 1 - first > LIMITS.undo
     const redo = options.fromSync ? await this.kv.get(stepKeys(at, end)) : {}
     const kept = stepKeys(at, end).filter((key) => key in redo)
+    const overflow = at + 1 + kept.length - first > LIMITS.undo
     const history = { first: overflow ? first + 1 : first, cursor: at + 1, end: at + 1 + kept.length }
     const rev = state.rev + 1
     const items: Record<string, unknown> = { ...changedItems(after, step, state.newViews), ...noted, rev, history, [stepKey(at)]: joined ?? step }

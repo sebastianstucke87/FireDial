@@ -10,8 +10,8 @@ export function syncFileName(client: string, part: Part): string {
 }
 // null: none of sync's.
 export function syncFileOf(name: string): { client: string; part: Part } | null {
-  const [, client, part] = /^sync-([\da-f-]{36})-(all|new)$/.exec(name) ?? []
-  return client === undefined ? null : { client, part: part === 'all' ? 'all' : 'new' }
+  const found = /^sync-(?<client>[\da-f-]{36})-(?<part>all|new)$/.exec(name)?.groups
+  return found?.['client'] === undefined ? null : { client: found['client'], part: found['part'] === 'all' ? 'all' : 'new' }
 }
 
 // Zipped, as text: both clouds take text, and it's a quarter as much.
@@ -20,9 +20,7 @@ async function through(bytes: Uint8Array<ArrayBuffer>, stream: CompressionStream
 }
 export async function encode(state: State, client: string): Promise<string> {
   const bytes = await through(new TextEncoder().encode(pack(state, client)), new CompressionStream('gzip'))
-  let text = ''
-  for (let at = 0; at < bytes.length; at += 8192) text += String.fromCharCode(...bytes.subarray(at, at + 8192))
-  return btoa(text)
+  return btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(''))
 }
 // null: from a newer FireDial, to be left alone. Throws when it's no file of ours, or only half of one.
 export async function decode(content: string): Promise<State | null> {
