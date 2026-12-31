@@ -6,14 +6,16 @@ import { By } from 'selenium-webdriver'
 import type { WebDriver } from 'selenium-webdriver'
 import * as z from 'zod/mini'
 
+import { previewGroups } from '../src/small.ts'
+import { parseDoc } from '../src/store.ts'
 import { restore } from './checks.ts'
 import { cloud, inSync, resetCloud } from './clouds.ts'
 
 const WIDTH = 480 // px, at most
 
-export const smallFiles = (): ReturnType<typeof inSync> => inSync().filter((file) => file.name.startsWith('small-'))
+export const smallFiles = (): ReturnType<typeof inSync> => inSync().filter((file) => file.name.startsWith('previews-'))
 // Preview id to image, of all files.
-const smallImages = (): Map<string, string> =>
+export const smallImages = (): Map<string, string> =>
   new Map(smallFiles().flatMap((file) => Object.entries(z.record(z.string(), z.string()).parse(JSON.parse(file.content)))))
 
 // FireDial is open and its sync off. 30 sparks with pictures, one of them an SVG and one an icon.
@@ -33,14 +35,22 @@ export async function checkSmallPreviews(
   const visible = (selector: string): Promise<boolean> =>
     driver.executeScript('return document.querySelector(arguments[0])?.checkVisibility() === true', selector)
   // Stamps as well: OneDrive gets a file's after its content.
-  const written = (what: string, names: string[]): Promise<void> =>
-    until(what, () => {
+  const stored = async (): Promise<ReturnType<typeof parseDoc>> =>
+    parseDoc(z.record(z.string(), z.unknown()).parse(await run('browser.storage.local.get(null).then(done)')))
+  // The files the sparks here belong in: asked again each time, as the start of sync gives them new ids.
+  const names = async (): Promise<string[]> =>
+    previewGroups((await stored()).sparks)
+      .filter((group) => group.sparks.some((spark) => spark.thumb !== null))
+      .map((group) => group.name)
+      .toSorted()
+  const written = (what: string): Promise<void> =>
+    until(what, async () => {
       const there = smallFiles().filter((file) => file.props['stamp'])
-      return Promise.resolve(
+      return (
         there
           .map((file) => file.name)
           .toSorted()
-          .join() === names.join()
+          .join() === (await names()).join()
       )
     })
 
@@ -63,15 +73,14 @@ export async function checkSmallPreviews(
     sparks: pictures.map((thumb, id) => ({ id, title: `Spark ${id}`, url: `https://example.com/${id}`, labels: [], thumb }))
   })
   const sparks = z
-    .array(z.object({ id: z.number(), title: z.string(), thumb: z.string() }))
+    .array(z.object({ title: z.string(), thumb: z.string() }))
     .parse(await run("browser.storage.local.get('sparks').then(({ sparks }) => done(sparks))"))
-  const names = [...new Set(sparks.map(({ id }) => `small-${Math.floor(id / 25)}.json`))].toSorted()
   const thumbOf = (title: string): string => sparks.find((spark) => spark.title === title)?.thumb ?? ''
 
   await click('#editToggle')
   await until('Sync is off', () => visible('#syncOff'))
   await click(`#syncOff [data-cloud=${cloudId}]`)
-  await written('the files', names)
+  await written('the files')
 
   const images = smallImages()
   const unreadable = images.get(thumbOf('Spark 1')) // an SVG: left out, unless the browser draws it here
@@ -98,12 +107,12 @@ export async function checkSmallPreviews(
   }
 
   // Nothing out of date: nothing is written.
-  const before = cloud.log.filter((each) => each.includes('small-')).length
-  assert.equal(before, names.length)
+  const before = cloud.log.filter((each) => each.includes('previews-')).length
+  assert.equal(before, (await names()).length)
   // A cloud from before this FireDial: the next sync puts them there.
   for (const file of smallFiles()) cloud.files.delete(file.id)
   await click('[data-sync=now]')
-  await written('the files again', names)
+  await written('the files again')
   assert.deepEqual([...smallImages().keys()].toSorted(), [...images.keys()].toSorted())
 
   await run("browser.runtime.sendMessage({ sync: 'stop' }).then(() => done(), () => done())")

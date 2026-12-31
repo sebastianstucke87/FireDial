@@ -5,10 +5,11 @@ import assert from 'node:assert/strict'
 import { after, before, beforeEach, test } from 'node:test'
 import { By, Key } from 'selenium-webdriver'
 import firefox from 'selenium-webdriver/firefox.js'
+import * as z from 'zod/mini'
 import { backups, cloud, EMAIL, inCloud, inSync, release, resetCloud, save, startClouds, stopClouds, titlesIn } from './clouds.ts'
-import { click, driver, edit, is, js, press, ready, seed, stored, texts, tiles, toasts, told, undo, until, visible } from './seeded.ts'
+import { click, driver, edit, is, js, press, ready, seed, stored, texts, tile, tiles, toasts, told, undo, until, visible } from './seeded.ts'
 import type { Seed } from './seeded.ts'
-import { checkSmallPreviews, smallFiles } from './small.ts'
+import { checkSmallPreviews, smallImages } from './small.ts'
 
 // ---- What the tests share ----
 
@@ -42,15 +43,51 @@ async function start(button = GOOGLE): Promise<void> {
   await synced()
 }
 
-// What another browser left in the cloud: a FireDial like this one, with these sparks.
-async function cloudHas(titles: string[], { version = 7, minutes = 5 } = {}): Promise<void> {
-  const [views, labels, prefs] = [await stored('views'), await stored('labels'), await stored('prefs')]
-  const sparks = titles.map((title, id) => ({ id: id + 50, title, url: `https://example.com/${title}`, labels: [], thumb: null }))
-  const doc = { views, labels, prefs, sparks, nextIds: { view: 90, spark: 90 } }
+const stateJson = () => inSync().find((file) => file.name === 'state.json')
+const Written = z.object({ doc: z.looseObject({ sparks: z.array(z.unknown()) }) })
+
+// What an older FireDial writes: no mark, and the number after the one there.
+function olderSaves(
+  doc: Record<string, unknown> & { sparks: unknown[] },
+  { version = Number(stateJson()?.props['version'] ?? 6) + 1, minutes = 0 } = {}
+): void {
   const device = 'Chrome on macOS'
-  save('state.json', JSON.stringify({ version, device, savedAt: Date.now() - minutes * 60_000 - 5000, doc }), { version: String(version) }, 'sync')
+  const savedAt = Date.now() - minutes * 60_000 - 5000
+  const props = { version: String(version), device, savedAt: String(savedAt), sparks: String(doc.sparks.length) }
+  save('state.json', JSON.stringify({ version, device, savedAt, doc }), props, 'sync')
+}
+const spark = (id: number, title: string) => ({ id, title, url: `https://example.com/${title}`, labels: [], thumb: null })
+// It adds a spark to what's there.
+function olderAdds(title: string): void {
+  const { doc } = Written.parse(JSON.parse(stateJson()?.content ?? ''))
+  olderSaves({ ...doc, sparks: [...doc.sparks, spark(70 + doc.sparks.length, title)] })
+}
+
+// What another browser left in the cloud: a FireDial like this one, with these sparks.
+async function cloudHas(titles: string[]): Promise<void> {
+  const [views, labels, prefs] = [await stored('views'), await stored('labels'), await stored('prefs')]
+  const sparks = titles.map((title, id) => spark(id + 50, title))
+  olderSaves({ views, labels, prefs, sparks, nextIds: { view: 90, spark: 90 } }, { minutes: 5 })
   cloud.log.length = 0
 }
+
+// Changes made here without a click: by the keyboard.
+async function onSpark(title: string, key: string): Promise<void> {
+  await js(`${tile(title)}.focus()`)
+  if (key === Key.DELETE) await press(Key.SPACE)
+  await press(key)
+}
+async function rename(title: string, to: string): Promise<void> {
+  await onSpark(title, Key.F2)
+  await is('Edit spark', dialog, 'Edit spark')
+  await driver.actions().keyDown(Key.CONTROL).sendKeys('a').keyUp(Key.CONTROL).perform()
+  await press(to, Key.ENTER)
+  await is('closed', dialog, '')
+}
+const ctrlZ = (): Promise<void> => driver.actions().keyDown(Key.CONTROL).sendKeys('z').keyUp(Key.CONTROL).perform()
+const sorted = async (): Promise<string[]> => (await tiles()).toSorted()
+// The files of sync's own that were written.
+const written = (): string[] => cloud.log.filter((each) => each.startsWith('sync sync-')).map((each) => each.replace(/(?<=sync sync-)[\da-f-]{36}/, 'uuid'))
 
 before(async () => {
   const port = await startClouds()
@@ -72,9 +109,16 @@ after(stopClouds)
 
 beforeEach(async () => {
   resetCloud()
+  // The last test's sync may still be at work: stopped first, or it writes into the next test's cloud.
+  await driver.executeAsyncScript("const done = arguments[0]; browser.runtime.sendMessage({ sync: 'stop' }).then(() => done(), () => done())")
+  await until('the last sync stopped', async () => (await stored<{ on?: boolean } | undefined>('sync'))?.on !== true)
+  resetCloud()
   await driver.executeAsyncScript(`const done = arguments[0]
     Promise.all([
-      browser.storage.local.remove(['sync', 'syncBase', 'syncIcons', 'syncChecks', 'syncProgress']),
+      browser.storage.local.remove([
+        ...['sync', 'syncBase', 'syncIcons', 'syncChecks', 'syncProgress'],
+        ...['syncLink', 'syncAll', 'syncNew', 'syncServed', 'syncVersions', 'syncEdits', 'syncKept']
+      ]),
       browser.storage.session.remove('syncToken')
     ]).then(() => done())`)
   await seed({ sparks: HERE })
@@ -139,7 +183,7 @@ test('the first sync of many previews shows how far it is', async () => {
   await synced()
   await until('the card gone', async () => !(await visible('#syncCard')))
   assert.equal(inSync().filter((file) => file.name.startsWith('thumb-')).length, 12)
-  await until('the small previews', () => Promise.resolve(smallFiles().length === 1)) // written after the sync: not into the next test
+  await until('the small previews', () => Promise.resolve(smallImages().size === 12)) // written after the sync: not into the next test
 })
 
 for (const { name, id } of [
@@ -245,7 +289,7 @@ test('a browser without sparks takes those of the cloud without a question', asy
 
 test('Sync now brings what another browser changed, as one step to undo', async () => {
   await start()
-  await cloudHas(['Omega', 'Zeta'], { version: 9 })
+  await cloudHas(['Omega', 'Zeta'])
   await real('[data-sync=now]')
   await is('the sparks', tiles, ['Omega', 'Zeta'])
   await synced()
@@ -254,8 +298,103 @@ test('Sync now brings what another browser changed, as one step to undo', async 
   await until('up again', () => Promise.resolve(inCloud() === 'Alpha,Beta,Gamma'))
 })
 
+test('a change made here after the pull is undone first, on its own: the other browser’s stays', async () => {
+  await start()
+  await cloudHas(['Omega', 'Zeta'])
+  await real('[data-sync=now]')
+  await is('the sparks', tiles, ['Omega', 'Zeta'])
+  await synced()
+  await onSpark('Zeta', Key.DELETE)
+  await is('deleted here', tiles, ['Omega'])
+  await until('up', () => Promise.resolve(inCloud() === 'Omega'))
+  await ctrlZ()
+  await is('only that undone', sorted, ['Omega', 'Zeta'])
+  await until('up again', () => Promise.resolve(inCloud() === 'Omega,Zeta'))
+})
+
+test('a change made here reaches the cloud about a second later without a click, as one file', async () => {
+  await start()
+  assert.deepEqual(written(), ['sync sync-uuid-all'], 'the first time: everything')
+  await driver.sleep(1500) // nothing of the start is left to send
+  cloud.log.length = 0
+  const at = Date.now()
+  await onSpark('Beta', Key.DELETE)
+  await until('the file', () => Promise.resolve(written().length > 0))
+  const passed = Date.now() - at
+  assert.ok(passed < 5000, `after ${passed} ms`)
+  await until('state.json', () => Promise.resolve(inCloud() === 'Alpha,Gamma'))
+  await driver.sleep(1500)
+  assert.deepEqual(written(), ['sync sync-uuid-new'])
+  assert.ok(cloud.log.indexOf('sync state.json') > cloud.log.findIndex((each) => each.startsWith('sync sync-')), cloud.log.join())
+})
+
+test('a change by an older FireDial arrives by itself while the page is looked at', async () => {
+  await start()
+  olderAdds('Zeta')
+  await is('the sparks', sorted, ['Alpha', 'Beta', 'Gamma', 'Zeta'])
+})
+
+for (const { name, button } of [
+  { name: 'Google Drive', button: GOOGLE },
+  { name: 'OneDrive', button: ONEDRIVE }
+]) {
+  test(`${name}: state.json's versions are read by their start, and whole ones do where that's ignored`, async () => {
+    await start(button)
+    cloud.ranges.length = 0
+    olderAdds('Zeta')
+    await real('[data-sync=now]')
+    await is('the sparks', sorted, ['Alpha', 'Beta', 'Gamma', 'Zeta'])
+    await synced()
+    assert.ok(
+      cloud.ranges.some((each) => each.endsWith(' bytes=0-299')),
+      cloud.ranges.join()
+    )
+    cloud.ignoresRange = true
+    olderAdds('Omega')
+    await real('[data-sync=now]')
+    await is('the sparks', sorted, ['Alpha', 'Beta', 'Gamma', 'Omega', 'Zeta'])
+    await synced()
+  })
+}
+
+test('updating from the old sync: one backup, and both the cloud’s and this browser’s changes are there', async () => {
+  await seed({ sparks: HERE, previews: true })
+  await edit()
+  // What both had when the old sync last ran: in state.json, and here as syncBase.
+  const [views, labels, prefs, sparks] = [await stored('views'), await stored('labels'), await stored('prefs'), await stored<unknown[]>('sparks')]
+  const base = { views, labels, prefs, sparks, nextIds: { view: 90, spark: 90 } }
+  olderSaves(base, { version: 7 })
+  olderAdds('Zeta') // another browser, since
+  await rename('Gamma', 'Delta') // this one, since
+  cloud.log.length = 0
+  await driver.executeAsyncScript(
+    `const [email, base, done] = arguments
+    const sync = { on: true, status: 'ok', email, device: 'Firefox on Windows', version: 7, last: { device: 'Firefox on Windows', at: Date.now() - 60000 } }
+    browser.storage.local.set({ sync, syncBase: base }).then(() => done())`,
+    EMAIL,
+    base
+  )
+  const both = ['Alpha', 'Beta', 'Delta', 'Zeta']
+  await is('the sparks', sorted, both)
+  await synced()
+  await until('state.json', () => Promise.resolve(inCloud() === both.join()))
+  const [backup] = backups()
+  assert.equal(backups().length, 1)
+  assert.equal(titlesIn(backup?.content).join(), 'Alpha,Beta,Delta')
+  assert.ok(backup?.content.includes('data:image/png;base64,'), 'with previews')
+  cloud.log.length = 0
+  await real('[data-sync=now]')
+  await synced()
+  await driver.sleep(1500)
+  assert.equal(backups().length, 1)
+  assert.deepEqual(await sorted(), both)
+})
+
 test('the status says when it last synced', async () => {
   await start()
+  // A page asks the cloud by itself once the last look is old: held, so the time stands.
+  cloud.holdsAll = true
+  cloud.held = []
   for (const [passed, says] of [
     [5, 'Synced 5 min ago'],
     [3 * 60, 'Synced 3 h ago'],
@@ -268,6 +407,8 @@ test('the status says when it last synced', async () => {
     )
     await is(says, status, says)
   }
+  cloud.holdsAll = false
+  release()
   await real('[data-sync=now]')
   await synced()
 })

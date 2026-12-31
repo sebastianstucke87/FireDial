@@ -42,6 +42,8 @@ interface Cloud {
   held: (() => void)[] | null // answers to written previews and deletes wait here
   holdsAll: boolean // every other answer too
   keepsVersions: number // so many earlier versions of each file
+  ignoresRange: boolean // every download is whole
+  ranges: string[] // path and Range of each download that asked for a part
   log: string[]
   requests: string[] // method, host and path of each
 }
@@ -65,6 +67,8 @@ export const cloud: Cloud = {
   held: null,
   holdsAll: false,
   keepsVersions: 30,
+  ignoresRange: false,
+  ranges: [],
   log: [],
   requests: []
 }
@@ -74,6 +78,8 @@ export function resetCloud(): void {
   cloud.files.clear()
   cloud.log.length = 0
   cloud.requests.length = 0
+  cloud.ranges.length = 0
+  cloud.ignoresRange = false
   Object.assign(cloud, { token: '', email: cloud.email, signedIn: true, noFrames: false, neverWorks: false, slowFrames: 0, slowTrips: 0 })
   Object.assign(cloud, { isDown: false, wait: 0, line: 0, busy: 0, failsBackup: false, closesWindow: false, holdsAll: false, keepsVersions: 30 })
 }
@@ -125,7 +131,7 @@ function propsOf(value: unknown): Record<string, string> {
 const answer = (response: ServerResponse, status: number, body: unknown = {}, headers: Record<string, string> = {}): void => {
   response.writeHead(status, {
     'access-control-allow-origin': '*',
-    'access-control-allow-headers': 'authorization,content-type,x-upload-content-type',
+    'access-control-allow-headers': 'authorization,content-type,x-upload-content-type,range',
     'access-control-allow-methods': '*',
     'access-control-expose-headers': 'location',
     ...headers
@@ -158,6 +164,16 @@ const LATE = 30 // ms a timer may come late, made up for by the next piece
 let lineFree = 0 // when it has sent all it was given
 async function download(response: ServerResponse, content: string): Promise<void> {
   await setTimeout(cloud.wait)
+  const range = /^bytes=(\d+)-(\d+)$/.exec(response.req.headers.range ?? '')
+  if (range) cloud.ranges.push(`${response.req.url ?? ''} ${range[0]}`)
+  if (range && !cloud.ignoresRange)
+    return answer(
+      response,
+      206,
+      Buffer.from(content)
+        .subarray(Number(range[1]), Number(range[2]) + 1)
+        .toString('utf8')
+    )
   if (!cloud.line) return answer(response, 200, content)
   response.writeHead(200, { 'access-control-allow-origin': '*' })
   const bytes = Buffer.from(content)
@@ -172,7 +188,7 @@ async function download(response: ServerResponse, content: string): Promise<void
 }
 
 function isBusy(file: CloudFile | undefined): boolean {
-  if (!cloud.busy || !/^(thumb|small)-/.test(file?.name ?? '')) return false
+  if (!cloud.busy || !/^(thumb|small|previews)-/.test(file?.name ?? '')) return false
   cloud.busy -= 1
   return true
 }
@@ -223,6 +239,7 @@ async function googleDrive(request: IncomingMessage, url: URL, body: string, res
     if (url.pathname === '/upload/session') return answer(response, 200, shown(save(url.searchParams.get('name') ?? '', body, {}, 'backup')))
     const [, metadata = '{}', content = ''] = body.split(/^--firedial-.*$/m).map((part) => part.slice(part.indexOf('\r\n\r\n') + 4).replace(/\r\n$/, ''))
     const { name, appProperties } = parse(metadata)
+    if (id && !cloud.files.has(id)) return answer(response, 404)
     const file = save(cloud.files.get(id)?.name ?? String(name), content, propsOf(appProperties), 'sync')
     if (file.name.startsWith('thumb-')) await pass()
     return answer(response, 200, shown(file))
