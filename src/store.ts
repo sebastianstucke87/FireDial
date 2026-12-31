@@ -34,6 +34,7 @@ import {
 import type { Doc, Label, LabelName, Prefs, Filter, Sort, SparkId, SparkUrl, View } from './model.ts'
 import { editsKey, leapIds, noEdits, parseEdits, withChange } from './sync/edits.ts'
 import type { Edits } from './sync/edits.ts'
+import { renumber } from './sync/renumber.ts'
 import { travel } from './sync/travel.ts'
 
 export interface KeyValue {
@@ -510,6 +511,27 @@ export class Store {
   async images(): Promise<Set<string>> {
     const { thumbIndex } = await this.kv.get('thumbIndex')
     return new Set((await this.imagesById(parseThumbIndex(thumbIndex))).keys())
+  }
+
+  // All sparks and views get new ids, before sync starts. Undo goes on working.
+  renumber(): Promise<void> {
+    return this.lock(async () => {
+      const state = await this.read()
+      const { first, end } = state.history
+      const stored = await this.kv.get(stepKeys(first, end))
+      const known = stepKeys(first, end).flatMap((key): [string, Step][] => {
+        const step = this.steps.parse(stored[key])
+        return step ? [[key, step]] : []
+      })
+      const { doc, steps } = renumber(
+        state.doc,
+        known.map(([, step]) => step),
+        this.now()
+      )
+      const rev = state.rev + 1
+      await this.kv.set({ ...docItems(doc), ...Object.fromEntries(known.map(([key], at) => [key, steps[at]])), rev })
+      this.adopt({ doc, rev, history: state.history })
+    })
   }
 
   // Previews that came later than their sparks.
