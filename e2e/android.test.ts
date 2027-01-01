@@ -48,17 +48,28 @@ async function tapButton(): Promise<void> {
   await run(`${ITEM}.querySelector('.unified-extensions-item-action-button').click()`)
 }
 
+const EXTENSION = "WebExtensionPolicy.getActiveExtensions().find((each) => each.id.startsWith('firedial')).extension"
+
 test('the button is called FireDial', async () => {
-  const name =
-    "return ChromeUtils.importESModule('resource://gre/modules/ExtensionParent.sys.mjs').ExtensionParent.apiManager.global.browserActionFor(WebExtensionPolicy.getByID(arguments[0]).extension).action.getProperty(null, 'title')"
-  const id = "WebExtensionPolicy.getActiveExtensions().find((each) => each.id.startsWith('firedial')).id"
-  await until(driver, 'the name', async () => (await run(name.replace('arguments[0]', id))) === 'FireDial')
+  const name = `return ChromeUtils.importESModule('resource://gre/modules/ExtensionParent.sys.mjs').ExtensionParent.apiManager.global.browserActionFor(${EXTENSION}).action.getProperty(null, 'title')`
+  await until(driver, 'the name', async () => (await run(name)) === 'FireDial')
 })
 
 test('a tap on the button opens the phone page in a new tab, and nothing else happens', async () => {
   const before = await tabs()
   await tapButton()
   await until(driver, 'the phone page', async () => (await tabs()).includes(PHONE_PAGE))
+  assert.deepEqual(await tabs(), [...before, PHONE_PAGE])
+})
+
+// Firefox stops it after half a minute without work, on a phone also to save memory.
+test('a tap wakes the stopped background', async () => {
+  await driver.executeAsyncScript(`const done = arguments[0]; ${EXTENSION}.terminateBackground({ ignoreDevToolsAttached: true }).then(() => done())`)
+  assert.equal(await run(`return ${EXTENSION}.backgroundState`), 'stopped')
+  const before = await tabs()
+  await tapButton()
+  await until(driver, 'one more phone page', async () => (await tabs()).length > before.length)
+  await until(driver, 'its URL', async () => (await tabs()).at(-1) === PHONE_PAGE)
   assert.deepEqual(await tabs(), [...before, PHONE_PAGE])
 })
 
