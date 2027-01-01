@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
 
-import { isPhone, PHONE_PAGE, startOnPhone } from './phone.ts'
+import { isPhone, startOnPhone } from './phone.ts'
 
 test('a browser without bookmarks for extensions is Firefox for Android', () => {
   assert.equal(isPhone({ tabs: {}, action: {} }), true)
@@ -39,8 +39,7 @@ test('a tap on the button opens the phone page, each in a tab of its own', () =>
   did.length = 0
   click()
   click()
-  assert.equal(PHONE_PAGE, 'https://firedial.org/mobile/')
-  assert.deepEqual(did, [`tab: ${PHONE_PAGE}`, `tab: ${PHONE_PAGE}`])
+  assert.deepEqual(did, ['tab: https://firedial.org/mobile/', 'tab: https://firedial.org/mobile/'])
 })
 
 test('the button gets its name back when the browser starts', () => {
