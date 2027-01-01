@@ -6,9 +6,11 @@
 // page only with the click, so it's always enabled and the click finds out.
 // A click on FireDial's button in Firefox adds the page as All does.
 // Also keeps the native bookmarks in sync with the store.
+// In Firefox for Android none of this: the button opens the phone page (browser/phone.ts).
 
 import './start.ts'
 import { allSites, currentBrowser, menuTitle } from './browser/index.ts'
+import { isPhone, startOnPhone } from './browser/phone.ts'
 
 import * as z from 'zod/mini'
 
@@ -84,12 +86,6 @@ async function revealSpark({ viewId, sparkId }: Reveal, tab: browser.tabs.Tab | 
   await browser.tabs.create(tab?.windowId === undefined ? {} : { windowId: tab.windowId })
 }
 
-browser.runtime.onMessage.addListener((message: unknown, sender) => {
-  if (sender.id !== browser.runtime.id) return
-  const reveal = RevealMessage.safeParse(message)
-  if (reveal.success) void revealSpark(reveal.data, sender.tab)
-})
-
 async function screenshot(tab: browser.tabs.Tab): Promise<string> {
   try {
     const scale = Math.min(1, THUMB_WIDTH / (tab.width ?? THUMB_WIDTH))
@@ -151,19 +147,11 @@ async function removeSpark(info: MenuTarget, tab: browser.tabs.Tab | undefined):
   await toast(tab, 'Deleted from FireDial')
 }
 
-browser.menus.onClicked.addListener((info, tab) => {
-  const id = String(info.menuItemId)
-  if (id === NEW_VIEW) void addSpark(info, tab, null)
-  else if (id === REMOVE) void removeSpark(info, tab)
-  else if (id.startsWith(ADD_PREFIX)) void addSpark(info, tab, ViewId.parse(Number(id.slice(ADD_PREFIX.length))))
-})
-
 async function addPage(tab: browser.tabs.Tab): Promise<void> {
   await store.load()
   const all = store.doc.views.find((view) => view.kind === 'all')
   if (all) await addSpark({}, tab, all.id)
 }
-thisBrowser.onButton((tab) => void addPage(tab))
 
 // Images of undone history pile up slowly: once a day is plenty.
 async function dailyCleanup(): Promise<void> {
@@ -173,8 +161,6 @@ async function dailyCleanup(): Promise<void> {
   await store.collectGarbage()
   await browserKeyValue.set({ cleanedAt: Date.now() })
 }
-
-const sync = new BookmarkSync(store, browserKeyValue, browser.bookmarks, thisBrowser.bookmarks, async () => (await driveSync.state()).on)
 
 // Drive sync: changes go up a moment after they're made, so a burst of them goes as one. Newer
 // ones come down when a page that's looked at asks for them (sync/pace.ts), one look at a time for all of them; Sync now in
@@ -220,37 +206,6 @@ async function syncCommand(command: SyncCommand, cloud: CloudId): Promise<void> 
 const fromFireDial = (sender: browser.runtime.MessageSender): boolean =>
   sender.id === browser.runtime.id && Boolean(sender.url?.startsWith(browser.runtime.getURL('')))
 
-browser.runtime.onMessage.addListener((message: unknown, sender) => {
-  if (!fromFireDial(sender)) return
-  const command = SyncMessage.safeParse(message)
-  if (command.success) void syncCommand(command.data.sync, command.data.cloud)
-})
-
-browserKeyValue.onChanged((keys) => {
-  if (keys.has('views') || keys.has('prefs')) rebuildMenu() // prefs: how the views are sorted
-  if (keys.has('rev')) {
-    void sync.requestPush()
-    clearTimeout(pushTimer)
-    pushTimer = setTimeout(() => void syncDrive(false), PUSH_DELAY)
-  }
-})
-
-browser.bookmarks.onCreated.addListener(() => {
-  sync.requestPull()
-})
-browser.bookmarks.onChanged.addListener(() => {
-  sync.requestPull()
-})
-browser.bookmarks.onMoved.addListener(() => {
-  sync.requestPull()
-})
-browser.bookmarks.onRemoved.addListener(() => {
-  sync.requestPull()
-})
-
-browser.runtime.onInstalled.addListener(rebuildMenu)
-browser.runtime.onStartup.addListener(rebuildMenu)
-
 // Access to all sites is kept once given: icons and previews need it in every session. Access to
 // a single site, asked for by an image from a web page, lasts until the browser closes.
 async function dropSiteAccess(): Promise<void> {
@@ -258,8 +213,62 @@ async function dropSiteAccess(): Promise<void> {
   const single = origins.filter((origin) => !allSites().origins.includes(origin) && origin !== '*://*/*')
   if (single.length) await browser.permissions.remove({ origins: single }).catch(() => false)
 }
-browser.runtime.onStartup.addListener(() => void dropSiteAccess())
-rebuildMenu()
-void dailyCleanup()
-void syncDrive(true)
-void sync.start()
+
+// Everything FireDial listens to on the computer.
+function startOnComputer(): void {
+  const sync = new BookmarkSync(store, browserKeyValue, browser.bookmarks, thisBrowser.bookmarks, async () => (await driveSync.state()).on)
+
+  browser.runtime.onMessage.addListener((message: unknown, sender) => {
+    if (sender.id !== browser.runtime.id) return
+    const reveal = RevealMessage.safeParse(message)
+    if (reveal.success) void revealSpark(reveal.data, sender.tab)
+  })
+
+  browser.runtime.onMessage.addListener((message: unknown, sender) => {
+    if (!fromFireDial(sender)) return
+    const command = SyncMessage.safeParse(message)
+    if (command.success) void syncCommand(command.data.sync, command.data.cloud)
+  })
+
+  browser.menus.onClicked.addListener((info, tab) => {
+    const id = String(info.menuItemId)
+    if (id === NEW_VIEW) void addSpark(info, tab, null)
+    else if (id === REMOVE) void removeSpark(info, tab)
+    else if (id.startsWith(ADD_PREFIX)) void addSpark(info, tab, ViewId.parse(Number(id.slice(ADD_PREFIX.length))))
+  })
+
+  thisBrowser.onButton((tab) => void addPage(tab))
+
+  browserKeyValue.onChanged((keys) => {
+    if (keys.has('views') || keys.has('prefs')) rebuildMenu() // prefs: how the views are sorted
+    if (keys.has('rev')) {
+      void sync.requestPush()
+      clearTimeout(pushTimer)
+      pushTimer = setTimeout(() => void syncDrive(false), PUSH_DELAY)
+    }
+  })
+
+  browser.bookmarks.onCreated.addListener(() => {
+    sync.requestPull()
+  })
+  browser.bookmarks.onChanged.addListener(() => {
+    sync.requestPull()
+  })
+  browser.bookmarks.onMoved.addListener(() => {
+    sync.requestPull()
+  })
+  browser.bookmarks.onRemoved.addListener(() => {
+    sync.requestPull()
+  })
+
+  browser.runtime.onInstalled.addListener(rebuildMenu)
+  browser.runtime.onStartup.addListener(rebuildMenu)
+  browser.runtime.onStartup.addListener(() => void dropSiteAccess())
+  rebuildMenu()
+  void dailyCleanup()
+  void syncDrive(true)
+  void sync.start()
+}
+
+if (isPhone(browser)) startOnPhone(browser)
+else startOnComputer()

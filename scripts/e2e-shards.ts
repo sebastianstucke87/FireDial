@@ -14,6 +14,7 @@ const SHARDS = FIREFOX_SHARDS + 1
 // Seconds per file (measured 2026-12-26 with four files at a time, Chrome and Edge in CI). A file not named here counts
 // PER_TEST seconds for each test( in it.
 const MEASURED: Readonly<Record<string, number>> = {
+  'android.test.ts': 12,
   'app.test.ts': 55,
   'chrome.test.ts': 30,
   'components.test.ts': 9,
