@@ -25,7 +25,7 @@ Minimal speed dial for your bookmarks in Chrome, Edge and Firefox! Completely fr
 - **Filter by label:** `+work` shows only that label, `-work` hides it. `Add view` saves the filter for later.
 - **Clean up:** the built-in views show duplicates, pages without a label and pages that are gone.
 - **Sync your browsers:** `Edit` → `Sync with Google Drive` or `Sync with OneDrive`.
-- **On your phone:** sign in at [firedial.org/mobile](https://firedial.org/mobile/) to see and search your synced sparks.
+- **On your phone:** sign in at [firedial.org/mobile](https://firedial.org/mobile/) to see and search your synced sparks. In Firefox for Android, install FireDial: on any website, `⋮` → `Extensions` → `FireDial` opens that page.
 - **Shortcuts:** `Edit` → `About`.
 
 ## Build
